@@ -374,11 +374,41 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     }
   }
 
-  // E11: table functions are scalar-only in this MVP
+  // E11: table functions are scalar-only for their auto-computed input;
+  // per-element curves are selected by an explicit LOOKUP(table, x) inside a
+  // matching arrayed equation.
   for (const tf of tableFunctions) {
     const inputVar = [...stocks, ...flows, ...auxiliaries, ...constants].find(v => v.id === tf.inputVariableId);
     if (hasSubscripts(inputVar)) {
       errors.push(`Table function '${tf.name}': input variable '${inputVar.name}' is subscripted — table functions do not yet support subscripted inputs.`);
+    }
+    const dims = tf.subscripts;
+    if (dims !== undefined && !Array.isArray(dims)) {
+      errors.push(`Table function '${tf.name}': "subscripts" must be an array of range ids.`);
+    }
+    const subs = Array.isArray(dims) ? dims : [];
+    for (const rangeId of subs) {
+      if (!rangeById[rangeId]) errors.push(`Table function '${tf.name}': references unknown subscript range '${rangeId}'.`);
+    }
+    if (subs.length > 0 && tf.inputVariableId) {
+      errors.push(`Table function '${tf.name}': an arrayed table function must be called with LOOKUP(${tf.name}, x); it cannot auto-compute from an input variable.`);
+    }
+    if (tf.exceptTables !== undefined && subs.length === 0) {
+      errors.push(`Table function '${tf.name}': has per-element curves but no "subscripts" saying which elements they belong to.`);
+    }
+    if (tf.exceptTables !== undefined) {
+      if (!tf.exceptTables || typeof tf.exceptTables !== 'object' || Array.isArray(tf.exceptTables)) {
+        errors.push(`Table function '${tf.name}': "exceptTables" must be an object keyed by element.`);
+      } else {
+        const validKeys = new Set(subs.length ? elementsOfSubscripts(subs, rangeById) : []);
+        for (const [element, curve] of Object.entries(tf.exceptTables)) {
+          if (!validKeys.has(element)) {
+            errors.push(`Table function '${tf.name}': curve for '${element}' does not match a real element of its subscript range(s).`);
+            continue;
+          }
+          if (curve !== undefined) checkTableCurve(curve, `Table function '${tf.name}' [${element}]`);
+        }
+      }
     }
   }
 
@@ -387,24 +417,24 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   // interpolateTable at run time, killing the run with an unrelated-looking
   // non-finite error, and unsorted points silently interpolate garbage.
   // Errors (not warnings) per the contract: errors block runtime errors.
-  for (const tf of tableFunctions) {
-    const xy = tf.xyData;
-    if (!Array.isArray(xy)) continue; // empty/missing tables interpolate to 0 by design — not this check's concern
+  function checkTableCurve(xy, label) {
+    if (!Array.isArray(xy)) return; // empty/missing tables interpolate to 0 by design — not this check's concern
     for (let i = 0; i < xy.length; i++) {
       const p = xy[i];
       if (!p || typeof p.x !== 'number' || !Number.isFinite(p.x) || typeof p.y !== 'number' || !Number.isFinite(p.y)) {
-        errors.push(`Table function '${tf.name}': point ${i + 1} has a non-numeric x or y value.`);
+        errors.push(`${label}: point ${i + 1} has a non-numeric x or y value.`);
         continue;
       }
       if (i > 0 && xy[i - 1] && typeof xy[i - 1].x === 'number') {
         if (p.x === xy[i - 1].x) {
-          errors.push(`Table function '${tf.name}': duplicate x value ${p.x} — each x must appear once.`);
+          errors.push(`${label}: duplicate x value ${p.x} — each x must appear once.`);
         } else if (p.x < xy[i - 1].x) {
-          errors.push(`Table function '${tf.name}': x values must be in increasing order (${xy[i - 1].x} is followed by ${p.x}).`);
+          errors.push(`${label}: x values must be in increasing order (${xy[i - 1].x} is followed by ${p.x}).`);
         }
       }
     }
   }
+  for (const tf of tableFunctions) checkTableCurve(tf.xyData, `Table function '${tf.name}'`);
 
   // LOOKUP(tableName, x) — first argument must name an actual table function
   const tableFnNames = new Set(tableFunctions.map(t => t.name));

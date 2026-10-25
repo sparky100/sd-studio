@@ -84,9 +84,41 @@ export function flattenSubscriptedModel(model) {
   allNames.add('TIME');
   allNames.add('DATE');
 
+  // Each table function → one curve per element when it declares
+  // dimensions; the base xyData is the default for an element with no
+  // exception. A scalar table function stays as it is.
+  const flatTables = tableFunctions.flatMap(tf => {
+    const subs = Array.isArray(tf.subscripts) ? tf.subscripts : [];
+    if (subs.length === 0) return [tf];
+    const elements = elementsOfSubscripts(subs, rangeById);
+    return [tf, ...elements.map(element => {
+      const copy = {
+        ...tf,
+        id: `${tf.id}${ELEMENT_ID_SEP}${element}`,
+        name: elementVariableName(tf.name, element),
+        xyData: tf.exceptTables?.[element] ?? tf.xyData,
+      };
+      delete copy.subscripts;
+      delete copy.exceptTables;
+      return copy;
+    })];
+  });
+
   // One element's copy of an equation AST, owner subscripted on `ownerSubs`.
   function rewrite(node, ownerSubs, element) {
     if (!node || typeof node !== 'object') return node;
+    if (node.type === 'Call' && node.name === 'LOOKUP') {
+      const first = node.args?.[0];
+      if (first?.type === 'Var') {
+        const tf = tableFunctions.find(t => t.name === first.name);
+        if (tf?.subscripts?.length && element && subscriptsEqualOrdered(tf.subscripts, ownerSubs)) {
+          return {
+            ...node,
+            args: [{ ...first, name: elementVariableName(tf.name, element) }, rewrite(node.args[1], ownerSubs, element)],
+          };
+        }
+      }
+    }
     if (node.type === 'Var') {
       const target = byName.get(node.name);
       if (!target || !hasSubscripts(target)) return node;
@@ -202,7 +234,7 @@ export function flattenSubscriptedModel(model) {
       const el = origin.get(copy.id).element;
       return { ...copy, sourceStockId: stockIdFor(f.sourceStockId, el), destStockId: stockIdFor(f.destStockId, el) };
     }));
-    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants };
+    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants, tableFunctions: flatTables };
   } catch (e) {
     if (e instanceof FlattenError) return { unsupported: e.message };
     throw e;
@@ -217,7 +249,7 @@ export function flattenSubscriptedModel(model) {
     elementsByBase.get(o.baseId).push(id);
   }
   const flatByName = new Map([...flat.stocks, ...flat.flows, ...flat.auxiliaries, ...flat.constants].map(v => [v.name, v]));
-  const flatNames = new Set([...flatByName.keys(), ...tableFunctions.map(t => t.name), 'TIME', 'DATE']);
+  const flatNames = new Set([...flatByName.keys(), ...flatTables.map(t => t.name), 'TIME', 'DATE']);
   const readsOf = new Map(); // element variable id → Set of element ids it reads
   for (const z of [...flat.flows, ...flat.auxiliaries]) {
     if (!z.equation || !String(z.equation).trim()) continue;

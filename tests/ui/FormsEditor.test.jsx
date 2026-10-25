@@ -595,3 +595,33 @@ describe('FormsEditor evidence and assumption text', () => {
     expect(screen.getByLabelText('Assumption').tagName).toBe('TEXTAREA');
   });
 });
+
+describe('FormsEditor — arrayed table functions', () => {
+  const model = () => ({
+    ...baseModel(),
+    tableFunctions: [{
+      id: 'tf1', name: 'curve', inputVariableId: null, outputUnits: 'u', interpolation: 'linear', extrapolation: 'clamp',
+      xyData: [{ x: 0, y: 0 }, { x: 10, y: 10 }],
+      subscripts: ['r'],
+      exceptTables: { East: [{ x: 0, y: 0 }, { x: 10, y: 20 }] },
+      description: '',
+    }],
+    subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+  });
+
+  test('chooses a curve per element and edits that curve', () => {
+    const calls = [];
+    render(<FormsEditor model={model()} onChange={m => calls.push(m)} focusVariableId="tf1" onClearFocusVariable={() => {}} />);
+    const picker = screen.getByLabelText('Curve to edit');
+    expect(picker.value).toBe('');
+    fireEvent.change(picker, { target: { value: 'East' } });
+    expect(screen.getByText('Use base curve')).toBeTruthy();
+    expect(screen.getByDisplayValue('20')).toBeTruthy();
+    const yInputs = document.querySelectorAll('input[type="number"]');
+    // Last pair is the East curve's y value; changing it writes exceptTables.East.
+    fireEvent.change(yInputs[yInputs.length - 1], { target: { value: '25' } });
+    const latest = calls[calls.length - 1];
+    expect(latest.tableFunctions[0].exceptTables.East.at(-1).y).toBe(25);
+    expect(latest.tableFunctions[0].xyData.at(-1).y).toBe(10);
+  });
+});

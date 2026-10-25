@@ -369,7 +369,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
   constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}],
   subscriptRanges: [{id, name, elements}],
-  tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}],
+  tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
   subModels: [{id, name, color, headlineVariableId, interface}],
   outputGroups: [{id, name, variableIds}],
@@ -485,6 +485,10 @@ CRITICAL RULES:
   use the default. "outputUnits" is the curve's output units (there is no separate "units" field). To use a
   table function in an equation, always call LOOKUP(tableName, x) as shown in the equation grammar above — do
   not reference a table function bare by name.
+  A table function may declare "subscripts" (range ids) and "exceptTables" (an object keyed by element, each
+  value an xyData curve) to give each segment its own curve; the base "xyData" is the default. Call it with
+  LOOKUP(tableName, x) inside an equation with the same subscript dimensions. An arrayed table must leave
+  "inputVariableId" null — it cannot auto-compute from an input variable.
 - Subscripts ("subscriptRanges" + each variable's "subscripts") let a stock/flow/auxiliary/constant represent
   a family of parallel elements (e.g. one value per region, per product) instead of a single scalar — use them
   ONLY when the user's request genuinely calls for that parallel structure; for anything simpler, omit

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.21",
-  "notes": "Named initial steps: a stock's starting value may name helper auxiliaries built from constants, TIME/DATE, LOOKUP and other such helpers, including subscripted helpers evaluated per element. The guide recommends named steps with their own descriptions and evidence. The Two-Segment Customers template shows an opening_customers step.",
-  "serverSha256": "994463b1ecc731aa9081e9e760bffa6ad7696dbccf3ff81316d74e83a57d35e2"
+  "version": "0.8.22",
+  "notes": "Arrayed table functions: a table can declare subscripts and per-element exceptTables, so each segment has its own lookup curve. Call it with LOOKUP(tableName, x) inside an equation with the same dimensions; the base xyData is the default. The Define editor has a base/element curve picker, and the element model expands each curve for loop dominance.",
+  "serverSha256": "d7e1f36806676e4a3fd68a9f6305bf761fa6efb2c511dcf572c9e73859870c15"
 }

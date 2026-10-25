@@ -21818,6 +21818,49 @@ function interpolateTable(tf, inputVal) {
   return xy[xy.length - 1].y;
 }
 
+// ../src/engine/subscriptUtils.js
+function getSubscripts(v) {
+  if (v?.subscripts?.length) return v.subscripts;
+  if (v?.subscript) return [v.subscript];
+  return [];
+}
+function hasSubscripts(v) {
+  return getSubscripts(v).length > 0;
+}
+function subscriptsEqual(a, b) {
+  if (a.length !== b.length) return false;
+  const sa = new Set(a);
+  for (const id of b) if (!sa.has(id)) return false;
+  return true;
+}
+function subscriptsEqualOrdered(a, b) {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  return true;
+}
+function composeElementKey(values) {
+  return values.join("|");
+}
+function elementLabel(element) {
+  return String(element ?? "").split("|").join(", ");
+}
+function elementVariableName(name, element) {
+  return element ? `${name}[${elementLabel(element)}]` : name;
+}
+function elementsOfSubscripts(subscriptIds, rangeById) {
+  if (subscriptIds.length === 0) return [];
+  let combos = [[]];
+  for (const rangeId of subscriptIds) {
+    const elements = rangeById[rangeId]?.elements || [];
+    const next = [];
+    for (const combo of combos) {
+      for (const el of elements) next.push([...combo, el]);
+    }
+    combos = next;
+  }
+  return combos.map(composeElementKey);
+}
+
 // ../src/engine/distributions.js
 function createPrng(seed) {
   let s = seed | 0;
@@ -22648,6 +22691,14 @@ function reduceAggregation(name, values) {
       return 0;
   }
 }
+function tableCurveFor(tf, scope) {
+  if (!tf?.exceptTables || !tf.subscripts?.length) return tf;
+  const ownerSubs = scope.__ownerSubscripts || [];
+  if (!subscriptsEqualOrdered(tf.subscripts, ownerSubs)) return tf;
+  const element = scope.__ownerElement;
+  const xyData = element ? tf.exceptTables[element] : null;
+  return xyData ? { ...tf, xyData } : tf;
+}
 function evalNode(node, scope, rng, resolvers) {
   switch (node.type) {
     case "Num":
@@ -22784,7 +22835,7 @@ function evalNode(node, scope, rng, resolvers) {
         const tf = tableFns?.[tfName];
         if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
         const x = evalNode(args[1], scope, rng, resolvers);
-        return interpolateTable(tf, x);
+        return interpolateTable(tableCurveFor(tf, scope), x);
       }
       if (name === "IF_THEN_ELSE") {
         const cond = args[0] !== void 0 ? evalNode(args[0], scope, rng, resolvers) : void 0;
@@ -23352,49 +23403,6 @@ function classifyModelLevers(model) {
     },
     nudges
   };
-}
-
-// ../src/engine/subscriptUtils.js
-function getSubscripts(v) {
-  if (v?.subscripts?.length) return v.subscripts;
-  if (v?.subscript) return [v.subscript];
-  return [];
-}
-function hasSubscripts(v) {
-  return getSubscripts(v).length > 0;
-}
-function subscriptsEqual(a, b) {
-  if (a.length !== b.length) return false;
-  const sa = new Set(a);
-  for (const id of b) if (!sa.has(id)) return false;
-  return true;
-}
-function subscriptsEqualOrdered(a, b) {
-  if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
-  return true;
-}
-function composeElementKey(values) {
-  return values.join("|");
-}
-function elementLabel(element) {
-  return String(element ?? "").split("|").join(", ");
-}
-function elementVariableName(name, element) {
-  return element ? `${name}[${elementLabel(element)}]` : name;
-}
-function elementsOfSubscripts(subscriptIds, rangeById) {
-  if (subscriptIds.length === 0) return [];
-  let combos = [[]];
-  for (const rangeId of subscriptIds) {
-    const elements = rangeById[rangeId]?.elements || [];
-    const next = [];
-    for (const combo of combos) {
-      for (const el of elements) next.push([...combo, el]);
-    }
-    combos = next;
-  }
-  return combos.map(composeElementKey);
 }
 
 // ../src/engine/compareData.js
@@ -25551,8 +25559,36 @@ function flattenSubscriptedModel(model) {
   for (const tf of tableFunctions) allNames.add(tf.name);
   allNames.add("TIME");
   allNames.add("DATE");
+  const flatTables = tableFunctions.flatMap((tf) => {
+    const subs = Array.isArray(tf.subscripts) ? tf.subscripts : [];
+    if (subs.length === 0) return [tf];
+    const elements = elementsOfSubscripts(subs, rangeById);
+    return [tf, ...elements.map((element) => {
+      const copy = {
+        ...tf,
+        id: `${tf.id}${ELEMENT_ID_SEP}${element}`,
+        name: elementVariableName(tf.name, element),
+        xyData: tf.exceptTables?.[element] ?? tf.xyData
+      };
+      delete copy.subscripts;
+      delete copy.exceptTables;
+      return copy;
+    })];
+  });
   function rewrite(node, ownerSubs, element) {
     if (!node || typeof node !== "object") return node;
+    if (node.type === "Call" && node.name === "LOOKUP") {
+      const first = node.args?.[0];
+      if (first?.type === "Var") {
+        const tf = tableFunctions.find((t) => t.name === first.name);
+        if (tf?.subscripts?.length && element && subscriptsEqualOrdered(tf.subscripts, ownerSubs)) {
+          return {
+            ...node,
+            args: [{ ...first, name: elementVariableName(tf.name, element) }, rewrite(node.args[1], ownerSubs, element)]
+          };
+        }
+      }
+    }
     if (node.type === "Var") {
       const target = byName.get(node.name);
       if (!target || !hasSubscripts(target)) return node;
@@ -25668,7 +25704,7 @@ function flattenSubscriptedModel(model) {
       const el = origin.get(copy.id).element;
       return { ...copy, sourceStockId: stockIdFor(f.sourceStockId, el), destStockId: stockIdFor(f.destStockId, el) };
     }));
-    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants };
+    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants, tableFunctions: flatTables };
   } catch (e) {
     if (e instanceof FlattenError) return { unsupported: e.message };
     throw e;
@@ -25679,7 +25715,7 @@ function flattenSubscriptedModel(model) {
     elementsByBase.get(o.baseId).push(id);
   }
   const flatByName = new Map([...flat.stocks, ...flat.flows, ...flat.auxiliaries, ...flat.constants].map((v) => [v.name, v]));
-  const flatNames = /* @__PURE__ */ new Set([...flatByName.keys(), ...tableFunctions.map((t) => t.name), "TIME", "DATE"]);
+  const flatNames = /* @__PURE__ */ new Set([...flatByName.keys(), ...flatTables.map((t) => t.name), "TIME", "DATE"]);
   const readsOf = /* @__PURE__ */ new Map();
   for (const z of [...flat.flows, ...flat.auxiliaries]) {
     if (!z.equation || !String(z.equation).trim()) continue;
@@ -26179,25 +26215,53 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     if (hasSubscripts(inputVar)) {
       errors.push(`Table function '${tf.name}': input variable '${inputVar.name}' is subscripted \u2014 table functions do not yet support subscripted inputs.`);
     }
-  }
-  for (const tf of tableFunctions) {
-    const xy = tf.xyData;
-    if (!Array.isArray(xy)) continue;
-    for (let i = 0; i < xy.length; i++) {
-      const p = xy[i];
-      if (!p || typeof p.x !== "number" || !Number.isFinite(p.x) || typeof p.y !== "number" || !Number.isFinite(p.y)) {
-        errors.push(`Table function '${tf.name}': point ${i + 1} has a non-numeric x or y value.`);
-        continue;
-      }
-      if (i > 0 && xy[i - 1] && typeof xy[i - 1].x === "number") {
-        if (p.x === xy[i - 1].x) {
-          errors.push(`Table function '${tf.name}': duplicate x value ${p.x} \u2014 each x must appear once.`);
-        } else if (p.x < xy[i - 1].x) {
-          errors.push(`Table function '${tf.name}': x values must be in increasing order (${xy[i - 1].x} is followed by ${p.x}).`);
+    const dims = tf.subscripts;
+    if (dims !== void 0 && !Array.isArray(dims)) {
+      errors.push(`Table function '${tf.name}': "subscripts" must be an array of range ids.`);
+    }
+    const subs = Array.isArray(dims) ? dims : [];
+    for (const rangeId of subs) {
+      if (!rangeById[rangeId]) errors.push(`Table function '${tf.name}': references unknown subscript range '${rangeId}'.`);
+    }
+    if (subs.length > 0 && tf.inputVariableId) {
+      errors.push(`Table function '${tf.name}': an arrayed table function must be called with LOOKUP(${tf.name}, x); it cannot auto-compute from an input variable.`);
+    }
+    if (tf.exceptTables !== void 0 && subs.length === 0) {
+      errors.push(`Table function '${tf.name}': has per-element curves but no "subscripts" saying which elements they belong to.`);
+    }
+    if (tf.exceptTables !== void 0) {
+      if (!tf.exceptTables || typeof tf.exceptTables !== "object" || Array.isArray(tf.exceptTables)) {
+        errors.push(`Table function '${tf.name}': "exceptTables" must be an object keyed by element.`);
+      } else {
+        const validKeys = new Set(subs.length ? elementsOfSubscripts(subs, rangeById) : []);
+        for (const [element, curve] of Object.entries(tf.exceptTables)) {
+          if (!validKeys.has(element)) {
+            errors.push(`Table function '${tf.name}': curve for '${element}' does not match a real element of its subscript range(s).`);
+            continue;
+          }
+          if (curve !== void 0) checkTableCurve(curve, `Table function '${tf.name}' [${element}]`);
         }
       }
     }
   }
+  function checkTableCurve(xy, label) {
+    if (!Array.isArray(xy)) return;
+    for (let i = 0; i < xy.length; i++) {
+      const p = xy[i];
+      if (!p || typeof p.x !== "number" || !Number.isFinite(p.x) || typeof p.y !== "number" || !Number.isFinite(p.y)) {
+        errors.push(`${label}: point ${i + 1} has a non-numeric x or y value.`);
+        continue;
+      }
+      if (i > 0 && xy[i - 1] && typeof xy[i - 1].x === "number") {
+        if (p.x === xy[i - 1].x) {
+          errors.push(`${label}: duplicate x value ${p.x} \u2014 each x must appear once.`);
+        } else if (p.x < xy[i - 1].x) {
+          errors.push(`${label}: x values must be in increasing order (${xy[i - 1].x} is followed by ${p.x}).`);
+        }
+      }
+    }
+  }
+  for (const tf of tableFunctions) checkTableCurve(tf.xyData, `Table function '${tf.name}'`);
   const tableFnNames = new Set(tableFunctions.map((t) => t.name));
   const allParsedASTs = [...Object.values(parsedStockInitials), ...Object.values(parsedFlows), ...Object.values(parsedAuxs)];
   for (const ast of allParsedASTs) {
@@ -28030,7 +28094,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
   constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, subModelId, port, subscripts}],
   subscriptRanges: [{id, name, elements}],
-  tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}],
+  tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
   subModels: [{id, name, color, headlineVariableId, interface}],
   outputGroups: [{id, name, variableIds}],
@@ -28137,6 +28201,10 @@ CRITICAL RULES:
   use the default. "outputUnits" is the curve's output units (there is no separate "units" field). To use a
   table function in an equation, always call LOOKUP(tableName, x) as shown in the equation grammar above \u2014 do
   not reference a table function bare by name.
+  A table function may declare "subscripts" (range ids) and "exceptTables" (an object keyed by element, each
+  value an xyData curve) to give each segment its own curve; the base "xyData" is the default. Call it with
+  LOOKUP(tableName, x) inside an equation with the same subscript dimensions. An arrayed table must leave
+  "inputVariableId" null \u2014 it cannot auto-compute from an input variable.
 - Subscripts ("subscriptRanges" + each variable's "subscripts") let a stock/flow/auxiliary/constant represent
   a family of parallel elements (e.g. one value per region, per product) instead of a single scalar \u2014 use them
   ONLY when the user's request genuinely calls for that parallel structure; for anything simpler, omit
@@ -33027,7 +33095,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.21";
+var VERSION = "0.8.22";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

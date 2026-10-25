@@ -163,6 +163,111 @@ function CardNameField({ item, tabKey, model, onChange }) {
   );
 }
 
+// The curve editor for one table function. A table function that declares
+// subscript dimensions has a base curve plus one curve per element; the
+// selector chooses which one is being edited. Editing an element with no
+// curve creates its exception; "Use base curve" removes it.
+function TableFunctionCurveEditor({ item, model, onUpdate, d, t, inStyle, selectStyle, Field }) {
+  const [selected, setSelected] = useState('');
+  const [csvMsg, setCsvMsg] = useState(null);
+  const csvRef = useRef(null);
+  const subs = Array.isArray(item.subscripts) ? item.subscripts : [];
+  const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const elements = subs.length ? elementsOfSubscripts(subs, rangeById) : [];
+  const isElement = !!selected && elements.includes(selected);
+  const data = isElement ? (item.exceptTables?.[selected] || item.xyData || []) : (item.xyData || []);
+
+  function setData(next) {
+    if (isElement) onUpdate({ exceptTables: { ...(item.exceptTables || {}), [selected]: next } });
+    else onUpdate({ xyData: next });
+  }
+  function updateRow(idx, field, value) {
+    setData(data.map((row, i) => (i === idx ? { ...row, [field]: Number(value) } : row)));
+  }
+  function isXMonotone(rows) {
+    for (let i = 1; i < rows.length; i++) if (rows[i].x <= rows[i - 1].x) return false;
+    return true;
+  }
+  function parseCsv(text) {
+    return text.trim().split('\n').map(line => {
+      const parts = line.split(',');
+      if (parts.length < 2) return null;
+      const x = parseFloat(parts[0].trim());
+      const y = parseFloat(parts[1].trim());
+      return (isNaN(x) || isNaN(y)) ? null : { x, y };
+    }).filter(Boolean);
+  }
+
+  return React.createElement('div', null,
+    subs.length > 0 && Field({ label: 'Curve' },
+      React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'center', flexWrap: 'wrap' } },
+        React.createElement('select', {
+          value: selected,
+          onChange: e => { setSelected(e.target.value); setCsvMsg(null); },
+          'aria-label': 'Curve to edit',
+          style: selectStyle,
+        },
+          React.createElement('option', { value: '' }, 'Base curve (default)'),
+          ...elements.map(el => React.createElement('option', { key: el, value: el }, el.split('|').join(', '))),
+        ),
+        isElement && item.exceptTables?.[selected] && React.createElement('button', {
+          type: 'button',
+          onClick: () => {
+            const next = { ...(item.exceptTables || {}) };
+            delete next[selected];
+            onUpdate({ exceptTables: next });
+          },
+          style: { fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' },
+        }, 'Use base curve'),
+        isElement && !item.exceptTables?.[selected] && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: d.textMuted } }, 'Editing creates a curve for this element.'),
+      ),
+    ),
+    !isXMonotone(data) && React.createElement('p', { style: { color: d.danger, fontSize: t.fontSize.xs, marginBottom: t.space.sm } }, 'X values must be strictly increasing.'),
+    React.createElement('div', null,
+      React.createElement('span', { style: { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs } }, 'Data points'),
+      React.createElement('table', { style: { width: '100%', borderCollapse: 'collapse', marginBottom: t.space.sm, fontSize: t.fontSize.xs } },
+        React.createElement('thead', null,
+          React.createElement('tr', null,
+            React.createElement('th', { style: { textAlign: 'left', padding: '4px', borderBottom: `1px solid ${d.border}`, color: d.textMuted } }, 'X'),
+            React.createElement('th', { style: { textAlign: 'left', padding: '4px', borderBottom: `1px solid ${d.border}`, color: d.textMuted } }, 'Y'),
+            React.createElement('th', null),
+          ),
+        ),
+        React.createElement('tbody', null,
+          ...data.map((row, i) => React.createElement('tr', { key: i },
+            React.createElement('td', { style: { padding: '2px 4px' } },
+              React.createElement('input', { type: 'number', step: 'any', value: row.x, onChange: e => updateRow(i, 'x', e.target.value), style: { width: '60px', padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text } }),
+            ),
+            React.createElement('td', { style: { padding: '2px 4px' } },
+              React.createElement('input', { type: 'number', step: 'any', value: row.y, onChange: e => updateRow(i, 'y', e.target.value), style: { width: '60px', padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text } }),
+            ),
+            React.createElement('td', { style: { padding: '2px 4px' } },
+              React.createElement('button', { onClick: () => setData(data.filter((_, j) => j !== i)), disabled: data.length <= 2, style: { background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, fontSize: '12px' } }, '×'),
+            ),
+          )),
+        ),
+      ),
+      React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center' } },
+        React.createElement('button', { onClick: () => { const lastX = data.length > 0 ? data[data.length - 1].x + 1 : 0; setData([...data, { x: lastX, y: 0 }]); }, style: { fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' } }, '+ Add row'),
+        React.createElement('button', { onClick: () => csvRef.current?.click(), style: { display: 'flex', alignItems: 'center', gap: 5, fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' } }, React.createElement(IconFile, { size: 12 }), 'Import CSV'),
+        React.createElement('input', { ref: csvRef, type: 'file', accept: '.csv', style: { display: 'none' }, onChange: e => {
+          const file = e.target.files?.[0]; if (!file) return;
+          const reader = new FileReader();
+          reader.onload = ev => {
+            const text = ev.target?.result;
+            if (typeof text !== 'string') { setCsvMsg({ ok: false, text: 'Failed.' }); return; }
+            const rows = parseCsv(text);
+            if (rows.length < 2) { setCsvMsg({ ok: false, text: 'Need >=2 rows.' }); return; }
+            setData(rows);
+            setCsvMsg({ ok: true, text: `${rows.length} points.` });
+          }; reader.readAsText(file); e.target.value = '';
+        }}),
+        csvMsg && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: csvMsg.ok ? d.success : d.danger } }, csvMsg.text),
+      ),
+    ),
+  );
+}
+
 export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -667,6 +772,42 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
 
       case 'tableFunctions': {
         const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
+        if (item.subscripts?.length) {
+          return React.createElement('div', null,
+            Field({ label: 'Curves by' },
+              React.createElement(SubscriptSelector, {
+                model, subscripts: item.subscripts || [],
+                onChange: rangeIds => handleUpdate(key, item.id, { subscripts: rangeIds, ...(rangeIds.length ? { inputVariableId: null } : { exceptTables: {} }) }),
+              }),
+            ),
+            React.createElement(TableFunctionCurveEditor, { item, model, onUpdate: patch => handleUpdate(key, item.id, patch), d, t, inStyle, selectStyle, Field }),
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+              Field({ label: 'Output units' }, React.createElement('input', { type: 'text', value: item.outputUnits || '', onChange: e => handleUpdate(key, item.id, { outputUnits: e.target.value }), style: inStyle })),
+              Field({ label: 'Interpolation' },
+                React.createElement('select', { value: item.interpolation || 'linear', onChange: e => handleUpdate(key, item.id, { interpolation: e.target.value }), style: selectStyle },
+                  React.createElement('option', { value: 'linear' }, 'Linear'),
+                  React.createElement('option', { value: 'discrete' }, 'Discrete'),
+                ),
+              ),
+              Field({ label: 'Outside range' },
+                React.createElement('select', {
+                  value: item.extrapolation || 'clamp',
+                  disabled: (item.interpolation || 'linear') === 'discrete',
+                  onChange: e => handleUpdate(key, item.id, { extrapolation: e.target.value }), style: selectStyle,
+                },
+                  React.createElement('option', { value: 'clamp' }, 'Hold endpoints'),
+                  React.createElement('option', { value: 'linear' }, 'Extend slope'),
+                ),
+              ),
+            ),
+            React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.md}` } },
+              'An arrayed table is read with LOOKUP(tableName, x) inside an equation with the same subscript dimensions. It cannot auto-compute from an input variable.',
+            ),
+            Field({ label: 'Description (optional)' },
+              React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+            ),
+          );
+        }
         const xyData = item.xyData || [];
 
         function updateRow(idx, f, val) {
@@ -687,6 +828,12 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         }
 
         return React.createElement('div', null,
+          Field({ label: 'Curves by (optional)' },
+            React.createElement(SubscriptSelector, {
+              model, subscripts: item.subscripts || [],
+              onChange: rangeIds => handleUpdate(key, item.id, { subscripts: rangeIds, ...(rangeIds.length ? { inputVariableId: null } : { exceptTables: {} }) }),
+            }),
+          ),
           Field({ label: 'Input variable' },
             React.createElement('select', { value: item.inputVariableId || '', onChange: e => handleUpdate(key, item.id, { inputVariableId: e.target.value || null }), style: selectStyle },
               React.createElement('option', { value: '' }, 'Select…'),

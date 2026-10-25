@@ -10,6 +10,7 @@
 //   getDelayTimeConstants(ast) → number[]
 
 import { interpolateTable } from './tableInterpolation.js';
+import { subscriptsEqualOrdered } from './subscriptUtils.js';
 // 3E: distributions.js is a leaf module (imports nothing) — static import
 // is cycle-safe. NORMAL/UNIFORM keep their historical inline copies below;
 // the 3E samplers import directly rather than adding two more copies.
@@ -691,6 +692,19 @@ function reduceAggregation(name, values) {
   }
 }
 
+// The curve a LOOKUP call reads. An arrayed table function has one curve per
+// element of its declared dimensions; the owner's element picks it. A
+// matching owner with no exception for this element falls back to the base
+// xyData, which is the shared/default curve.
+function tableCurveFor(tf, scope) {
+  if (!tf?.exceptTables || !tf.subscripts?.length) return tf;
+  const ownerSubs = scope.__ownerSubscripts || [];
+  if (!subscriptsEqualOrdered(tf.subscripts, ownerSubs)) return tf;
+  const element = scope.__ownerElement;
+  const xyData = element ? tf.exceptTables[element] : null;
+  return xyData ? { ...tf, xyData } : tf;
+}
+
 function evalNode(node, scope, rng, resolvers) {
   switch (node.type) {
     case 'Num':
@@ -857,7 +871,7 @@ function evalNode(node, scope, rng, resolvers) {
         const tf = tableFns?.[tfName];
         if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
         const x = evalNode(args[1], scope, rng, resolvers);
-        return interpolateTable(tf, x);
+        return interpolateTable(tableCurveFor(tf, scope), x);
       }
       if (name === 'IF_THEN_ELSE') {
         // Lazy: evaluate ONLY the taken branch. Evaluating both branches

@@ -115,7 +115,7 @@ describe('Sub-models (ADR-024)', () => {
 describe('Table functions', () => {
   test('schema documents the full field list, not a bare empty array', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}]');
+    expect(p).toContain('tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}]');
   });
 
   test('grammar explains LOOKUP(tableName, x) references a table function by name, not id', () => {
@@ -139,7 +139,7 @@ describe('Table functions', () => {
 
   test('the exported prompt pack inherits the same table-function schema and rules', () => {
     const p = buildPromptPackText();
-    expect(p).toContain('tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}]');
+    expect(p).toContain('tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}]');
     expect(p).toContain('LOOKUP(ambient_temp_table, TIME)');
   });
 });

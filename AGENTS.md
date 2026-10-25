@@ -224,6 +224,33 @@ passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
   `tests/engine/validator.test.js` updated. Engine suite 101 files / 1,879
   passing (2 skipped by design); MCP e2e 23/23; build succeeds.
 
+### Per-segment lookup curves
+- **`tableFunctions`** may declare `subscripts` (range ids) and
+  `exceptTables` (an object keyed by a composite element, each value an
+  `xyData` curve). The base `xyData` is the default for any element without
+  an exception. An arrayed table must leave `inputVariableId` null: it is
+  read with `LOOKUP(tableName, x)` inside an equation with the same
+  dimensions, and cannot auto-compute a scalar from an input.
+- **`equations.js`** selects the curve from the owner's element
+  (`tableCurveFor`); a non-matching owner reads the base curve.
+- **`validator.js`** checks unknown ranges, real element keys, curve point
+  ordering, a stray `exceptTables` without dimensions, and the
+  `inputVariableId` rule.
+- **`subscriptFlatten.js`** expands each element's curve into its own scalar
+  table and rewrites `LOOKUP` to it, so loop dominance and the cross-element
+  fallback see the right curve.
+- **Define → Table Functions** has a **Curves by** selector and a
+  **Base curve / element** picker. Editing an element with no exception
+  creates one; **Use base curve** removes it. Scalar tables keep their
+  existing editor.
+- **Prompt pack** documents the schema and the per-segment use.
+- **Loop MCP 0.8.22** carries the change; bundle repacked.
+- `tests/engine/subscriptTableFunctions.test.js` (6: per-element curves,
+  base fallback, element-model expansion, bad key, input-variable refusal,
+  missing dimensions); `tests/ui/FormsEditor.test.jsx` (+1: choosing and
+  editing an element's curve). Engine suite 102 files / 1,885 passing (2
+  skipped by design); targeted UI 133; MCP e2e 23/23; build succeeds.
+
 ---
 
 ## The financial table: sections as rows, periods as columns
