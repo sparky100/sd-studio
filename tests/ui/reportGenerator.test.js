@@ -7,7 +7,7 @@ vi.mock('../../src/ui/visual-designer/canvasExport.js', () => ({
   getModelImageDataUrl: vi.fn().mockResolvedValue(null),
 }));
 
-const { generateReport } = await import('../../src/reports/reportGenerator.js');
+const { generateReport, buildRunReport } = await import('../../src/reports/reportGenerator.js');
 
 // Node's global Blob has .text(); jsdom's minimal Blob polyfill doesn't but
 // does have FileReader — fall back so this runs under both `npm test`
@@ -73,8 +73,11 @@ describe('generateReport variable stats and goal peaks on a long time series', (
       runId: 'run-1', engineVersion: '1.0.0', seed: 42, runTimestamp: Date.now(),
     }); })()).resolves.not.toThrow();
     const html = await blobToText(blob);
-    expect(html).toContain('<td>0.000</td>'); // min
-    expect(html).toContain('<td>999.000</td>'); // max
+    // Min and max are no longer printed, but still computed: check them on the built report.
+    const built = await buildRunReport(m, r, { integrationMethod: 'rk4', dt: 0.1, stopTime: 10, warmupPeriod: 0 }, {
+      runId: 'run-1', engineVersion: '1.0.0', seed: 42, runTimestamp: Date.now(),
+    });
+    expect(built.varStats[0]).toMatchObject({ min: 0, max: 999 });
     expect(html).toContain('goal-met'); // 'stock peak' actual (999) met the target
   });
 });
