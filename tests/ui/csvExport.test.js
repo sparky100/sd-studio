@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildResultsCsv, buildDefinitionsCsv, expandOutputColumns, columnHeaderLabel } from '../../src/reports/csvExport.js';
+import { buildResultsCsv, buildDefinitionsCsv, buildStatementCsv, expandOutputColumns, columnHeaderLabel } from '../../src/reports/csvExport.js';
 
 function model() {
   return {
@@ -272,5 +272,47 @@ describe('buildResultsCsv — output sections', () => {
     const [, row] = buildResultsCsv(sectionedRun(), sectioned()).split('\n');
     // Recorded order was a1, s1, s2; section order is s2, s1, a1.
     expect(row).toBe('0,5,3,1');
+  });
+});
+
+// The financial table's spreadsheet export: lines down, periods across, raw
+// numbers (a formatted "£251m" cannot be summed in Excel), units and the
+// aggregation rule in their own columns so the file explains itself.
+describe('buildStatementCsv', () => {
+  const statement = () => ({
+    columns: [{ label: '2026' }, { label: '2027' }],
+    rows: [
+      { kind: 'section', name: 'Profit & loss' },
+      { kind: 'line', label: 'Revenue', units: '£/year', rule: 'integral', cells: [251000000, 219930000] },
+      { kind: 'line', label: 'Price', units: '£/MWh', rule: 'mean', cells: [151.25, 112] },
+      { kind: 'line', label: 'Cash', units: '£', rule: 'end', cells: [31120000, null] },
+    ],
+  });
+
+  test('header, section rows, and one row per line in table order', () => {
+    const lines = buildStatementCsv(statement()).split('\n');
+    expect(lines[0]).toBe('Line,Units,Rule,2026,2027');
+    expect(lines[1]).toBe('Profit & loss,,,,');
+    expect(lines[2]).toBe('Revenue,£/year,sum,251000000,219930000');
+  });
+
+  test('raw numbers, not the screen\'s formatting', () => {
+    const lines = buildStatementCsv(statement()).split('\n');
+    expect(lines[3]).toBe('Price,£/MWh,mean,151.25,112');
+    expect(lines[2]).not.toMatch(/£251m/);
+  });
+
+  test('a missing value is an empty cell, not "NaN" or a dash', () => {
+    expect(buildStatementCsv(statement()).split('\n')[4]).toBe('Cash,£,end,31120000,');
+  });
+
+  test('nothing to export is an empty string, not a header with no rows', () => {
+    expect(buildStatementCsv({ columns: [], rows: [] })).toBe('');
+    expect(buildStatementCsv(null)).toBe('');
+  });
+
+  test('a label containing a comma is quoted, so the columns stay aligned', () => {
+    const s = { columns: [{ label: '2026' }], rows: [{ kind: 'line', label: 'Cash, net', units: '£', rule: 'end', cells: [1] }] };
+    expect(buildStatementCsv(s).split('\n')[1]).toBe('"Cash, net",£,end,1');
   });
 });

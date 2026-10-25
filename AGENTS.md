@@ -49,7 +49,17 @@ time-step dump with dozens of rows cannot give.
     (“2026 covers only 1 Oct 2026 to 31 Dec 2026”), with coverage measured to
     the end of the last step, so a monthly series does not make every full
     year look 8 % short.
+  - **A rate's time unit is converted to the model's.** A `£/year` line in a
+    model stepped in days is multiplied by `1/365.2425` per day. Without this
+    a year's revenue came out at 365× the annual figure — the CSV work caught
+    it, and it is now a test (`rateTimeUnitOf`, `row.factor`).
   - A subscripted variable becomes one row per element (`Revenue[East]`).
+- **Download CSV** on the table: `Line, Units, Rule, <periods>` with **raw
+  numbers** (Excel cannot sum “£251m”), units and the rule in their own
+  columns so the file explains itself, a UTF-8 BOM so `£` survives a
+  double-click, and the current period and scope honoured. The CSV is built
+  from the same statement object as the screen, so a cell cannot disagree
+  with the page.
 - **`src/ui/execute/StatementPanel.jsx`** (new): **Financial table** beside
   Per variable / Overlay / Data / Diagram, in the Run tab and in a saved run's
   summary. Period switcher, a section heading per section, the rule printed on
@@ -72,15 +82,19 @@ time-step dump with dozens of rows cannot give.
   sections entry).
 
 ### Verification
-`tests/engine/statementTable.test.js` (22: each rule including the £/MWh trap
-where canonicalising any symbol made every price look like a rate; calendar
+`tests/engine/statementTable.test.js` (23: each rule including the £/MWh trap
+where canonicalising any symbol made every price look like a rate; the
+rate-time-unit conversion that turned a year's revenue into 365×; calendar
 years/quarters/months from real dates; the partly covered first and last
 period; equal slices for an undated model; integration of 24 monthly values
 into one year; stock end-value and price mean; a variable the run did not
 record; section order and scope; per-element rows).
-`tests/ui/StatementPanel.test.jsx` (7: headings, rule tags, period columns and
+`tests/ui/StatementPanel.test.jsx` (9: headings, rule tags, period columns and
 the annual total, switching to quarters, unticking a section, slices for an
-undated model, the short-period marker and warning, the empty state).
+undated model, the short-period marker and warning, the empty state, the CSV
+download with its BOM, and the CSV following the ticks).
+`tests/ui/csvExport.test.js` (+5: header and section rows, raw numbers, a
+missing value as an empty cell, empty input, quoting).
 `tests/ui/ResultsCanvas.test.jsx` (+1: the view renders). Build succeeds; MCP
 bundle unchanged (the new module is not on the MCP's import paths).
 

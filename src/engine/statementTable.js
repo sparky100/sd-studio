@@ -18,7 +18,7 @@
 // Pure: no React, no DOM. The panel and, later, the exports all read this.
 
 import { canonicalTimeSymbol } from './units.js';
-import { dateForTime, isCalendarModeEnabled } from './calendarTime.js';
+import { dateForTime, isCalendarModeEnabled, dayCountForTime } from './calendarTime.js';
 import { buildOutputSections } from './outputGroups.js';
 
 const TIME_WORDS = ['year', 'years', 'month', 'months', 'week', 'weeks', 'day', 'days', 'quarter', 'quarters', 'hour', 'hours', 'minute', 'minutes', 'second', 'seconds'];
@@ -50,7 +50,19 @@ export function ruleForUnits(units) {
   return 'end';
 }
 
-export const RULE_LABELS = {
+// The time unit a rate is expressed in: £/year → 'years', MWh/month → 'months'.
+// null when the units are not a rate.
+export function rateTimeUnitOf(units) {
+  const parts = String(units || '').split('/').map(s => s.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  for (const token of parts.slice(1)) {
+    const t = token.toLowerCase();
+    if (TIME_WORDS.includes(t)) return t.endsWith('s') ? t : `${t}s`;
+  }
+  return null;
+}
+
+const RULE_LABELS = {
   integral: 'sum over the period',
   end: 'value at period end',
   mean: 'average over the period',
@@ -168,12 +180,14 @@ function seriesFor(result, id) {
   return [{ element: null, values: raw.map(v => Number(v)) }];
 }
 
-function aggregate(values, indices, rule, axis) {
+function aggregate(values, indices, rule, axis, factor = 1) {
   const picked = indices.filter(i => Number.isFinite(values[i]));
   if (picked.length === 0) return null;
   if (rule === 'integral') {
-    // Trapezoid-free, stored-step integration: value × the time it applies
-    // for. Never interpolates across a gap; a gap simply contributes nothing.
+    // Stored-step integration: value × the time it applies for, never
+    // interpolating across a gap. The factor converts the rate's time unit
+    // into the model's: £/year in a model stepped in days is multiplied by
+    // 1/365.25, so a year's revenue is the annual figure, not 365 days of it.
     let total = 0;
     for (let k = 0; k < picked.length; k++) {
       const i = picked[k];
@@ -183,7 +197,7 @@ function aggregate(values, indices, rule, axis) {
         : (i > 0 ? axis[i] - axis[i - 1] : (axis[1] ?? axis[0]) - axis[0]);
       total += values[i] * Math.max(0, span);
     }
-    return total;
+    return total * factor;
   }
   if (rule === 'mean') {
     return picked.reduce((sum, i) => sum + values[i], 0) / picked.length;
@@ -209,6 +223,10 @@ export function buildStatement(model, result, options = {}) {
   const calendar = isCalendarModeEnabled(ed);
   const choices = periodChoices(model);
   const requested = options.period && choices.includes(options.period) ? options.period : choices[0];
+  // How long one unit of the model's own time is, in days — the bridge between
+  // a rate's time unit and the integration step. Null for an undated model,
+  // where no conversion is possible and the factor stays 1.
+  const modelDaysPerStepUnit = dayCountForTime(1, ed.timeUnit || 'unitless');
   const columns = indexColumns(result, calendar
     ? calendarColumns(model, result, requested) || []
     : sliceColumns(result, options.slices ?? 10));
@@ -239,6 +257,9 @@ export function buildStatement(model, result, options = {}) {
         continue;
       }
       const rule = ruleForUnits(variable.units);
+      const rateUnit = rule === 'integral' ? rateTimeUnitOf(variable.units) : null;
+      const rateDays = rateUnit ? dayCountForTime(1, rateUnit) : null;
+      const factor = (modelDaysPerStepUnit && rateDays) ? modelDaysPerStepUnit / rateDays : 1;
       for (const { element, values } of series) {
         lines.push({
           kind: 'line',
@@ -247,7 +268,9 @@ export function buildStatement(model, result, options = {}) {
           label: element ? `${variable.name}[${element}]` : variable.name,
           units: variable.units || '',
           rule,
-          cells: columns.map(column => aggregate(values, column.indices, rule, result.timeAxis)),
+          rateUnit,
+          factor,
+          cells: columns.map(column => aggregate(values, column.indices, rule, result.timeAxis, factor)),
         });
       }
     }

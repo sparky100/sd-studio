@@ -1,6 +1,10 @@
-import { describe, test, expect, afterEach } from 'vitest';
+import { describe, test, expect, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+
+vi.mock('../../src/ui/shared/downloadText.js', () => ({ downloadText: vi.fn() }));
+
 import StatementPanel from '../../src/ui/execute/StatementPanel.jsx';
+import { downloadText } from '../../src/ui/shared/downloadText.js';
 
 afterEach(cleanup);
 
@@ -57,8 +61,8 @@ describe('StatementPanel', () => {
     render(<StatementPanel model={model()} result={result()} />);
     expect(screen.getByRole('columnheader', { name: /2026/ })).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: /2027/ })).toBeTruthy();
-    // The whole 2026 revenue is one year at £365/year, not 365 stored values.
-    expect(screen.getByText('£365')).toBeTruthy();
+    // A year of a £365/year line is about £365, not 365 stored values summed.
+    expect(screen.getAllByText('£365').length).toBeGreaterThan(0);
   });
 
   test('the period can be switched to quarters', () => {
@@ -99,5 +103,33 @@ describe('StatementPanel', () => {
   test('with nothing recorded it says what to do rather than drawing an empty grid', () => {
     render(<StatementPanel model={model()} result={{ timeAxis: [], timeSeries: {} }} />);
     expect(screen.getByText(/Nothing to show in this table/)).toBeTruthy();
+  });
+
+  // The spreadsheet export is the table on screen, not a second table: the
+  // tests below pin the BOM (Excel and £), the raw numbers and the scope.
+  test('Download CSV hands the table to the spreadsheet export, with a BOM for Excel', () => {
+    render(<StatementPanel model={model()} result={result()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Download CSV/ }));
+    expect(downloadText).toHaveBeenCalledTimes(1);
+    const [text, filename, mime] = downloadText.mock.calls[0];
+    expect(text.startsWith('\uFEFFLine,Units,Rule,2026,2027')).toBe(true);
+    // The run ends on 1 Jan 2028, so 2028 is a single-step period. The rate is
+    // £365/year and the model runs in days, so each 365-day year is £365 —
+    // raw numbers, converted, not 365 days multiplied in.
+    const revenue = text.split('\n').find(line => line.startsWith('Revenue,'));
+    const cells = revenue.split(',').slice(3).map(Number);
+    expect(cells[0]).toBeCloseTo(365, 0);
+    expect(cells[1]).toBeCloseTo(365, 0);
+    expect(filename).toBe('model_financial-table.csv');
+    expect(mime).toBe('text/csv');
+  });
+
+  test('the CSV follows the ticks, so a finance-only table exports finance only', () => {
+    render(<StatementPanel model={model()} result={result()} />);
+    fireEvent.click(screen.getByRole('checkbox', { name: /Balance sheet/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Download CSV/ }));
+    const [text] = downloadText.mock.calls.at(-1);
+    expect(text).not.toContain('Cash');
+    expect(text).toContain('Revenue');
   });
 });

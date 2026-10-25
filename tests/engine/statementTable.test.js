@@ -139,6 +139,24 @@ describe('statement aggregation', () => {
     expect(price.cells[0]).toBeCloseTo(expected, 6);
   });
 
+  test('a rate whose time unit differs from the model\'s is converted, not multiplied raw', () => {
+    // The trap: a £/year line in a model stepped in days. Multiplying by 365
+    // days would report 365× the year's revenue.
+    const m = model({
+      experimentDefaults: { startDate: '2026-01-01', timeUnit: 'days', stopTime: 729, dt: 1 },
+      outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue'] }],
+    });
+    const timeAxis = Array.from({ length: 730 }, (_, i) => i);
+    const statement = buildStatement(m, { timeAxis, timeSeries: { a_revenue: timeAxis.map(() => 365) } }, { period: 'year' });
+    const row = statement.rows.find(r => r.variableId === 'a_revenue');
+    expect(row.rule).toBe('integral');
+    expect(row.factor).toBeCloseTo(1 / 365.2425, 6);
+    // A 365-day year of a £365/year rate is about £365 (the engine's year is
+    // 365.2425 days) — not £133,225, which is what an unconverted sum gives.
+    expect(row.cells[0]).toBeGreaterThan(364);
+    expect(row.cells[0]).toBeLessThan(366);
+  });
+
   test('a variable the run did not record is a warning, not a blank row of zeroes', () => {
     const m = model({ outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue', 's_cash'] }] });
     const run = monthlyRun();

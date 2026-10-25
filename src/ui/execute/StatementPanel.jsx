@@ -2,6 +2,9 @@ import { useMemo, useState } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { buildStatement } from '../../engine/statementTable.js';
+import { buildStatementCsv } from '../../reports/csvExport.js';
+import { downloadText } from '../shared/downloadText.js';
+import { IconDownload } from '../shared/Icon.jsx';
 
 // The financial table: the modeller's output sections as rows, reporting
 // periods as columns. The arithmetic lives in engine/statementTable.js, which
@@ -29,7 +32,7 @@ function formatCell(value, units) {
     const symbol = (u.match(/[£$€]/) || [''])[0];
     const body = abs >= 1e9 ? `${Number((value / 1e9).toFixed(2))}bn`
       : abs >= 1e6 ? `${Number((value / 1e6).toFixed(2))}m`
-        : abs >= 1000 ? Number(Math.round(value)).toLocaleString('en-GB')
+        : abs >= 100 ? Number(Math.round(value)).toLocaleString('en-GB')
           : Number(value.toFixed(2)).toString();
     return `${symbol}${body}`;
   }
@@ -63,6 +66,17 @@ export default function StatementPanel({ model, result }) {
     return next;
   });
 
+  // The CSV is the table on screen — same periods, same ticked sections, same
+  // numbers — built by the same object, so the file cannot disagree with the
+  // page. A UTF-8 BOM is prepended for Excel: without it a double-click shows
+  // "Â£" where the units say £.
+  function handleDownload() {
+    const csv = buildStatementCsv(scoped);
+    if (!csv) return;
+    const safe = String(model?.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
+    downloadText(`\uFEFF${csv}`, `${safe}_financial-table.csv`, 'text/csv');
+  }
+
   const cellStyle = { textAlign: 'right', padding: '5px 10px', borderBottom: `1px solid ${d.border}`, color: d.text, whiteSpace: 'nowrap' };
   const headStyle = { textAlign: 'right', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, background: d.surfaceAlt, color: d.textMuted, fontWeight: t.fontWeight.semibold, position: 'sticky', top: 0 };
 
@@ -87,6 +101,11 @@ export default function StatementPanel({ model, result }) {
         {scoped.period === 'slices' && (
           <span style={{ fontSize: '10px', color: d.textMuted }}>10 equal slices of the run</span>
         )}
+        <button
+          type="button"
+          onClick={handleDownload}
+          style={{ marginLeft: 'auto', padding: '4px 10px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+        ><IconDownload size={13} />Download CSV</button>
       </div>
 
       {scoped.sections.length > 1 && (

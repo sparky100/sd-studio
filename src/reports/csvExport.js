@@ -160,3 +160,32 @@ export function buildDefinitionsCsv(rows) {
   ].map(csvField).join(','));
   return [header.map(csvField).join(','), ...lines].join('\n');
 }
+
+// The financial table as a spreadsheet: lines down, periods across.
+//
+// Deliberately RAW numbers (251000000, not "£251m"): a formatted string is a
+// picture of a number, and Excel cannot sum it. Units and the aggregation rule
+// are their own columns so the file explains itself once it is away from Loop.
+// `statement` is the object engine/statementTable.js returns, so the file and
+// the screen cannot disagree about a cell.
+export function buildStatementCsv(statement) {
+  if (!statement || !Array.isArray(statement.columns) || statement.columns.length === 0) return '';
+  // The same words the table shows, not the engine's identifiers: a file
+  // someone opens in six months should say "sum", not "integral".
+  const RULE_WORDS = { integral: 'sum', end: 'end', mean: 'mean' };
+  const header = ['Line', 'Units', 'Rule', ...statement.columns.map(c => c.label)].map(csvField).join(',');
+  const lines = [];
+  for (const row of statement.rows || []) {
+    if (row.kind === 'section') {
+      lines.push([row.name, '', '', ...statement.columns.map(() => '')].map(csvField).join(','));
+      continue;
+    }
+    lines.push([
+      row.label,
+      row.units || '',
+      RULE_WORDS[row.rule] || row.rule || '',
+      ...row.cells.map(value => (typeof value === 'number' && Number.isFinite(value) ? value : '')),
+    ].map(csvField).join(','));
+  }
+  return [header, ...lines].join('\n');
+}
