@@ -15,11 +15,23 @@ import { callLLM } from '../llm/apiClient.js';
 import { buildReportRecommendationsPrompt, parseReportRecommendations } from '../llm/prompts.js';
 import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
 import { NODE_LABELS } from '../shared/nodeLabels.js';
-import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
+import { buildOutputSections, hasAuthoredSections, NO_SUB_MODEL_NAME } from '../engine/outputGroups.js';
+import { formatDisplayNumber } from '../ui/shared/charts/formatValue.js';
 import { buildStatement } from '../engine/statementTable.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
 import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 import { explainSubModel } from '../engine/modelExplanation.js';
+
+// Every number in the report goes through here, so the statement, the results
+// table and the goal table agree with each other and with the Run tab. The
+// precision scales with magnitude (formatDisplayNumber). A small non-zero value
+// that would round to 0.00 is shown in exponential notation instead, as the
+// metric cards do, so it cannot read as "nothing happened".
+export function reportNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  if (value !== 0 && Math.abs(value) < 0.005) return value.toExponential(2);
+  return formatDisplayNumber(value);
+}
 
 // Every string below comes from user-editable model/run data (names,
 // descriptions, narrative text, LLM-generated recommendations) — escape
@@ -105,7 +117,11 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
   // The modeller's output sections, when they have arranged any: results are
   // ordered and labelled by section, so the printed report reads in the order
   // the modeller chose rather than the order the engine recorded.
-  const sections = hasAuthoredSections(model) ? buildOutputSections(model) : null;
+  // The modeller's own sections when they have arranged any, otherwise the
+  // sub-models (the arrangement the Run tab uses). A model with neither gets no
+  // section column.
+  const hasSubModels = (model.subModels || []).length > 0;
+  const sections = (hasAuthoredSections(model) || hasSubModels) ? buildOutputSections(model) : null;
   let orderedStats = varStats;
   // The statement page: any output sections will do, authored or the migrated
   // "Outputs" one, so a model built by an assistant (which writes
@@ -126,7 +142,7 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
       for (const id of section.variableIds) if (!sectionNameOf.has(id)) sectionNameOf.set(id, section.name);
     }
     orderedStats = varStats
-      .map(stat => ({ ...stat, section: sectionNameOf.get(stat.baseId ?? stat.id) ?? '', rank: rank.get(stat.baseId ?? stat.id) ?? Number.MAX_SAFE_INTEGER }))
+      .map(stat => ({ ...stat, section: sectionNameOf.get(stat.baseId ?? stat.id) ?? NO_SUB_MODEL_NAME, rank: rank.get(stat.baseId ?? stat.id) ?? Number.MAX_SAFE_INTEGER }))
       .sort((a, b) => a.rank - b.rank)
       .map(({ rank: _rank, ...stat }) => stat);
   }
@@ -144,7 +160,7 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     return {
       label,
       target: `${goal.operator} ${goal.target}`,
-      actual: typeof actual === 'number' && Number.isFinite(actual) ? actual.toFixed(2) : 'N/A',
+      actual: typeof actual === 'number' && Number.isFinite(actual) ? reportNumber(actual) : 'N/A',
       met: ev ? (ev.evaluated ? !!ev.pass : null) : null,
     };
   });
@@ -177,11 +193,7 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
 const STATEMENT_COLUMNS_PER_BLOCK = 6;
 
 function statementNumber(value) {
-  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
-  const abs = Math.abs(value);
-  if (abs >= 1000) return Number(Math.round(value)).toLocaleString('en-GB');
-  if (abs >= 1) return Number(value.toFixed(1)).toString();
-  return Number(value.toPrecision(2)).toString();
+  return reportNumber(value);
 }
 
 function statementBlocks(statement) {
@@ -287,7 +299,7 @@ ${modelDescriptionText ? `<p>${esc(modelDescriptionText)}</p>` : model.descripti
 <tr><td>Integration method</td><td>${esc(experimentConfig?.integrationMethod?.toUpperCase())}</td></tr>
 <tr><td>DT</td><td>${esc(experimentConfig?.dt)}</td></tr>
 </table>
-${subModels.length > 0 ? `<h3>Sub-models</h3><table><tr><th>Sub-model</th><th>Variables</th><th>What it does</th></tr>${subModels.map(sm => `<tr><td>${esc(sm.name)}</td><td>${sm.memberCount}</td><td>${esc(sm.description)}</td></tr>`).join('')}</table>` : ''}
+${subModels.length > 0 ? `<h3>Sub-models</h3><table><tr><th>Sub-model</th><th>Variables</th><th>What it does</th></tr>${subModels.map(sm => `<tr><td>${esc(sm.name)}</td><td>${sm.memberCount}</td><td>${sm.description ? esc(sm.description) : '<em>No description yet</em>'}</td></tr>`).join('')}</table>` : ''}
 ${imageDataUrl ? `<h3>Model Diagram</h3><img src="${imageDataUrl}" style="max-width:100%;border:1px solid #ddd;" alt="Model diagram"><p style="font-size:12px;color:#888;">Figure 1: Model diagram</p>` : ''}
 ${loopCountsText(loopCounts) ? `<h3>Feedback Loops</h3><p>${esc(loopCountsText(loopCounts))}</p>` : ''}
 
@@ -303,7 +315,7 @@ ${loopCountsText(loopCounts) ? `<h3>Feedback Loops</h3><p>${esc(loopCountsText(l
 </table>
 
 <h2>3. Results</h2>
-${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
+${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${reportNumber(v.mean)}</td><td>${reportNumber(v.final)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
 ${statement ? statementHtml(statement) : ''}
 ${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met === null ? 'goal-na' : g.met ? 'goal-met' : 'goal-miss'}">${g.met === null ? '— Not evaluated' : g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
@@ -375,7 +387,7 @@ export function runReportMarkdown(report) {
   ]), '');
   if (subModels.length > 0) {
     out.push('### Sub-models', '', mdTable(['Sub-model', 'Variables', 'What it does'],
-      subModels.map(sm => [sm.name, sm.memberCount, sm.description])), '');
+      subModels.map(sm => [sm.name, sm.memberCount, sm.description || '_No description yet_'])), '');
   }
   const loopLine = loopCountsText(loopCounts);
   if (loopLine) out.push('### Feedback Loops', '', md(loopLine), '');
@@ -389,7 +401,7 @@ export function runReportMarkdown(report) {
   out.push(varStats.length > 0
     ? mdTable(
       hasSections ? ['Section', 'Variable', 'Units', 'Mean', 'Final'] : ['Variable', 'Units', 'Mean', 'Final'],
-      varStats.map(v => [...(hasSections ? [v.section] : []), v.name, v.units, v.mean.toFixed(3), v.final.toFixed(3)]),
+      varStats.map(v => [...(hasSections ? [v.section] : []), v.name, v.units, reportNumber(v.mean), reportNumber(v.final)]),
     )
     : '_No output variables recorded._', '');
   if (statement) out.push(statementMarkdown(statement), '');

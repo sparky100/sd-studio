@@ -6,7 +6,7 @@ import { describe, test, expect, vi } from 'vitest';
 vi.mock('../../src/llm/apiClient.js', () => ({ callLLM: vi.fn(async () => '[]') }));
 vi.mock('../../src/ui/visual-designer/canvasExport.js', () => ({ getModelImageDataUrl: vi.fn(async () => null) }));
 
-const { buildRunReport, runReportHtml, runReportMarkdown } = await import('../../src/reports/reportGenerator.js');
+const { buildRunReport, runReportHtml, runReportMarkdown, reportNumber } = await import('../../src/reports/reportGenerator.js');
 
 function model(overrides = {}) {
   return {
@@ -184,7 +184,7 @@ describe('run report — goal status per element', () => {
 
   test('a goal on one element reads that element and names it', async () => {
     const report = await buildRunReport(segmented(), segmentedRun(), config, runMeta());
-    expect(report.goalRows[0]).toMatchObject({ actual: '30.00', met: true });
+    expect(report.goalRows[0]).toMatchObject({ actual: '30', met: true });
     expect(report.goalRows[0].label).toBe('East customers [East]');
     expect(runReportHtml(report)).toContain('East customers [East]');
   });
@@ -216,4 +216,42 @@ describe('run report — sub-models and loops in section 1', () => {
     expect(structure).not.toContain('Names');
   });
 
+});
+
+describe('run report — sub-model links, descriptions and number formatting', () => {
+  const withSubModels = () => model({
+    subModels: [{ id: 'fin', name: 'Finance', description: 'Holds the balances' }, { id: 'ops', name: 'Operations', description: '' }],
+    stocks: [
+      { id: 's1', name: 'Cash', units: '£', initialEquation: '1', subModelId: 'fin' },
+      { id: 's2', name: 'Debt', units: '£', initialEquation: '2', subModelId: 'fin' },
+    ],
+    auxiliaries: [{ id: 'a1', name: 'Margin', units: '£/yr', equation: '1' }],
+  });
+
+  test('each results row carries its sub-model; unassigned rows are labelled as such', async () => {
+    const report = await buildRunReport(withSubModels(), result(), config, runMeta());
+    expect(report.varStats.map(s => [s.section, s.name])).toEqual([
+      ['Finance', 'Cash'],
+      ['Finance', 'Debt'],
+      ['Not in a sub-model', 'Margin'],
+    ]);
+  });
+
+  test('the sub-model description is printed, with a placeholder when empty', async () => {
+    const html = runReportHtml(await buildRunReport(withSubModels(), result(), config, runMeta()));
+    expect(html).toContain('Holds the balances');
+    expect(html).toContain('<em>No description yet</em>');
+  });
+
+  test('numbers are formatted, not printed with fixed decimals', async () => {
+    const html = runReportHtml(await buildRunReport(withSubModels(), result(), config, runMeta()));
+    expect(html).not.toMatch(/\d\.\d{3}<\/td>/);
+  });
+
+  test('reportNumber scales precision and never rounds a real value to zero', () => {
+    expect(reportNumber(30)).toBe('30');
+    expect(reportNumber(2.345)).toBe('2.3');
+    expect(reportNumber(0.0012)).toBe('1.20e-3');
+    expect(reportNumber(NaN)).toBe('—');
+  });
 });
