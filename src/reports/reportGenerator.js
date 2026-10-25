@@ -19,6 +19,7 @@ import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups
 import { buildStatement } from '../engine/statementTable.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
 import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
+import { explainSubModel } from '../engine/modelExplanation.js';
 
 // Every string below comes from user-editable model/run data (names,
 // descriptions, narrative text, LLM-generated recommendations) — escape
@@ -55,7 +56,6 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
   } catch (_) { /* graceful fallback */ }
 
   const loops = detectLoops(model);
-  const allLoops = [...loops.reinforcing, ...loops.balancing];
 
   const date = new Date(runTimestamp || Date.now());
   const dateStr = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
@@ -149,11 +149,19 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     };
   });
 
+  // Sub-models are the report's map of the model: name, what it is for and
+  // how many variables it holds. Their members are not listed.
+  const subModels = (model.subModels || []).filter(Boolean).map(sm => {
+    const explanation = explainSubModel(model, sm.id);
+    return { name: sm.name || 'Sub-model', description: explanation?.description || '', memberCount: explanation?.memberCount ?? 0 };
+  });
+  const loopCounts = { reinforcing: loops.reinforcing.length, balancing: loops.balancing.length };
+
   return {
     model, experimentConfig: experimentConfig || {},
     runId, runLabel, engineVersion, seed, prnAlgorithm,
     narrativeText, modelDescriptionText,
-    dateStr, imageDataUrl, allLoops, varStats: orderedStats, hasSections: Boolean(sections),
+    dateStr, imageDataUrl, loopCounts, subModels, varStats: orderedStats, hasSections: Boolean(sections),
     // The same run read as a statement — only when the modeller has arranged
     // sections and the model has real dates (a report column of arbitrary
     // slices would be noise). Annual, because print has a column budget.
@@ -218,10 +226,19 @@ function statementMarkdown(statement) {
   return `${parts}\n\n_${STATEMENT_NOTE}_`;
 }
 
+// One line for the loops: how many there are, not each loop's path. The
+// dominance panel on the Run tab is where a reader looks at individual loops.
+function loopCountsText({ reinforcing, balancing }) {
+  if (reinforcing + balancing === 0) return '';
+  const r = `${reinforcing} reinforcing`;
+  const b = `${balancing} balancing`;
+  return `${r} and ${b} feedback ${reinforcing + balancing === 1 ? 'loop' : 'loops'} in the model.`;
+}
+
 export function runReportHtml(report) {
   const {
     model, experimentConfig, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, imageDataUrl, allLoops, varStats, hasSections, statement, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, imageDataUrl, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations,
   } = report;
 
   return `<!DOCTYPE html>
@@ -262,16 +279,17 @@ export function runReportHtml(report) {
 <h2>1. Model Summary</h2>
 ${modelDescriptionText ? `<p>${esc(modelDescriptionText)}</p>` : model.description ? `<p>${esc(model.description)}</p>` : '<p><em>No model description available.</em></p>'}
 <h3>Model Structure</h3>
-<table><tr><th>Component</th><th>Count</th><th>Names</th></tr>
-<tr><td>${NODE_LABELS.stock.plural}</td><td>${(model.stocks||[]).length}</td><td>${(model.stocks||[]).map(s=>esc(s.name)).join(', ')}</td></tr>
-<tr><td>${NODE_LABELS.flow.plural}</td><td>${(model.flows||[]).length}</td><td>${(model.flows||[]).map(f=>esc(f.name)).join(', ')}</td></tr>
-<tr><td>${NODE_LABELS.auxiliary.plural}</td><td>${(model.auxiliaries||[]).length}</td><td>${(model.auxiliaries||[]).map(a=>esc(a.name)).join(', ')}</td></tr>
-<tr><td>${NODE_LABELS.constant.plural}</td><td>${(model.constants||[]).length}</td><td>${(model.constants||[]).map(c=>esc(c.name)).join(', ')}</td></tr>
-<tr><td>Integration method</td><td colspan="2">${esc(experimentConfig?.integrationMethod?.toUpperCase())}</td></tr>
-<tr><td>DT</td><td colspan="2">${esc(experimentConfig?.dt)}</td></tr>
+<table><tr><th>Component</th><th>Count</th></tr>
+<tr><td>${NODE_LABELS.stock.plural}</td><td>${(model.stocks||[]).length}</td></tr>
+<tr><td>${NODE_LABELS.flow.plural}</td><td>${(model.flows||[]).length}</td></tr>
+<tr><td>${NODE_LABELS.auxiliary.plural}</td><td>${(model.auxiliaries||[]).length}</td></tr>
+<tr><td>${NODE_LABELS.constant.plural}</td><td>${(model.constants||[]).length}</td></tr>
+<tr><td>Integration method</td><td>${esc(experimentConfig?.integrationMethod?.toUpperCase())}</td></tr>
+<tr><td>DT</td><td>${esc(experimentConfig?.dt)}</td></tr>
 </table>
+${subModels.length > 0 ? `<h3>Sub-models</h3><table><tr><th>Sub-model</th><th>Variables</th><th>What it does</th></tr>${subModels.map(sm => `<tr><td>${esc(sm.name)}</td><td>${sm.memberCount}</td><td>${esc(sm.description)}</td></tr>`).join('')}</table>` : ''}
 ${imageDataUrl ? `<h3>Model Diagram</h3><img src="${imageDataUrl}" style="max-width:100%;border:1px solid #ddd;" alt="Model diagram"><p style="font-size:12px;color:#888;">Figure 1: Model diagram</p>` : ''}
-${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li class="loop-${l.type.toLowerCase()}">${esc(l.label)} (${l.type === 'R' ? 'Reinforcing' : 'Balancing'}): ${l.nodeIds.map(esc).join(' → ')}</li>`).join('')}</ul>` : ''}
+${loopCountsText(loopCounts) ? `<h3>Feedback Loops</h3><p>${esc(loopCountsText(loopCounts))}</p>` : ''}
 
 <h2>2. Experiment Configuration</h2>
 <table><tr><th>Parameter</th><th>Value</th></tr>
@@ -285,7 +303,7 @@ ${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li cla
 </table>
 
 <h2>3. Results</h2>
-${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.min.toFixed(3)}</td><td>${v.max.toFixed(3)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
+${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
 ${statement ? statementHtml(statement) : ''}
 ${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met === null ? 'goal-na' : g.met ? 'goal-met' : 'goal-miss'}">${g.met === null ? '— Not evaluated' : g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
@@ -339,7 +357,7 @@ function mdTable(headers, rows) {
 export function runReportMarkdown(report) {
   const {
     model, experimentConfig: cfg, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, allLoops, varStats, hasSections, statement, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations,
   } = report;
   const out = [];
   out.push(`# ${md(model.name)}`, '', '**Simulation Analysis Report**', '',
@@ -347,19 +365,20 @@ export function runReportMarkdown(report) {
 
   out.push('## 1. Model Summary', '');
   out.push(modelDescriptionText ? md(modelDescriptionText) : model.description ? md(model.description) : '_No model description available._', '');
-  out.push('### Model Structure', '', mdTable(['Component', 'Count', 'Names'], [
-    [NODE_LABELS.stock.plural, (model.stocks || []).length, (model.stocks || []).map(s => s.name).join(', ')],
-    [NODE_LABELS.flow.plural, (model.flows || []).length, (model.flows || []).map(f => f.name).join(', ')],
-    [NODE_LABELS.auxiliary.plural, (model.auxiliaries || []).length, (model.auxiliaries || []).map(a => a.name).join(', ')],
-    [NODE_LABELS.constant.plural, (model.constants || []).length, (model.constants || []).map(c => c.name).join(', ')],
-    ['Integration method', cfg?.integrationMethod?.toUpperCase(), ''],
-    ['DT', cfg?.dt, ''],
+  out.push('### Model Structure', '', mdTable(['Component', 'Count'], [
+    [NODE_LABELS.stock.plural, (model.stocks || []).length],
+    [NODE_LABELS.flow.plural, (model.flows || []).length],
+    [NODE_LABELS.auxiliary.plural, (model.auxiliaries || []).length],
+    [NODE_LABELS.constant.plural, (model.constants || []).length],
+    ['Integration method', cfg?.integrationMethod?.toUpperCase()],
+    ['DT', cfg?.dt],
   ]), '');
-  if (allLoops.length > 0) {
-    out.push('### Feedback Loops', '');
-    for (const l of allLoops) out.push(`- **${md(l.label)}** (${l.type === 'R' ? 'Reinforcing' : 'Balancing'}): ${l.nodeIds.map(md).join(' → ')}`);
-    out.push('');
+  if (subModels.length > 0) {
+    out.push('### Sub-models', '', mdTable(['Sub-model', 'Variables', 'What it does'],
+      subModels.map(sm => [sm.name, sm.memberCount, sm.description])), '');
   }
+  const loopLine = loopCountsText(loopCounts);
+  if (loopLine) out.push('### Feedback Loops', '', md(loopLine), '');
 
   out.push('## 2. Experiment Configuration', '', mdTable(['Parameter', 'Value'], [
     ['Stop time', cfg?.stopTime], ['DT', cfg?.dt], ['Integration method', cfg?.integrationMethod],
@@ -369,8 +388,8 @@ export function runReportMarkdown(report) {
   out.push('## 3. Results', '');
   out.push(varStats.length > 0
     ? mdTable(
-      hasSections ? ['Section', 'Variable', 'Units', 'Min', 'Max', 'Mean', 'Final'] : ['Variable', 'Units', 'Min', 'Max', 'Mean', 'Final'],
-      varStats.map(v => [...(hasSections ? [v.section] : []), v.name, v.units, v.min.toFixed(3), v.max.toFixed(3), v.mean.toFixed(3), v.final.toFixed(3)]),
+      hasSections ? ['Section', 'Variable', 'Units', 'Mean', 'Final'] : ['Variable', 'Units', 'Mean', 'Final'],
+      varStats.map(v => [...(hasSections ? [v.section] : []), v.name, v.units, v.mean.toFixed(3), v.final.toFixed(3)]),
     )
     : '_No output variables recorded._', '');
   if (statement) out.push(statementMarkdown(statement), '');

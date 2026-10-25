@@ -80,7 +80,7 @@ describe('run report — a model with no sections', () => {
     expect(report.varStats.map(s => s.name)).toEqual(['Margin', 'Cash', 'Debt']);
     const html = runReportHtml(report);
     expect(html).not.toContain('<th>Section</th>');
-    expect(runReportMarkdown(report)).toContain('| Variable | Units | Min | Max | Mean | Final |');
+    expect(runReportMarkdown(report)).toContain('| Variable | Units | Mean | Final |');
   });
 });
 
@@ -196,4 +196,24 @@ describe('run report — goal status per element', () => {
     expect(runReportHtml(report)).toContain('Not evaluated');
     expect(runReportMarkdown(report)).toContain('Not evaluated');
   });
+});
+
+describe('run report — sub-models and loops in section 1', () => {
+  const withSubModel = () => model({
+    subModels: [{ id: 'fin', name: 'Finance', description: 'Holds the balances' }],
+    stocks: [
+      { id: 's1', name: 'Cash', units: '£', initialEquation: '1', subModelId: 'fin' },
+      { id: 's2', name: 'Debt', units: '£', initialEquation: '2', subModelId: 'fin' },
+    ],
+  });
+
+  test('section 1 lists sub-models with their variable counts, not every variable name', async () => {
+    const html = runReportHtml(await buildRunReport(withSubModel(), result(), config, runMeta()));
+    const structure = html.split('<h3>Model Structure</h3>')[1].split('<h2>2.')[0];
+    expect(structure).toContain('Finance');
+    expect(structure).toContain('<td>2</td>');
+    expect(structure).not.toContain('Cash');
+    expect(structure).not.toContain('Names');
+  });
+
 });
