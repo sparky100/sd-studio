@@ -17,6 +17,8 @@ import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
 import { NODE_LABELS } from '../shared/nodeLabels.js';
 import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
 import { buildStatement } from '../engine/statementTable.js';
+import { evaluateGoals } from '../engine/goalsEvaluation.js';
+import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 
 // Every string below comes from user-editable model/run data (names,
 // descriptions, narrative text, LLM-generated recommendations) — escape
@@ -58,17 +60,46 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
   const date = new Date(runTimestamp || Date.now());
   const dateStr = date.toLocaleDateString('en-GB', { day: '2-digit', month: 'long', year: 'numeric' });
 
-  // Output variable stats
+  // Output variable stats. A subscripted variable is one row per element:
+  // its recorded values are { element: value } objects, and reducing them
+  // as numbers would produce NaN (and `.toFixed` on the object used to
+  // throw). The scalar path is unchanged.
   const varStats = [];
   const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[])];
+  const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const statsOf = (values) => {
+    const nums = values.filter(v => typeof v === 'number' && Number.isFinite(v));
+    if (nums.length === 0) return { min: NaN, max: NaN, mean: NaN, final: NaN };
+    return {
+      min: nums.reduce((a, b) => Math.min(a, b), Infinity),
+      max: nums.reduce((a, b) => Math.max(a, b), -Infinity),
+      mean: nums.reduce((a, b) => a + b, 0) / nums.length,
+      final: nums.at(-1),
+    };
+  };
   for (const [id, vals] of Object.entries(result?.timeSeries || {})) {
     const v = allVars.find(x => x.id === id);
     if (!v || vals.length === 0) continue;
-    // Not Math.min/max(...vals): spreading a long time series as call
-    // arguments blows V8's call-stack limit past roughly 100k elements.
-    const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
-    const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
-    varStats.push({ id, name: v.name, units: v.units || '—', min, max, mean, final });
+    const subs = getSubscripts(v);
+    if (subs.length > 0) {
+      for (const element of elementsOfSubscripts(subs, rangeById)) {
+        const elementValues = vals.map(row => (row && typeof row === 'object' ? row[element] : undefined));
+        varStats.push({
+          id: `${id}::${element}`,
+          baseId: id,
+          element,
+          name: elementVariableName(v.name, element),
+          units: v.units || '—',
+          ...statsOf(elementValues),
+        });
+      }
+    } else {
+      // Not Math.min/max(...vals): spreading a long time series as call
+      // arguments blows V8's call-stack limit past roughly 100k elements.
+      const min = vals.reduce((a, b) => Math.min(a, b), Infinity), max = vals.reduce((a, b) => Math.max(a, b), -Infinity), final = vals.at(-1);
+      const mean = vals.reduce((a, b) => a + b, 0) / vals.length;
+      varStats.push({ id, baseId: id, name: v.name, units: v.units || '—', min, max, mean, final });
+    }
   }
 
   // The modeller's output sections, when they have arranged any: results are
@@ -76,7 +107,11 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
   // the modeller chose rather than the order the engine recorded.
   const sections = hasAuthoredSections(model) ? buildOutputSections(model) : null;
   let orderedStats = varStats;
-  const statementTable = (sections && result)
+  // The statement page: any output sections will do, authored or the migrated
+  // "Outputs" one, so a model built by an assistant (which writes
+  // outputVariables but may not curate sections) still gets the page.
+  const allOutputSections = buildOutputSections(model);
+  const statementTable = (allOutputSections.length && result)
     ? buildStatement(model, result, { period: 'year' })
     : null;
   if (sections) {
@@ -91,24 +126,27 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
       for (const id of section.variableIds) if (!sectionNameOf.has(id)) sectionNameOf.set(id, section.name);
     }
     orderedStats = varStats
-      .map(stat => ({ ...stat, section: sectionNameOf.get(stat.id) ?? '', rank: rank.get(stat.id) ?? Number.MAX_SAFE_INTEGER }))
+      .map(stat => ({ ...stat, section: sectionNameOf.get(stat.baseId ?? stat.id) ?? '', rank: rank.get(stat.baseId ?? stat.id) ?? Number.MAX_SAFE_INTEGER }))
       .sort((a, b) => a.rank - b.rank)
       .map(({ rank: _rank, ...stat }) => stat);
   }
 
-  // Goal status
-  const goalRows = (model.goals || []).map(goal => {
-    const v = allVars.find(x => x.id === goal.variableId);
-    const vals = v ? (result?.timeSeries?.[goal.variableId] || []) : [];
-    let actual = null;
-    if (vals.length > 0) {
-      if (goal.metric?.includes('final')) actual = vals.at(-1);
-      else if (goal.metric?.includes('peak')) actual = vals.reduce((a, b) => Math.max(a, b), -Infinity);
-      else if (goal.metric?.includes('mean')) actual = vals.reduce((a, b) => a + b, 0) / vals.length;
-    }
-    const ops = { '<': (a, t) => a < t, '<=': (a, t) => a <= t, '>': (a, t) => a > t, '>=': (a, t) => a >= t, '=': (a, t) => Math.abs(a - t) < 0.001 };
-    const met = actual !== null && ops[goal.operator]?.(actual, goal.target);
-    return { label: goal.label, target: `${goal.operator} ${goal.target}`, actual: actual?.toFixed(2) ?? 'N/A', met };
+  // Goal status. Read through evaluateGoals, the same evaluator the Run
+  // tab and the published page use, so a report cannot disagree with them
+  // — and so a goal on one element of a subscripted variable is read from
+  // that element rather than from an object (which used to throw).
+  const goalList = model.goals || [];
+  const goalEval = result ? evaluateGoals(goalList, result, model) : [];
+  const goalRows = goalList.map((goal, i) => {
+    const ev = goalEval[i];
+    const actual = ev?.evaluated ? ev.actual : null;
+    const label = `${goal.label || goal.metric || 'Goal'}${goal.element ? ` [${elementLabel(goal.element)}]` : ''}`;
+    return {
+      label,
+      target: `${goal.operator} ${goal.target}`,
+      actual: typeof actual === 'number' && Number.isFinite(actual) ? actual.toFixed(2) : 'N/A',
+      met: ev ? (ev.evaluated ? !!ev.pass : null) : null,
+    };
   });
 
   return {
@@ -119,7 +157,7 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     // The same run read as a statement — only when the modeller has arranged
     // sections and the model has real dates (a report column of arbitrary
     // slices would be noise). Annual, because print has a column budget.
-    statement: (sections && result && statementTable.calendar && statementTable.rows.some(r => r.kind === 'line')) ? statementTable : null,
+    statement: (result && statementTable && statementTable.calendar && statementTable.rows.some(r => r.kind === 'line')) ? statementTable : null,
     goalRows, recommendations,
   };
 }
@@ -204,7 +242,7 @@ export function runReportHtml(report) {
   .provenance { background: #FEF9E7; border: 1px solid #F39C12; padding: 12px 16px; border-radius: 6px; font-size: 12px; }
   .rec { background: #EEF4FB; border-left: 4px solid #2E5C8A; padding: 12px 16px; margin: 12px 0; border-radius: 4px; }
   .rec .headline { font-weight: bold; }
-  .goal-met { color: #27AE60; } .goal-miss { color: #C0392B; }
+  .goal-met { color: #27AE60; } .goal-miss { color: #C0392B; } .goal-na { color: #7F8C8D; }
   .loop-r { color: #27AE60; font-weight: bold; } .loop-b { color: #E67E22; font-weight: bold; }
   @media print { .page { padding: 20px; } }
 </style>
@@ -249,7 +287,7 @@ ${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li cla
 <h2>3. Results</h2>
 ${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.min.toFixed(3)}</td><td>${v.max.toFixed(3)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
 ${statement ? statementHtml(statement) : ''}
-${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met ? 'goal-met' : 'goal-miss'}">${g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
+${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met === null ? 'goal-na' : g.met ? 'goal-met' : 'goal-miss'}">${g.met === null ? '— Not evaluated' : g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
 <h2>4. Narrative</h2>
 ${narrativeText ? `<p>${esc(narrativeText)}</p>` : '<p><em>Narrative not generated for this run.</em></p>'}
@@ -337,7 +375,7 @@ export function runReportMarkdown(report) {
     : '_No output variables recorded._', '');
   if (statement) out.push(statementMarkdown(statement), '');
   if (goalRows.length > 0) {
-    out.push('### Goal Status', '', mdTable(['Goal', 'Target', 'Actual', 'Status'], goalRows.map(g => [g.label, g.target, g.actual, g.met ? '✓ Met' : '✗ Missed'])), '');
+    out.push('### Goal Status', '', mdTable(['Goal', 'Target', 'Actual', 'Status'], goalRows.map(g => [g.label, g.target, g.actual, g.met === null ? '— Not evaluated' : g.met ? '✓ Met' : '✗ Missed'])), '');
   }
 
   out.push('## 4. Narrative', '', narrativeText ? md(narrativeText) : '_Narrative not generated for this run._', '');

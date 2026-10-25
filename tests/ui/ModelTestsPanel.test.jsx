@@ -130,3 +130,40 @@ describe('ModelTestsPanel — which run this is', () => {
     expect(screen.queryByText(/0 of 1 passed/)).toBeNull();
   });
 });
+
+describe('ModelTestsPanel — per element', () => {
+  const subModel = {
+    ...model,
+    subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['North', 'South'] }],
+    stocks: [{ id: 's1', name: 'Customers', units: 'people', subscripts: ['r1'] }],
+    tests: [],
+  };
+  const subResult = {
+    timeAxis: [0, 1],
+    timeSeries: { s1: [{ North: 10, South: 20 }, { North: 30, South: 40 }] },
+    warnings: [],
+  };
+
+  test('lists each element and records the one chosen', async () => {
+    const onChange = vi.fn();
+    render(<ModelTestsPanel model={subModel} onChange={onChange} result={subResult} />);
+    expect(screen.getByText('Customers[North] (people)')).toBeTruthy();
+    expect(screen.getByText('Customers[South] (people)')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Variable to record a test for'), { target: { value: 's1::South' } });
+    fireEvent.click(screen.getByText(/Record this run/));
+    await waitFor(() => expect(onChange).toHaveBeenCalled());
+    const [updated] = onChange.mock.calls[0];
+    expect(updated.tests).toHaveLength(1);
+    expect(updated.tests[0]).toMatchObject({ variableId: 's1', element: 'South', expected: 40 });
+  });
+
+  test('a test on an element shows that element in its row', () => {
+    render(<ModelTestsPanel
+      model={{ ...subModel, tests: [{ id: 't', variableId: 's1', element: 'West', metric: 'final', expected: 40, tolerance: 1 }] }}
+      onChange={() => {}}
+      result={subResult}
+    />);
+    expect(screen.getByText('Customers[West]')).toBeTruthy();
+    expect(screen.getByText(/could not be checked/)).toBeTruthy();
+  });
+});

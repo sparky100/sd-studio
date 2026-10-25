@@ -22,6 +22,8 @@
 // the capture timestamp are supplied by the caller, so nothing here
 // depends on when it was run.
 
+import { elementVariableName } from './subscriptUtils.js';
+
 export const TEST_METRICS = ['final', 'mean', 'peak', 'at'];
 
 export const TEST_METRIC_LABEL = {
@@ -49,19 +51,46 @@ export const TOLERANCE_MODES = ['percent', 'absolute'];
 //                  value" has no single meaning across elements (the rule
 //                  evaluateGoals follows too).
 //   missing      — the run did not record the variable.
-export function testMeasure(result, variableId, metric = 'final', time) {
+//   missing-element — the test names an element the run does not carry
+//                  (the element was renamed or removed, or the variable
+//                  is not subscripted at all).
+//
+// The numeric series a metric is read from. A scalar variable's series is
+// already numeric. A subscripted variable's entries are { element: value }
+// objects: with an element named, that element's value at each step; with
+// no element, there is no single series (the old behaviour).
+function numericSeries(series, element) {
+  const objectValued = series.some(v => v !== null && typeof v === 'object');
+  if (!objectValued) {
+    // Asking for an element of a variable that has none is a stale or
+    // misconfigured test, not a failed one.
+    return element ? { values: null, status: 'missing-element' } : { values: series, status: null };
+  }
+  if (!element) return { values: null, status: 'subscripted' };
+  const present = series.some(v => v && typeof v === 'object' && Object.prototype.hasOwnProperty.call(v, element));
+  if (!present) return { values: null, status: 'missing-element' };
+  return {
+    values: series.map(v => (v && typeof v === 'object' ? v[element] : undefined)),
+    status: null,
+  };
+}
+
+export function testMeasure(result, variableId, metric = 'final', time, element = null) {
   const series = result?.timeSeries?.[variableId];
   if (!series || series.length === 0) return { value: null, status: 'missing' };
-  if (series.some(v => v !== null && typeof v === 'object')) return { value: null, status: 'subscripted' };
+
+  const { values, status } = numericSeries(series, element);
+  if (status) return { value: null, status };
+
   // A stored run keeps NaN/Infinity as null (JSON has neither), so null
   // counts as non-finite too.
   const finite = v => typeof v === 'number' && Number.isFinite(v);
 
   if (metric === 'mean' || metric === 'peak') {
-    if (!series.every(finite)) return { value: null, status: 'non-finite' };
+    if (!values.every(finite)) return { value: null, status: 'non-finite' };
     const value = metric === 'mean'
-      ? series.reduce((a, b) => a + b, 0) / series.length
-      : series.reduce((a, b) => Math.max(a, b), -Infinity);
+      ? values.reduce((a, b) => a + b, 0) / values.length
+      : values.reduce((a, b) => Math.max(a, b), -Infinity);
     return { value, status: 'ok' };
   }
   if (metric === 'at') {
@@ -79,18 +108,18 @@ export function testMeasure(result, variableId, metric = 'final', time) {
       const delta = Math.abs(axis[i] - time);
       if (delta < bestDelta) { bestDelta = delta; best = i; }
     }
-    const v = series[best];
+    const v = values[best];
     return finite(v) ? { value: v, status: 'ok' } : { value: null, status: 'non-finite' };
   }
   // 'final'
-  const last = series[series.length - 1];
+  const last = values[values.length - 1];
   return finite(last) ? { value: last, status: 'ok' } : { value: null, status: 'non-finite' };
 }
 
 // The value of a variable under a metric, or null when there is no
 // usable number (see testMeasure for why).
-export function testValue(result, variableId, metric = 'final', time) {
-  const m = testMeasure(result, variableId, metric, time);
+export function testValue(result, variableId, metric = 'final', time, element = null) {
+  const m = testMeasure(result, variableId, metric, time, element);
   return m.status === 'ok' ? m.value : null;
 }
 
@@ -105,6 +134,7 @@ export const TEST_REASON_LABEL = {
   'non-finite': 'the model produced NaN or Infinity',
   outside: 'that time is outside the run',
   subscripted: 'a subscripted variable has no single value',
+  'missing-element': 'that element is not in this run',
   missing: 'the run did not record this variable',
   'no-variable': 'no variable chosen',
   'no-expected': 'no expected value',
@@ -145,7 +175,7 @@ export function checkModelTests(model, result) {
   // its own with its inputs driven, so checking it against the whole
   // model's run would report a verdict about a different thing.
   // src/engine/subModelTests.js runs those.
-  const tests = (model?.tests || []).filter(t => !isScopedTest(t));
+  const tests = (model?.tests || []).filter(t => !isScopedTest(t) && (t.kind || 'recorded') === 'recorded');
   if (!result) return [];
 
   return tests.map(test => {
@@ -153,6 +183,11 @@ export function checkModelTests(model, result) {
       id: test.id,
       label: test.label || '',
       variableId: test.variableId,
+      // A test on one element of a subscripted variable; null/absent
+      // means the whole variable (and, for a subscripted one, no single
+      // value).
+      element: test.element || null,
+      kind: test.kind || 'recorded',
       metric: test.metric || 'final',
       time: test.time,
       expected: test.expected,
@@ -169,7 +204,7 @@ export function checkModelTests(model, result) {
 
     const expected = Number(test.expected);
     if (!Number.isFinite(expected)) return { ...base, reason: 'no-expected' };
-    const measure = testMeasure(result, test.variableId, base.metric, test.time);
+    const measure = testMeasure(result, test.variableId, base.metric, test.time, base.element);
     // The model broke: a verdict, and a failing one.
     if (measure.status === 'non-finite') return { ...base, evaluated: true, passed: false, reason: 'non-finite' };
     if (measure.status !== 'ok') return { ...base, reason: measure.status };
@@ -208,13 +243,13 @@ export function testSummary(outcomes) {
   return { passed, failed, unevaluated, total: list.length };
 }
 
-// The name of a variable, for a label.
-export function testVariableName(model, variableId) {
+// The name of a variable, for a label. With an element, "Name[East]".
+export function testVariableName(model, variableId, element = null) {
   for (const kind of ['stocks', 'flows', 'auxiliaries', 'constants']) {
     const found = (model?.[kind] || []).find(v => v.id === variableId);
-    if (found) return found.name;
+    if (found) return elementVariableName(found.name, element);
   }
-  return variableId || '';
+  return elementVariableName(variableId || '', element);
 }
 
 /**
@@ -224,13 +259,15 @@ export function testVariableName(model, variableId) {
  * and every later run is checked against it. The caller supplies the
  * id and the capture timestamp, so this stays deterministic.
  *
- * Returns null when the value cannot be read (a subscripted variable,
- * a variable the run did not record) — there is nothing to record, and
- * a test with no expected value would be a test that could never pass.
+ * Returns null when the value cannot be read (a subscripted variable
+ * with no element named, a variable the run did not record) — there is
+ * nothing to record, and a test with no expected value would be a test
+ * that could never pass.
  */
 export function captureTest(model, result, {
   id,
   variableId,
+  element = null,
   metric = 'final',
   time,
   label,
@@ -238,17 +275,18 @@ export function captureTest(model, result, {
   toleranceMode = 'percent',
   capturedAt = null,
 } = {}) {
-  const value = testValue(result, variableId, metric, time);
+  const value = testValue(result, variableId, metric, time, element);
   if (value === null || typeof value !== 'number' || !Number.isFinite(value)) return null;
-  const name = testVariableName(model, variableId);
+  const name = testVariableName(model, variableId, element);
   const metricLabel = TEST_METRIC_LABEL[metric] || metric;
   const defaultLabel = metric === 'at' && typeof time === 'number'
     ? `${name} at t=${time}`
     : `${name} — ${metricLabel}`;
   return {
-    id: id || `${variableId}:${metric}`,
+    id: id || `${variableId}:${element || ''}:${metric}`,
     label: label || defaultLabel,
     variableId,
+    ...(element ? { element } : {}),
     metric,
     ...(metric === 'at' ? { time } : {}),
     expected: value,

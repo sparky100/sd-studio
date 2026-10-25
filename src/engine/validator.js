@@ -127,7 +127,11 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
         }
         const referencedAux = auxiliaries.find(a => a.name === ref);
         if (referencedAux && !initialAuxNames.has(ref)) {
-          errors.push(`${labelFor('stock')} '${s.name}': initial value can't use ${labelFor('auxiliary').toLowerCase()} '${ref}' — it depends (directly or indirectly) on a ${labelFor('stock').toLowerCase()}, ${labelFor('flow').toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
+          if (hasSubscripts(referencedAux)) {
+            errors.push(`${labelFor('stock')} '${s.name}': initial value can't use subscripted ${labelFor('auxiliary').toLowerCase()} '${ref}' yet — a per-element initial from an arrayed ${labelFor('auxiliary').toLowerCase()} is not supported. Use a subscripted constant, or set the stock's per-element initial values.`);
+          } else {
+            errors.push(`${labelFor('stock')} '${s.name}': initial value can't use ${labelFor('auxiliary').toLowerCase()} '${ref}' — it depends (directly or indirectly) on a ${labelFor('stock').toLowerCase()}, ${labelFor('flow').toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
+          }
         }
       }
     }

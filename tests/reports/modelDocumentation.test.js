@@ -430,3 +430,56 @@ describe('output sections in the documentation', () => {
     expect(modelDocumentationHtml(doc)).not.toContain('<h2>Outputs</h2>');
   });
 });
+
+describe('subscripted values and per-element equations', () => {
+  const subscripted = {
+    name: 'Segments',
+    description: '',
+    subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }],
+    stocks: [
+      { id: 's1', name: 'Customers', units: 'people', initialEquation: 'start_customers', subscripts: ['r1'], exceptEquations: { West: '2 * start_customers' } },
+    ],
+    flows: [],
+    auxiliaries: [
+      { id: 'a1', name: 'Total customers', units: 'people', equation: 'SUM(Customers)' },
+    ],
+    constants: [
+      { id: 'c1', name: 'Start customers', units: 'people', value: { East: 100, West: 50 }, subscripts: ['r1'] },
+    ],
+    tableFunctions: [], subModels: [], causalLinks: [], referenceModes: [],
+    evidence: [], assumptions: [], backingLinks: [],
+    goals: [
+      { id: 'g1', label: 'East customers', variableId: 's1', element: 'East', metric: 'final', operator: '>=', target: '100' },
+    ],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: {},
+  };
+
+  test('a subscripted constant is listed per element, not [object Object]', () => {
+    const doc = buildModelDocumentation(subscripted);
+    const c = doc.variables.find(v => v.name === 'Start customers');
+    expect(c.equation).toBe('East: 100; West: 50');
+    const md = modelDocumentationMarkdown(doc);
+    expect(md).toContain('East: 100; West: 50');
+    expect(md).not.toContain('[object Object]');
+  });
+
+  test('a per-element equation override is listed', () => {
+    const doc = buildModelDocumentation(subscripted);
+    const s = doc.variables.find(v => v.name === 'Customers');
+    expect(s.overrides).toEqual([{ element: 'West', elementLabel: 'West', equation: '2 * start_customers' }]);
+    const md = modelDocumentationMarkdown(doc);
+    expect(md).toContain('Per-element equation — West');
+    expect(md).toContain('2 * start_customers');
+    const html = modelDocumentationHtml(doc);
+    expect(html).toContain('Per-element equations');
+    expect(html).toContain('West');
+  });
+
+  test('a goal on one element names the element', () => {
+    const doc = buildModelDocumentation(subscripted);
+    expect(doc.goals[0].variable).toBe('Customers[East]');
+    const md = modelDocumentationMarkdown(doc);
+    expect(md).toContain('Customers[East]');
+  });
+});

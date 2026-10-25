@@ -149,4 +149,49 @@ describe('run report — the statement page', () => {
     }), result(), config, runMeta());
     expect(report.statement).toBeNull();
   });
+
+  test('a model with only the flat output list still gets the page (an assistant-built model)', async () => {
+    const report = await buildRunReport(model({
+      experimentDefaults: { startDate: '2026-01-01', timeUnit: 'years', stopTime: 2, dt: 0.5, outputVariables: ['s1', 'a1'] },
+    }), datedRun(2), config, runMeta());
+    expect(report.statement).toBeTruthy();
+    const html = runReportHtml(report);
+    expect(html).toContain('Results by year');
+    // The migrated group is named "Outputs", and only the listed lines appear.
+    expect(html).toContain('Outputs');
+    expect(report.statement.rows.filter(r => r.kind === 'line').map(r => r.label)).not.toContain('Debt');
+  });
+});
+
+describe('run report — goal status per element', () => {
+  const segmented = () => model({
+    subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }],
+    stocks: [{ id: 's1', name: 'Customers', units: 'people', initialEquation: '0', subscripts: ['r1'] }],
+    auxiliaries: [],
+    experimentDefaults: { stopTime: 1, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'] },
+    goals: [
+      { id: 'g1', label: 'East customers', variableId: 's1', element: 'East', metric: 'stock final value', operator: '>=', target: 30 },
+      { id: 'g2', label: 'All customers', variableId: 's1', metric: 'stock final value', operator: '>=', target: 30 },
+    ],
+  });
+  const segmentedRun = () => ({
+    timeAxis: [0, 1],
+    timeSeries: { s1: [{ East: 10, West: 20 }, { East: 30, West: 40 }] },
+    warnings: [],
+  });
+
+  test('a goal on one element reads that element and names it', async () => {
+    const report = await buildRunReport(segmented(), segmentedRun(), config, runMeta());
+    expect(report.goalRows[0]).toMatchObject({ actual: '30.00', met: true });
+    expect(report.goalRows[0].label).toBe('East customers [East]');
+    expect(runReportHtml(report)).toContain('East customers [East]');
+  });
+
+  test('an unevaluated goal is shown as not evaluated, not as missed', async () => {
+    const report = await buildRunReport(segmented(), segmentedRun(), config, runMeta());
+    expect(report.goalRows[1].met).toBeNull();
+    expect(report.goalRows[1].actual).toBe('N/A');
+    expect(runReportHtml(report)).toContain('Not evaluated');
+    expect(runReportMarkdown(report)).toContain('Not evaluated');
+  });
 });

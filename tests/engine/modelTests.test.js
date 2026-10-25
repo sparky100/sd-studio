@@ -210,3 +210,50 @@ describe('simulationSignature', () => {
     expect(simulationSignature({ ...base, experimentDefaults: { stopTime: 20 } })).not.toBe(simulationSignature(base));
   });
 });
+
+describe('per-element tests', () => {
+  const subResult = {
+    timeAxis: [0, 1, 2],
+    timeSeries: { s3: [{ North: 10, South: 20 }, { North: 30, South: 40 }, { North: 50, South: 60 }] },
+  };
+  const subModel = {
+    stocks: [{ id: 's3', name: 'Customers', units: 'people', subscripts: ['r1'] }],
+    flows: [], auxiliaries: [], constants: [],
+  };
+
+  test('reads one element of a subscripted variable', () => {
+    expect(testValue(subResult, 's3', 'final', undefined, 'North')).toBe(50);
+    expect(testValue(subResult, 's3', 'mean', undefined, 'South')).toBe(40);
+    expect(testValue(subResult, 's3', 'peak', undefined, 'North')).toBe(50);
+    expect(testValue(subResult, 's3', 'at', 1, 'South')).toBe(40);
+  });
+
+  test('an element the run does not carry is missing-element, not a verdict', () => {
+    const m = { ...subModel, tests: [{ id: 't', variableId: 's3', element: 'Nope', metric: 'final', expected: 1, tolerance: 1 }] };
+    const [o] = checkModelTests(m, subResult);
+    expect(o.evaluated).toBe(false);
+    expect(o.reason).toBe('missing-element');
+  });
+
+  test('a test on one element passes and fails against that element', () => {
+    const pass = { ...subModel, tests: [{ id: 't', variableId: 's3', element: 'North', metric: 'final', expected: 50, tolerance: 1 }] };
+    expect(checkModelTests(pass, subResult)[0].passed).toBe(true);
+    const fail = { ...subModel, tests: [{ id: 't', variableId: 's3', element: 'South', metric: 'final', expected: 50, tolerance: 1 }] };
+    expect(checkModelTests(fail, subResult)[0].passed).toBe(false);
+  });
+
+  test('records the element, and labels the test with it', () => {
+    const test = captureTest(subModel, subResult, { id: 't', variableId: 's3', element: 'North', metric: 'final' });
+    expect(test.element).toBe('North');
+    expect(test.expected).toBe(50);
+    expect(test.label).toBe('Customers[North] — final value');
+    expect(testVariableName(subModel, 's3', 'North')).toBe('Customers[North]');
+  });
+
+  test('a whole-variable test on a subscripted variable is still not evaluated', () => {
+    const m = { ...subModel, tests: [{ id: 't', variableId: 's3', metric: 'final', expected: 50, tolerance: 1 }] };
+    const [o] = checkModelTests(m, subResult);
+    expect(o.evaluated).toBe(false);
+    expect(o.reason).toBe('subscripted');
+  });
+});

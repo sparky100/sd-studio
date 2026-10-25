@@ -63,6 +63,25 @@ export function composeElementKey(values) {
   return values.join('|');
 }
 
+// A composite element as a reader sees it: "East" or "East, Widget".
+// The key itself stays the '|'-joined form everywhere it is stored or
+// compared; only labels go through here.
+export function elementLabel(element) {
+  return String(element ?? '').split('|').join(', ');
+}
+
+// A variable's name at one element: "Customers[East]", or the plain name
+// for a scalar / whole-variable reference.
+export function elementVariableName(name, element) {
+  return element ? `${name}[${elementLabel(element)}]` : name;
+}
+
+// Every (composite) element of one variable, in its own declared order.
+// `rangeById` is the { [rangeId]: { elements } } map callers already build.
+export function elementsOfVariable(v, rangeById) {
+  return elementsOfSubscripts(getSubscripts(v), rangeById);
+}
+
 // Cartesian product of every range's elements, across `subscriptIds` IN THE
 // GIVEN ORDER, as composite keys. rangeById: { [rangeId]: { elements: [...] } }.
 // elementsOfSubscripts([rangeId], rangeById) === rangeById[rangeId].elements

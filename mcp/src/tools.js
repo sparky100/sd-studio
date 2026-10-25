@@ -37,7 +37,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.15';
+export const VERSION = '0.8.16';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -189,13 +189,28 @@ export function formatGuide(example = 'basic') {
     'SUB-MODEL PORTS (optional): a sub-model with "interface": "declared" names what crosses its boundary. A variable\'s "port" is "in" (an input-port auxiliary inside it, named "<sub-model> <variable>", whose equation reads the outside variable), "out" (a member outside variables may read) or "flow" (a member flow or stock that crosses the boundary). Don\'t write these by hand: use loop_edit_model\'s declare_interface op, which adds the input ports, rewrites the inside equations to read them, and leaves the run unchanged. loop_validate_model then warns about any crossing that skips a port.',
     '',
     'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
+    '',
+    'OUTPUT SECTIONS (recommended once a model has more than a handful of outputs): "outputGroups": [{ "id", "name", "variableIds": [ids] }] — the named, ordered groups a reader scans together in the Results table, the financial table and the run report. Use 2 to 5 sections in reading order (for a financial model: "Profit & loss", "Cash & funding", "Customers"); each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections. One giant "Outputs" section is harder to read than the same lines grouped.',
   ];
   const exampleModel = example === 'with-data'
     ? referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough')
     : example === 'none' ? null : referenceModels.find(m => m.id === 'ref-bass-diffusion');
   if (exampleModel) {
     const { notes: _n, id: _i, graph: _g, ...ex } = exampleModel;
-    parts.push('', `EXAMPLE — a complete, valid model ("${ex.name}"):`, JSON.stringify(ex, null, 2));
+    // The example carries sections, so a model built from the guide starts
+    // with a readable Results table rather than one flat "Outputs" wall.
+    const outputIds = ex.experimentDefaults?.outputVariables || [];
+    const split = Math.ceil(outputIds.length / 2);
+    const withSections = outputIds.length > 1
+      ? {
+        ...ex,
+        outputGroups: [
+          { id: 'grp_stocks', name: 'Adoption', variableIds: outputIds.slice(0, split) },
+          { id: 'grp_flows', name: 'Flows', variableIds: outputIds.slice(split) },
+        ].filter(section => section.variableIds.length > 0),
+      }
+      : ex;
+    parts.push('', `EXAMPLE — a complete, valid model ("${ex.name}"):`, JSON.stringify(withSections, null, 2));
   }
   return parts.join('\n');
 }

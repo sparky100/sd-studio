@@ -25,16 +25,14 @@
 // unchanged. Scalar variables keep their own id and name.
 
 import { parseEquation, AGGREGATION_FNS, BARE_IDENT_RE, getComputeDependencies } from './equations.js';
-import { getSubscripts, hasSubscripts, elementsOfSubscripts, subscriptsEqualOrdered } from './subscriptUtils.js';
+import { getSubscripts, hasSubscripts, elementsOfSubscripts, subscriptsEqualOrdered, elementVariableName } from './subscriptUtils.js';
+
+export { elementVariableName };
 
 export const ELEMENT_ID_SEP = '::';
 
 export function isSubscriptedModel(model) {
   return [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])].some(hasSubscripts);
-}
-
-export function elementVariableName(name, element) {
-  return `${name}[${String(element).split('|').join(', ')}]`;
 }
 
 function formatNumber(value) {

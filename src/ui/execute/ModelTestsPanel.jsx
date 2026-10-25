@@ -5,6 +5,7 @@ import {
 } from '../../engine/modelTests.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { subModelTestStatus } from '../../engine/subModelTests.js';
+import { getSubscripts, elementsOfSubscripts, elementVariableName } from '../../engine/subscriptUtils.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
@@ -76,14 +77,32 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   }, [model, result]);
 
   // The variables a test can be recorded against: the ones the run
-  // actually recorded a plain number for.
+  // actually recorded a plain number for. A subscripted variable is one
+  // row per element — the element's own series is what a test pins.
   const recordable = useMemo(() => {
     if (!result) return [];
+    const rangeById = Object.fromEntries((model?.subscriptRanges || []).map(r => [r.id, r]));
     const out = [];
     for (const kind of ['stocks', 'flows', 'auxiliaries']) {
       for (const v of model?.[kind] || []) {
-        if (testValue(result, v.id, pickMetric, Number(pickTime)) !== null) {
-          out.push({ id: v.id, name: v.name, kind, units: v.units || '' });
+        const subs = getSubscripts(v);
+        if (subs.length === 0) {
+          if (testValue(result, v.id, pickMetric, Number(pickTime)) !== null) {
+            out.push({ key: v.id, variableId: v.id, element: null, name: v.name, kind, units: v.units || '' });
+          }
+          continue;
+        }
+        for (const element of elementsOfSubscripts(subs, rangeById)) {
+          if (testValue(result, v.id, pickMetric, Number(pickTime), element) !== null) {
+            out.push({
+              key: `${v.id}::${element}`,
+              variableId: v.id,
+              element,
+              name: elementVariableName(v.name, element),
+              kind,
+              units: v.units || '',
+            });
+          }
         }
       }
     }
@@ -99,10 +118,12 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   }
 
   function handleRecord() {
-    if (!pickVariable || !result || !canRecord) return;
+    const chosen = recordable.find(v => v.key === pickVariable);
+    if (!chosen || !result || !canRecord) return;
     const test = captureTest(model, result, {
       id: `t${Date.now().toString(36)}`,
-      variableId: pickVariable,
+      variableId: chosen.variableId,
+      element: chosen.element,
       metric: pickMetric,
       time: pickMetric === 'at' ? Number(pickTime) : undefined,
       tolerance: 1,
@@ -179,7 +200,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
                     </span>
                   )}
                   <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: '140px', flex: '1 1 140px' }}>
-                    {o.label || testVariableName(model, o.variableId)}
+                    {o.label || testVariableName(model, o.variableId, o.element)}
                   </span>
                   <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
                     {`${TEST_METRIC_LABEL[o.metric] || o.metric}`}
@@ -249,7 +270,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
             >
               <option value="">Select a variable…</option>
               {recordable.map(v => (
-                <option key={v.id} value={v.id}>{v.name}{v.units ? ` (${v.units})` : ''}</option>
+                <option key={v.key} value={v.key}>{v.name}{v.units ? ` (${v.units})` : ''}</option>
               ))}
             </select>
             <select

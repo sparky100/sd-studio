@@ -16,6 +16,7 @@
 import { explainSubModel } from '../engine/modelExplanation.js';
 import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
 import { outlineForFormula, outlineToText, allVariableNames } from '../engine/formulaOutline.js';
+import { elementLabel, elementVariableName } from '../engine/subscriptUtils.js';
 import { markdownToHtml } from '../shared/markdown.js';
 
 // The kinds of element a variable can be, in the order a reader wants
@@ -62,13 +63,30 @@ function esc(value) {
 
 // The equation a reader should see for a variable of each kind: a stock
 // is defined by its initial condition, a flow and an auxiliary by their
-// equation, a constant by its value.
+// equation, a constant by its value. A subscripted constant's value is a
+// per-element map; read it out per element rather than coercing the object
+// to "[object Object]".
 function equationFor(v, kind) {
   if (kind === 'stock') return v.initialEquation || '';
   if (kind === 'flow') return v.equation || '';
   if (kind === 'auxiliary') return v.equation || '';
-  if (kind === 'constant') return v.value === undefined || v.value === null ? '' : String(v.value);
+  if (kind === 'constant') {
+    if (v.value === undefined || v.value === null) return '';
+    if (typeof v.value !== 'object') return String(v.value);
+    return Object.entries(v.value).map(([element, value]) => `${elementLabel(element)}: ${value}`).join('; ');
+  }
   return '';
+}
+
+// Per-element equation overrides, in the order the model stores them. A
+// reader of the document must be able to see that one segment is not using
+// the apply-to-all equation.
+function overridesFor(v) {
+  return Object.entries(v.exceptEquations || {}).map(([element, equation]) => ({
+    element,
+    elementLabel: elementLabel(element),
+    equation: String(equation ?? ''),
+  }));
 }
 
 // The parts of a long formula, as indented lines — the only form of the
@@ -174,6 +192,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
         units: v.units || '',
         description: v.description || '',
         equation: equationFor(v, kind),
+        overrides: kind === 'constant' ? [] : overridesFor(v),
         parts: formulaParts(v, kind, formulaNames),
         min: v.min,
         max: v.max,
@@ -195,8 +214,9 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
   }));
 
   const goals = (m.goals || []).map(g => ({
-    label: g.label || nameOf(g.variableId),
-    variable: nameOf(g.variableId),
+    label: g.label || elementVariableName(nameOf(g.variableId), g.element),
+    variable: elementVariableName(nameOf(g.variableId), g.element),
+    element: g.element || null,
     metric: g.metric || 'final',
     operator: g.operator || '',
     target: g.target,
@@ -475,6 +495,9 @@ export function modelDocumentationMarkdown(doc) {
       out.push('');
     }
     if (v.equation) out.push(`- **${v.kind === 'constant' ? 'Value' : v.kind === 'stock' ? 'Initial' : 'Equation'}:** \`${v.equation}\``);
+    if (v.overrides?.length) {
+      for (const o of v.overrides) out.push(`- **Per-element equation — ${o.elementLabel}:** \`${o.equation}\``);
+    }
     if (v.min !== undefined && v.min !== null) out.push(`- **Minimum:** ${v.min}`);
     if (v.max !== undefined && v.max !== null) out.push(`- **Maximum:** ${v.max}`);
     if (v.inflows.length) out.push(`- **Inflows:** ${v.inflows.join(', ')}`);
@@ -586,6 +609,9 @@ export function modelDocumentationHtml(doc) {
     }
     const rows = [];
     if (v.equation) rows.push([v.kind === 'stock' ? 'Initial' : v.kind === 'constant' ? 'Value' : 'Equation', `<code>${esc(v.equation)}</code>`]);
+    if (v.overrides?.length) {
+      rows.push(['Per-element equations', v.overrides.map(o => `${esc(o.elementLabel)}: <code>${esc(o.equation)}</code>`).join('<br>')]);
+    }
     if (v.units) rows.push(['Units', esc(v.units)]);
     if (v.min !== undefined && v.min !== null) rows.push(['Minimum', esc(v.min)]);
     if (v.max !== undefined && v.max !== null) rows.push(['Maximum', esc(v.max)]);

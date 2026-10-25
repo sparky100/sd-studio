@@ -1,5 +1,5 @@
 {
-  "version": "0.8.15",
-  "notes": "The numbers by period: loop_statement reports the model's output sections as a statement — sections and lines as rows, years or quarters as columns — with each line's aggregation rule and any period the run only partly covers flagged.",
-  "serverSha256": "75af9b939cd50601da4bc8ea980ad160e6eeb67cea7ac33e24f04775624e24d3"
+  "version": "0.8.16",
+  "notes": "Models built through the guide now come with output sections: 2–5 named groups (a finance table, a customers view) instead of one giant Outputs list, and the example model shows them. The run report also prints its Results by year page for a model that has only the flat output list.",
+  "serverSha256": "89ba53ac039d0040169041d2d2a30049814edee5f4ea33f24e3bd0f0e6c1d02d"
 }

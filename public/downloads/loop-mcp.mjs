@@ -23452,6 +23452,12 @@ function subscriptsEqualOrdered(a, b) {
 function composeElementKey(values) {
   return values.join("|");
 }
+function elementLabel(element) {
+  return String(element ?? "").split("|").join(", ");
+}
+function elementVariableName(name, element) {
+  return element ? `${name}[${elementLabel(element)}]` : name;
+}
 function elementsOfSubscripts(subscriptIds, rangeById) {
   if (subscriptIds.length === 0) return [];
   let combos = [[]];
@@ -25571,7 +25577,11 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         }
         const referencedAux = auxiliaries.find((a) => a.name === ref);
         if (referencedAux && !initialAuxNames.has(ref)) {
-          errors.push(`${labelFor("stock")} '${s.name}': initial value can't use ${labelFor("auxiliary").toLowerCase()} '${ref}' \u2014 it depends (directly or indirectly) on a ${labelFor("stock").toLowerCase()}, ${labelFor("flow").toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
+          if (hasSubscripts(referencedAux)) {
+            errors.push(`${labelFor("stock")} '${s.name}': initial value can't use subscripted ${labelFor("auxiliary").toLowerCase()} '${ref}' yet \u2014 a per-element initial from an arrayed ${labelFor("auxiliary").toLowerCase()} is not supported. Use a subscripted constant, or set the stock's per-element initial values.`);
+          } else {
+            errors.push(`${labelFor("stock")} '${s.name}': initial value can't use ${labelFor("auxiliary").toLowerCase()} '${ref}' \u2014 it depends (directly or indirectly) on a ${labelFor("stock").toLowerCase()}, ${labelFor("flow").toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
+          }
         }
       }
     }
@@ -26169,22 +26179,30 @@ function evaluateAssertion(g, series, timeAxis) {
   const compare = COMPARATORS[g.operator];
   const target = Number(g.target);
   if (!compare || Number.isNaN(target)) return { actual: null, pass: false, evaluated: true, violatedAt: null, violatedElement: null };
+  const element = g.element || null;
   const sample = series.find((v) => v !== void 0 && v !== null);
   const isObjectValued = sample !== void 0 && typeof sample === "object";
-  function checkValue(v, time3, element) {
+  const hasElement = !element || isObjectValued && series.some((row) => row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, element));
+  if (!hasElement) return { actual: null, pass: false, evaluated: false, elementMissing: true, violatedAt: null, violatedElement: null };
+  function checkValue(v, time3, which) {
     if (typeof v !== "number" || !Number.isFinite(v)) return null;
     const holds = compare(v, target);
     const violates = isAlways ? !holds : holds;
-    return violates ? { actual: v, pass: false, evaluated: true, violatedAt: time3, violatedElement: element } : null;
+    return violates ? { actual: v, pass: false, evaluated: true, violatedAt: time3, violatedElement: which } : null;
   }
   for (let i = 0; i < series.length; i++) {
     const row = series[i];
     const time3 = timeAxis?.[i];
     if (isObjectValued) {
       if (!row || typeof row !== "object") continue;
-      for (const [element, v] of Object.entries(row)) {
-        const violation = checkValue(v, time3, element);
+      if (element) {
+        const violation = checkValue(row[element], time3, element);
         if (violation) return violation;
+      } else {
+        for (const [which, v] of Object.entries(row)) {
+          const violation = checkValue(v, time3, which);
+          if (violation) return violation;
+        }
       }
     } else {
       const violation = checkValue(row, time3, null);
@@ -26192,6 +26210,16 @@ function evaluateAssertion(g, series, timeAxis) {
     }
   }
   return { actual: null, pass: true, evaluated: true, violatedAt: null, violatedElement: null };
+}
+function metricSeries(series, element) {
+  const objectValued = series.some((v) => v !== null && typeof v === "object");
+  if (!objectValued) {
+    return element ? { values: null, elementMissing: true } : { values: series };
+  }
+  if (!element) return { values: null, subscripted: true };
+  const present = series.some((row) => row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, element));
+  if (!present) return { values: null, elementMissing: true };
+  return { values: series.map((row) => row && typeof row === "object" ? row[element] : void 0) };
 }
 function evaluateGoals(goals, result, model) {
   if (!goals || !result) return [];
@@ -26201,14 +26229,14 @@ function evaluateGoals(goals, result, model) {
     if (g.metric === "always" || g.metric === "never") {
       return { ...g, ...evaluateAssertion(g, series, result.timeAxis) };
     }
+    const { values, subscripted, elementMissing } = metricSeries(series, g.element || null);
+    if (elementMissing) return { ...g, actual: null, pass: false, evaluated: false, elementMissing: true };
+    if (subscripted) return { ...g, actual: null, pass: false, evaluated: false, subscripted: true };
     let actual;
-    if (g.metric === "stock final value" || g.metric === "auxiliary final") actual = series.at(-1);
-    else if (g.metric === "stock mean" || g.metric === "flow mean") actual = series.reduce((a, b) => a + b, 0) / series.length;
-    else if (g.metric === "stock peak") actual = series.reduce((a, b) => Math.max(a, b), -Infinity);
-    else actual = series.at(-1);
-    if (actual !== null && typeof actual === "object") {
-      return { ...g, actual: null, pass: false, evaluated: false, subscripted: true };
-    }
+    if (g.metric === "stock final value" || g.metric === "auxiliary final") actual = values.at(-1);
+    else if (g.metric === "stock mean" || g.metric === "flow mean") actual = values.reduce((a, b) => a + b, 0) / values.length;
+    else if (g.metric === "stock peak") actual = values.reduce((a, b) => Math.max(a, b), -Infinity);
+    else actual = values.at(-1);
     const compare = COMPARATORS[g.operator];
     const target = Number(g.target);
     if (!compare || typeof actual !== "number" || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
@@ -26220,9 +26248,6 @@ function evaluateGoals(goals, result, model) {
 var ELEMENT_ID_SEP = "::";
 function isSubscriptedModel(model) {
   return [...model?.stocks || [], ...model?.flows || [], ...model?.auxiliaries || [], ...model?.constants || []].some(hasSubscripts);
-}
-function elementVariableName(name, element) {
-  return `${name}[${String(element).split("|").join(", ")}]`;
 }
 function formatNumber(value) {
   const s = String(value);
@@ -27792,6 +27817,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}]}],
   causalLinks: [{id, fromId, toId, polarity}],
   subModels: [{id, name, color, headlineVariableId, interface}],
+  outputGroups: [{id, name, variableIds}],
   ${backingDataSchema}
   goals: [],
   graph: {nodes: {}, edges: []},
@@ -27883,6 +27909,7 @@ CRITICAL RULES:
 - No hard-coded numbers inside equations. Every meaningful value \u2014 a rate, a fraction, a time constant, a target, a threshold, a STEP/PULSE/RAMP height or time, a unit conversion \u2014 must be its own named constant (with units) that the equation references, so it can be seen, documented, varied and calibrated. Only trivial numbers such as 0 and 1 may appear in an equation (e.g. "1 - churn_fraction", "MAX(0, gap)"). Write "population * birth_rate", not "population * 0.03"; "inventory / adjustment_time", not "inventory / 4"; "daily_demand * days_per_year", not "daily_demand * 365". A stock's initial value may be a plain number, or a named constant when it is a meaningful assumption.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 - Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas \u2014 a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model \u2014 roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") \u2014 propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable \u2014 don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) \u2014 leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
+- Output sections ("outputGroups") are the named, ordered groups a reader scans together in the Results table, the financial table and the run report: [{id, name, variableIds}], where each variableId is the id of a stock, flow or auxiliary and a variable belongs to at most one section. For a model with more than a handful of outputs \u2014 especially one with financial lines \u2014 propose 2 to 5 sections in reading order (e.g. "Profit & loss" with revenue, costs and margin; "Cash & funding" with cash, borrowing and interest; "Customers" with accounts, churn and saving available) and put every output in one of them. Leave it out only for a small model where one list is plain. A single giant "Outputs" section is harder to read than the same lines grouped, and Loop's financial table and report use these sections as their rows.
 - Table functions ("tableFunctions") define a lookup curve from a set of (x, y) points, for a relationship
   better expressed as a curve than a formula. "inputVariableId" is the id of the stock/flow/auxiliary/constant
   whose value is looked up; it must NOT be a subscripted variable \u2014 table function inputs are scalar-only.
@@ -28400,8 +28427,19 @@ function equationFor(v, kind) {
   if (kind === "stock") return v.initialEquation || "";
   if (kind === "flow") return v.equation || "";
   if (kind === "auxiliary") return v.equation || "";
-  if (kind === "constant") return v.value === void 0 || v.value === null ? "" : String(v.value);
+  if (kind === "constant") {
+    if (v.value === void 0 || v.value === null) return "";
+    if (typeof v.value !== "object") return String(v.value);
+    return Object.entries(v.value).map(([element, value]) => `${elementLabel(element)}: ${value}`).join("; ");
+  }
   return "";
+}
+function overridesFor(v) {
+  return Object.entries(v.exceptEquations || {}).map(([element, equation]) => ({
+    element,
+    elementLabel: elementLabel(element),
+    equation: String(equation ?? "")
+  }));
 }
 function formulaParts(v, kind, names) {
   if (kind === "constant") return null;
@@ -28469,6 +28507,7 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
         units: v.units || "",
         description: v.description || "",
         equation: equationFor(v, kind),
+        overrides: kind === "constant" ? [] : overridesFor(v),
         parts: formulaParts(v, kind, formulaNames),
         min: v.min,
         max: v.max,
@@ -28488,8 +28527,9 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     backing: backingFor2("causal_link", l.id)
   }));
   const goals = (m.goals || []).map((g) => ({
-    label: g.label || nameOf(g.variableId),
-    variable: nameOf(g.variableId),
+    label: g.label || elementVariableName(nameOf(g.variableId), g.element),
+    variable: elementVariableName(nameOf(g.variableId), g.element),
+    element: g.element || null,
     metric: g.metric || "final",
     operator: g.operator || "",
     target: g.target
@@ -28752,6 +28792,9 @@ function modelDocumentationMarkdown(doc) {
       out.push("");
     }
     if (v.equation) out.push(`- **${v.kind === "constant" ? "Value" : v.kind === "stock" ? "Initial" : "Equation"}:** \`${v.equation}\``);
+    if (v.overrides?.length) {
+      for (const o of v.overrides) out.push(`- **Per-element equation \u2014 ${o.elementLabel}:** \`${o.equation}\``);
+    }
     if (v.min !== void 0 && v.min !== null) out.push(`- **Minimum:** ${v.min}`);
     if (v.max !== void 0 && v.max !== null) out.push(`- **Maximum:** ${v.max}`);
     if (v.inflows.length) out.push(`- **Inflows:** ${v.inflows.join(", ")}`);
@@ -29264,14 +29307,28 @@ function checkHarnessAgainstRun(model, subModelId2, runModel2, { tolerance } = {
 }
 
 // ../src/engine/modelTests.js
-function testMeasure(result, variableId, metric = "final", time3) {
+function numericSeries(series, element) {
+  const objectValued = series.some((v) => v !== null && typeof v === "object");
+  if (!objectValued) {
+    return element ? { values: null, status: "missing-element" } : { values: series, status: null };
+  }
+  if (!element) return { values: null, status: "subscripted" };
+  const present = series.some((v) => v && typeof v === "object" && Object.prototype.hasOwnProperty.call(v, element));
+  if (!present) return { values: null, status: "missing-element" };
+  return {
+    values: series.map((v) => v && typeof v === "object" ? v[element] : void 0),
+    status: null
+  };
+}
+function testMeasure(result, variableId, metric = "final", time3, element = null) {
   const series = result?.timeSeries?.[variableId];
   if (!series || series.length === 0) return { value: null, status: "missing" };
-  if (series.some((v) => v !== null && typeof v === "object")) return { value: null, status: "subscripted" };
+  const { values, status } = numericSeries(series, element);
+  if (status) return { value: null, status };
   const finite3 = (v) => typeof v === "number" && Number.isFinite(v);
   if (metric === "mean" || metric === "peak") {
-    if (!series.every(finite3)) return { value: null, status: "non-finite" };
-    const value = metric === "mean" ? series.reduce((a, b) => a + b, 0) / series.length : series.reduce((a, b) => Math.max(a, b), -Infinity);
+    if (!values.every(finite3)) return { value: null, status: "non-finite" };
+    const value = metric === "mean" ? values.reduce((a, b) => a + b, 0) / values.length : values.reduce((a, b) => Math.max(a, b), -Infinity);
     return { value, status: "ok" };
   }
   if (metric === "at") {
@@ -29290,10 +29347,10 @@ function testMeasure(result, variableId, metric = "final", time3) {
         best = i;
       }
     }
-    const v = series[best];
+    const v = values[best];
     return finite3(v) ? { value: v, status: "ok" } : { value: null, status: "non-finite" };
   }
-  const last = series[series.length - 1];
+  const last = values[values.length - 1];
   return finite3(last) ? { value: last, status: "ok" } : { value: null, status: "non-finite" };
 }
 function isScopedTest(test) {
@@ -29303,6 +29360,7 @@ var TEST_REASON_LABEL = {
   "non-finite": "the model produced NaN or Infinity",
   outside: "that time is outside the run",
   subscripted: "a subscripted variable has no single value",
+  "missing-element": "that element is not in this run",
   missing: "the run did not record this variable",
   "no-variable": "no variable chosen",
   "no-expected": "no expected value",
@@ -29318,13 +29376,18 @@ function toleranceOf(test) {
   return Math.abs(expected) * Math.abs(raw) / 100;
 }
 function checkModelTests(model, result) {
-  const tests = (model?.tests || []).filter((t) => !isScopedTest(t));
+  const tests = (model?.tests || []).filter((t) => !isScopedTest(t) && (t.kind || "recorded") === "recorded");
   if (!result) return [];
   return tests.map((test) => {
     const base = {
       id: test.id,
       label: test.label || "",
       variableId: test.variableId,
+      // A test on one element of a subscripted variable; null/absent
+      // means the whole variable (and, for a subscripted one, no single
+      // value).
+      element: test.element || null,
+      kind: test.kind || "recorded",
       metric: test.metric || "final",
       time: test.time,
       expected: test.expected,
@@ -29340,7 +29403,7 @@ function checkModelTests(model, result) {
     if (!test.variableId) return { ...base, reason: "no-variable" };
     const expected = Number(test.expected);
     if (!Number.isFinite(expected)) return { ...base, reason: "no-expected" };
-    const measure = testMeasure(result, test.variableId, base.metric, test.time);
+    const measure = testMeasure(result, test.variableId, base.metric, test.time, base.element);
     if (measure.status === "non-finite") return { ...base, evaluated: true, passed: false, reason: "non-finite" };
     if (measure.status !== "ok") return { ...base, reason: measure.status };
     const actual = measure.value;
@@ -29368,12 +29431,12 @@ function testSummary(outcomes) {
   }
   return { passed, failed, unevaluated: unevaluated2, total: list.length };
 }
-function testVariableName(model, variableId) {
+function testVariableName(model, variableId, element = null) {
   for (const kind of ["stocks", "flows", "auxiliaries", "constants"]) {
     const found = (model?.[kind] || []).find((v) => v.id === variableId);
-    if (found) return found.name;
+    if (found) return elementVariableName(found.name, element);
   }
-  return variableId || "";
+  return elementVariableName(variableId || "", element);
 }
 
 // ../src/engine/subModelTests.js
@@ -32132,7 +32195,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.15";
+var VERSION = "0.8.16";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -32266,12 +32329,23 @@ function formatGuide(example = "basic") {
     "",
     `SUB-MODEL PORTS (optional): a sub-model with "interface": "declared" names what crosses its boundary. A variable's "port" is "in" (an input-port auxiliary inside it, named "<sub-model> <variable>", whose equation reads the outside variable), "out" (a member outside variables may read) or "flow" (a member flow or stock that crosses the boundary). Don't write these by hand: use loop_edit_model's declare_interface op, which adds the input ports, rewrites the inside equations to read them, and leaves the run unchanged. loop_validate_model then warns about any crossing that skips a port.`,
     "",
-    'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.'
+    'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
+    "",
+    'OUTPUT SECTIONS (recommended once a model has more than a handful of outputs): "outputGroups": [{ "id", "name", "variableIds": [ids] }] \u2014 the named, ordered groups a reader scans together in the Results table, the financial table and the run report. Use 2 to 5 sections in reading order (for a financial model: "Profit & loss", "Cash & funding", "Customers"); each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections. One giant "Outputs" section is harder to read than the same lines grouped.'
   ];
   const exampleModel = example === "with-data" ? referenceModels.find((m) => m.id === "ref-fit-to-data-walkthrough") : example === "none" ? null : referenceModels.find((m) => m.id === "ref-bass-diffusion");
   if (exampleModel) {
     const { notes: _n, id: _i, graph: _g, ...ex } = exampleModel;
-    parts.push("", `EXAMPLE \u2014 a complete, valid model ("${ex.name}"):`, JSON.stringify(ex, null, 2));
+    const outputIds = ex.experimentDefaults?.outputVariables || [];
+    const split = Math.ceil(outputIds.length / 2);
+    const withSections = outputIds.length > 1 ? {
+      ...ex,
+      outputGroups: [
+        { id: "grp_stocks", name: "Adoption", variableIds: outputIds.slice(0, split) },
+        { id: "grp_flows", name: "Flows", variableIds: outputIds.slice(split) }
+      ].filter((section) => section.variableIds.length > 0)
+    } : ex;
+    parts.push("", `EXAMPLE \u2014 a complete, valid model ("${ex.name}"):`, JSON.stringify(withSections, null, 2));
   }
   return parts.join("\n");
 }

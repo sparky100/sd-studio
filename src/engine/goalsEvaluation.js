@@ -29,20 +29,31 @@ export const COMPARATORS = {
 // NOT hold; 'never' fails on the first step it DOES hold (the direct way
 // to assert "this condition must never occur" — there's no clean
 // always-phrasing for that using this operator set, which has no `!=`).
+//
+// A goal may name one element (`element: "East"`). Then only that element
+// is checked; without one, every element is checked and the first
+// violation names the element it occurred in.
 function evaluateAssertion(g, series, timeAxis) {
   const isAlways = g.metric === 'always';
   const compare = COMPARATORS[g.operator];
   const target = Number(g.target);
   if (!compare || Number.isNaN(target)) return { actual: null, pass: false, evaluated: true, violatedAt: null, violatedElement: null };
 
+  const element = g.element || null;
   const sample = series.find(v => v !== undefined && v !== null);
   const isObjectValued = sample !== undefined && typeof sample === 'object';
 
-  function checkValue(v, time, element) {
+  // A goal pinned to an element the run does not carry (renamed or
+  // removed) is a stale goal, not a violated one.
+  const hasElement = !element || (isObjectValued
+    && series.some(row => row && typeof row === 'object' && Object.prototype.hasOwnProperty.call(row, element)));
+  if (!hasElement) return { actual: null, pass: false, evaluated: false, elementMissing: true, violatedAt: null, violatedElement: null };
+
+  function checkValue(v, time, which) {
     if (typeof v !== 'number' || !Number.isFinite(v)) return null;
     const holds = compare(v, target);
     const violates = isAlways ? !holds : holds;
-    return violates ? { actual: v, pass: false, evaluated: true, violatedAt: time, violatedElement: element } : null;
+    return violates ? { actual: v, pass: false, evaluated: true, violatedAt: time, violatedElement: which } : null;
   }
 
   for (let i = 0; i < series.length; i++) {
@@ -50,9 +61,14 @@ function evaluateAssertion(g, series, timeAxis) {
     const time = timeAxis?.[i];
     if (isObjectValued) {
       if (!row || typeof row !== 'object') continue;
-      for (const [element, v] of Object.entries(row)) {
-        const violation = checkValue(v, time, element);
+      if (element) {
+        const violation = checkValue(row[element], time, element);
         if (violation) return violation;
+      } else {
+        for (const [which, v] of Object.entries(row)) {
+          const violation = checkValue(v, time, which);
+          if (violation) return violation;
+        }
       }
     } else {
       const violation = checkValue(row, time, null);
@@ -60,6 +76,20 @@ function evaluateAssertion(g, series, timeAxis) {
     }
   }
   return { actual: null, pass: true, evaluated: true, violatedAt: null, violatedElement: null };
+}
+
+// The series a summary metric is read from, or why it has none. A scalar
+// series is itself. A subscripted series needs an element; without one
+// there is no single value, and with an absent one the goal is stale.
+function metricSeries(series, element) {
+  const objectValued = series.some(v => v !== null && typeof v === 'object');
+  if (!objectValued) {
+    return element ? { values: null, elementMissing: true } : { values: series };
+  }
+  if (!element) return { values: null, subscripted: true };
+  const present = series.some(row => row && typeof row === 'object' && Object.prototype.hasOwnProperty.call(row, element));
+  if (!present) return { values: null, elementMissing: true };
+  return { values: series.map(row => (row && typeof row === 'object' ? row[element] : undefined)) };
 }
 
 // Pure function: evaluate goal conditions against simulation results.
@@ -75,23 +105,17 @@ export function evaluateGoals(goals, result, model) {
       return { ...g, ...evaluateAssertion(g, series, result.timeAxis) };
     }
 
+    const { values, subscripted, elementMissing } = metricSeries(series, g.element || null);
+    if (elementMissing) return { ...g, actual: null, pass: false, evaluated: false, elementMissing: true };
+    if (subscripted) return { ...g, actual: null, pass: false, evaluated: false, subscripted: true };
+
     let actual;
-    if (g.metric === 'stock final value' || g.metric === 'auxiliary final') actual = series.at(-1);
-    else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = series.reduce((a, b) => a + b, 0) / series.length;
+    if (g.metric === 'stock final value' || g.metric === 'auxiliary final') actual = values.at(-1);
+    else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = values.reduce((a, b) => a + b, 0) / values.length;
     // Not Math.max(...series): spreading a long time series as call
     // arguments blows V8's call-stack limit past roughly 100k elements.
-    else if (g.metric === 'stock peak') actual = series.reduce((a, b) => Math.max(a, b), -Infinity);
-    else actual = series.at(-1);
-
-    // A subscripted variable's series entries are {element: value} objects
-    // — final/mean/peak have no defined meaning across elements. Report
-    // this explicitly (evaluated: false, subscripted: true) rather than
-    // the old silent behaviour, where `typeof actual !== 'number'` fell
-    // through to `pass: false, evaluated: true` — indistinguishable from a
-    // goal that was actually checked and genuinely failed.
-    if (actual !== null && typeof actual === 'object') {
-      return { ...g, actual: null, pass: false, evaluated: false, subscripted: true };
-    }
+    else if (g.metric === 'stock peak') actual = values.reduce((a, b) => Math.max(a, b), -Infinity);
+    else actual = values.at(-1);
 
     const compare = COMPARATORS[g.operator];
     const target = Number(g.target);
