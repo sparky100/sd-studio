@@ -20,7 +20,7 @@ const TT = {
   NUM: 'NUM', IDENT: 'IDENT', COMPARE: 'COMPARE',
   PLUS: '+', MINUS: '-', STAR: '*', SLASH: '/', CARET: '^',
   LPAREN: '(', RPAREN: ')', COMMA: ',',
-  LBRACKET: '[', RBRACKET: ']', EOF: 'EOF',
+  LBRACKET: '[', RBRACKET: ']', BANG: '!', EOF: 'EOF',
 };
 
 // ── Plain-language error text (R29) ─────────────────────────────────────────
@@ -35,7 +35,7 @@ const TOKEN_TYPE_LABEL = {
   [TT.NUM]: 'a number', [TT.IDENT]: 'a name',
   [TT.PLUS]: "'+'", [TT.MINUS]: "'-'", [TT.STAR]: "'*'", [TT.SLASH]: "'/'", [TT.CARET]: "'^'",
   [TT.LPAREN]: "an opening '('", [TT.RPAREN]: "a closing ')'", [TT.COMMA]: "','",
-  [TT.LBRACKET]: "'['", [TT.RBRACKET]: "']'", [TT.EOF]: 'the end of the equation',
+  [TT.LBRACKET]: "'['", [TT.RBRACKET]: "']'", [TT.BANG]: "'!'", [TT.EOF]: 'the end of the equation',
 };
 function describeExpected(type) { return TOKEN_TYPE_LABEL[type] || `'${type}'`; }
 function describeFound(t) {
@@ -112,7 +112,7 @@ function tokenise(src) {
       continue;
     }
 
-    if ('+-*/^(),[]'.includes(c)) {
+    if ('+-*/^(),[]!'.includes(c)) {
       tokens.push({ type: c, value: c, start, end: i + 1 });
       i++;
       continue;
@@ -128,7 +128,7 @@ function tokenise(src) {
       continue;
     }
 
-    throw new Error(`'${c}' isn't allowed here (position ${i + 1}). Equations can only use letters, numbers, quoted names, and + - * / ^ ( ) , [ ] < > =.`);
+    throw new Error(`'${c}' isn't allowed here (position ${i + 1}). Equations can only use letters, numbers, quoted names, and + - * / ^ ( ) , [ ] ! < > =.`);
   }
   tokens.push({ type: TT.EOF, value: '', start: i, end: i });
   return tokens;
@@ -295,18 +295,18 @@ export const FUNCTION_CATALOG = [
     category: 'delays', plainName: 'Conditional sample-and-hold',
     example: 'SAMPLE_IF_TRUE(Order_Placed > 0, Price, 100)',
     whenToUse: 'Use to freeze a value at the moment something happens (the price when an order was placed) and hold it until the condition next fires.' },
-  { name: 'SUM', signature: 'SUM(variable)', description: "Total of a subscripted variable's elements",
+  { name: 'SUM', signature: 'SUM(variable) or SUM(variable[Dimension!])', description: "Total of a subscripted variable's elements, or of one dimension",
     category: 'arrays', plainName: 'Total across elements',
-    example: 'SUM(population)',
-    whenToUse: 'Use to total a subscripted (array) variable over every element — total population across all regions. The argument is the bare variable name.' },
-  { name: 'MEAN', signature: 'MEAN(variable)', description: "Average of a subscripted variable's elements",
+    example: 'SUM(population) or SUM(price[Region!])',
+    whenToUse: 'Use SUM(variable) to total every element — total population across all regions. Use SUM(variable[Region!]) to reduce one dimension and leave the others live: on a Product-only equation, SUM(price[Region!]) is both regions for that product.' },
+  { name: 'MEAN', signature: 'MEAN(variable) or MEAN(variable[Dimension!])', description: "Average of a subscripted variable's elements, or of one dimension",
     category: 'arrays', plainName: 'Average across elements',
-    example: 'MEAN(regional_price)' },
-  { name: 'VMAX', signature: 'VMAX(variable)', description: "Largest of a subscripted variable's elements",
+    example: 'MEAN(regional_price) or MEAN(price[Region!])' },
+  { name: 'VMAX', signature: 'VMAX(variable) or VMAX(variable[Dimension!])', description: "Largest of a subscripted variable's elements, or of one dimension",
     category: 'arrays', plainName: 'Largest element',
     example: 'VMAX(inventory_by_site)',
     vsRelated: 'vs MAX: MAX compares two scalar values; VMAX scans every element of one subscripted variable.' },
-  { name: 'VMIN', signature: 'VMIN(variable)', description: "Smallest of a subscripted variable's elements",
+  { name: 'VMIN', signature: 'VMIN(variable) or VMIN(variable[Dimension!])', description: "Smallest of a subscripted variable's elements, or of one dimension",
     category: 'arrays', plainName: 'Smallest element',
     example: 'VMIN(inventory_by_site)',
     vsRelated: 'vs MIN: MIN compares two scalar values; VMIN scans every element of one subscripted variable.' },
@@ -528,10 +528,18 @@ function createParser(tokens, variableNames) {
       // singular field to keep in sync.
       if (peek().type === TT.LBRACKET) {
         next(); // consume '['
-        const indices = [expect(TT.IDENT).value];
-        while (peek().type === TT.COMMA) { next(); indices.push(expect(TT.IDENT).value); }
+        const indices = [];
+        const marked = [];
+        const readIndex = () => {
+          indices.push(expect(TT.IDENT).value);
+          let reduce = false;
+          if (peek().type === TT.BANG) { next(); reduce = true; }
+          marked.push(reduce);
+        };
+        readIndex();
+        while (peek().type === TT.COMMA) { next(); readIndex(); }
         expect(TT.RBRACKET);
-        return { type: 'IndexedVar', name, indices };
+        return { type: 'IndexedVar', name, indices, ...(marked.some(Boolean) ? { marked } : {}) };
       }
 
       // Variable, TIME, or DATE
@@ -614,8 +622,13 @@ export function findSubscriptIndexSpans(expression) {
     let position = 0;
     let j = i + 2;
     while (j < tokens.length && tokens[j].type !== TT.RBRACKET && tokens[j].type !== TT.EOF) {
-      if (tokens[j].type === TT.IDENT) out.push({ varName, position, value: tokens[j].value, start: tokens[j].start, end: tokens[j].end });
-      else if (tokens[j].type === TT.COMMA) position++;
+      if (tokens[j].type === TT.IDENT) {
+        // A marked dimension (`Region!`) names a range, not an element;
+        // renaming an element must not touch it.
+        if (tokens[j + 1]?.type !== TT.BANG) {
+          out.push({ varName, position, value: tokens[j].value, start: tokens[j].start, end: tokens[j].end });
+        }
+      } else if (tokens[j].type === TT.COMMA) position++;
       j++;
     }
     i = j;
@@ -667,6 +680,17 @@ export function evaluateEquation(ast, scope = {}, rng = null, resolvers = null) 
   return evalNode(ast, scope, rng, resolvers);
 }
 
+function reduceAggregation(name, values) {
+  if (values.length === 0) return 0;
+  switch (name) {
+    case 'SUM': return values.reduce((x, y) => x + y, 0);
+    case 'MEAN': return values.reduce((x, y) => x + y, 0) / values.length;
+    case 'VMAX': return values.reduce((x, y) => Math.max(x, y), -Infinity);
+    case 'VMIN': return values.reduce((x, y) => Math.min(x, y), Infinity);
+    default: return 0;
+  }
+}
+
 function evalNode(node, scope, rng, resolvers) {
   switch (node.type) {
     case 'Num':
@@ -679,6 +703,9 @@ function evalNode(node, scope, rng, resolvers) {
     }
 
     case 'IndexedVar': {
+      if (node.marked?.some(Boolean)) {
+        throw new Error(`'${node.name}[${node.indices.join(', ')}!]' can only be used inside SUM, MEAN, VMAX or VMIN.`);
+      }
       const arr = scope.__arrays?.[node.name];
       const label = node.indices.join(', ');
       if (arr === undefined) throw new Error(`'${node.name}' isn't a subscripted variable, so it can't be indexed with [${label}].`);
@@ -740,18 +767,56 @@ function evalNode(node, scope, rng, resolvers) {
         // (subscripted constants, stocks, and every already-evaluated
         // aux/flow array live there; topological ordering guarantees a
         // referenced array is present before its consumer evaluates).
+        //
+        // `SUM(x[Region!])` is a PARTIAL reduction: the marked dimensions are
+        // summed, the others stay live in the owner's element. The owner must
+        // be subscripted on exactly the remaining dimensions, in target
+        // order, so `SUM(price[Region!])` on a Product-only owner means "both
+        // regions, this product".
         const arg = args[0];
-        if (!arg || arg.type !== 'Var') throw new Error(`${name}: the argument must be a subscripted variable's name, e.g. ${name}(population).`);
-        const arr = scope.__arrays?.[arg.name];
-        if (arr === undefined) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable — ${name} aggregates a variable's elements.`);
-        const vals = Object.values(arr).map(Number);
-        if (vals.length === 0) return 0;
-        switch (name) {
-          case 'SUM': return vals.reduce((x, y) => x + y, 0);
-          case 'MEAN': return vals.reduce((x, y) => x + y, 0) / vals.length;
-          case 'VMAX': return vals.reduce((x, y) => Math.max(x, y), -Infinity);
-          case 'VMIN': return vals.reduce((x, y) => Math.min(x, y), Infinity);
+        if (arg?.type === 'Var') {
+          const arr = scope.__arrays?.[arg.name];
+          if (arr === undefined) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable — ${name} aggregates a variable's elements.`);
+          return reduceAggregation(name, Object.values(arr).map(Number));
         }
+        if (arg?.type === 'IndexedVar' && arg.marked?.some(Boolean)) {
+          const allSubs = scope.__subscriptsByName?.[arg.name];
+          const ranges = scope.__subscriptRanges || {};
+          if (!allSubs) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable.`);
+          if (arg.indices.some((_, i) => !arg.marked[i])) {
+            throw new Error(`${name}: mark every dimension in a partial reduction, e.g. ${name}(${arg.name}[Region!]).`);
+          }
+          const markedIds = arg.indices.map(token => Object.keys(ranges).find(id => id === token || ranges[id]?.name === token));
+          if (markedIds.some(id => !id)) {
+            throw new Error(`${name}: unknown dimension '${arg.indices.find((_, i) => !markedIds[i])}' in ${arg.name}[…!].`);
+          }
+          const marked = new Set(markedIds);
+          const unknown = markedIds.find(id => !allSubs.includes(id));
+          if (unknown) throw new Error(`${name}: '${arg.name}' is not subscripted by '${ranges[unknown]?.name || unknown}'.`);
+          const live = allSubs.filter(id => !marked.has(id));
+          const ownerSubs = scope.__ownerSubscripts || [];
+          if (ownerSubs.length !== live.length || ownerSubs.some((id, i) => id !== live[i])) {
+            const liveNames = live.map(id => ranges[id]?.name || id).join(', ') || 'no dimensions';
+            throw new Error(`${name}(${arg.name}[${arg.indices.join(', ')}!]) leaves ${liveNames}; the equation must be on a variable subscripted by exactly ${liveNames}.`);
+          }
+          const ownerParts = (scope.__ownerElement || '').split('|');
+          const arr = scope.__arrays?.[arg.name];
+          if (arr === undefined) throw new Error(`${name}: '${arg.name}' has no values yet.`);
+          const values = [];
+          for (const [key, val] of Object.entries(arr)) {
+            const parts = String(key).split('|');
+            let liveIndex = 0;
+            let matches = true;
+            for (let pos = 0; pos < allSubs.length; pos++) {
+              if (marked.has(allSubs[pos])) continue;
+              if (parts[pos] !== ownerParts[liveIndex]) { matches = false; break; }
+              liveIndex++;
+            }
+            if (matches) values.push(Number(val));
+          }
+          return reduceAggregation(name, values);
+        }
+        throw new Error(`${name}: the argument must be a subscripted variable's name (${name}(population)) or a marked dimension (${name}(price[Region!])).`);
       }
       if (STATEFUL_FNS.has(name)) {
         // 3E (FN-02): TREND/FORECAST/NPV/SAMPLE_IF_TRUE — per-call-site

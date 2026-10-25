@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { detectLoops } from '../../../engine/loops.js';
+import { getSubscripts, elementsOfSubscripts, elementLabel } from '../../../engine/subscriptUtils.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
@@ -45,22 +46,38 @@ export function buildCoverageItems(model) {
   // Status by "targetType:targetId" in one pass, rather than filtering every
   // backing link for every element.
   const statusByKey = new Map();
+  const elementStatusByKey = new Map();
   for (const a of backingLinks) {
     const key = `${a.targetType}:${a.targetId}`;
     if (a.recordType === 'evidence') statusByKey.set(key, 'evidenced');
     else if (!statusByKey.has(key)) statusByKey.set(key, 'assumed');
+    if (a.element) {
+      const elementKey = `${key}:${a.element}`;
+      if (a.recordType === 'evidence') elementStatusByKey.set(elementKey, 'evidenced');
+      else if (!elementStatusByKey.has(elementKey)) elementStatusByKey.set(elementKey, 'assumed');
+    }
   }
   const statusOf = (targetType, id) => statusByKey.get(`${targetType}:${id}`) || 'unbacked';
+  const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const elementCoverageOf = (targetType, id, v) => {
+    const subs = getSubscripts(v);
+    if (subs.length === 0) return [];
+    return elementsOfSubscripts(subs, rangeById).map(element => ({
+      element,
+      label: elementLabel(element),
+      status: elementStatusByKey.get(`${targetType}:${id}:${element}`) || 'unbacked',
+    }));
+  };
   const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
   const nameById = new Map(allVars.map(v => [v.id, v.name]));
   const nameOf = id => nameById.get(id) || id;
   const { reinforcing, balancing } = detectLoops(model);
   const items = [];
 
-  for (const s of model.stocks || []) items.push({ id: s.id, targetType: 'stock', selectType: 'stock', label: s.name, status: statusOf('stock', s.id) });
-  for (const f of model.flows || []) items.push({ id: f.id, targetType: 'flow', selectType: 'flow', label: f.name, status: statusOf('flow', f.id) });
-  for (const a of model.auxiliaries || []) items.push({ id: a.id, targetType: 'variable', selectType: 'auxiliary', label: a.name, status: statusOf('variable', a.id) });
-  for (const c of model.constants || []) items.push({ id: c.id, targetType: 'variable', selectType: 'constant', label: c.name, status: statusOf('variable', c.id) });
+  for (const s of model.stocks || []) items.push({ id: s.id, targetType: 'stock', selectType: 'stock', label: s.name, status: statusOf('stock', s.id), elementCoverage: elementCoverageOf('stock', s.id, s) });
+  for (const f of model.flows || []) items.push({ id: f.id, targetType: 'flow', selectType: 'flow', label: f.name, status: statusOf('flow', f.id), elementCoverage: elementCoverageOf('flow', f.id, f) });
+  for (const a of model.auxiliaries || []) items.push({ id: a.id, targetType: 'variable', selectType: 'auxiliary', label: a.name, status: statusOf('variable', a.id), elementCoverage: elementCoverageOf('variable', a.id, a) });
+  for (const c of model.constants || []) items.push({ id: c.id, targetType: 'variable', selectType: 'constant', label: c.name, status: statusOf('variable', c.id), elementCoverage: elementCoverageOf('variable', c.id, c) });
   for (const l of model.causalLinks || []) items.push({ id: l.id, targetType: 'causal_link', selectType: 'causalLink', label: `${nameOf(l.fromId)} → ${nameOf(l.toId)}`, status: statusOf('causal_link', l.id) });
   for (const r of model.referenceModes || []) items.push({ id: r.id, targetType: 'reference_mode', selectType: 'referenceMode', label: r.description || '(untitled reference mode)', status: statusOf('reference_mode', r.id) });
   for (const loop of [...reinforcing, ...balancing]) items.push({ id: loop.stableId, targetType: 'feedback_loop', selectType: 'feedbackLoop', label: `${loop.label} (${loop.type === 'R' ? 'reinforcing' : 'balancing'})`, status: statusOf('feedback_loop', loop.stableId) });
@@ -80,6 +97,9 @@ export function buildCoverageItems(model) {
 // renders just the filters+list content now.
 export function hasCoverageItems(model) { return buildCoverageItems(model).length > 0; }
 export function unbackedCount(model) { return buildCoverageItems(model).filter(i => i.status === 'unbacked').length; }
+export function unbackedElementCount(model) {
+  return buildCoverageItems(model).reduce((n, i) => n + (i.elementCoverage || []).filter(e => e.status === 'unbacked').length, 0);
+}
 
 export default function EvidenceCoveragePanel({ model, onSelect }) {
   const { C: d } = useTheme();
@@ -117,26 +137,42 @@ export default function EvidenceCoveragePanel({ model, onSelect }) {
           would, matching CollapsibleSection's real <button> and
           ValidationPanel's own role="button" rows elsewhere in this app. */}
       {filtered.map(item => (
-        <div
-          key={`${item.targetType}:${item.id}`}
-          onClick={() => onSelect(item.id, item.selectType)}
-          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(item.id, item.selectType); } }}
-          role="button" tabIndex={0}
-          style={{
-            display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
-            padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
-          }}
-        >
-          {/* Tooltip on the NAME span specifically (there wasn't one here
-              before — the row used to carry a type-label title instead,
-              which wasn't useful once the panel can be as narrow as 300px
-              and a long variable/link name genuinely clips). No title on
-              the status pill — its own visible text already says the
-              status, and a type-label tooltip there isn't worth the risk
-              of colliding with an unrelated "Causal links"/etc. title
-              elsewhere on the page. */}
-          <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.label}>{item.label}</span>
-          <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
+        <div key={`${item.targetType}:${item.id}`}>
+          <div
+            onClick={() => onSelect(item.id, item.selectType)}
+            onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); onSelect(item.id, item.selectType); } }}
+            role="button" tabIndex={0}
+            style={{
+              display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.xs,
+              padding: '4px 6px', borderRadius: t.radius.sm, cursor: 'pointer', marginBottom: '2px',
+            }}
+          >
+            {/* Tooltip on the NAME span specifically (there wasn't one here
+                before — the row used to carry a type-label title instead,
+                which wasn't useful once the panel can be as narrow as 300px
+                and a long variable/link name genuinely clips). No title on
+                the status pill — its own visible text already says the
+                status, and a type-label tooltip there isn't worth the risk
+                of colliding with an unrelated "Causal links"/etc. title
+                elsewhere on the page. */}
+            <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.label}>{item.label}</span>
+            <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
+          </div>
+          {item.elementCoverage?.length > 1 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: '0 6px 6px' }} aria-label={`${item.label} segments`}>
+              {item.elementCoverage.map(ec => (
+                <span
+                  key={ec.element}
+                  title={`${ec.label}: ${STATUS_LABELS[ec.status]}`}
+                  style={{
+                    fontSize: '10px', lineHeight: 1.2, padding: '1px 5px', borderRadius: t.radius.full,
+                    color: statusColor(ec.status), background: `${statusColor(ec.status)}18`,
+                    border: `1px solid ${statusColor(ec.status)}44`,
+                  }}
+                >{ec.label}</span>
+              ))}
+            </div>
+          )}
         </div>
       ))}
     </div>

@@ -163,6 +163,43 @@ passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
   (+2), `tests/mcp/loopMcpTools.test.js` (+1). Engine suite 98 files / 1,860
   passing; targeted UI 128; MCP unit 90 and e2e 23/23; build succeeds.
 
+### Aggregate backing, segment coverage, cross-element feeds and partial aggregation
+- **Aggregate backing** — the Inspector's *Backing for* picker and Define's
+  attach picker now offer **Sum of elements** / **Mean of elements** as well
+  as whole-variable and individual elements. `loop_edit_model` accepts
+  `aggregate: "sum" | "mean"` on `add_evidence`, `add_assumption` and
+  `attach`. The link stores `{ aggregate }` with no element.
+- **Per-segment coverage** — `buildCoverageItems` carries an
+  `elementCoverage` list; the coverage panel shows one pill per element
+  (evidenced / assumption-only / unbacked). `unbackedElementCount` is
+  available, and model documentation adds a **Segments with backing
+  evidence** row rather than calling variables "elements".
+- **Cross-element feeds** — `validator` and `buildModel.run` now distinguish a
+  false whole-variable cycle from a true one: if the flattened element model
+  is acyclic, the run happens per element and `unflattenSubscriptedResult`
+  puts the per-element series and final states back. Scalar cycles and true
+  element-level cycles are still refused.
+- **Partial aggregation** — `SUM(x[Region!])` (and `MEAN`/`VMAX`/`VMIN`)
+  reduces one dimension and leaves the rest live in the owner's element:
+  `SUM(price[Region!])` on a Product-only equation is both regions for that
+  product. Validated against the owner's dimensions, expanded for loop
+  dominance, and rendered as `Region!` in the formula outline. A 3-D target
+  works; no per-slice variables.
+- **Model format v2** — the marked `!` syntax cannot be read by an older
+  engine, so `MODEL_FORMAT_VERSION` is now 2 and `PINNED_VERSION` follows.
+- **Prompt pack** documents the partial reduction and the aggregate backing.
+- **Loop MCP 0.8.20** — carries the aggregate and partial-aggregation code;
+  bundle repacked.
+- `tests/engine/subscriptDependencyOrder.test.js` (3),
+  `tests/engine/subscriptAggregationPartial.test.js` (9),
+  `tests/engine/modelFormat.test.js`, `tests/engine/formulaOutline.test.js`,
+  `tests/engine/subscriptElements.test.js` (+2),
+  `tests/reports/modelDocumentation.test.js` (+2),
+  `tests/ui/EvidenceCoveragePanel.test.jsx` (+2),
+  `tests/mcp/loopMcpEdit.test.js` (+1). Engine suite 100 files / 1,872
+  passing (2 skipped by design); targeted UI 132; MCP unit 101 and e2e
+  23/23; build succeeds.
+
 ---
 
 ## The financial table: sections as rows, periods as columns

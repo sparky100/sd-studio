@@ -833,12 +833,15 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     const targetType = targetKey.slice(0, sep);
     let targetId = targetKey.slice(sep + 1);
     let element = null;
+    let aggregate = null;
     const elementSep = targetId.lastIndexOf('::');
     if (elementSep >= 0) {
-      element = targetId.slice(elementSep + 2);
+      const suffix = targetId.slice(elementSep + 2);
       targetId = targetId.slice(0, elementSep);
+      if (suffix === '@sum' || suffix === '@mean') aggregate = suffix.slice(1);
+      else element = suffix;
     }
-    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: uid('bl'), recordType, recordId, targetType, targetId, ...(element ? { element } : {}) }] });
+    onChange({ ...model, backingLinks: [...(model.backingLinks || []), { id: uid('bl'), recordType, recordId, targetType, targetId, ...(element ? { element } : {}), ...(aggregate ? { aggregate } : {}) }] });
   }
   // Deliberately not routed through handleUpdate/updateVariableField — that
   // path's rename/causal-link-sync machinery is for stock/flow/auxiliary/
@@ -879,6 +882,15 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
           targetId: it.id,
           element,
           label: `${it.label}[${element.split('|').join(', ')}]`,
+        });
+      }
+      for (const aggregate of ['sum', 'mean']) {
+        attachOptions.push({
+          key: `${it.targetType}:${it.id}::@${aggregate}`,
+          targetType: it.targetType,
+          targetId: it.id,
+          aggregate,
+          label: `${it.label} (${aggregate} of elements)`,
         });
       }
     }
@@ -988,7 +1000,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
                 style: { display: 'flex', alignItems: 'center', gap: t.space.xs, padding: '4px 8px', background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, marginBottom: '4px' },
               },
                 React.createElement('span', { style: { flex: 1, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
-                  item ? `${item.label}${bl.element ? `[${String(bl.element).split('|').join(', ')}]` : ''}` : `${TARGET_TYPE_LABELS[bl.targetType] || bl.targetType} (deleted)`),
+                  item ? `${item.label}${bl.element ? `[${String(bl.element).split('|').join(', ')}]` : bl.aggregate ? ` (${bl.aggregate})` : ''}` : `${TARGET_TYPE_LABELS[bl.targetType] || bl.targetType} (deleted)`),
                 item && onFocusVariable && React.createElement('button', {
                   onClick: () => onFocusVariable(item.id), title: 'Show on canvas', 'aria-label': `Show ${item.label} on canvas`,
                   style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', display: 'flex' },
@@ -1010,8 +1022,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             },
               React.createElement('option', { value: '' }, '+ Attach to element…'),
               ...Object.entries(TARGET_TYPE_LABELS).map(([tt, label]) => {
-                const alreadyLinked = new Set(links.filter(bl => bl.targetType === tt).map(bl => `${bl.targetId}::${bl.element || ''}`));
-                const opts = attachOptions.filter(it => it.targetType === tt && !alreadyLinked.has(`${it.targetId}::${it.element || ''}`));
+                const alreadyLinked = new Set(links.filter(bl => bl.targetType === tt).map(bl => `${bl.targetId}::${bl.element || (bl.aggregate ? `@${bl.aggregate}` : '')}`));
+                const opts = attachOptions.filter(it => it.targetType === tt && !alreadyLinked.has(`${it.targetId}::${it.element || (it.aggregate ? `@${it.aggregate}` : '')}`));
                 if (opts.length === 0) return null;
                 return React.createElement('optgroup', { key: tt, label },
                   ...opts.map(it => React.createElement('option', { key: it.key, value: it.key }, it.label)),

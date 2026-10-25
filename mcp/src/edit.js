@@ -150,7 +150,7 @@ function addVariable(model, op, list, kind, required) {
 
 // What an evidence or assumption record backs: variables by name, one
 // element as "Customers[East]", or a causal link as "From -> To".
-function targetsFor(model, names) {
+function targetsFor(model, names, aggregate = null) {
   if (names === undefined) return [];
   const list = Array.isArray(names) ? names : [names];
   return list.map(n => {
@@ -158,6 +158,7 @@ function targetsFor(model, names) {
     if (link) return causalLinkTarget(model, link[1].trim(), link[2].trim());
     const indexed = String(n ?? '').match(/^(.+?)\s*\[\s*(.+?)\s*\]$/);
     if (indexed) {
+      if (aggregate) throw new EditError('`aggregate` applies to a whole subscripted variable, not one element; name the variable without [ ].');
       const hit = requireVariable(model, indexed[1], { kinds: ['stock', 'flow', 'auxiliary', 'constant'] });
       const subs = getSubscripts(hit.v);
       if (subs.length === 0) throw new EditError(`"${hit.v.name}" is not subscripted; attach to it without an element.`);
@@ -169,7 +170,9 @@ function targetsFor(model, names) {
       return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, element, name: `${hit.v.name}[${indexed[2]}]` };
     }
     const hit = requireVariable(model, n, { kinds: ['stock', 'flow', 'auxiliary', 'constant'] });
-    return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name };
+    if (aggregate && aggregate !== 'sum' && aggregate !== 'mean') throw new EditError('`aggregate` must be "sum" or "mean".');
+    if (aggregate && getSubscripts(hit.v).length === 0) throw new EditError(`"${hit.v.name}" is not subscripted; aggregate applies to a subscripted variable.`);
+    return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name, ...(aggregate ? { aggregate } : {}) };
   });
 }
 
@@ -182,13 +185,18 @@ function causalLinkTarget(model, fromName, toName) {
 }
 
 function backingLinksFor(model, recordType, recordId, targets) {
-  const existing = new Set((model.backingLinks || []).map(bl => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}|${bl.element || ''}`));
+  const targetKey = t => `${t.targetType}|${t.targetId}|${t.element || ''}|${t.aggregate || ''}`;
+  const existing = new Set((model.backingLinks || []).map(bl => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}|${bl.element || ''}|${bl.aggregate || ''}`));
   const out = [];
   let m = model;
   for (const t of targets) {
-    if (existing.has(`${recordType}|${recordId}|${t.targetType}|${t.targetId}|${t.element || ''}`)) continue;
-    const id = newId(m, `${recordId}_${t.targetId}${t.element ? `_${t.element}` : ''}`, 'bl_');
-    const link = { id, recordType, recordId, targetType: t.targetType, targetId: t.targetId, ...(t.element ? { element: t.element } : {}) };
+    if (existing.has(`${recordType}|${recordId}|${targetKey(t)}`)) continue;
+    const id = newId(m, `${recordId}_${t.targetId}${t.element ? `_${t.element}` : t.aggregate ? `_${t.aggregate}` : ''}`, 'bl_');
+    const link = {
+      id, recordType, recordId, targetType: t.targetType, targetId: t.targetId,
+      ...(t.element ? { element: t.element } : {}),
+      ...(t.aggregate ? { aggregate: t.aggregate } : {}),
+    };
     out.push(link);
     m = { ...m, backingLinks: [...(m.backingLinks || []), link] };
   }
@@ -317,7 +325,7 @@ const OPS = {
       ...(dataPoints ? { dataPoints: dataPoints.map((p, i) => ({ time: requireNumber(p?.time, `dataPoints[${i}].time`), value: requireNumber(p?.value, `dataPoints[${i}].value`) })) } : {}),
     };
     let next = { ...m, evidence: [...(m.evidence || []), record] };
-    const targets = targetsFor(next, op.attachTo);
+    const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, 'evidence', record.id, targets);
     next = { ...next, backingLinks: [...(next.backingLinks || []), ...links] };
     return { model: next, log: `Added evidence "${record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
@@ -333,7 +341,7 @@ const OPS = {
       confidence: op.confidence === undefined ? 0.5 : requireNumber(op.confidence, 'confidence'),
     };
     let next = { ...m, assumptions: [...(m.assumptions || []), record] };
-    const targets = targetsFor(next, op.attachTo);
+    const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, 'assumption', record.id, targets);
     next = { ...next, backingLinks: [...(next.backingLinks || []), ...links] };
     return { model: next, log: `Added assumption "${record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
@@ -341,7 +349,7 @@ const OPS = {
 
   attach(m, op) {
     const { recordType, record } = findRecord(m, op.record);
-    const targets = targetsFor(m, op.to);
+    const targets = targetsFor(m, op.to, op.aggregate);
     if (!targets.length) throw new EditError('"attach" needs `to`: the variables (or "From -> To" causal links) the record backs.');
     const links = backingLinksFor(m, recordType, record.id, targets);
     return { model: { ...m, backingLinks: [...(m.backingLinks || []), ...links] }, log: `Attached ${recordType} "${record.id}" to ${targets.map(t => t.name).join(', ')}.` };

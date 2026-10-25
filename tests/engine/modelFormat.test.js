@@ -7,7 +7,7 @@ import { MODEL_FORMAT_VERSION, formatFingerprint, fileFormatVersion, isNewerForm
 //   2. update both pins below together.
 // Older servers will then tell the user to update rather than report the
 // model as invalid.
-const PINNED_VERSION = 1;
+const PINNED_VERSION = 2;
 const PINNED_FUNCTIONS = 'ABS,COS,DELAY1,DELAY3,DELAY_FIXED,DELAY_N,EXP,EXPONENTIAL,FORECAST,IF_THEN_ELSE,INITIAL,INTEGER,LN,LOG,LOGNORMAL,LOOKUP,MAX,MEAN,MIN,MODULO,NORMAL,NPV,POISSON,PULSE,PULSE_TRAIN,RAMP,ROUND,SAMPLE_IF_TRUE,SIN,SMOOTH,SMOOTH3,SMOOTH_N,SQRT,STEP,SUM,TAN,TREND,TRIANGULAR,UNIFORM,VMAX,VMIN,XIDZ,ZIDZ';
 
 describe('the model format version', () => {

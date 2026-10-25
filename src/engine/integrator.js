@@ -602,7 +602,7 @@ export function runModel(model, config) {
   // they're reached either via buildElementScope (same-range bare reference)
   // or via scope.__arrays (Var[Element] bracket syntax, any range).
   function buildScope(stockVals, t) {
-    const scope = { TIME: t, ...constValues, __tableFunctions: tableByName };
+    const scope = { TIME: t, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
     // wholeDayCountForTime returns null when timeUnit has no calendar
     // meaning (e.g. the model's default, 'unitless') even with a startDate
     // set — leaving scope.DATE unset in that case (rather than assigning
@@ -636,13 +636,16 @@ export function runModel(model, config) {
       const subs = nameToSubscripts[name];
       if (subs && subscriptsEqualOrdered(subs, ownerSubscripts)) scope[name] = arr[element] ?? 0;
     }
+    scope.__ownerSubscripts = ownerSubscripts;
+    scope.__ownerElement = element;
     return scope;
   }
 
   // ── Initial stock values ──────────────────────────────────────────────────────
   const stockValues = {};
   {
-    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName }; // 3D (FN-23): initials evaluate at the actual start time
+    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+
     if (startDate) {
       const dateVal = wholeDayCountForTime(0, timeUnit);
       if (dateVal != null) initialScope.DATE = dateVal;

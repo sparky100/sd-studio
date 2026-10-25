@@ -17,6 +17,7 @@ const VALIDATION_LOOP_CAP = 500;
 import { labelFor } from '../shared/nodeLabels.js';
 import { isCalendarModeEnabled } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
+import { flattenSubscriptedModel } from './subscriptFlatten.js';
 import { outputsOf } from './outputGroups.js';
 
 // `errorsOnly`: stop after the blocking errors and skip the warnings pass
@@ -49,6 +50,7 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   } = modelJson;
 
   const rangeById = Object.fromEntries(subscriptRanges.map(r => [r.id, r]));
+  const rangeByName = Object.fromEntries(subscriptRanges.map(r => [r.name, r]));
   const varsByName = {};
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
     varsByName[v.name] = { subscripts: getSubscripts(v) };
@@ -161,7 +163,23 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   try {
     cachedTopologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
-    errors.push(e.message.replace('Circular dependency detected among', 'Circular dependency among'));
+    // A whole-variable cycle may be a false one: East can depend on West
+    // while West's own equation is fixed. If the element model is acyclic,
+    // the run is valid and buildModel's run() evaluates it per element.
+    let elementAcyclic = false;
+    if (e.cycles) {
+      const flat = flattenSubscriptedModel(modelJson);
+      if (!flat.unsupported) {
+        try {
+          cachedTopologicalSort(
+            flat.model.auxiliaries || [], flat.model.flows || [], flat.model.constants || [],
+            flat.model.stocks || [], flat.model.tableFunctions || [],
+          );
+          elementAcyclic = true;
+        } catch { /* a real cycle at element level */ }
+      }
+    }
+    if (!elementAcyclic) errors.push(e.message.replace('Circular dependency detected among', 'Circular dependency among'));
   }
 
   // ── E6: DT zero or negative ───────────────────────────────────────────────────
@@ -242,29 +260,59 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       // error (there's nothing to aggregate).
       if (node.type === 'Call' && AGGREGATION_FNS.has(node.name)) {
         const arg = node.args[0];
-        if (!arg || arg.type !== 'Var') {
-          errors.push(`'${ownerName}': ${node.name} expects a subscripted variable's name as its argument, e.g. ${node.name}(population).`);
-        } else {
+        if (arg?.type === 'Var') {
           const targetSubs = varsByName[arg.name]?.subscripts || [];
           if (targetSubs.length === 0) {
             errors.push(`'${ownerName}': ${node.name}('${arg.name}') — '${arg.name}' isn't subscripted; ${node.name} aggregates a variable's elements.`);
           }
+        } else if (arg?.type === 'IndexedVar' && arg.marked?.some(Boolean)) {
+          const targetSubs = varsByName[arg.name]?.subscripts || [];
+          if (targetSubs.length === 0) {
+            errors.push(`'${ownerName}': ${node.name}('${arg.name}[…!]') — '${arg.name}' isn't subscripted.`);
+          } else if (arg.indices.some((_, i) => !arg.marked[i])) {
+            errors.push(`'${ownerName}': ${node.name}('${arg.name}[…]') — mark every dimension in a partial reduction, e.g. ${node.name}(${arg.name}[Region!]).`);
+          } else {
+            const markedIds = arg.indices.map(token => rangeById[token]?.id || rangeByName[token]?.id);
+            const unknownToken = arg.indices.find((_, i) => !markedIds[i]);
+            if (unknownToken) {
+              errors.push(`'${ownerName}': ${node.name}('${arg.name}[…!]') — '${unknownToken}' is not a subscript range of this model.`);
+            } else {
+              const unknown = markedIds.find(id => !targetSubs.includes(id));
+              if (unknown) {
+                errors.push(`'${ownerName}': ${node.name}('${arg.name}[…!]') — '${arg.name}' is not subscripted by '${rangeById[unknown]?.name || unknown}'.`);
+              } else {
+                const live = targetSubs.filter(id => !markedIds.includes(id));
+                if (!subscriptsEqualOrdered(live, ownerSubscripts)) {
+                  const liveNames = live.map(id => rangeById[id]?.name || id).join(', ') || 'no dimensions';
+                  errors.push(`'${ownerName}': ${node.name}('${arg.name}[…!]') leaves ${liveNames}; this equation must be on a variable subscripted by exactly ${liveNames}.`);
+                }
+              }
+            }
+          }
+        } else if (arg?.type === 'IndexedVar') {
+          errors.push(`'${ownerName}': ${node.name}('${arg.name}[…]') — mark the dimension being reduced, e.g. ${node.name}(${arg.name}[Region!]).`);
+        } else {
+          errors.push(`'${ownerName}': ${node.name} expects a subscripted variable's name (${node.name}(population)) or a marked dimension (${node.name}(price[Region!])) as its argument.`);
         }
         node.args.slice(1).forEach(walk);
         return;
       }
       if (node.type === 'IndexedVar') {
-        const target = varsByName[node.name];
-        const targetSubscripts = target?.subscripts || [];
-        const label = node.indices.join(', ');
-        if (targetSubscripts.length > 0) {
-          if (node.indices.length !== targetSubscripts.length) {
-            errors.push(`'${ownerName}': '${node.name}[${label}]' expects ${targetSubscripts.length} subscript(s) but got ${node.indices.length}.`);
-          } else {
-            for (let i = 0; i < targetSubscripts.length; i++) {
-              const range = rangeById[targetSubscripts[i]];
-              if (range && !range.elements.includes(node.indices[i])) {
-                errors.push(`'${ownerName}': '${node.name}[${label}]' — '${node.indices[i]}' is not an element of subscript range '${range.name}'.`);
+        if (node.marked?.some(Boolean)) {
+          errors.push(`'${ownerName}': '${node.name}[${node.indices.join(', ')}!]' can only be used inside SUM, MEAN, VMAX or VMIN.`);
+        } else {
+          const target = varsByName[node.name];
+          const targetSubscripts = target?.subscripts || [];
+          const label = node.indices.join(', ');
+          if (targetSubscripts.length > 0) {
+            if (node.indices.length !== targetSubscripts.length) {
+              errors.push(`'${ownerName}': '${node.name}[${label}]' expects ${targetSubscripts.length} subscript(s) but got ${node.indices.length}.`);
+            } else {
+              for (let i = 0; i < targetSubscripts.length; i++) {
+                const range = rangeById[targetSubscripts[i]];
+                if (range && !range.elements.includes(node.indices[i])) {
+                  errors.push(`'${ownerName}': '${node.name}[${label}]' — '${node.indices[i]}' is not an element of subscript range '${range.name}'.`);
+                }
               }
             }
           }

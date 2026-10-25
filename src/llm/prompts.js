@@ -509,7 +509,8 @@ CRITICAL RULES:
   you add an element to a range, give every subscripted constant a value for it. When evidence backs one
   segment, set the backing link's "element" to that element's name; for a whole-variable series on a
   subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
-  whole-variable link — they are separate targets.
+  whole-variable link — they are separate targets. A total by ONE dimension of a 2-D array is
+  SUM(x[Region!]) inside a variable subscripted by the remaining dimensions; do not write one variable per slice.
 ${allowBackingData ? `- Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.

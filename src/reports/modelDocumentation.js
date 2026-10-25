@@ -16,7 +16,7 @@
 import { explainSubModel } from '../engine/modelExplanation.js';
 import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
 import { outlineForFormula, outlineToText, allVariableNames } from '../engine/formulaOutline.js';
-import { elementLabel, elementVariableName } from '../engine/subscriptUtils.js';
+import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 import { markdownToHtml } from '../shared/markdown.js';
 
 // The kinds of element a variable can be, in the order a reader wants
@@ -185,6 +185,11 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
 
   const variables = [];
   const formulaNames = allVariableNames(m);
+  const rangeById = Object.fromEntries((m.subscriptRanges || []).map(r => [r.id, r]));
+  const elementCountOf = v => {
+    const subs = getSubscripts(v);
+    return subs.length ? elementsOfSubscripts(subs, rangeById).length : 0;
+  };
   const elementBackingFor = (v, targetType) => {
     const links = backingFor(targetType, v.id);
     const elements = [...new Set(links.map(l => l.element).filter(Boolean))];
@@ -214,6 +219,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
         outflows: kind === 'stock' ? flows.filter(f => f.sourceStockId === v.id).map(f => f.name) : [],
         backing: backingFor(targetType, v.id, null),
         elementBacking: elementBackingFor(v, targetType),
+        elementCount: elementCountOf(v),
       });
     }
   }
@@ -299,10 +305,14 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
   });
 
   // Coverage: how much of the model is actually backed. This is the
-  // number an auditor asks for first.
+  // number an auditor asks for first. A variable is backed when it has
+  // whole-variable backing OR any element is backed; the segment figure
+  // says how many individual elements are backed.
   const totalTargets = variables.length + causalLinks.length;
-  const backedTargets = variables.filter(v => v.backing.length > 0).length
+  const backedTargets = variables.filter(v => v.backing.length > 0 || v.elementBacking.some(eb => eb.backing.length > 0)).length
     + causalLinks.filter(l => l.backing.length > 0).length;
+  const segmentTotal = variables.reduce((n, v) => n + (v.elementCount || 0), 0);
+  const segmentBacked = variables.reduce((n, v) => n + (v.elementBacking || []).filter(eb => eb.backing.length > 0).length, 0);
 
   // The modeller's output sections (engine/outputGroups.js): what this
   // document reports on, in the order the report uses. Only when they have
@@ -338,6 +348,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
       subModels: subModels.length,
     },
     coverage: { backed: backedTargets, total: totalTargets },
+    segmentCoverage: { backed: segmentBacked, total: segmentTotal },
     variables,
     outputSections,
     causalLinks,
@@ -376,6 +387,9 @@ export function modelDocumentationMarkdown(doc) {
   const pct = doc.coverage.total > 0
     ? Math.round((doc.coverage.backed / doc.coverage.total) * 100)
     : 0;
+  const segPct = doc.segmentCoverage?.total > 0
+    ? Math.round((doc.segmentCoverage.backed / doc.segmentCoverage.total) * 100)
+    : 0;
 
   out.push(`# ${doc.name}`);
   out.push('');
@@ -400,7 +414,10 @@ export function modelDocumentationMarkdown(doc) {
     out.push(`| Assumptions | ${doc.counts.assumptions} |`);
   }
   out.push(`| Sub-models | ${doc.counts.subModels} |`);
-  if (ev) out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct}%) |`);
+  if (ev) {
+    out.push(`| Variables with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct}%) |`);
+    if (doc.segmentCoverage?.total > 0) out.push(`| Segments with backing evidence | ${doc.segmentCoverage.backed} of ${doc.segmentCoverage.total} (${segPct}%) |`);
+  }
   out.push('');
 
   if (doc.outputSections?.length > 0) {
@@ -614,6 +631,9 @@ export function modelDocumentationHtml(doc) {
   const pct = doc.coverage.total > 0
     ? Math.round((doc.coverage.backed / doc.coverage.total) * 100)
     : 0;
+  const segPct = doc.segmentCoverage?.total > 0
+    ? Math.round((doc.segmentCoverage.backed / doc.segmentCoverage.total) * 100)
+    : 0;
 
   const backingCell = (backing) => {
     if (!backing.length) return '<em>none recorded</em>';
@@ -697,7 +717,7 @@ export function modelDocumentationHtml(doc) {
   <h1>${esc(doc.name)}</h1>
   <p style="font-size:18px;color:#555;margin:4px 0;">Model Documentation</p>
   ${doc.description ? `<p>${esc(doc.description)}</p>` : ''}
-  <p class="sub">Generated ${esc(new Date(doc.generatedAt).toLocaleString('en-GB'))}${ev ? ` · ${doc.coverage.backed} of ${doc.coverage.total} elements backed (${pct}%)` : ''}</p>
+  <p class="sub">Generated ${esc(new Date(doc.generatedAt).toLocaleString('en-GB'))}${ev ? ` · ${doc.coverage.backed} of ${doc.coverage.total} variables backed (${pct}%)` : ''}</p>
 </div>
 
 <h2>1. Summary</h2>
@@ -706,7 +726,7 @@ export function modelDocumentationHtml(doc) {
   <tr><th>Auxiliaries</th><td>${doc.counts.auxiliaries}</td><th>Constants</th><td>${doc.counts.constants}</td></tr>
   <tr><th>Causal links</th><td>${doc.counts.causalLinks}</td><th>Goals</th><td>${doc.counts.goals}</td></tr>
   ${ev ? `<tr><th>Evidence records</th><td>${doc.counts.evidence}</td><th>Assumptions</th><td>${doc.counts.assumptions}</td></tr>
-  <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Elements backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>` : `<tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th></th><td></td></tr>`}
+  <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Variables backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>${doc.segmentCoverage?.total > 0 ? `<tr><th>Segments backed</th><td>${doc.segmentCoverage.backed} of ${doc.segmentCoverage.total} (${segPct}%)</td></tr>` : ''}` : `<tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th></th><td></td></tr>`}
 </table>
 
 ${doc.outputSections?.length > 0 ? `<h2>Outputs</h2>${doc.outputSections.map(section => `

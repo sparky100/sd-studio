@@ -140,12 +140,16 @@ export function sizeWords(size) {
 
 // A canonical string for a subtree: two subexpressions have the same key
 // exactly when they are the same expression (ignoring nothing but
+function indexText(node) {
+  return (node.indices || []).map((value, i) => (node.marked?.[i] ? `${value}!` : value)).join(', ');
+}
+
 // whitespace, which the parser already discarded).
 function keyOf(node) {
   if (!node) return '';
   switch (node.type) {
     case 'Var': return `v:${node.name}`;
-    case 'IndexedVar': return `v:${node.name}[${(node.indices || []).join(',')}]`;
+    case 'IndexedVar': return `v:${node.name}[${indexText(node)}]`;
     case 'Num': return `n:${node.value}`;
     case 'Unary': return `u(${keyOf(node.operand)})`;
     case 'Not': return `not(${keyOf(node.operand)})`;
@@ -198,7 +202,7 @@ function renderShort(node) {
   if (!node) return '';
   switch (node.type) {
     case 'Var': return displayName(node.name);
-    case 'IndexedVar': return `${displayName(node.name)}[${(node.indices || []).join(', ')}]`;
+    case 'IndexedVar': return `${displayName(node.name)}[${indexText(node)}]`;
     case 'Num': return formatNumber(node.value);
     case 'Unary': return `${node.op === '-' ? '-' : `${node.op} `}${childText(node.operand, 4, node.op, 'right')}`;
     case 'Not': return `NOT ${renderShort(node.operand)}`;
@@ -375,9 +379,9 @@ function blockFor(ast, depth, maxDepth, marks) {
     node.kind = 'variable';
     node.name = ast.name;
     node.type = 'variable';
-    node.element = ast.type === 'IndexedVar' ? (ast.indices || []).join(', ') : null;
+    node.element = ast.type === 'IndexedVar' ? indexText(ast) : null;
     node.text = ast.type === 'IndexedVar'
-      ? `${displayName(ast.name)}[${(ast.indices || []).join(', ')}]`
+      ? `${displayName(ast.name)}[${indexText(ast)}]`
       : displayName(ast.name);
     return node;
   }

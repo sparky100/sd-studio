@@ -302,3 +302,21 @@ describe('evidence attached to one element', () => {
       .toThrow(/not an element|East, West/);
   });
 });
+
+describe('evidence backed by an aggregate', () => {
+  test('add_evidence can attach a whole-variable series as the sum', () => {
+    const m = {
+      subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [{ id: 'c', name: 'Customers', subscripts: ['r'] }],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [],
+      evidence: [], assumptions: [], backingLinks: [],
+    };
+    const { model } = applyEdits(m, [{
+      op: 'add_evidence', description: 'Total customers', type: 'data',
+      dataPoints: [{ time: 0, value: 10 }, { time: 1, value: 20 }],
+      attachTo: ['Customers'], aggregate: 'sum',
+    }]);
+    expect(model.backingLinks[0]).toMatchObject({ targetId: 'c', aggregate: 'sum' });
+    expect(model.backingLinks[0].element).toBeUndefined();
+  });
+});

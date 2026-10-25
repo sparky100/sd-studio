@@ -36,7 +36,7 @@ export function elementNameProblem(range, name, { except } = {}) {
   const n = String(name ?? '');
   if (!n.trim()) return 'An element needs a name.';
   if (n !== n.trim()) return 'An element name cannot start or end with a space.';
-  if (/[|",[\]]/.test(n) || n.includes(OVERRIDE_ELEMENT_SEP)) return 'An element name cannot contain | " , [ ] or ::.';
+  if (/[|",[\]]/.test(n) || n.includes(OVERRIDE_ELEMENT_SEP) || n.includes('!')) return 'An element name cannot contain | " , [ ] ! or ::.';
   if ((range?.elements || []).some(e => e === n && e !== except)) return `"${n}" is already an element of ${range.name || 'this range'}.`;
   return null;
 }

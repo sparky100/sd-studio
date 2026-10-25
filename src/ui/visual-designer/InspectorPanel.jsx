@@ -51,8 +51,13 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
   const assumptionById = Object.fromEntries((model.assumptions || []).map(a => [a.id, a]));
   const countBacking = recordId => (model.backingLinks || []).filter(a => a.recordId === recordId).length;
-  const elementForNewLink = attachElement || null;
-  const elementPatch = elementForNewLink ? { element: elementForNewLink } : {};
+  const aggregateNew = attachElement === '@sum' || attachElement === '@mean' ? attachElement.slice(1) : null;
+  const elementForNewLink = aggregateNew ? null : (attachElement || null);
+  const elementPatch = aggregateNew ? { aggregate: aggregateNew } : (elementForNewLink ? { element: elementForNewLink } : {});
+  const linkTargetKey = bl => bl.element || bl.aggregate || '';
+  const linkLabel = bl => bl.element
+    ? `For ${String(bl.element).split('|').join(', ')}`
+    : bl.aggregate ? `For the ${bl.aggregate} of elements` : null;
 
   function addEvidence() {
     const evId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
@@ -98,7 +103,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   // link for the SAME element (or the whole variable) counts as already
   // attached here.
   const linkedIds = new Set(
-    targetLinks.filter(a => (a.element || null) === elementForNewLink).map(a => a.recordId),
+    targetLinks.filter(a => linkTargetKey(a) === (elementForNewLink || aggregateNew || '')).map(a => a.recordId),
   );
   const unlinkedEvidence = (model.evidence || []).filter(e => !linkedIds.has(e.id));
   const unlinkedAssumptions = (model.assumptions || []).filter(a => !linkedIds.has(a.id));
@@ -125,6 +130,8 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
           >
             <option value="">Whole variable</option>
             {elements.map(e => <option key={e} value={e}>{String(e).split('|').join(', ')}</option>)}
+            <option value="@sum">Sum of elements</option>
+            <option value="@mean">Mean of elements</option>
           </select>
         </div>
       )}
@@ -136,7 +143,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             const backCount = countBacking(ev.id);
             return (
               <div key={bl.id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
-                {bl.element && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{`For ${String(bl.element).split('|').join(', ')}`}</div>}
+                {linkLabel(bl) && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{linkLabel(bl)}</div>}
                 <textarea value={ev.description || ''} rows={4} placeholder="What's the evidence?" aria-label="Evidence" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                   <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
@@ -178,7 +185,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             const backCount = countBacking(as.id);
             return (
               <div key={bl.id} style={{ border: `1px solid ${as.contested ? d.warning : d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
-                {bl.element && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{`For ${String(bl.element).split('|').join(', ')}`}</div>}
+                {linkLabel(bl) && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{linkLabel(bl)}</div>}
                 <textarea value={as.text || ''} rows={4} placeholder="What's being assumed?" aria-label="Assumption" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
                   <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />

@@ -21925,6 +21925,7 @@ var TT = {
   COMMA: ",",
   LBRACKET: "[",
   RBRACKET: "]",
+  BANG: "!",
   EOF: "EOF"
 };
 var TOKEN_TYPE_LABEL = {
@@ -21940,6 +21941,7 @@ var TOKEN_TYPE_LABEL = {
   [TT.COMMA]: "','",
   [TT.LBRACKET]: "'['",
   [TT.RBRACKET]: "']'",
+  [TT.BANG]: "'!'",
   [TT.EOF]: "the end of the equation"
 };
 function describeExpected(type) {
@@ -21993,7 +21995,7 @@ function tokenise(src) {
       tokens.push({ type: TT.IDENT, value: s, start, end: i });
       continue;
     }
-    if ("+-*/^(),[]".includes(c)) {
+    if ("+-*/^(),[]!".includes(c)) {
       tokens.push({ type: c, value: c, start, end: i + 1 });
       i++;
       continue;
@@ -22014,7 +22016,7 @@ function tokenise(src) {
       tokens.push({ type: TT.COMPARE, value: s, start, end: i });
       continue;
     }
-    throw new Error(`'${c}' isn't allowed here (position ${i + 1}). Equations can only use letters, numbers, quoted names, and + - * / ^ ( ) , [ ] < > =.`);
+    throw new Error(`'${c}' isn't allowed here (position ${i + 1}). Equations can only use letters, numbers, quoted names, and + - * / ^ ( ) , [ ] ! < > =.`);
   }
   tokens.push({ type: TT.EOF, value: "", start: i, end: i });
   return tokens;
@@ -22366,25 +22368,25 @@ var FUNCTION_CATALOG = [
   },
   {
     name: "SUM",
-    signature: "SUM(variable)",
-    description: "Total of a subscripted variable's elements",
+    signature: "SUM(variable) or SUM(variable[Dimension!])",
+    description: "Total of a subscripted variable's elements, or of one dimension",
     category: "arrays",
     plainName: "Total across elements",
-    example: "SUM(population)",
-    whenToUse: "Use to total a subscripted (array) variable over every element \u2014 total population across all regions. The argument is the bare variable name."
+    example: "SUM(population) or SUM(price[Region!])",
+    whenToUse: "Use SUM(variable) to total every element \u2014 total population across all regions. Use SUM(variable[Region!]) to reduce one dimension and leave the others live: on a Product-only equation, SUM(price[Region!]) is both regions for that product."
   },
   {
     name: "MEAN",
-    signature: "MEAN(variable)",
-    description: "Average of a subscripted variable's elements",
+    signature: "MEAN(variable) or MEAN(variable[Dimension!])",
+    description: "Average of a subscripted variable's elements, or of one dimension",
     category: "arrays",
     plainName: "Average across elements",
-    example: "MEAN(regional_price)"
+    example: "MEAN(regional_price) or MEAN(price[Region!])"
   },
   {
     name: "VMAX",
-    signature: "VMAX(variable)",
-    description: "Largest of a subscripted variable's elements",
+    signature: "VMAX(variable) or VMAX(variable[Dimension!])",
+    description: "Largest of a subscripted variable's elements, or of one dimension",
     category: "arrays",
     plainName: "Largest element",
     example: "VMAX(inventory_by_site)",
@@ -22392,8 +22394,8 @@ var FUNCTION_CATALOG = [
   },
   {
     name: "VMIN",
-    signature: "VMIN(variable)",
-    description: "Smallest of a subscripted variable's elements",
+    signature: "VMIN(variable) or VMIN(variable[Dimension!])",
+    description: "Smallest of a subscripted variable's elements, or of one dimension",
     category: "arrays",
     plainName: "Smallest element",
     example: "VMIN(inventory_by_site)",
@@ -22525,13 +22527,24 @@ function createParser(tokens, variableNames) {
       }
       if (peek().type === TT.LBRACKET) {
         next();
-        const indices = [expect(TT.IDENT).value];
+        const indices = [];
+        const marked = [];
+        const readIndex = () => {
+          indices.push(expect(TT.IDENT).value);
+          let reduce = false;
+          if (peek().type === TT.BANG) {
+            next();
+            reduce = true;
+          }
+          marked.push(reduce);
+        };
+        readIndex();
         while (peek().type === TT.COMMA) {
           next();
-          indices.push(expect(TT.IDENT).value);
+          readIndex();
         }
         expect(TT.RBRACKET);
-        return { type: "IndexedVar", name, indices };
+        return { type: "IndexedVar", name, indices, ...marked.some(Boolean) ? { marked } : {} };
       }
       return { type: "Var", name };
     }
@@ -22582,8 +22595,11 @@ function findSubscriptIndexSpans(expression) {
     let position = 0;
     let j = i + 2;
     while (j < tokens.length && tokens[j].type !== TT.RBRACKET && tokens[j].type !== TT.EOF) {
-      if (tokens[j].type === TT.IDENT) out.push({ varName, position, value: tokens[j].value, start: tokens[j].start, end: tokens[j].end });
-      else if (tokens[j].type === TT.COMMA) position++;
+      if (tokens[j].type === TT.IDENT) {
+        if (tokens[j + 1]?.type !== TT.BANG) {
+          out.push({ varName, position, value: tokens[j].value, start: tokens[j].start, end: tokens[j].end });
+        }
+      } else if (tokens[j].type === TT.COMMA) position++;
       j++;
     }
     i = j;
@@ -22617,6 +22633,21 @@ function sampleUniformInline(min, max, rng) {
 function evaluateEquation(ast, scope = {}, rng = null, resolvers = null) {
   return evalNode(ast, scope, rng, resolvers);
 }
+function reduceAggregation(name, values) {
+  if (values.length === 0) return 0;
+  switch (name) {
+    case "SUM":
+      return values.reduce((x, y) => x + y, 0);
+    case "MEAN":
+      return values.reduce((x, y) => x + y, 0) / values.length;
+    case "VMAX":
+      return values.reduce((x, y) => Math.max(x, y), -Infinity);
+    case "VMIN":
+      return values.reduce((x, y) => Math.min(x, y), Infinity);
+    default:
+      return 0;
+  }
+}
 function evalNode(node, scope, rng, resolvers) {
   switch (node.type) {
     case "Num":
@@ -22627,6 +22658,9 @@ function evalNode(node, scope, rng, resolvers) {
       return Number(v);
     }
     case "IndexedVar": {
+      if (node.marked?.some(Boolean)) {
+        throw new Error(`'${node.name}[${node.indices.join(", ")}!]' can only be used inside SUM, MEAN, VMAX or VMIN.`);
+      }
       const arr = scope.__arrays?.[node.name];
       const label = node.indices.join(", ");
       if (arr === void 0) throw new Error(`'${node.name}' isn't a subscripted variable, so it can't be indexed with [${label}].`);
@@ -22683,21 +22717,52 @@ function evalNode(node, scope, rng, resolvers) {
       }
       if (AGGREGATION_FNS.has(name)) {
         const arg = args[0];
-        if (!arg || arg.type !== "Var") throw new Error(`${name}: the argument must be a subscripted variable's name, e.g. ${name}(population).`);
-        const arr = scope.__arrays?.[arg.name];
-        if (arr === void 0) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable \u2014 ${name} aggregates a variable's elements.`);
-        const vals = Object.values(arr).map(Number);
-        if (vals.length === 0) return 0;
-        switch (name) {
-          case "SUM":
-            return vals.reduce((x, y) => x + y, 0);
-          case "MEAN":
-            return vals.reduce((x, y) => x + y, 0) / vals.length;
-          case "VMAX":
-            return vals.reduce((x, y) => Math.max(x, y), -Infinity);
-          case "VMIN":
-            return vals.reduce((x, y) => Math.min(x, y), Infinity);
+        if (arg?.type === "Var") {
+          const arr = scope.__arrays?.[arg.name];
+          if (arr === void 0) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable \u2014 ${name} aggregates a variable's elements.`);
+          return reduceAggregation(name, Object.values(arr).map(Number));
         }
+        if (arg?.type === "IndexedVar" && arg.marked?.some(Boolean)) {
+          const allSubs = scope.__subscriptsByName?.[arg.name];
+          const ranges = scope.__subscriptRanges || {};
+          if (!allSubs) throw new Error(`${name}: '${arg.name}' isn't a subscripted variable.`);
+          if (arg.indices.some((_, i) => !arg.marked[i])) {
+            throw new Error(`${name}: mark every dimension in a partial reduction, e.g. ${name}(${arg.name}[Region!]).`);
+          }
+          const markedIds = arg.indices.map((token) => Object.keys(ranges).find((id) => id === token || ranges[id]?.name === token));
+          if (markedIds.some((id) => !id)) {
+            throw new Error(`${name}: unknown dimension '${arg.indices.find((_, i) => !markedIds[i])}' in ${arg.name}[\u2026!].`);
+          }
+          const marked = new Set(markedIds);
+          const unknown2 = markedIds.find((id) => !allSubs.includes(id));
+          if (unknown2) throw new Error(`${name}: '${arg.name}' is not subscripted by '${ranges[unknown2]?.name || unknown2}'.`);
+          const live = allSubs.filter((id) => !marked.has(id));
+          const ownerSubs = scope.__ownerSubscripts || [];
+          if (ownerSubs.length !== live.length || ownerSubs.some((id, i) => id !== live[i])) {
+            const liveNames = live.map((id) => ranges[id]?.name || id).join(", ") || "no dimensions";
+            throw new Error(`${name}(${arg.name}[${arg.indices.join(", ")}!]) leaves ${liveNames}; the equation must be on a variable subscripted by exactly ${liveNames}.`);
+          }
+          const ownerParts = (scope.__ownerElement || "").split("|");
+          const arr = scope.__arrays?.[arg.name];
+          if (arr === void 0) throw new Error(`${name}: '${arg.name}' has no values yet.`);
+          const values = [];
+          for (const [key, val] of Object.entries(arr)) {
+            const parts = String(key).split("|");
+            let liveIndex = 0;
+            let matches = true;
+            for (let pos = 0; pos < allSubs.length; pos++) {
+              if (marked.has(allSubs[pos])) continue;
+              if (parts[pos] !== ownerParts[liveIndex]) {
+                matches = false;
+                break;
+              }
+              liveIndex++;
+            }
+            if (matches) values.push(Number(val));
+          }
+          return reduceAggregation(name, values);
+        }
+        throw new Error(`${name}: the argument must be a subscripted variable's name (${name}(population)) or a marked dimension (${name}(price[Region!])).`);
       }
       if (STATEFUL_FNS.has(name)) {
         const evArgs = args.map((a2) => evalNode(a2, scope, rng, resolvers));
@@ -24211,7 +24276,7 @@ function runModel(model, config2) {
     }
   }
   function buildScope2(stockVals, t2) {
-    const scope = { TIME: t2, ...constValues, __tableFunctions: tableByName };
+    const scope = { TIME: t2, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
     if (startDate) {
       const dateVal = wholeDayCountForTime(t2 - startTime, timeUnit);
       if (dateVal != null) scope.DATE = dateVal;
@@ -24227,11 +24292,13 @@ function runModel(model, config2) {
       const subs = nameToSubscripts[name];
       if (subs && subscriptsEqualOrdered(subs, ownerSubscripts)) scope[name] = arr[element] ?? 0;
     }
+    scope.__ownerSubscripts = ownerSubscripts;
+    scope.__ownerElement = element;
     return scope;
   }
   const stockValues = {};
   {
-    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName };
+    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
     if (startDate) {
       const dateVal = wholeDayCountForTime(0, timeUnit);
       if (dateVal != null) initialScope.DATE = dateVal;
@@ -25419,6 +25486,284 @@ function labelFor(kind) {
   return NODE_LABELS[kind]?.singular || kind;
 }
 
+// ../src/engine/subscriptFlatten.js
+var ELEMENT_ID_SEP = "::";
+function isSubscriptedModel(model) {
+  return [...model?.stocks || [], ...model?.flows || [], ...model?.auxiliaries || [], ...model?.constants || []].some(hasSubscripts);
+}
+function formatNumber(value) {
+  const s = String(value);
+  if (!/e/i.test(s)) return s;
+  return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
+}
+var quoted = (name) => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
+function serialize(node) {
+  switch (node.type) {
+    case "Num":
+      return formatNumber(node.value);
+    case "Var":
+      return quoted(node.name);
+    case "Unary":
+      return `-(${serialize(node.operand)})`;
+    case "Not":
+      return `NOT (${serialize(node.operand)})`;
+    case "BinOp":
+      return `(${serialize(node.left)} ${node.op} ${serialize(node.right)})`;
+    case "Call":
+      return `${node.name}(${node.args.map(serialize).join(", ")})`;
+    default:
+      throw new Error(`Cannot write AST node type '${node.type}'.`);
+  }
+}
+var FlattenError = class extends Error {
+};
+function flattenSubscriptedModel(model) {
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [], causalLinks = [], subscriptRanges = [] } = model;
+  const rangeById = Object.fromEntries(subscriptRanges.map((r) => [r.id, r]));
+  const all = [...stocks, ...flows, ...auxiliaries, ...constants];
+  const byName = new Map(all.map((v) => [v.name, v]));
+  const subsOf = new Map(all.map((v) => [v.id, getSubscripts(v)]));
+  const elementsOf = (v) => elementsOfSubscripts(subsOf.get(v.id), rangeById);
+  const origin = /* @__PURE__ */ new Map();
+  for (const tf of tableFunctions) {
+    const input = all.find((v) => v.id === tf.inputVariableId);
+    if (input && hasSubscripts(input)) return { unsupported: "table" };
+  }
+  const allNames = new Set(all.map((v) => v.name));
+  for (const tf of tableFunctions) allNames.add(tf.name);
+  allNames.add("TIME");
+  allNames.add("DATE");
+  function rewrite(node, ownerSubs, element) {
+    if (!node || typeof node !== "object") return node;
+    if (node.type === "Var") {
+      const target = byName.get(node.name);
+      if (!target || !hasSubscripts(target)) return node;
+      if (ownerSubs.length && subscriptsEqualOrdered(subsOf.get(target.id), ownerSubs)) {
+        return { type: "Var", name: elementVariableName(target.name, element) };
+      }
+      throw new FlattenError("unreadable");
+    }
+    if (node.type === "IndexedVar") {
+      const target = byName.get(node.name);
+      if (!target || !hasSubscripts(target)) throw new FlattenError("unreadable");
+      return { type: "Var", name: elementVariableName(target.name, node.indices.join("|")) };
+    }
+    if (node.type === "Call" && AGGREGATION_FNS.has(node.name)) {
+      const arg = node.args[0];
+      const partial2 = arg?.type === "IndexedVar" && arg.marked?.some(Boolean);
+      const target = arg?.type === "Var" || partial2 ? byName.get(arg.name) : null;
+      if (!target || !hasSubscripts(target)) throw new FlattenError("unreadable");
+      let selected;
+      if (partial2) {
+        const targetSubs = subsOf.get(target.id);
+        const markedIds = arg.indices.map((token) => rangeById[token] ? token : Object.keys(rangeById).find((id) => rangeById[id]?.name === token));
+        if (markedIds.some((id) => !id) || arg.indices.some((_, i) => !arg.marked[i])) throw new FlattenError("unreadable");
+        const unknown2 = markedIds.find((id) => !targetSubs.includes(id));
+        if (unknown2) throw new FlattenError("unreadable");
+        const live = targetSubs.filter((id) => !markedIds.includes(id));
+        if (!subscriptsEqualOrdered(live, ownerSubs)) throw new FlattenError("unreadable");
+        const ownerParts = element ? String(element).split("|") : [];
+        selected = elementsOf(target).filter((el) => {
+          const parts = el.split("|");
+          let liveIndex = 0;
+          for (let pos = 0; pos < targetSubs.length; pos++) {
+            if (markedIds.includes(targetSubs[pos])) continue;
+            if (parts[pos] !== ownerParts[liveIndex]) return false;
+            liveIndex++;
+          }
+          return true;
+        });
+      } else {
+        selected = elementsOf(target);
+      }
+      const items = selected.map((el) => ({ type: "Var", name: elementVariableName(target.name, el) }));
+      if (items.length === 0) return { type: "Num", value: 0 };
+      const chain = (op) => items.reduce((acc, it) => acc ? op(acc, it) : it, null);
+      switch (node.name) {
+        case "SUM":
+          return chain((a, b) => ({ type: "BinOp", op: "+", left: a, right: b }));
+        case "MEAN":
+          return { type: "BinOp", op: "/", left: chain((a, b) => ({ type: "BinOp", op: "+", left: a, right: b })), right: { type: "Num", value: items.length } };
+        case "VMAX":
+          return chain((a, b) => ({ type: "Call", name: "MAX", args: [a, b] }));
+        case "VMIN":
+          return chain((a, b) => ({ type: "Call", name: "MIN", args: [a, b] }));
+      }
+    }
+    const out = { ...node };
+    if (node.left) out.left = rewrite(node.left, ownerSubs, element);
+    if (node.right) out.right = rewrite(node.right, ownerSubs, element);
+    if (node.operand) out.operand = rewrite(node.operand, ownerSubs, element);
+    if (node.args) out.args = node.args.map((a) => rewrite(a, ownerSubs, element));
+    return out;
+  }
+  const textCache = /* @__PURE__ */ new Map();
+  function equationFor2(text2, ownerSubs, element) {
+    if (text2 == null || !String(text2).trim()) return text2;
+    let parsed = textCache.get(text2);
+    if (!parsed) {
+      parsed = parseEquation(text2, allNames);
+      textCache.set(text2, parsed);
+    }
+    if (!parsed.ok) throw new FlattenError("unreadable");
+    return serialize(rewrite(parsed.ast, ownerSubs, element));
+  }
+  function expand(v, eqField) {
+    const subs = subsOf.get(v.id);
+    if (!subs.length) {
+      origin.set(v.id, { baseId: v.id, element: null });
+      return [eqField && v[eqField] != null ? { ...v, [eqField]: equationFor2(v[eqField], [], null) } : { ...v }];
+    }
+    return elementsOf(v).map((el) => {
+      const id = `${v.id}${ELEMENT_ID_SEP}${el}`;
+      origin.set(id, { baseId: v.id, element: el });
+      const copy = { ...v, id, name: elementVariableName(v.name, el) };
+      delete copy.subscript;
+      delete copy.subscripts;
+      delete copy.exceptEquations;
+      if (eqField) copy[eqField] = equationFor2(v.exceptEquations?.[el] ?? v[eqField], subs, el);
+      return copy;
+    });
+  }
+  let flat;
+  try {
+    const flatStocks = stocks.flatMap((s) => expand(s, "initialEquation"));
+    const flatConstants = constants.flatMap((c) => {
+      const subs = subsOf.get(c.id);
+      if (!subs.length) {
+        origin.set(c.id, { baseId: c.id, element: null });
+        return [{ ...c }];
+      }
+      return expand(c, null).map((copy) => ({ ...copy, value: Number(c.value?.[origin.get(copy.id).element] ?? 0) }));
+    });
+    const flatAux = auxiliaries.flatMap((a) => expand(a, "equation"));
+    const stockIdFor = (stockId2, flowEl) => {
+      if (!stockId2) return stockId2;
+      const s = stocks.find((x) => x.id === stockId2);
+      if (!s) return stockId2;
+      const sSubs = subsOf.get(s.id);
+      if (flowEl == null) return sSubs.length ? null : stockId2;
+      if (!sSubs.length) return null;
+      return elementsOf(s).includes(flowEl) ? `${stockId2}${ELEMENT_ID_SEP}${flowEl}` : null;
+    };
+    const flatFlows = flows.flatMap((f) => expand(f, "equation").map((copy) => {
+      const el = origin.get(copy.id).element;
+      return { ...copy, sourceStockId: stockIdFor(f.sourceStockId, el), destStockId: stockIdFor(f.destStockId, el) };
+    }));
+    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants };
+  } catch (e) {
+    if (e instanceof FlattenError) return { unsupported: e.message };
+    throw e;
+  }
+  const elementsByBase = /* @__PURE__ */ new Map();
+  for (const [id, o] of origin) {
+    if (!elementsByBase.has(o.baseId)) elementsByBase.set(o.baseId, []);
+    elementsByBase.get(o.baseId).push(id);
+  }
+  const flatByName = new Map([...flat.stocks, ...flat.flows, ...flat.auxiliaries, ...flat.constants].map((v) => [v.name, v]));
+  const flatNames = /* @__PURE__ */ new Set([...flatByName.keys(), ...tableFunctions.map((t) => t.name), "TIME", "DATE"]);
+  const readsOf = /* @__PURE__ */ new Map();
+  for (const z of [...flat.flows, ...flat.auxiliaries]) {
+    if (!z.equation || !String(z.equation).trim()) continue;
+    const p = parseEquation(z.equation, flatNames);
+    if (!p.ok) continue;
+    readsOf.set(z.id, new Set([...getComputeDependencies(p.ast)].map((n) => flatByName.get(n)?.id).filter(Boolean)));
+  }
+  const flatLinks = [];
+  for (const link of causalLinks) {
+    const fromSubs = subsOf.get(link.fromId), toSubs = subsOf.get(link.toId);
+    if (!fromSubs?.length && !toSubs?.length) {
+      flatLinks.push(link);
+      continue;
+    }
+    for (const toId of elementsByBase.get(link.toId) || []) {
+      const reads = readsOf.get(toId);
+      if (!reads) continue;
+      for (const fromId of elementsByBase.get(link.fromId) || []) {
+        if (reads.has(fromId)) flatLinks.push({ ...link, id: `${link.id}@${fromId}>${toId}`, fromId, toId });
+      }
+    }
+  }
+  const { subscriptRanges: _ranges, ...rest } = model;
+  return { model: { ...rest, ...flat, causalLinks: flatLinks }, origin };
+}
+function flattenSubscriptedResult(result, flat) {
+  if (!result) return result;
+  const timeSeries = {};
+  for (const [id, series] of Object.entries(result.timeSeries || {})) {
+    if (!Array.isArray(series) || !series.some((v) => v !== null && typeof v === "object")) {
+      timeSeries[id] = series;
+      continue;
+    }
+    for (const [flatId, o] of flat.origin) {
+      if (o.baseId !== id || o.element == null) continue;
+      timeSeries[flatId] = series.map((v) => v && typeof v === "object" ? v[o.element] : void 0);
+    }
+  }
+  return { ...result, timeSeries };
+}
+function unflattenSubscriptedResult(flatResult, flat) {
+  if (!flatResult) return flatResult;
+  const timeSeries = {};
+  const finalState = {};
+  const flatIds = /* @__PURE__ */ new Set();
+  for (const [flatId, o] of flat.origin) {
+    flatIds.add(flatId);
+    const series = flatResult.timeSeries?.[flatId];
+    if (o.element == null) {
+      if (series) timeSeries[o.baseId] = series;
+      if (flatResult.finalState && Object.prototype.hasOwnProperty.call(flatResult.finalState, flatId)) {
+        finalState[o.baseId] = flatResult.finalState[flatId];
+      }
+      continue;
+    }
+    if (series) {
+      if (!timeSeries[o.baseId]) timeSeries[o.baseId] = (flatResult.timeAxis || []).map(() => ({}));
+      for (let i = 0; i < series.length; i++) timeSeries[o.baseId][i][o.element] = series[i];
+    }
+    if (flatResult.finalState && Object.prototype.hasOwnProperty.call(flatResult.finalState, flatId)) {
+      if (!finalState[o.baseId] || typeof finalState[o.baseId] !== "object") finalState[o.baseId] = {};
+      finalState[o.baseId][o.element] = flatResult.finalState[flatId];
+    }
+  }
+  for (const [id, series] of Object.entries(flatResult.timeSeries || {})) {
+    if (!flatIds.has(id)) timeSeries[id] = series;
+  }
+  return { ...flatResult, timeSeries, finalState };
+}
+var recent2 = [];
+var FIELDS = ["stocks", "flows", "auxiliaries", "constants", "causalLinks", "tableFunctions", "subscriptRanges"];
+function cachedFlatten(model) {
+  const refs = FIELDS.map((f) => model[f]);
+  const hit = recent2.find((e) => e.refs.every((r, i) => r === refs[i]));
+  if (hit) return hit.flat;
+  const flat = flattenSubscriptedModel(model);
+  recent2.unshift({ refs, flat });
+  if (recent2.length > 4) recent2.pop();
+  return flat;
+}
+function describeElementLoop(nodeIds, flat, baseModel) {
+  const base = nodeIds.map((id) => flat.origin.get(id)?.baseId ?? id);
+  const elements = [...new Set(nodeIds.map((id) => flat.origin.get(id)?.element).filter((e) => e != null))];
+  const baseNodeIds = [...new Set(base)];
+  let baseStableId = null;
+  if (baseNodeIds.length === base.length) {
+    const drawn = new Map((baseModel.causalLinks || []).map((l) => [`${l.fromId}>${l.toId}`, l.id]));
+    const flowById = new Map((baseModel.flows || []).map((f) => [f.id, f]));
+    const stockIds = new Set((baseModel.stocks || []).map((s) => s.id));
+    const linkIds = base.map((from, i) => {
+      const to = base[(i + 1) % base.length];
+      const d = drawn.get(`${from}>${to}`);
+      if (d) return d;
+      if (stockIds.has(to) && flowById.has(from)) return flowById.get(from).destStockId === to ? `__pipe__${from}__out` : `__pipe__${from}__feedback`;
+      if (flowById.get(to)?.sourceStockId === from) return `__pipe__${to}__in`;
+      return `__eq__${from}__${to}`;
+    });
+    baseStableId = linkIds.slice().sort().join("|");
+  }
+  return { baseNodeIds, elements, baseStableId };
+}
+
 // ../src/engine/outputGroups.js
 var DEFAULT_OUTPUT_GROUP_ID = "grp_outputs";
 var DEFAULT_OUTPUT_GROUP_NAME = "Outputs";
@@ -25548,6 +25893,7 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     subscriptRanges = []
   } = modelJson;
   const rangeById = Object.fromEntries(subscriptRanges.map((r) => [r.id, r]));
+  const rangeByName = Object.fromEntries(subscriptRanges.map((r) => [r.name, r]));
   const varsByName = {};
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) {
     varsByName[v.name] = { subscripts: getSubscripts(v) };
@@ -25637,7 +25983,24 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
   try {
     cachedTopologicalSort(auxiliaries, flows, constants, stocks, tableFunctions);
   } catch (e) {
-    errors.push(e.message.replace("Circular dependency detected among", "Circular dependency among"));
+    let elementAcyclic = false;
+    if (e.cycles) {
+      const flat = flattenSubscriptedModel(modelJson);
+      if (!flat.unsupported) {
+        try {
+          cachedTopologicalSort(
+            flat.model.auxiliaries || [],
+            flat.model.flows || [],
+            flat.model.constants || [],
+            flat.model.stocks || [],
+            flat.model.tableFunctions || []
+          );
+          elementAcyclic = true;
+        } catch {
+        }
+      }
+    }
+    if (!elementAcyclic) errors.push(e.message.replace("Circular dependency detected among", "Circular dependency among"));
   }
   if (experimentDefaults.dt !== void 0 && experimentDefaults.dt !== null) {
     if (Number(experimentDefaults.dt) <= 0) {
@@ -25690,29 +26053,59 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       if (!node) return;
       if (node.type === "Call" && AGGREGATION_FNS.has(node.name)) {
         const arg = node.args[0];
-        if (!arg || arg.type !== "Var") {
-          errors.push(`'${ownerName}': ${node.name} expects a subscripted variable's name as its argument, e.g. ${node.name}(population).`);
-        } else {
+        if (arg?.type === "Var") {
           const targetSubs = varsByName[arg.name]?.subscripts || [];
           if (targetSubs.length === 0) {
             errors.push(`'${ownerName}': ${node.name}('${arg.name}') \u2014 '${arg.name}' isn't subscripted; ${node.name} aggregates a variable's elements.`);
           }
+        } else if (arg?.type === "IndexedVar" && arg.marked?.some(Boolean)) {
+          const targetSubs = varsByName[arg.name]?.subscripts || [];
+          if (targetSubs.length === 0) {
+            errors.push(`'${ownerName}': ${node.name}('${arg.name}[\u2026!]') \u2014 '${arg.name}' isn't subscripted.`);
+          } else if (arg.indices.some((_, i) => !arg.marked[i])) {
+            errors.push(`'${ownerName}': ${node.name}('${arg.name}[\u2026]') \u2014 mark every dimension in a partial reduction, e.g. ${node.name}(${arg.name}[Region!]).`);
+          } else {
+            const markedIds = arg.indices.map((token) => rangeById[token]?.id || rangeByName[token]?.id);
+            const unknownToken = arg.indices.find((_, i) => !markedIds[i]);
+            if (unknownToken) {
+              errors.push(`'${ownerName}': ${node.name}('${arg.name}[\u2026!]') \u2014 '${unknownToken}' is not a subscript range of this model.`);
+            } else {
+              const unknown2 = markedIds.find((id) => !targetSubs.includes(id));
+              if (unknown2) {
+                errors.push(`'${ownerName}': ${node.name}('${arg.name}[\u2026!]') \u2014 '${arg.name}' is not subscripted by '${rangeById[unknown2]?.name || unknown2}'.`);
+              } else {
+                const live = targetSubs.filter((id) => !markedIds.includes(id));
+                if (!subscriptsEqualOrdered(live, ownerSubscripts)) {
+                  const liveNames = live.map((id) => rangeById[id]?.name || id).join(", ") || "no dimensions";
+                  errors.push(`'${ownerName}': ${node.name}('${arg.name}[\u2026!]') leaves ${liveNames}; this equation must be on a variable subscripted by exactly ${liveNames}.`);
+                }
+              }
+            }
+          }
+        } else if (arg?.type === "IndexedVar") {
+          errors.push(`'${ownerName}': ${node.name}('${arg.name}[\u2026]') \u2014 mark the dimension being reduced, e.g. ${node.name}(${arg.name}[Region!]).`);
+        } else {
+          errors.push(`'${ownerName}': ${node.name} expects a subscripted variable's name (${node.name}(population)) or a marked dimension (${node.name}(price[Region!])) as its argument.`);
         }
         node.args.slice(1).forEach(walk);
         return;
       }
       if (node.type === "IndexedVar") {
-        const target = varsByName[node.name];
-        const targetSubscripts = target?.subscripts || [];
-        const label = node.indices.join(", ");
-        if (targetSubscripts.length > 0) {
-          if (node.indices.length !== targetSubscripts.length) {
-            errors.push(`'${ownerName}': '${node.name}[${label}]' expects ${targetSubscripts.length} subscript(s) but got ${node.indices.length}.`);
-          } else {
-            for (let i = 0; i < targetSubscripts.length; i++) {
-              const range = rangeById[targetSubscripts[i]];
-              if (range && !range.elements.includes(node.indices[i])) {
-                errors.push(`'${ownerName}': '${node.name}[${label}]' \u2014 '${node.indices[i]}' is not an element of subscript range '${range.name}'.`);
+        if (node.marked?.some(Boolean)) {
+          errors.push(`'${ownerName}': '${node.name}[${node.indices.join(", ")}!]' can only be used inside SUM, MEAN, VMAX or VMIN.`);
+        } else {
+          const target = varsByName[node.name];
+          const targetSubscripts = target?.subscripts || [];
+          const label = node.indices.join(", ");
+          if (targetSubscripts.length > 0) {
+            if (node.indices.length !== targetSubscripts.length) {
+              errors.push(`'${ownerName}': '${node.name}[${label}]' expects ${targetSubscripts.length} subscript(s) but got ${node.indices.length}.`);
+            } else {
+              for (let i = 0; i < targetSubscripts.length; i++) {
+                const range = rangeById[targetSubscripts[i]];
+                if (range && !range.elements.includes(node.indices[i])) {
+                  errors.push(`'${ownerName}': '${node.name}[${label}]' \u2014 '${node.indices[i]}' is not an element of subscript range '${range.name}'.`);
+                }
               }
             }
           }
@@ -26272,231 +26665,6 @@ function evaluateGoals(goals, result, model) {
     if (!compare || typeof actual !== "number" || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
     return { ...g, actual, pass: compare(actual, target), evaluated: true };
   });
-}
-
-// ../src/engine/subscriptFlatten.js
-var ELEMENT_ID_SEP = "::";
-function isSubscriptedModel(model) {
-  return [...model?.stocks || [], ...model?.flows || [], ...model?.auxiliaries || [], ...model?.constants || []].some(hasSubscripts);
-}
-function formatNumber(value) {
-  const s = String(value);
-  if (!/e/i.test(s)) return s;
-  return value.toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: 20 });
-}
-var quoted = (name) => BARE_IDENT_RE.test(name) ? name : `"${name}"`;
-function serialize(node) {
-  switch (node.type) {
-    case "Num":
-      return formatNumber(node.value);
-    case "Var":
-      return quoted(node.name);
-    case "Unary":
-      return `-(${serialize(node.operand)})`;
-    case "Not":
-      return `NOT (${serialize(node.operand)})`;
-    case "BinOp":
-      return `(${serialize(node.left)} ${node.op} ${serialize(node.right)})`;
-    case "Call":
-      return `${node.name}(${node.args.map(serialize).join(", ")})`;
-    default:
-      throw new Error(`Cannot write AST node type '${node.type}'.`);
-  }
-}
-var FlattenError = class extends Error {
-};
-function flattenSubscriptedModel(model) {
-  const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [], causalLinks = [], subscriptRanges = [] } = model;
-  const rangeById = Object.fromEntries(subscriptRanges.map((r) => [r.id, r]));
-  const all = [...stocks, ...flows, ...auxiliaries, ...constants];
-  const byName = new Map(all.map((v) => [v.name, v]));
-  const subsOf = new Map(all.map((v) => [v.id, getSubscripts(v)]));
-  const elementsOf = (v) => elementsOfSubscripts(subsOf.get(v.id), rangeById);
-  const origin = /* @__PURE__ */ new Map();
-  for (const tf of tableFunctions) {
-    const input = all.find((v) => v.id === tf.inputVariableId);
-    if (input && hasSubscripts(input)) return { unsupported: "table" };
-  }
-  const allNames = new Set(all.map((v) => v.name));
-  for (const tf of tableFunctions) allNames.add(tf.name);
-  allNames.add("TIME");
-  allNames.add("DATE");
-  function rewrite(node, ownerSubs, element) {
-    if (!node || typeof node !== "object") return node;
-    if (node.type === "Var") {
-      const target = byName.get(node.name);
-      if (!target || !hasSubscripts(target)) return node;
-      if (ownerSubs.length && subscriptsEqualOrdered(subsOf.get(target.id), ownerSubs)) {
-        return { type: "Var", name: elementVariableName(target.name, element) };
-      }
-      throw new FlattenError("unreadable");
-    }
-    if (node.type === "IndexedVar") {
-      const target = byName.get(node.name);
-      if (!target || !hasSubscripts(target)) throw new FlattenError("unreadable");
-      return { type: "Var", name: elementVariableName(target.name, node.indices.join("|")) };
-    }
-    if (node.type === "Call" && AGGREGATION_FNS.has(node.name)) {
-      const arg = node.args[0];
-      const target = arg?.type === "Var" ? byName.get(arg.name) : null;
-      if (!target || !hasSubscripts(target)) throw new FlattenError("unreadable");
-      const items = elementsOf(target).map((el) => ({ type: "Var", name: elementVariableName(target.name, el) }));
-      if (items.length === 0) return { type: "Num", value: 0 };
-      const chain = (op) => items.reduce((acc, it) => acc ? op(acc, it) : it, null);
-      switch (node.name) {
-        case "SUM":
-          return chain((a, b) => ({ type: "BinOp", op: "+", left: a, right: b }));
-        case "MEAN":
-          return { type: "BinOp", op: "/", left: chain((a, b) => ({ type: "BinOp", op: "+", left: a, right: b })), right: { type: "Num", value: items.length } };
-        case "VMAX":
-          return chain((a, b) => ({ type: "Call", name: "MAX", args: [a, b] }));
-        case "VMIN":
-          return chain((a, b) => ({ type: "Call", name: "MIN", args: [a, b] }));
-      }
-    }
-    const out = { ...node };
-    if (node.left) out.left = rewrite(node.left, ownerSubs, element);
-    if (node.right) out.right = rewrite(node.right, ownerSubs, element);
-    if (node.operand) out.operand = rewrite(node.operand, ownerSubs, element);
-    if (node.args) out.args = node.args.map((a) => rewrite(a, ownerSubs, element));
-    return out;
-  }
-  const textCache = /* @__PURE__ */ new Map();
-  function equationFor2(text2, ownerSubs, element) {
-    if (text2 == null || !String(text2).trim()) return text2;
-    let parsed = textCache.get(text2);
-    if (!parsed) {
-      parsed = parseEquation(text2, allNames);
-      textCache.set(text2, parsed);
-    }
-    if (!parsed.ok) throw new FlattenError("unreadable");
-    return serialize(rewrite(parsed.ast, ownerSubs, element));
-  }
-  function expand(v, eqField) {
-    const subs = subsOf.get(v.id);
-    if (!subs.length) {
-      origin.set(v.id, { baseId: v.id, element: null });
-      return [eqField && v[eqField] != null ? { ...v, [eqField]: equationFor2(v[eqField], [], null) } : { ...v }];
-    }
-    return elementsOf(v).map((el) => {
-      const id = `${v.id}${ELEMENT_ID_SEP}${el}`;
-      origin.set(id, { baseId: v.id, element: el });
-      const copy = { ...v, id, name: elementVariableName(v.name, el) };
-      delete copy.subscript;
-      delete copy.subscripts;
-      delete copy.exceptEquations;
-      if (eqField) copy[eqField] = equationFor2(v.exceptEquations?.[el] ?? v[eqField], subs, el);
-      return copy;
-    });
-  }
-  let flat;
-  try {
-    const flatStocks = stocks.flatMap((s) => expand(s, "initialEquation"));
-    const flatConstants = constants.flatMap((c) => {
-      const subs = subsOf.get(c.id);
-      if (!subs.length) {
-        origin.set(c.id, { baseId: c.id, element: null });
-        return [{ ...c }];
-      }
-      return expand(c, null).map((copy) => ({ ...copy, value: Number(c.value?.[origin.get(copy.id).element] ?? 0) }));
-    });
-    const flatAux = auxiliaries.flatMap((a) => expand(a, "equation"));
-    const stockIdFor = (stockId2, flowEl) => {
-      if (!stockId2) return stockId2;
-      const s = stocks.find((x) => x.id === stockId2);
-      if (!s) return stockId2;
-      const sSubs = subsOf.get(s.id);
-      if (flowEl == null) return sSubs.length ? null : stockId2;
-      if (!sSubs.length) return null;
-      return elementsOf(s).includes(flowEl) ? `${stockId2}${ELEMENT_ID_SEP}${flowEl}` : null;
-    };
-    const flatFlows = flows.flatMap((f) => expand(f, "equation").map((copy) => {
-      const el = origin.get(copy.id).element;
-      return { ...copy, sourceStockId: stockIdFor(f.sourceStockId, el), destStockId: stockIdFor(f.destStockId, el) };
-    }));
-    flat = { stocks: flatStocks, flows: flatFlows, auxiliaries: flatAux, constants: flatConstants };
-  } catch (e) {
-    if (e instanceof FlattenError) return { unsupported: e.message };
-    throw e;
-  }
-  const elementsByBase = /* @__PURE__ */ new Map();
-  for (const [id, o] of origin) {
-    if (!elementsByBase.has(o.baseId)) elementsByBase.set(o.baseId, []);
-    elementsByBase.get(o.baseId).push(id);
-  }
-  const flatByName = new Map([...flat.stocks, ...flat.flows, ...flat.auxiliaries, ...flat.constants].map((v) => [v.name, v]));
-  const flatNames = /* @__PURE__ */ new Set([...flatByName.keys(), ...tableFunctions.map((t) => t.name), "TIME", "DATE"]);
-  const readsOf = /* @__PURE__ */ new Map();
-  for (const z of [...flat.flows, ...flat.auxiliaries]) {
-    if (!z.equation || !String(z.equation).trim()) continue;
-    const p = parseEquation(z.equation, flatNames);
-    if (!p.ok) continue;
-    readsOf.set(z.id, new Set([...getComputeDependencies(p.ast)].map((n) => flatByName.get(n)?.id).filter(Boolean)));
-  }
-  const flatLinks = [];
-  for (const link of causalLinks) {
-    const fromSubs = subsOf.get(link.fromId), toSubs = subsOf.get(link.toId);
-    if (!fromSubs?.length && !toSubs?.length) {
-      flatLinks.push(link);
-      continue;
-    }
-    for (const toId of elementsByBase.get(link.toId) || []) {
-      const reads = readsOf.get(toId);
-      if (!reads) continue;
-      for (const fromId of elementsByBase.get(link.fromId) || []) {
-        if (reads.has(fromId)) flatLinks.push({ ...link, id: `${link.id}@${fromId}>${toId}`, fromId, toId });
-      }
-    }
-  }
-  const { subscriptRanges: _ranges, ...rest } = model;
-  return { model: { ...rest, ...flat, causalLinks: flatLinks }, origin };
-}
-function flattenSubscriptedResult(result, flat) {
-  if (!result) return result;
-  const timeSeries = {};
-  for (const [id, series] of Object.entries(result.timeSeries || {})) {
-    if (!Array.isArray(series) || !series.some((v) => v !== null && typeof v === "object")) {
-      timeSeries[id] = series;
-      continue;
-    }
-    for (const [flatId, o] of flat.origin) {
-      if (o.baseId !== id || o.element == null) continue;
-      timeSeries[flatId] = series.map((v) => v && typeof v === "object" ? v[o.element] : void 0);
-    }
-  }
-  return { ...result, timeSeries };
-}
-var recent2 = [];
-var FIELDS = ["stocks", "flows", "auxiliaries", "constants", "causalLinks", "tableFunctions", "subscriptRanges"];
-function cachedFlatten(model) {
-  const refs = FIELDS.map((f) => model[f]);
-  const hit = recent2.find((e) => e.refs.every((r, i) => r === refs[i]));
-  if (hit) return hit.flat;
-  const flat = flattenSubscriptedModel(model);
-  recent2.unshift({ refs, flat });
-  if (recent2.length > 4) recent2.pop();
-  return flat;
-}
-function describeElementLoop(nodeIds, flat, baseModel) {
-  const base = nodeIds.map((id) => flat.origin.get(id)?.baseId ?? id);
-  const elements = [...new Set(nodeIds.map((id) => flat.origin.get(id)?.element).filter((e) => e != null))];
-  const baseNodeIds = [...new Set(base)];
-  let baseStableId = null;
-  if (baseNodeIds.length === base.length) {
-    const drawn = new Map((baseModel.causalLinks || []).map((l) => [`${l.fromId}>${l.toId}`, l.id]));
-    const flowById = new Map((baseModel.flows || []).map((f) => [f.id, f]));
-    const stockIds = new Set((baseModel.stocks || []).map((s) => s.id));
-    const linkIds = base.map((from, i) => {
-      const to = base[(i + 1) % base.length];
-      const d = drawn.get(`${from}>${to}`);
-      if (d) return d;
-      if (stockIds.has(to) && flowById.has(from)) return flowById.get(from).destStockId === to ? `__pipe__${from}__out` : `__pipe__${from}__feedback`;
-      if (flowById.get(to)?.sourceStockId === from) return `__pipe__${to}__in`;
-      return `__eq__${from}__${to}`;
-    });
-    baseStableId = linkIds.slice().sort().join("|");
-  }
-  return { baseNodeIds, elements, baseStableId };
 }
 
 // ../src/engine/loopDominance.js
@@ -27975,7 +28143,8 @@ CRITICAL RULES:
   you add an element to a range, give every subscripted constant a value for it. When evidence backs one
   segment, set the backing link's "element" to that element's name; for a whole-variable series on a
   subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
-  whole-variable link \u2014 they are separate targets.
+  whole-variable link \u2014 they are separate targets. A total by ONE dimension of a 2-D array is
+  SUM(x[Region!]) inside a variable subscripted by the remaining dimensions; do not write one variable per slice.
 ${allowBackingData ? `- Always return "referenceModes" as an empty array \u2014 these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source \u2014 a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it \u2014 model it as an assumption instead.
@@ -28134,13 +28303,16 @@ function overBudget(size, budget = FORMULA_BUDGET) {
   if (size.depth > budget.depth) reasons.push(`${size.depth} levels deep`);
   return { over: reasons.length > 0, reasons };
 }
+function indexText(node) {
+  return (node.indices || []).map((value, i) => node.marked?.[i] ? `${value}!` : value).join(", ");
+}
 function keyOf(node) {
   if (!node) return "";
   switch (node.type) {
     case "Var":
       return `v:${node.name}`;
     case "IndexedVar":
-      return `v:${node.name}[${(node.indices || []).join(",")}]`;
+      return `v:${node.name}[${indexText(node)}]`;
     case "Num":
       return `n:${node.value}`;
     case "Unary":
@@ -28192,7 +28364,7 @@ function renderShort(node) {
     case "Var":
       return displayName(node.name);
     case "IndexedVar":
-      return `${displayName(node.name)}[${(node.indices || []).join(", ")}]`;
+      return `${displayName(node.name)}[${indexText(node)}]`;
     case "Num":
       return formatNumber3(node.value);
     case "Unary":
@@ -28332,8 +28504,8 @@ function blockFor(ast, depth, maxDepth, marks) {
     node.kind = "variable";
     node.name = ast.name;
     node.type = "variable";
-    node.element = ast.type === "IndexedVar" ? (ast.indices || []).join(", ") : null;
-    node.text = ast.type === "IndexedVar" ? `${displayName(ast.name)}[${(ast.indices || []).join(", ")}]` : displayName(ast.name);
+    node.element = ast.type === "IndexedVar" ? indexText(ast) : null;
+    node.text = ast.type === "IndexedVar" ? `${displayName(ast.name)}[${indexText(ast)}]` : displayName(ast.name);
     return node;
   }
   if (ast.type === "Num") {
@@ -28535,6 +28707,11 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
   }).filter(Boolean).sort((a, b) => a.recordType === b.recordType ? String(a.id).localeCompare(String(b.id)) : a.recordType === "evidence" ? -1 : 1);
   const variables = [];
   const formulaNames = allVariableNames(m);
+  const rangeById = Object.fromEntries((m.subscriptRanges || []).map((r) => [r.id, r]));
+  const elementCountOf = (v) => {
+    const subs = getSubscripts(v);
+    return subs.length ? elementsOfSubscripts(subs, rangeById).length : 0;
+  };
   const elementBackingFor = (v, targetType) => {
     const links = backingFor2(targetType, v.id);
     const elements = [...new Set(links.map((l) => l.element).filter(Boolean))];
@@ -28563,7 +28740,8 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
         inflows: kind === "stock" ? flows.filter((f) => f.destStockId === v.id).map((f) => f.name) : [],
         outflows: kind === "stock" ? flows.filter((f) => f.sourceStockId === v.id).map((f) => f.name) : [],
         backing: backingFor2(targetType, v.id, null),
-        elementBacking: elementBackingFor(v, targetType)
+        elementBacking: elementBackingFor(v, targetType),
+        elementCount: elementCountOf(v)
       });
     }
   }
@@ -28659,7 +28837,9 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     };
   });
   const totalTargets = variables.length + causalLinks.length;
-  const backedTargets = variables.filter((v) => v.backing.length > 0).length + causalLinks.filter((l) => l.backing.length > 0).length;
+  const backedTargets = variables.filter((v) => v.backing.length > 0 || v.elementBacking.some((eb) => eb.backing.length > 0)).length + causalLinks.filter((l) => l.backing.length > 0).length;
+  const segmentTotal = variables.reduce((n, v) => n + (v.elementCount || 0), 0);
+  const segmentBacked = variables.reduce((n, v) => n + (v.elementBacking || []).filter((eb) => eb.backing.length > 0).length, 0);
   const findVar = (id) => [...stocks, ...flows, ...auxiliaries].find((v) => v.id === id);
   const outputSections = hasAuthoredSections(m) ? buildOutputSections(m).map((section) => ({
     name: section.name,
@@ -28684,6 +28864,7 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
       subModels: subModels.length
     },
     coverage: { backed: backedTargets, total: totalTargets },
+    segmentCoverage: { backed: segmentBacked, total: segmentTotal },
     variables,
     outputSections,
     causalLinks,
@@ -28712,6 +28893,7 @@ function modelDocumentationMarkdown(doc) {
   const ev = doc.includesEvidence !== false;
   const out = [];
   const pct2 = doc.coverage.total > 0 ? Math.round(doc.coverage.backed / doc.coverage.total * 100) : 0;
+  const segPct = doc.segmentCoverage?.total > 0 ? Math.round(doc.segmentCoverage.backed / doc.segmentCoverage.total * 100) : 0;
   out.push(`# ${doc.name}`);
   out.push("");
   if (doc.description) {
@@ -28735,7 +28917,10 @@ function modelDocumentationMarkdown(doc) {
     out.push(`| Assumptions | ${doc.counts.assumptions} |`);
   }
   out.push(`| Sub-models | ${doc.counts.subModels} |`);
-  if (ev) out.push(`| Elements with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct2}%) |`);
+  if (ev) {
+    out.push(`| Variables with backing evidence | ${doc.coverage.backed} of ${doc.coverage.total} (${pct2}%) |`);
+    if (doc.segmentCoverage?.total > 0) out.push(`| Segments with backing evidence | ${doc.segmentCoverage.backed} of ${doc.segmentCoverage.total} (${segPct}%) |`);
+  }
   out.push("");
   if (doc.outputSections?.length > 0) {
     out.push("## Outputs");
@@ -28945,7 +29130,19 @@ function buildModel(modelJson, config2 = {}) {
 ` + errors.join("\n")
         );
       }
-      return runModel(modelJson, mergedConfig);
+      try {
+        return runModel(modelJson, mergedConfig);
+      } catch (e) {
+        if (!e?.cycles) throw e;
+        const flat = flattenSubscriptedModel(modelJson);
+        if (flat.unsupported) throw e;
+        try {
+          const flatResult = runModel(flat.model, mergedConfig);
+          return unflattenSubscriptedResult(flatResult, flat);
+        } catch {
+          throw e;
+        }
+      }
     }
   };
 }
@@ -32054,7 +32251,7 @@ function elementNameProblem(range, name, { except } = {}) {
   const n = String(name ?? "");
   if (!n.trim()) return "An element needs a name.";
   if (n !== n.trim()) return "An element name cannot start or end with a space.";
-  if (/[|",[\]]/.test(n) || n.includes(OVERRIDE_ELEMENT_SEP)) return 'An element name cannot contain | " , [ ] or ::.';
+  if (/[|",[\]]/.test(n) || n.includes(OVERRIDE_ELEMENT_SEP) || n.includes("!")) return 'An element name cannot contain | " , [ ] ! or ::.';
   if ((range?.elements || []).some((e) => e === n && e !== except)) return `"${n}" is already an element of ${range.name || "this range"}.`;
   return null;
 }
@@ -32431,7 +32628,7 @@ function addVariable(model, op, list, kind, required2) {
   const record2 = { id: newId(model, name), name, units: "", description: "", ...fieldsFor(model, kind, op) };
   return { model: { ...model, [list]: [...model[list] || [], record2] }, log: `Added ${kind} "${name}".` };
 }
-function targetsFor(model, names) {
+function targetsFor(model, names, aggregate2 = null) {
   if (names === void 0) return [];
   const list = Array.isArray(names) ? names : [names];
   return list.map((n) => {
@@ -32439,6 +32636,7 @@ function targetsFor(model, names) {
     if (link) return causalLinkTarget(model, link[1].trim(), link[2].trim());
     const indexed = String(n ?? "").match(/^(.+?)\s*\[\s*(.+?)\s*\]$/);
     if (indexed) {
+      if (aggregate2) throw new EditError("`aggregate` applies to a whole subscripted variable, not one element; name the variable without [ ].");
       const hit2 = requireVariable(model, indexed[1], { kinds: ["stock", "flow", "auxiliary", "constant"] });
       const subs = getSubscripts(hit2.v);
       if (subs.length === 0) throw new EditError(`"${hit2.v.name}" is not subscripted; attach to it without an element.`);
@@ -32450,7 +32648,9 @@ function targetsFor(model, names) {
       return { targetType: TARGET_TYPE[hit2.kind], targetId: hit2.v.id, element, name: `${hit2.v.name}[${indexed[2]}]` };
     }
     const hit = requireVariable(model, n, { kinds: ["stock", "flow", "auxiliary", "constant"] });
-    return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name };
+    if (aggregate2 && aggregate2 !== "sum" && aggregate2 !== "mean") throw new EditError('`aggregate` must be "sum" or "mean".');
+    if (aggregate2 && getSubscripts(hit.v).length === 0) throw new EditError(`"${hit.v.name}" is not subscripted; aggregate applies to a subscripted variable.`);
+    return { targetType: TARGET_TYPE[hit.kind], targetId: hit.v.id, name: hit.v.name, ...aggregate2 ? { aggregate: aggregate2 } : {} };
   });
 }
 function causalLinkTarget(model, fromName, toName) {
@@ -32461,13 +32661,22 @@ function causalLinkTarget(model, fromName, toName) {
   return { targetType: "causal_link", targetId: l.id, name: `${from.v.name} -> ${to.v.name}` };
 }
 function backingLinksFor(model, recordType2, recordId, targets) {
-  const existing = new Set((model.backingLinks || []).map((bl) => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}|${bl.element || ""}`));
+  const targetKey = (t) => `${t.targetType}|${t.targetId}|${t.element || ""}|${t.aggregate || ""}`;
+  const existing = new Set((model.backingLinks || []).map((bl) => `${bl.recordType}|${bl.recordId}|${bl.targetType}|${bl.targetId}|${bl.element || ""}|${bl.aggregate || ""}`));
   const out = [];
   let m = model;
   for (const t of targets) {
-    if (existing.has(`${recordType2}|${recordId}|${t.targetType}|${t.targetId}|${t.element || ""}`)) continue;
-    const id = newId(m, `${recordId}_${t.targetId}${t.element ? `_${t.element}` : ""}`, "bl_");
-    const link = { id, recordType: recordType2, recordId, targetType: t.targetType, targetId: t.targetId, ...t.element ? { element: t.element } : {} };
+    if (existing.has(`${recordType2}|${recordId}|${targetKey(t)}`)) continue;
+    const id = newId(m, `${recordId}_${t.targetId}${t.element ? `_${t.element}` : t.aggregate ? `_${t.aggregate}` : ""}`, "bl_");
+    const link = {
+      id,
+      recordType: recordType2,
+      recordId,
+      targetType: t.targetType,
+      targetId: t.targetId,
+      ...t.element ? { element: t.element } : {},
+      ...t.aggregate ? { aggregate: t.aggregate } : {}
+    };
     out.push(link);
     m = { ...m, backingLinks: [...m.backingLinks || [], link] };
   }
@@ -32587,7 +32796,7 @@ var OPS = {
       ...dataPoints ? { dataPoints: dataPoints.map((p, i) => ({ time: requireNumber(p?.time, `dataPoints[${i}].time`), value: requireNumber(p?.value, `dataPoints[${i}].value`) })) } : {}
     };
     let next = { ...m, evidence: [...m.evidence || [], record2] };
-    const targets = targetsFor(next, op.attachTo);
+    const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, "evidence", record2.id, targets);
     next = { ...next, backingLinks: [...next.backingLinks || [], ...links] };
     return { model: next, log: `Added evidence "${record2.id}"${targets.length ? `, backing ${targets.map((t) => t.name).join(", ")}` : ""}.` };
@@ -32602,14 +32811,14 @@ var OPS = {
       confidence: op.confidence === void 0 ? 0.5 : requireNumber(op.confidence, "confidence")
     };
     let next = { ...m, assumptions: [...m.assumptions || [], record2] };
-    const targets = targetsFor(next, op.attachTo);
+    const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, "assumption", record2.id, targets);
     next = { ...next, backingLinks: [...next.backingLinks || [], ...links] };
     return { model: next, log: `Added assumption "${record2.id}"${targets.length ? `, backing ${targets.map((t) => t.name).join(", ")}` : ""}.` };
   },
   attach(m, op) {
     const { recordType: recordType2, record: record2 } = findRecord(m, op.record);
-    const targets = targetsFor(m, op.to);
+    const targets = targetsFor(m, op.to, op.aggregate);
     if (!targets.length) throw new EditError('"attach" needs `to`: the variables (or "From -> To" causal links) the record backs.');
     const links = backingLinksFor(m, recordType2, record2.id, targets);
     return { model: { ...m, backingLinks: [...m.backingLinks || [], ...links] }, log: `Attached ${recordType2} "${record2.id}" to ${targets.map((t) => t.name).join(", ")}.` };
@@ -32752,7 +32961,7 @@ function whatWouldBeLost(previous, next) {
 }
 
 // ../src/engine/modelFormat.js
-var MODEL_FORMAT_VERSION = 1;
+var MODEL_FORMAT_VERSION = 2;
 var FORMAT_FIELD = "loopFormat";
 function fileFormatVersion(model) {
   const v = Number(model?.[FORMAT_FIELD]);
@@ -32788,7 +32997,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.19";
+var VERSION = "0.8.20";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -35147,10 +35356,10 @@ server.registerTool("loop_edit_model", {
 - rename { name, to } \u2014 every equation that uses the old name is updated
 - delete { name, force? } \u2014 refused while equations use it, unless force; removes its links, goals and backing links too
 - add_link / remove_link { from, to, polarity? "+" | "-" } \u2014 causal links
-- add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names] }
-- add_assumption { text, contested?, confidence?, attachTo? [names] }
-- attach { record (evidence or assumption id), to [names] }
-  (attachTo / to take variable names, one element as "Customers[East]", or a causal link as "From -> To", e.g. "price -> demand")
+- add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names], aggregate? "sum" | "mean" }
+- add_assumption { text, contested?, confidence?, attachTo? [names], aggregate? "sum" | "mean" }
+- attach { record (evidence or assumption id), to [names], aggregate? "sum" | "mean" }
+  (attachTo / to take variable names, one element as "Customers[East]", or a causal link as "From -> To", e.g. "price -> demand"; aggregate attaches a whole-variable series as the sum or mean of its elements)
 - rename_element { range, from, to } \u2014 a subscript element, renamed everywhere: values, per-element equations, Var[Element] references
 - add_element { range, element | elements, copyFrom? | fill: "zero" } \u2014 add one or more elements, filling every subscripted constant's value for them from an existing element or explicitly at 0
 - remove_element { range, element } \u2014 remove it with its values and per-element equations; equations that index it are left for you to fix

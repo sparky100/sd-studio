@@ -104,9 +104,35 @@ export function flattenSubscriptedModel(model) {
     }
     if (node.type === 'Call' && AGGREGATION_FNS.has(node.name)) {
       const arg = node.args[0];
-      const target = arg?.type === 'Var' ? byName.get(arg.name) : null;
+      const partial = arg?.type === 'IndexedVar' && arg.marked?.some(Boolean);
+      const target = (arg?.type === 'Var' || partial) ? byName.get(arg.name) : null;
       if (!target || !hasSubscripts(target)) throw new FlattenError('unreadable');
-      const items = elementsOf(target).map(el => ({ type: 'Var', name: elementVariableName(target.name, el) }));
+      let selected;
+      if (partial) {
+        const targetSubs = subsOf.get(target.id);
+        const markedIds = arg.indices.map(token => (
+          rangeById[token] ? token : Object.keys(rangeById).find(id => rangeById[id]?.name === token)
+        ));
+        if (markedIds.some(id => !id) || arg.indices.some((_, i) => !arg.marked[i])) throw new FlattenError('unreadable');
+        const unknown = markedIds.find(id => !targetSubs.includes(id));
+        if (unknown) throw new FlattenError('unreadable');
+        const live = targetSubs.filter(id => !markedIds.includes(id));
+        if (!subscriptsEqualOrdered(live, ownerSubs)) throw new FlattenError('unreadable');
+        const ownerParts = element ? String(element).split('|') : [];
+        selected = elementsOf(target).filter(el => {
+          const parts = el.split('|');
+          let liveIndex = 0;
+          for (let pos = 0; pos < targetSubs.length; pos++) {
+            if (markedIds.includes(targetSubs[pos])) continue;
+            if (parts[pos] !== ownerParts[liveIndex]) return false;
+            liveIndex++;
+          }
+          return true;
+        });
+      } else {
+        selected = elementsOf(target);
+      }
+      const items = selected.map(el => ({ type: 'Var', name: elementVariableName(target.name, el) }));
       if (items.length === 0) return { type: 'Num', value: 0 };
       const chain = op => items.reduce((acc, it) => (acc ? op(acc, it) : it), null);
       switch (node.name) {
@@ -228,6 +254,42 @@ export function flattenSubscriptedResult(result, flat) {
     }
   }
   return { ...result, timeSeries };
+}
+
+// A finished element-model run, reassembled into the original model's shape.
+// Used only when a model's whole-variable dependency graph is cyclic but its
+// element graph is not: the run then happens per element, and the caller
+// still sees `{ East: …, West: … }` series and per-element final states.
+export function unflattenSubscriptedResult(flatResult, flat) {
+  if (!flatResult) return flatResult;
+  const timeSeries = {};
+  const finalState = {};
+  const flatIds = new Set();
+  for (const [flatId, o] of flat.origin) {
+    flatIds.add(flatId);
+    const series = flatResult.timeSeries?.[flatId];
+    if (o.element == null) {
+      if (series) timeSeries[o.baseId] = series;
+      if (flatResult.finalState && Object.prototype.hasOwnProperty.call(flatResult.finalState, flatId)) {
+        finalState[o.baseId] = flatResult.finalState[flatId];
+      }
+      continue;
+    }
+    if (series) {
+      if (!timeSeries[o.baseId]) timeSeries[o.baseId] = (flatResult.timeAxis || []).map(() => ({}));
+      for (let i = 0; i < series.length; i++) timeSeries[o.baseId][i][o.element] = series[i];
+    }
+    if (flatResult.finalState && Object.prototype.hasOwnProperty.call(flatResult.finalState, flatId)) {
+      if (!finalState[o.baseId] || typeof finalState[o.baseId] !== 'object') finalState[o.baseId] = {};
+      finalState[o.baseId][o.element] = flatResult.finalState[flatId];
+    }
+  }
+  // A flat series whose variable is not in origin (should not happen) is
+  // copied through rather than dropped.
+  for (const [id, series] of Object.entries(flatResult.timeSeries || {})) {
+    if (!flatIds.has(id)) timeSeries[id] = series;
+  }
+  return { ...flatResult, timeSeries, finalState };
 }
 
 // Small cache: the canvas asks about the same model again on every render.

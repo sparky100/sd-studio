@@ -511,3 +511,25 @@ describe('per-element evidence in the documentation', () => {
     expect(html).toMatch(/Backing . East/);
   });
 });
+
+describe('segment coverage in the documentation', () => {
+  test('counts the individual elements that are backed', () => {
+    const m = {
+      name: 'Segments',
+      description: '',
+      subscriptRanges: [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }],
+      stocks: [{ id: 's1', name: 'Customers', units: 'people', initialEquation: '0', subscripts: ['r1'] }],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [], subModels: [], causalLinks: [], referenceModes: [],
+      evidence: [{ id: 'ev-east', type: 'data', description: 'East sales', source: 'CRM', dataPoints: [] }],
+      assumptions: [],
+      backingLinks: [{ id: 'b1', recordType: 'evidence', recordId: 'ev-east', targetType: 'stock', targetId: 's1', element: 'East' }],
+      goals: [],
+      graph: { nodes: {}, edges: [] },
+      experimentDefaults: {},
+    };
+    const doc = buildModelDocumentation(m);
+    expect(doc.segmentCoverage).toEqual({ backed: 1, total: 2 });
+    const md = modelDocumentationMarkdown(doc);
+    expect(md).toContain('Segments with backing evidence | 1 of 2 (50%)');
+  });
+});
