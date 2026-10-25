@@ -13,6 +13,7 @@ import os from 'node:os';
 import { spawn } from 'node:child_process';
 import { buildModel } from '../../src/engine/index.js';
 import { buildOutputSections, hasAuthoredSections } from '../../src/engine/outputGroups.js';
+import { buildStatement } from '../../src/engine/statementTable.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { parseEquation, getHardCodedNumbers } from '../../src/engine/equations.js';
 import { buildPromptPackText } from '../../src/llm/prompts.js';
@@ -36,7 +37,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.14';
+export const VERSION = '0.8.15';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1027,6 +1028,88 @@ async function assertSubModel(args, original) {
   for (const e of report.errors) lines.push(`Note: ${e}`);
   lines.push('', 'Passing on its own does not make the whole model right: connections back into the sub-model are not exercised, so run loop_assert_model without subModelId as well.');
   return lines.join('\n');
+}
+
+// ── The numbers by period ────────────────────────────────────────────────────
+// The same table Loop's Financial view builds: output sections as rows,
+// periods as columns, each row carrying its aggregation rule. Pure data, so an
+// assistant answers "what was revenue in 2027" from the model's own arithmetic
+// rather than re-deriving it.
+
+const STATEMENT_MAX_ROWS = 80;
+const STATEMENT_MAX_COLUMNS = 24;
+
+function statementNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  if (abs >= 1000) return Number(Math.round(value)).toLocaleString('en-GB');
+  if (abs >= 1) return Number(value.toFixed(1)).toString();
+  return Number(value.toPrecision(2)).toString();
+}
+
+export async function statement(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+  const { model, changes } = withSet(original, args.set);
+  const result = runOnce(model, runConfig(model, args));
+
+  const allSections = buildOutputSections(model);
+  const wanted = Array.isArray(args.sections) && args.sections.length
+    ? allSections.filter(s => args.sections.includes(s.name))
+    : null;
+  if (wanted && wanted.length === 0) {
+    throw new ToolError(`There is no output section called ${args.sections.map(s => `"${s}"`).join(', ')}. Sections: ${allSections.map(s => `"${s.name}"`).join(', ') || 'none'}.`);
+  }
+
+  const table = buildStatement(model, result, {
+    period: args.period,
+    ...(wanted ? { sectionIds: wanted.map(s => s.id) } : {}),
+  });
+  const lines = table.rows.filter(row => row.kind === 'line');
+  if (lines.length === 0) {
+    throw new ToolError('This model has no output lines to report. Put the variables you want in an output section first (the app: Run settings → Output sections).');
+  }
+
+  const columns = table.columns.slice(0, STATEMENT_MAX_COLUMNS);
+  const shown = new Set(lines.slice(0, STATEMENT_MAX_ROWS));
+  const body = table.rows.filter(row => row.kind === 'section' || shown.has(row));
+
+  if (args.format === 'json') {
+    return asJson({
+      ok: true,
+      model: { name: model.name || 'model' },
+      changes,
+      period: table.period,
+      choices: table.choices,
+      columns: columns.map(c => ({ key: c.key, label: c.label, short: c.short })),
+      sections: table.sections,
+      rows: body.map(row => (row.kind === 'section'
+        ? { kind: 'section', name: row.name }
+        : {
+          kind: 'line', label: row.label, units: row.units, rule: row.rule,
+          cells: row.cells.slice(0, columns.length).map(v => (typeof v === 'number' && Number.isFinite(v) ? v : null)),
+        })),
+      warnings: table.warnings,
+      ...(table.columns.length > columns.length ? { truncatedColumns: table.columns.length - columns.length } : {}),
+      ...(lines.length > STATEMENT_MAX_ROWS ? { truncatedRows: lines.length - STATEMENT_MAX_ROWS } : {}),
+    });
+  }
+
+  const out = [];
+  out.push(`The numbers by period (${table.period}${table.calendar ? ", from the model's dates" : ', equal slices of the run'}):`);
+  for (const row of body) {
+    if (row.kind === 'section') { out.push('', row.name); continue; }
+    const rule = row.rule === 'integral' ? 'sum' : row.rule;
+    const cells = row.cells.slice(0, columns.length)
+      .map((value, i) => `${columns[i].label}${columns[i].short ? '*' : ''} ${statementNumber(value)}`);
+    out.push(`- ${row.label}${row.units ? ` (${row.units})` : ''} [${rule}] — ${cells.join('; ')}`);
+  }
+  if (table.columns.length > columns.length) out.push('', `${table.columns.length - columns.length} more period columns are not listed; ask for a coarser period (year or quarter).`);
+  if (lines.length > STATEMENT_MAX_ROWS) out.push(`${lines.length - STATEMENT_MAX_ROWS} more lines are not listed; narrow with \`sections\`.`);
+  if (table.warnings.length) out.push('', ...table.warnings.map(w => `Note: ${w}`));
+  out.push('', 'Summed over the period for rates, period-end for levels, averaged for per-unit figures. * a period the run only partly covers.');
+  return out.join('\n');
 }
 
 export async function assertModel(args, folder) {

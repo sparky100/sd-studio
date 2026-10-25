@@ -23774,6 +23774,12 @@ function dayCountForTime(time3, timeUnit) {
   const perUnit = DAYS_PER_UNIT[timeUnit];
   return perUnit == null ? null : time3 * perUnit;
 }
+function dateForTime(startDate, time3, timeUnit) {
+  const days = dayCountForTime(time3, timeUnit);
+  if (days == null || !startDate) return null;
+  const base = (0, import_dayjs.default)(startDate);
+  return base.isValid() ? base.add(days, "day") : null;
+}
 function wholeDayCountForTime(time3, timeUnit) {
   const days = dayCountForTime(time3, timeUnit);
   return days == null ? null : Math.round(days);
@@ -29711,6 +29717,201 @@ import path from "node:path";
 import os from "node:os";
 import { spawn } from "node:child_process";
 
+// ../src/engine/statementTable.js
+var TIME_WORDS = ["year", "years", "month", "months", "week", "weeks", "day", "days", "quarter", "quarters", "hour", "hours", "minute", "minutes", "second", "seconds"];
+var TIME_SYMBOLS = new Set(TIME_WORDS.map((w) => canonicalTimeSymbol(w)));
+function isTimeUnitToken(token) {
+  const t = String(token || "").trim().toLowerCase();
+  if (!t) return false;
+  if (TIME_WORDS.includes(t)) return true;
+  const canonical = canonicalTimeSymbol(t);
+  return Boolean(canonical) && TIME_SYMBOLS.has(canonical);
+}
+function ruleForUnits(units) {
+  const text2 = String(units || "").trim();
+  if (!text2) return "end";
+  const parts = text2.split("/").map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.slice(1).some(isTimeUnitToken)) return "integral";
+  if (parts.length > 1) return "mean";
+  return "end";
+}
+function rateTimeUnitOf(units) {
+  const parts = String(units || "").split("/").map((s) => s.trim()).filter(Boolean);
+  if (parts.length < 2) return null;
+  for (const token of parts.slice(1)) {
+    const t = token.toLowerCase();
+    if (TIME_WORDS.includes(t)) return t.endsWith("s") ? t : `${t}s`;
+  }
+  return null;
+}
+function periodChoices(model) {
+  return isCalendarModeEnabled(model?.experimentDefaults || {}) ? ["year", "quarter", "month"] : ["slices"];
+}
+var MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+function calendarPeriods(model, result) {
+  const ed = model?.experimentDefaults || {};
+  const dates = result.timeAxis.map((t) => dateForTime(ed.startDate, t, ed.timeUnit));
+  if (dates.some((d) => !d)) return null;
+  return dates;
+}
+function calendarColumns(model, result, unit) {
+  const dates = calendarPeriods(model, result);
+  if (!dates) return null;
+  const byKey = /* @__PURE__ */ new Map();
+  dates.forEach((d, index) => {
+    const key = unit === "year" ? String(d.year()) : unit === "quarter" ? `${d.year()}-Q${Math.floor(d.month() / 3) + 1}` : `${d.year()}-${String(d.month() + 1).padStart(2, "0")}`;
+    const label = unit === "year" ? String(d.year()) : unit === "quarter" ? `Q${Math.floor(d.month() / 3) + 1} ${d.year()}` : `${MONTHS[d.month()]} ${d.year()}`;
+    if (!byKey.has(key)) {
+      const start = unit === "year" ? d.startOf("year") : unit === "quarter" ? d.startOf("month").subtract(d.month() % 3, "month") : d.startOf("month");
+      const end = unit === "year" ? d.endOf("year") : unit === "quarter" ? start.add(3, "month").subtract(1, "day") : d.endOf("month");
+      byKey.set(key, { key, label, start, end, indices: [] });
+    }
+    byKey.get(key).indices.push(index);
+  });
+  const columns = [...byKey.values()].sort((a, b) => a.start.valueOf() - b.start.valueOf());
+  for (const column of columns) {
+    const first = dates[column.indices[0]];
+    const lastIndex = column.indices[column.indices.length - 1];
+    const last = dates[lastIndex];
+    const previous = lastIndex > 0 ? dates[lastIndex - 1] : last;
+    const stepMs = last.valueOf() - previous.valueOf();
+    const span = column.end.valueOf() - column.start.valueOf();
+    const covered = last.valueOf() + stepMs - first.valueOf();
+    column.short = span > 0 && covered < span * 0.98;
+    column.coveredFrom = first.format("D MMM YYYY");
+    column.coveredTo = last.format("D MMM YYYY");
+  }
+  return columns;
+}
+function sliceColumns(result, slices) {
+  const axis = result.timeAxis;
+  if (!axis.length) return [];
+  const first = axis[0];
+  const last = axis[axis.length - 1];
+  const n = Math.max(1, Math.min(24, Math.round(slices) || 10));
+  const width = (last - first) / n;
+  const columns = [];
+  for (let k = 0; k < n; k++) {
+    const start = first + k * width;
+    const end = k === n - 1 ? last : first + (k + 1) * width;
+    columns.push({
+      key: `slice-${k + 1}`,
+      label: `${round(start)}\u2013${round(end)}`,
+      startValue: start,
+      endValue: end,
+      indices: [],
+      short: false
+    });
+  }
+  axis.forEach((t, index) => {
+    const k = width > 0 ? Math.min(n - 1, Math.floor((t - first) / width)) : 0;
+    columns[k].indices.push(index);
+  });
+  return columns;
+}
+function round(v) {
+  return Number.isInteger(v) ? String(v) : String(Number(v.toFixed(2)));
+}
+function indexColumns(result, columns) {
+  return columns.filter((c) => c.indices.length > 0);
+}
+function seriesFor(result, id) {
+  const raw = result?.timeSeries?.[id];
+  if (!Array.isArray(raw)) return [];
+  const head = raw.find((v) => v !== null && v !== void 0);
+  if (head && typeof head === "object" && !Array.isArray(head)) {
+    return Object.keys(head).map((element) => ({
+      element,
+      values: raw.map((row) => row && typeof row === "object" ? Number(row[element]) : NaN)
+    }));
+  }
+  return [{ element: null, values: raw.map((v) => Number(v)) }];
+}
+function aggregate(values, indices, rule, axis, factor = 1) {
+  const picked = indices.filter((i) => Number.isFinite(values[i]));
+  if (picked.length === 0) return null;
+  if (rule === "integral") {
+    let total = 0;
+    for (let k = 0; k < picked.length; k++) {
+      const i = picked[k];
+      const next = picked[k + 1];
+      const span = next !== void 0 ? axis[next] - axis[i] : i > 0 ? axis[i] - axis[i - 1] : (axis[1] ?? axis[0]) - axis[0];
+      total += values[i] * Math.max(0, span);
+    }
+    return total * factor;
+  }
+  if (rule === "mean") {
+    return picked.reduce((sum, i) => sum + values[i], 0) / picked.length;
+  }
+  const lastIndex = picked[picked.length - 1];
+  return values[lastIndex];
+}
+function buildStatement(model, result, options = {}) {
+  if (!result?.timeAxis?.length) {
+    return { columns: [], rows: [], warnings: [], period: options.period || "year", choices: periodChoices(model), sections: [] };
+  }
+  const ed = model?.experimentDefaults || {};
+  const calendar = isCalendarModeEnabled(ed);
+  const choices = periodChoices(model);
+  const requested = options.period && choices.includes(options.period) ? options.period : choices[0];
+  const modelDaysPerStepUnit = dayCountForTime(1, ed.timeUnit || "unitless");
+  const columns = indexColumns(result, calendar ? calendarColumns(model, result, requested) || [] : sliceColumns(result, options.slices ?? 10));
+  const allSections = buildOutputSections(model);
+  const allowed = Array.isArray(options.sectionIds) ? new Set(options.sectionIds) : null;
+  const onlyIds = Array.isArray(options.onlyVariableIds) ? new Set(options.onlyVariableIds) : null;
+  const sections = allSections.filter((section) => !allowed || allowed.has(section.id)).map((section) => onlyIds ? { ...section, variableIds: section.variableIds.filter((id) => onlyIds.has(id)) } : section).filter((section) => !onlyIds || section.variableIds.length > 0);
+  const byId = new Map(
+    [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || []].map((v) => [v.id, v])
+  );
+  const warnings = [];
+  for (const column of columns) {
+    if (column.short) {
+      warnings.push(`${column.label} covers only ${column.coveredFrom} to ${column.coveredTo} \u2014 not a full ${requested}.`);
+    }
+  }
+  const rows = [];
+  for (const section of sections) {
+    const lines = [];
+    for (const id of section.variableIds) {
+      const variable = byId.get(id);
+      if (!variable) continue;
+      const series = seriesFor(result, id);
+      if (series.length === 0) {
+        warnings.push(`${variable.name} was not recorded in this run.`);
+        continue;
+      }
+      const rule = ruleForUnits(variable.units);
+      const rateUnit = rule === "integral" ? rateTimeUnitOf(variable.units) : null;
+      const rateDays = rateUnit ? dayCountForTime(1, rateUnit) : null;
+      const factor = modelDaysPerStepUnit && rateDays ? modelDaysPerStepUnit / rateDays : 1;
+      for (const { element, values } of series) {
+        lines.push({
+          kind: "line",
+          variableId: id,
+          element,
+          label: element ? `${variable.name}[${element}]` : variable.name,
+          units: variable.units || "",
+          rule,
+          rateUnit,
+          factor,
+          cells: columns.map((column) => aggregate(values, column.indices, rule, result.timeAxis, factor))
+        });
+      }
+    }
+    rows.push({ kind: "section", id: section.id, name: section.name || "Untitled section", lineCount: lines.length });
+    rows.push(...lines);
+  }
+  return {
+    columns: columns.map((c) => ({ key: c.key, label: c.label, short: Boolean(c.short) })),
+    rows,
+    warnings,
+    period: requested,
+    choices,
+    sections: allSections.map((s) => ({ id: s.id, name: s.name || "Untitled section", count: s.variableIds.length })),
+    calendar
+  };
+}
+
 // ../src/engine/fullLoopAnalysis.js
 var EXP_DELAYS = /* @__PURE__ */ new Set(["DELAY1", "SMOOTH", "DELAY3", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
 var STATEFUL_CALLS = /* @__PURE__ */ new Set([
@@ -31931,7 +32132,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.14";
+var VERSION = "0.8.15";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -32698,20 +32899,20 @@ function chartData(model, result, names, points) {
   const time3 = result?.timeAxis || [];
   const n = Math.max(2, Math.min(MAX_CHART_POINTS, Math.round(points), time3.length));
   const idx = time3.length <= n ? time3.map((_, i) => i) : Array.from({ length: n }, (_, k) => Math.round(k * (time3.length - 1) / (n - 1)));
-  const round = (v) => Number.isFinite(v) ? Number(v.toPrecision(4)) : null;
+  const round2 = (v) => Number.isFinite(v) ? Number(v.toPrecision(4)) : null;
   const series = [];
   for (const o of pickOutputs(model, names)) {
     const vals = result?.timeSeries?.[o.id];
     if (!Array.isArray(vals) || !vals.length) continue;
     if (typeof vals[0] === "object" && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
-        series.push({ name: `${o.name}[${element}]`, units: o.units || null, values: idx.map((i) => round(Number(vals[i]?.[element]))) });
+        series.push({ name: `${o.name}[${element}]`, units: o.units || null, values: idx.map((i) => round2(Number(vals[i]?.[element]))) });
       }
     } else {
-      series.push({ name: o.name, units: o.units || null, values: idx.map((i) => round(Number(vals[i]))) });
+      series.push({ name: o.name, units: o.units || null, values: idx.map((i) => round2(Number(vals[i]))) });
     }
   }
-  return { timeUnit: model.experimentDefaults?.timeUnit || null, time: idx.map((i) => round(time3[i])), series };
+  return { timeUnit: model.experimentDefaults?.timeUnit || null, time: idx.map((i) => round2(time3[i])), series };
 }
 function chartCsv(data) {
   const header = ["time", ...data.series.map((s) => s.name)].map((h) => /[",]/.test(h) ? `"${h.replace(/"/g, '""')}"` : h).join(",");
@@ -32840,6 +33041,75 @@ async function assertSubModel(args, original) {
   for (const e of report.errors) lines.push(`Note: ${e}`);
   lines.push("", "Passing on its own does not make the whole model right: connections back into the sub-model are not exercised, so run loop_assert_model without subModelId as well.");
   return lines.join("\n");
+}
+var STATEMENT_MAX_ROWS = 80;
+var STATEMENT_MAX_COLUMNS = 24;
+function statementNumber(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return "\u2014";
+  const abs = Math.abs(value);
+  if (abs >= 1e3) return Number(Math.round(value)).toLocaleString("en-GB");
+  if (abs >= 1) return Number(value.toFixed(1)).toString();
+  return Number(value.toPrecision(2)).toString();
+}
+async function statement(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+  const { model, changes } = withSet(original, args.set);
+  const result = runOnce(model, runConfig(model, args));
+  const allSections = buildOutputSections(model);
+  const wanted = Array.isArray(args.sections) && args.sections.length ? allSections.filter((s) => args.sections.includes(s.name)) : null;
+  if (wanted && wanted.length === 0) {
+    throw new ToolError(`There is no output section called ${args.sections.map((s) => `"${s}"`).join(", ")}. Sections: ${allSections.map((s) => `"${s.name}"`).join(", ") || "none"}.`);
+  }
+  const table2 = buildStatement(model, result, {
+    period: args.period,
+    ...wanted ? { sectionIds: wanted.map((s) => s.id) } : {}
+  });
+  const lines = table2.rows.filter((row) => row.kind === "line");
+  if (lines.length === 0) {
+    throw new ToolError("This model has no output lines to report. Put the variables you want in an output section first (the app: Run settings \u2192 Output sections).");
+  }
+  const columns = table2.columns.slice(0, STATEMENT_MAX_COLUMNS);
+  const shown = new Set(lines.slice(0, STATEMENT_MAX_ROWS));
+  const body = table2.rows.filter((row) => row.kind === "section" || shown.has(row));
+  if (args.format === "json") {
+    return asJson({
+      ok: true,
+      model: { name: model.name || "model" },
+      changes,
+      period: table2.period,
+      choices: table2.choices,
+      columns: columns.map((c) => ({ key: c.key, label: c.label, short: c.short })),
+      sections: table2.sections,
+      rows: body.map((row) => row.kind === "section" ? { kind: "section", name: row.name } : {
+        kind: "line",
+        label: row.label,
+        units: row.units,
+        rule: row.rule,
+        cells: row.cells.slice(0, columns.length).map((v) => typeof v === "number" && Number.isFinite(v) ? v : null)
+      }),
+      warnings: table2.warnings,
+      ...table2.columns.length > columns.length ? { truncatedColumns: table2.columns.length - columns.length } : {},
+      ...lines.length > STATEMENT_MAX_ROWS ? { truncatedRows: lines.length - STATEMENT_MAX_ROWS } : {}
+    });
+  }
+  const out = [];
+  out.push(`The numbers by period (${table2.period}${table2.calendar ? ", from the model's dates" : ", equal slices of the run"}):`);
+  for (const row of body) {
+    if (row.kind === "section") {
+      out.push("", row.name);
+      continue;
+    }
+    const rule = row.rule === "integral" ? "sum" : row.rule;
+    const cells = row.cells.slice(0, columns.length).map((value, i) => `${columns[i].label}${columns[i].short ? "*" : ""} ${statementNumber(value)}`);
+    out.push(`- ${row.label}${row.units ? ` (${row.units})` : ""} [${rule}] \u2014 ${cells.join("; ")}`);
+  }
+  if (table2.columns.length > columns.length) out.push("", `${table2.columns.length - columns.length} more period columns are not listed; ask for a coarser period (year or quarter).`);
+  if (lines.length > STATEMENT_MAX_ROWS) out.push(`${lines.length - STATEMENT_MAX_ROWS} more lines are not listed; narrow with \`sections\`.`);
+  if (table2.warnings.length) out.push("", ...table2.warnings.map((w) => `Note: ${w}`));
+  out.push("", "Summed over the period for rates, period-end for levels, averaged for per-unit figures. * a period the run only partly covers.");
+  return out.join("\n");
 }
 async function assertModel(args, folder) {
   const original = await modelFrom(args, folder);
@@ -33889,7 +34159,7 @@ var WORKFLOW = `How to build a Loop model with these tools:
 3. loop_explain tells you how any part of a model works \u2014 for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
 4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
-   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
+   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model, loop_statement or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
    To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, loop_evidence_coverage (what backs each element, and what nothing backs), and loop_document for the write-up. loop_diff_models shows what changed between two versions \u2014 use it to check your own edits.
 6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour \u2014 say so rather than reporting a clean run. A sub-model with a declared interface can be tested on its own: pass subModelId to loop_assert_model (its own recorded tests) or loop_extreme_conditions (its input ports pushed to the extremes). Passing alone is not the whole model passing.
@@ -34024,6 +34294,20 @@ server.registerTool("loop_assert_model", {
   },
   annotations: { readOnlyHint: true }
 }, handler((args) => assertModel(args, FOLDER)));
+server.registerTool("loop_statement", {
+  title: "The numbers by period",
+  description: `Run the model and report its output sections as a statement: the sections and their lines as rows, reporting periods as columns. Periods are years, quarters or months from the model's Start Date, or equal slices of the run when it has no dates. Each line says how it is aggregated \u2014 a rate summed over the period, a level read at period end, a per-unit figure averaged \u2014 and a period the run only partly covers is marked. Use format:"json" for the table as data.`,
+  inputSchema: {
+    model: modelArg,
+    file: fileArg,
+    set: setArg,
+    format: formatArg,
+    ...runArgs,
+    period: external_exports.enum(["year", "quarter", "month"]).optional().describe("The reporting period. Default: year when the model has a Start Date and real periods, otherwise equal slices."),
+    sections: external_exports.array(external_exports.string()).optional().describe("Only these output sections, by name (as listed in a run's outputSections)")
+  },
+  annotations: { readOnlyHint: true }
+}, handler((args) => statement(args, FOLDER)));
 server.registerTool("loop_check_fit", {
   title: "Check fit to data",
   description: 'Run the model and compare it with the data attached to it (evidence records of type "data", linked to variables through backingLinks): how far off it typically is, in plain words, plus RMSE and R\xB2 per variable.',

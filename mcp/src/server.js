@@ -14,7 +14,7 @@ import { fenceModelContent } from '../../src/llm/prompts.js';
 import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
 import { loadGuideText } from './guide.js';
-import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
+import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -35,7 +35,7 @@ const WORKFLOW = `How to build a Loop model with these tools:
 3. loop_explain tells you how any part of a model works — for a variable, how it is calculated and what it depends on; for a sub-model, what it holds and what crosses its boundary. Use it to understand a model you have been given before you say anything about it.
 4. loop_run_model. Read the results, goals and "Things to check" critically: does the behaviour match what the person described (growth, decline, overshoot, oscillation)? Fix structure or numbers that don't. loop_loop_dominance says which feedback loop drives the behaviour, and when. loop_check_approach says whether the model's behaviour really comes from feedback or whether a spreadsheet would do; if it says a spreadsheet would do and the person wanted system dynamics, look at its suggestions.
    For "what if" questions, don't edit the model: use \`set\` on loop_run_model for a quick try, loop_compare_scenarios to compare options side by side (including the model's saved scenarios), and loop_sensitivity to see how results respond across a range of a parameter, and where the behaviour changes.
-   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
+   When you need to compute with the results, chain analyses, or compare values exactly, pass \`format: "json"\` to loop_run_model, loop_compare_scenarios, loop_sensitivity, loop_check_fit, loop_calibrate, loop_assert_model, loop_statement or loop_loop_dominance: the answer is then the same findings as structured JSON you can parse and work with.
 5. If there is data, loop_check_fit says how close the model is. Only if the person agrees, loop_calibrate the constants you are genuinely unsure of, and say a good fit shows the values are consistent with the data, not that they are right.
    To review a model: loop_extreme_conditions (does it behave at the edges?), loop_monte_carlo (how much do the results depend on the uncertain numbers?), loop_check_units, loop_evidence_coverage (what backs each element, and what nothing backs), and loop_document for the write-up. loop_diff_models shows what changed between two versions — use it to check your own edits.
 6. If the model carries its own tests, loop_assert_model checks the run against them: the expected values stored in the model's "tests" array, and the goals that must hold at every step. A red test means the change moved the model's behaviour — say so rather than reporting a clean run. A sub-model with a declared interface can be tested on its own: pass subModelId to loop_assert_model (its own recorded tests) or loop_extreme_conditions (its input ports pushed to the extremes). Passing alone is not the whole model passing.
@@ -188,6 +188,21 @@ server.registerTool('loop_assert_model', {
   },
   annotations: { readOnlyHint: true },
 }, handler(args => assertModel(args, FOLDER)));
+
+server.registerTool('loop_statement', {
+  title: 'The numbers by period',
+  description: 'Run the model and report its output sections as a statement: the sections and their lines as rows, reporting periods as columns. Periods are years, quarters or months from the model\'s Start Date, or equal slices of the run when it has no dates. Each line says how it is aggregated — a rate summed over the period, a level read at period end, a per-unit figure averaged — and a period the run only partly covers is marked. Use format:"json" for the table as data.',
+  inputSchema: {
+    model: modelArg,
+    file: fileArg,
+    set: setArg,
+    format: formatArg,
+    ...runArgs,
+    period: z.enum(['year', 'quarter', 'month']).optional().describe('The reporting period. Default: year when the model has a Start Date and real periods, otherwise equal slices.'),
+    sections: z.array(z.string()).optional().describe('Only these output sections, by name (as listed in a run\'s outputSections)'),
+  },
+  annotations: { readOnlyHint: true },
+}, handler(args => statement(args, FOLDER)));
 
 server.registerTool('loop_check_fit', {
   title: 'Check fit to data',

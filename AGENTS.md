@@ -85,6 +85,17 @@ time-step dump with dozens of rows cannot give.
   published page reuses the comparison batch (lifted through `onResults`,
   guarded by a signature so the batch hook's fresh array cannot loop), rather
   than running six cases a second time.
+- **The run report** prints a **Results by year** page after the results table
+  (annual only, and only when the model has authored sections and real dates —
+  a column of arbitrary slices is not a report axis). Units go in the row
+  label and the rule as a short tag; more than six years are chunked, with the
+  line column repeated and a “(continued)” heading, because silently dropping
+  columns is the one thing a financial reader will catch. Markdown gets the
+  same page.
+- **Loop MCP 0.8.15 — `loop_statement`**: the same table as text (a digest) or
+  JSON (`columns`, `rows` with their `rule`, `warnings`, plus what was
+  truncated), scoped by `sections` name and `period`. The assistant's numbers
+  and the app's come from one builder.
 
 ### Not changed
 - **No subtotals, and no uncertainty bands.** A total across mixed units would
@@ -119,8 +130,12 @@ its values, the difference toggle shows its gap, and no picker appears when
 there is nothing to compare). Engine `statementTable.test.js` +3 for
 `differenceStatement` (per-cell subtraction matched by variable and period, a
 period the baseline lacks left blank with a warning, a line the baseline did
-not record left blank rather than zero). Build succeeds; MCP bundle unchanged
-(the new module is not on the MCP's import paths).
+not record left blank rather than zero). `tests/reports/reportGenerator.test.js` (+4: the annual statement page with
+units and rules; chunking past six years with the line column repeated; no
+page for an undated model or one without sections). `tests/mcp/loopMcpTools.test.js`
+(+4: text sections/lines/rules, JSON columns and cells, a section filter, an
+unknown section named). MCP bundle 0.8.15, `check` passes, end-to-end 23/23.
+Build succeeds.
 
 ---
 

@@ -9,7 +9,7 @@ import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, validate, hardCodedNumbers, save, run, calibrate, ToolError, MAX_STEPS,
   resolveSet, scenariosForFile, compareScenarios, checkApproach, explain, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
-  checkFit, loopDominance, assertModel, chartData, MAX_CHART_POINTS,
+  checkFit, loopDominance, assertModel, statement, chartData, MAX_CHART_POINTS,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
@@ -601,5 +601,49 @@ describe('hard-coded numbers', () => {
 
   test('the reference models have none', () => {
     for (const m of referenceModels) expect(hardCodedNumbers(m)).toEqual([]);
+  });
+});
+
+// The numbers by period: the same table the app's Financial view builds, so an
+// assistant's answer and the screen cannot disagree.
+describe('loop_statement', () => {
+  const model = () => ({
+    name: 'Statement',
+    stocks: [{ id: 's1', name: 'Cash', units: '£', initialEquation: '100' }],
+    flows: [],
+    auxiliaries: [{ id: 'a1', name: 'Revenue', units: '£/year', equation: '120' }],
+    constants: [],
+    experimentDefaults: { startDate: '2026-01-01', timeUnit: 'years', startTime: 0, stopTime: 2, dt: 1, integrationMethod: 'euler' },
+    outputGroups: [
+      { id: 'g1', name: 'P&L', variableIds: ['a1'] },
+      { id: 'g2', name: 'Balance', variableIds: ['s1'] },
+    ],
+  });
+
+  test('text reports sections, lines, rules and years', async () => {
+    const text = await statement({ model: model() });
+    expect(text).toMatch(/P&L/);
+    expect(text).toMatch(/Revenue \(£\/year\) \[sum\]/);
+    expect(text).toMatch(/2026/);
+    expect(text).toMatch(/Balance/);
+    expect(text).toMatch(/Cash \(£\) \[end\]/);
+  });
+
+  test('json carries the table as data', async () => {
+    const data = JSON.parse(await statement({ model: model(), format: 'json' }));
+    expect(data.period).toBe('year');
+    expect(data.columns.map(c => c.label)).toEqual(['2026', '2027', '2028']);
+    const revenue = data.rows.find(r => r.label === 'Revenue');
+    expect(revenue.rule).toBe('integral');
+    expect(revenue.cells[0]).toBeCloseTo(120, 6);
+  });
+
+  test('a section filter narrows the table', async () => {
+    const data = JSON.parse(await statement({ model: model(), format: 'json', sections: ['P&L'] }));
+    expect(data.rows.some(r => r.label === 'Cash')).toBe(false);
+  });
+
+  test('an unknown section is a clear error', async () => {
+    await expect(statement({ model: model(), sections: ['Nope'] })).rejects.toThrow(/no output section/);
   });
 });

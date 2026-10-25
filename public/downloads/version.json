@@ -1,5 +1,5 @@
 {
-  "version": "0.8.14",
-  "notes": "Output sections now travel with the model: a run's JSON lists them in order, and loop_edit_model can set them (set_output_sections). A long formula can also be read as a structure — its parts and repeated subexpressions — in the Inspector, Define, the Table and the model documentation.",
-  "serverSha256": "f71f3a176537f11461c2e43105071f02e61d4ab21c460f5784d33f80cb90710e"
+  "version": "0.8.15",
+  "notes": "The numbers by period: loop_statement reports the model's output sections as a statement — sections and lines as rows, years or quarters as columns — with each line's aggregation rule and any period the run only partly covers flagged.",
+  "serverSha256": "75af9b939cd50601da4bc8ea980ad160e6eeb67cea7ac33e24f04775624e24d3"
 }

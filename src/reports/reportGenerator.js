@@ -16,6 +16,7 @@ import { buildReportRecommendationsPrompt, parseReportRecommendations } from '..
 import { getModelImageDataUrl } from '../ui/visual-designer/canvasExport.js';
 import { NODE_LABELS } from '../shared/nodeLabels.js';
 import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
+import { buildStatement } from '../engine/statementTable.js';
 
 // Every string below comes from user-editable model/run data (names,
 // descriptions, narrative text, LLM-generated recommendations) — escape
@@ -75,6 +76,9 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
   // the modeller chose rather than the order the engine recorded.
   const sections = hasAuthoredSections(model) ? buildOutputSections(model) : null;
   let orderedStats = varStats;
+  const statementTable = (sections && result)
+    ? buildStatement(model, result, { period: 'year' })
+    : null;
   if (sections) {
     // Rank by section position, and within a section by the order the
     // modeller put the rows in — not by the order the engine recorded them.
@@ -112,14 +116,74 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     runId, runLabel, engineVersion, seed, prnAlgorithm,
     narrativeText, modelDescriptionText,
     dateStr, imageDataUrl, allLoops, varStats: orderedStats, hasSections: Boolean(sections),
+    // The same run read as a statement — only when the modeller has arranged
+    // sections and the model has real dates (a report column of arbitrary
+    // slices would be noise). Annual, because print has a column budget.
+    statement: (sections && result && statementTable.calendar && statementTable.rows.some(r => r.kind === 'line')) ? statementTable : null,
     goalRows, recommendations,
   };
+}
+
+// The statement page: the modeller's sections as rows, years across. Print has
+// a column budget, so the periods are chunked and each chunk repeats the line
+// column with a "(continued)" heading — dropping columns silently is the one
+// thing a financial reader will catch.
+const STATEMENT_COLUMNS_PER_BLOCK = 6;
+
+function statementNumber(value) {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return '—';
+  const abs = Math.abs(value);
+  if (abs >= 1000) return Number(Math.round(value)).toLocaleString('en-GB');
+  if (abs >= 1) return Number(value.toFixed(1)).toString();
+  return Number(value.toPrecision(2)).toString();
+}
+
+function statementBlocks(statement) {
+  const blocks = [];
+  for (let start = 0; start < statement.columns.length; start += STATEMENT_COLUMNS_PER_BLOCK) {
+    blocks.push({ start, columns: statement.columns.slice(start, start + STATEMENT_COLUMNS_PER_BLOCK) });
+  }
+  return blocks;
+}
+
+const STATEMENT_NOTE = 'Summed over the period for rates, period-end for levels, averaged for per-unit figures. * a period the run only partly covers.';
+
+function statementHtml(statement) {
+  const tables = statementBlocks(statement).map((block, index) => `
+<h3>Results by year${index > 0 ? ' (continued)' : ''}</h3>
+<table>
+  <tr><th>Line</th>${block.columns.map(c => `<th>${esc(c.label)}${c.short ? ' *' : ''}</th>`).join('')}</tr>
+  ${statement.rows.map(row => (row.kind === 'section'
+    ? `<tr><td colspan="${block.columns.length + 1}" style="background:#F5F6FA;font-weight:bold;">${esc(row.name)}</td></tr>`
+    : `<tr><td>${esc(row.label)}${row.units ? ` <span style="color:#777;">(${esc(row.units)})</span>` : ''} <span style="color:#777;font-size:11px;">[${row.rule === 'integral' ? 'sum' : esc(row.rule)}]</span></td>${row.cells.slice(block.start, block.start + block.columns.length).map(v => `<td>${statementNumber(v)}</td>`).join('')}</tr>`)).join('')}
+</table>`).join('');
+  return `${tables}
+<p style="font-size:12px;color:#555;">${STATEMENT_NOTE}${statement.warnings.length ? ` ${esc(statement.warnings.join(' '))}` : ''}</p>`;
+}
+
+function statementMarkdown(statement) {
+  const parts = statementBlocks(statement).map((block, index) => {
+    const header = ['Line', ...block.columns.map(c => `${c.label}${c.short ? ' *' : ''}`)];
+    const rows = [];
+    for (const row of statement.rows) {
+      if (row.kind === 'section') {
+        rows.push([`**${row.name}**`, ...block.columns.map(() => '')]);
+        continue;
+      }
+      rows.push([
+        `${row.label}${row.units ? ` (${row.units})` : ''} [${row.rule === 'integral' ? 'sum' : row.rule}]`,
+        ...row.cells.slice(block.start, block.start + block.columns.length).map(statementNumber),
+      ]);
+    }
+    return `### Results by year${index > 0 ? ' (continued)' : ''}\n\n${mdTable(header, rows)}`;
+  }).join('\n\n');
+  return `${parts}\n\n_${STATEMENT_NOTE}_`;
 }
 
 export function runReportHtml(report) {
   const {
     model, experimentConfig, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, imageDataUrl, allLoops, varStats, hasSections, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, imageDataUrl, allLoops, varStats, hasSections, statement, goalRows, recommendations,
   } = report;
 
   return `<!DOCTYPE html>
@@ -184,6 +248,7 @@ ${allLoops.length > 0 ? `<h3>Feedback Loops</h3><ul>${allLoops.map(l => `<li cla
 
 <h2>3. Results</h2>
 ${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Min</th><th>Max</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${v.min.toFixed(3)}</td><td>${v.max.toFixed(3)}</td><td>${v.mean.toFixed(3)}</td><td>${v.final.toFixed(3)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
+${statement ? statementHtml(statement) : ''}
 ${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met ? 'goal-met' : 'goal-miss'}">${g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
 <h2>4. Narrative</h2>
@@ -236,7 +301,7 @@ function mdTable(headers, rows) {
 export function runReportMarkdown(report) {
   const {
     model, experimentConfig: cfg, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, allLoops, varStats, hasSections, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, allLoops, varStats, hasSections, statement, goalRows, recommendations,
   } = report;
   const out = [];
   out.push(`# ${md(model.name)}`, '', '**Simulation Analysis Report**', '',
@@ -270,6 +335,7 @@ export function runReportMarkdown(report) {
       varStats.map(v => [...(hasSections ? [v.section] : []), v.name, v.units, v.min.toFixed(3), v.max.toFixed(3), v.mean.toFixed(3), v.final.toFixed(3)]),
     )
     : '_No output variables recorded._', '');
+  if (statement) out.push(statementMarkdown(statement), '');
   if (goalRows.length > 0) {
     out.push('### Goal Status', '', mdTable(['Goal', 'Target', 'Actual', 'Status'], goalRows.map(g => [g.label, g.target, g.actual, g.met ? '✓ Met' : '✗ Missed'])), '');
   }

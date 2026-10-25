@@ -83,3 +83,70 @@ describe('run report — a model with no sections', () => {
     expect(runReportMarkdown(report)).toContain('| Variable | Units | Min | Max | Mean | Final |');
   });
 });
+
+// The statement page: years across, sections down, chunked for print width.
+describe('run report — the statement page', () => {
+  const datedModel = (years = 2) => ({
+    ...model(),
+    experimentDefaults: { startDate: '2026-01-01', timeUnit: 'years', stopTime: years, dt: 0.5 },
+  });
+  const datedRun = (years = 2) => {
+    const timeAxis = [];
+    for (let t = 0; t <= years; t += 0.5) timeAxis.push(t);
+    return {
+      timeAxis,
+      timeSeries: {
+        a1: timeAxis.map(() => 10),
+        s1: timeAxis.map(t => 100 + t),
+        s2: timeAxis.map(t => 200 + t),
+      },
+      warnings: [],
+    };
+  };
+  async function sectionedReport(years = 2) {
+    return buildRunReport(model({
+      experimentDefaults: { startDate: '2026-01-01', timeUnit: 'years', stopTime: years, dt: 0.5 },
+      outputGroups: [
+        { id: 'g1', name: 'Cash & funding', variableIds: ['s2', 's1'] },
+        { id: 'g2', name: 'Margin', variableIds: ['a1'] },
+      ],
+    }), datedRun(years), config, runMeta());
+  }
+
+  test('the report carries it, annual, with the rule and the units in the row', async () => {
+    const report = await sectionedReport();
+    expect(report.statement).toBeTruthy();
+    const html = runReportHtml(report);
+    expect(html).toContain('Results by year');
+    expect(html).toContain('Cash &amp; funding');
+    expect(html).toContain('Cash');
+    expect(html).toMatch(/\(£\)/);
+    expect(html).toMatch(/\[end\]/);
+    const md = runReportMarkdown(report);
+    expect(md).toContain('### Results by year');
+    expect(md).toContain('| Line | 2026 | 2027 |');
+  });
+
+  test('more years than print can hold are continued, with the line column repeated', async () => {
+    const report = await sectionedReport(8);
+    const html = runReportHtml(report);
+    expect(html).toContain('Results by year (continued)');
+    const md = runReportMarkdown(report);
+    expect(md).toContain('### Results by year (continued)');
+    // Every block leads with its own Line header.
+    expect((md.match(/\| Line \|/g) || []).length).toBeGreaterThan(1);
+  });
+
+  test('a dated model with no sections gets no statement page', async () => {
+    const report = await buildRunReport(datedModel(), datedRun(), config, runMeta());
+    expect(report.statement).toBeNull();
+    expect(runReportHtml(report)).not.toContain('Results by year');
+  });
+
+  test('an undated model gets no statement page either — slices are not a report axis', async () => {
+    const report = await buildRunReport(model({
+      outputGroups: [{ id: 'g', name: 'All', variableIds: ['s1'] }],
+    }), result(), config, runMeta());
+    expect(report.statement).toBeNull();
+  });
+});
