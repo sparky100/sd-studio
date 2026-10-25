@@ -27236,6 +27236,7 @@ function unscoredReason(loop) {
 }
 
 // ../src/llm/resultsDigest.js
+var outputsOf2 = (model) => Array.isArray(model?.experimentDefaults?.outputVariables) || hasAuthoredSections(model) ? outputsOf(model) : [];
 function formatNumber2(v) {
   if (typeof v !== "number" || !Number.isFinite(v)) return String(v);
   if (v === 0) return "0";
@@ -27336,7 +27337,7 @@ function subModelsOf(model) {
 function subModelOf(v) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
-var outputIndex = (model) => new Map(outputsOf(model).map((id, i) => [id, i]));
+var outputIndex = (model) => new Map(outputsOf2(model).map((id, i) => [id, i]));
 function groupBySubModel(entries, model, max) {
   const kept = entries.slice(0, max);
   const omitted = entries.length - kept.length;
@@ -27374,7 +27375,7 @@ function priorityOf(id, v, model, featured) {
 }
 function featuredIds(model) {
   return /* @__PURE__ */ new Set([
-    ...outputsOf(model),
+    ...outputsOf2(model),
     ...subModelsOf(model).map((sm) => sm.headlineVariableId).filter(Boolean),
     ...(model?.goals || []).map((g) => g.variableId).filter(Boolean)
   ]);
