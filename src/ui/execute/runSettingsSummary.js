@@ -1,0 +1,45 @@
+// One-line summaries for the collapsed panels of Run → Settings
+// (RunSettingsPanel.jsx). A closed panel still has to say what is in it, so a
+// modeller can check a run's horizon or how many sliders are hidden without
+// opening anything. Pure, so the wording is testable without a browser.
+
+const METHOD_LABELS = { rk4: 'RK4', euler: 'Euler' };
+
+// "2026-01-01" → "1 Jan 2026". Read as UTC so the date never shifts a day
+// with the viewer's time zone.
+function formatStartDate(iso) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso || '');
+  if (!m) return null;
+  const date = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+}
+
+export function runSettingsSummary(ed = {}) {
+  const parts = [];
+  const unit = ed.timeUnit && ed.timeUnit !== 'unitless' ? ` ${ed.timeUnit}` : '';
+  if (ed.stopTime === undefined || ed.stopTime === null || ed.stopTime === '') {
+    parts.push('No stop time');
+  } else {
+    parts.push(`${ed.startTime ?? 0} to ${ed.stopTime}${unit}`);
+  }
+  if (ed.dt !== undefined && ed.dt !== null && ed.dt !== '') parts.push(`DT ${ed.dt}`);
+  parts.push(METHOD_LABELS[ed.integrationMethod] || METHOD_LABELS.rk4);
+  const startDate = formatStartDate(ed.startDate);
+  if (startDate) parts.push(`from ${startDate}`);
+  if (ed.stochasticTerms) parts.push('stochastic');
+  return parts.join(' · ');
+}
+
+// Up to three section names, then "…", so a closed panel stays one line.
+export function sectionsSummary(sections = []) {
+  if (sections.length === 0) return 'No sections yet';
+  const outputs = sections.reduce((n, s) => n + s.variableIds.length, 0);
+  const names = sections.map(s => s.name || 'Untitled');
+  const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ', …' : '');
+  return `${outputs} ${outputs === 1 ? 'output' : 'outputs'} in ${sections.length} ${sections.length === 1 ? 'section' : 'sections'}: ${shown}`;
+}
+
+export function slidersSummary(total, hiddenCount) {
+  const shown = Math.max(0, total - hiddenCount);
+  return shown === total ? `All ${total} shown` : `${shown} of ${total} shown`;
+}

@@ -1,9 +1,16 @@
-import { describe, test, expect, vi, afterEach } from 'vitest';
+import { describe, test, expect, vi, afterEach, beforeEach } from 'vitest';
 import { useState } from 'react';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import RunSettingsPanel from '../../src/ui/execute/RunSettingsPanel.jsx';
 
 afterEach(cleanup);
+
+// The sections and slider panels start collapsed. Most of these tests are about
+// what is inside them, so open every panel first; the collapse tests at the end
+// start from the default instead.
+beforeEach(() => {
+  localStorage.setItem('sd.runSettings.open', JSON.stringify({ run: true, sections: true, sliders: true }));
+});
 
 function baseModel(experimentDefaults = {}) {
   return {
@@ -210,5 +217,54 @@ describe('RunSettingsPanel — output sections', () => {
     const picker = screen.getByLabelText('Add a variable to Outputs');
     const labels = [...picker.querySelectorAll('optgroup')].map(g => g.getAttribute('label'));
     expect(labels).toContain('Bills');
+  });
+});
+
+describe('RunSettingsPanel — collapsible panels', () => {
+  const model = {
+    ...baseModel({ startDate: '2024-01-01', timeUnit: 'days', stopTime: 10, dt: 0.25, outputVariables: ['a1'] }),
+    subModels: [{ id: 'sm_a', name: 'Bills' }],
+    auxiliaries: [{ id: 'a1', name: 'unit_rate', units: 'p/kWh', subModelId: 'sm_a' }],
+    constants: [{ id: 'c1', name: 'vat_rate', value: 0.05, subModelId: 'sm_a' }],
+  };
+
+  beforeEach(() => { localStorage.clear(); });
+
+  test('the sections and slider panels start collapsed, with a summary, and the run settings start open', () => {
+    localStorage.clear();
+    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    expect(screen.getByLabelText('Collapse Run settings')).toBeTruthy();
+    expect(screen.getByLabelText('Expand Output sections')).toBeTruthy();
+    expect(screen.getByLabelText('Expand Slider parameters')).toBeTruthy();
+    expect(screen.queryByLabelText('Rename section Outputs')).toBeNull();
+    expect(screen.queryByText('vat_rate')).toBeNull();
+    expect(screen.getByText('1 output in 1 section: Outputs')).toBeTruthy();
+    expect(screen.getByText('All 1 shown')).toBeTruthy();
+  });
+
+  test('expanding a panel shows its contents and remembers the choice', () => {
+    localStorage.clear();
+    const { unmount } = render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    fireEvent.click(screen.getByLabelText('Expand Output sections'));
+    expect(screen.getByLabelText('Rename section Outputs')).toBeTruthy();
+    unmount();
+    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    expect(screen.getByLabelText('Rename section Outputs')).toBeTruthy();
+  });
+
+  test('collapsing the run settings hides the fields but keeps the summary', () => {
+    localStorage.clear();
+    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    expect(screen.getByText('Start time')).toBeTruthy();
+    fireEvent.click(screen.getByLabelText('Collapse Run settings'));
+    expect(screen.queryByText('Start time')).toBeNull();
+    expect(screen.getByText('0 to 10 days · DT 0.25 · RK4 · from 1 Jan 2024')).toBeTruthy();
+  });
+
+  test('a corrupt saved state falls back to the defaults', () => {
+    localStorage.setItem('sd.runSettings.open', '{not json');
+    render(<RunSettingsPanel model={model} onChange={() => {}} />);
+    expect(screen.getByLabelText('Collapse Run settings')).toBeTruthy();
+    expect(screen.getByLabelText('Expand Slider parameters')).toBeTruthy();
   });
 });
