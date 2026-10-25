@@ -6,7 +6,13 @@
 // with WHEN, end, and how the run ends (settled, still rising, oscillating),
 // with numbers rounded the way a person would quote them. Pure.
 
-import { outputsOf } from '../engine/outputGroups.js';
+import { outputsOf as ticked, hasAuthoredSections } from '../engine/outputGroups.js';
+
+// The outputs the modeller chose. A model that never kept an output list has
+// not chosen any, so the digest says nothing about outputs for it.
+const outputsOf = model => (Array.isArray(model?.experimentDefaults?.outputVariables) || hasAuthoredSections(model)
+  ? ticked(model)
+  : []);
 
 // 3 significant figures, thousands separators, no trailing zeros:
 // 2931.75 → "2,930", 87.95 → "88", 9.5 → "9.5", 0.0123 → "0.012".

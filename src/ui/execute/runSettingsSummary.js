@@ -30,13 +30,19 @@ export function runSettingsSummary(ed = {}) {
   return parts.join(' · ');
 }
 
-// Up to three section names, then "…", so a closed panel stays one line.
-export function sectionsSummary(sections = []) {
-  if (sections.length === 0) return 'No sections yet';
-  const outputs = sections.reduce((n, s) => n + s.variableIds.length, 0);
+export function outputsSummary(ticked, total) {
+  if (total === 0) return 'No outputs yet';
+  return ticked === total ? `All ${total} shown` : `${ticked} of ${total} shown`;
+}
+
+// Arranged by hand: up to three section names, then "…", so a closed panel
+// stays one line. Otherwise the headings follow the sub-models.
+export function sectionsSummary(sections = [], authored = false) {
+  if (!authored) return 'Headings follow the sub-models';
   const names = sections.map(s => s.name || 'Untitled');
+  if (names.length === 0) return 'No sections yet';
   const shown = names.slice(0, 3).join(', ') + (names.length > 3 ? ', …' : '');
-  return `${outputs} ${outputs === 1 ? 'output' : 'outputs'} in ${sections.length} ${sections.length === 1 ? 'section' : 'sections'}: ${shown}`;
+  return `${names.length} ${names.length === 1 ? 'section' : 'sections'}: ${shown}`;
 }
 
 export function slidersSummary(total, hiddenCount) {

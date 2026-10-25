@@ -25819,9 +25819,9 @@ function describeElementLoop(nodeIds, flat, baseModel) {
 }
 
 // ../src/engine/outputGroups.js
-var DEFAULT_OUTPUT_GROUP_ID = "grp_outputs";
 var DEFAULT_OUTPUT_GROUP_NAME = "Outputs";
-var UNGROUPED_SECTION_NAME = "Not in a group";
+var UNGROUPED_SECTION_NAME = "Other";
+var NO_SUB_MODEL_NAME = "Not in a sub-model";
 var OUTPUT_LISTS = ["stocks", "flows", "auxiliaries"];
 function outputVariableIds(model) {
   const ids = /* @__PURE__ */ new Set();
@@ -25832,52 +25832,52 @@ function outputVariableIds(model) {
   }
   return ids;
 }
-function normaliseOutputGroups(model) {
-  const raw = Array.isArray(model?.outputGroups) ? model.outputGroups : [];
-  if (raw.length > 0) return sanitiseGroups(raw);
-  const flat = model?.experimentDefaults?.outputVariables;
-  if (!Array.isArray(flat) || flat.length === 0) return [];
-  const seen = /* @__PURE__ */ new Set();
-  const variableIds = [];
-  for (const id of flat) {
-    if (typeof id !== "string" || id === "" || seen.has(id)) continue;
-    seen.add(id);
-    variableIds.push(id);
-  }
-  if (variableIds.length === 0) return [];
-  return [{ id: DEFAULT_OUTPUT_GROUP_ID, name: DEFAULT_OUTPUT_GROUP_NAME, variableIds }];
-}
-function outputsOf(model) {
+function tickedOutputIds(model) {
   const known = outputVariableIds(model);
-  const out = [];
   const seen = /* @__PURE__ */ new Set();
-  for (const group of normaliseOutputGroups(model)) {
-    for (const id of group.variableIds) {
-      if (!known.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  for (const id of model?.experimentDefaults?.outputVariables || []) {
+  const out = [];
+  const flat = Array.isArray(model?.experimentDefaults?.outputVariables) ? model.experimentDefaults.outputVariables : [...known];
+  for (const id of flat) {
     if (typeof id !== "string" || !known.has(id) || seen.has(id)) continue;
     seen.add(id);
     out.push(id);
   }
   return out;
 }
+function normaliseOutputGroups(model) {
+  return sanitiseGroups(Array.isArray(model?.outputGroups) ? model.outputGroups : []);
+}
+function subModelSections(model, ids) {
+  const subs = model?.subModels || model?.sectors || [];
+  const subOf = /* @__PURE__ */ new Map();
+  for (const key of [...OUTPUT_LISTS]) {
+    for (const v of model?.[key] || []) subOf.set(v.id, v.subModelId ?? v.sectorId ?? null);
+  }
+  const groups = subs.map((s) => ({ id: s.id, name: s.name || "Untitled sub-model", variableIds: [] }));
+  const index = new Map(groups.map((g) => [g.id, g]));
+  const rest = { id: null, name: NO_SUB_MODEL_NAME, variableIds: [] };
+  for (const id of ids) (index.get(subOf.get(id)) || rest).variableIds.push(id);
+  const out = groups.filter((g) => g.variableIds.length > 0);
+  if (rest.variableIds.length > 0) out.push(rest);
+  if (out.length === 1 && subs.length === 0) out[0].name = DEFAULT_OUTPUT_GROUP_NAME;
+  return out;
+}
 function buildOutputSections(model) {
-  const known = outputVariableIds(model);
+  const ids = tickedOutputIds(model);
+  if (!hasAuthoredSections(model)) return subModelSections(model, ids);
+  const known = new Set(ids);
   const groups = normaliseOutputGroups(model).map((group) => ({
     id: group.id,
     name: group.name,
     variableIds: group.variableIds.filter((id) => known.has(id))
   }));
   const covered = new Set(groups.flatMap((g) => g.variableIds));
-  const leftovers = outputsOf(model).filter((id) => !covered.has(id));
-  if (leftovers.length > 0) {
-    groups.push({ id: null, name: UNGROUPED_SECTION_NAME, variableIds: leftovers });
-  }
+  const leftovers = ids.filter((id) => !covered.has(id));
+  if (leftovers.length > 0) groups.push({ id: null, name: UNGROUPED_SECTION_NAME, variableIds: leftovers });
   return groups;
+}
+function outputsOf(model) {
+  return buildOutputSections(model).flatMap((section) => section.variableIds);
 }
 function sanitiseGroups(raw) {
   const seen = /* @__PURE__ */ new Set();
@@ -25895,27 +25895,17 @@ function sanitiseGroups(raw) {
     };
   });
 }
-function flatOutputsFrom(groups, model) {
-  const known = outputVariableIds(model);
-  const seen = /* @__PURE__ */ new Set();
-  const out = [];
-  for (const group of groups) {
-    for (const id of group.variableIds) {
-      if (!known.has(id) || seen.has(id)) continue;
-      seen.add(id);
-      out.push(id);
-    }
-  }
-  return out;
-}
 function withOutputGroups(model, groups) {
   const sanitised = sanitiseGroups(groups);
+  const known = outputVariableIds(model);
+  const ticked = tickedOutputIds(model);
+  const placed = sanitised.flatMap((g) => g.variableIds).filter((id) => known.has(id) && !ticked.includes(id));
   return {
     ...model,
     outputGroups: sanitised,
     experimentDefaults: {
       ...model?.experimentDefaults || {},
-      outputVariables: flatOutputsFrom(sanitised, model)
+      outputVariables: [...ticked, ...placed.filter((id, i) => placed.indexOf(id) === i)]
     }
   };
 }
@@ -27246,6 +27236,7 @@ function unscoredReason(loop) {
 }
 
 // ../src/llm/resultsDigest.js
+var outputsOf2 = (model) => Array.isArray(model?.experimentDefaults?.outputVariables) || hasAuthoredSections(model) ? outputsOf(model) : [];
 function formatNumber2(v) {
   if (typeof v !== "number" || !Number.isFinite(v)) return String(v);
   if (v === 0) return "0";
@@ -27346,7 +27337,7 @@ function subModelsOf(model) {
 function subModelOf(v) {
   return v?.subModelId ?? v?.sectorId ?? null;
 }
-var outputIndex = (model) => new Map(outputsOf(model).map((id, i) => [id, i]));
+var outputIndex = (model) => new Map(outputsOf2(model).map((id, i) => [id, i]));
 function groupBySubModel(entries, model, max) {
   const kept = entries.slice(0, max);
   const omitted = entries.length - kept.length;
@@ -27384,7 +27375,7 @@ function priorityOf(id, v, model, featured) {
 }
 function featuredIds(model) {
   return /* @__PURE__ */ new Set([
-    ...outputsOf(model),
+    ...outputsOf2(model),
     ...subModelsOf(model).map((sm) => sm.headlineVariableId).filter(Boolean),
     ...(model?.goals || []).map((g) => g.variableId).filter(Boolean)
   ]);
@@ -28226,7 +28217,8 @@ CRITICAL RULES:
 - No hard-coded numbers inside equations. Every meaningful value \u2014 a rate, a fraction, a time constant, a target, a threshold, a STEP/PULSE/RAMP height or time, a unit conversion \u2014 must be its own named constant (with units) that the equation references, so it can be seen, documented, varied and calibrated. Only trivial numbers such as 0 and 1 may appear in an equation (e.g. "1 - churn_fraction", "MAX(0, gap)"). Write "population * birth_rate", not "population * 0.03"; "inventory / adjustment_time", not "inventory / 4"; "daily_demand * days_per_year", not "daily_demand * 365". A stock's initial value may be a plain number, or a named constant when it is a meaningful assumption.
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 - Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas \u2014 a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model \u2014 roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") \u2014 propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable \u2014 don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) \u2014 leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
-- Output sections ("outputGroups") are the named, ordered groups a reader scans together in the Results table, the financial table and the run report: [{id, name, variableIds}], where each variableId is the id of a stock, flow or auxiliary and a variable belongs to at most one section. For a model with more than a handful of outputs \u2014 especially one with financial lines \u2014 propose 2 to 5 sections in reading order (e.g. "Profit & loss" with revenue, costs and margin; "Cash & funding" with cash, borrowing and interest; "Customers" with accounts, churn and saving available) and put every output in one of them. Leave it out only for a small model where one list is plain. A single giant "Outputs" section is harder to read than the same lines grouped, and Loop's financial table and report use these sections as their rows.
+- Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
+- Output sections ("outputGroups") are optional. They are a named, ordered layout of those outputs for the financial table, the CSV and the run report: [{id, name, variableIds}], where each variableId is the id of a stock, flow or auxiliary and a variable belongs to at most one section. Without sections the layout follows the model's sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. a financial model with "Profit & loss", "Cash & funding" and "Customers". A variable in a section is not thereby an output.
 - Table functions ("tableFunctions") define a lookup curve from a set of (x, y) points, for a relationship
   better expressed as a curve than a formula. "inputVariableId" is the id of the stock/flow/auxiliary/constant
   whose value is looked up; it must NOT be a subscripted variable \u2014 table function inputs are scalar-only.
@@ -30512,6 +30504,7 @@ function buildStatement(model, result, options = {}) {
         });
       }
     }
+    if (lines.length === 0) continue;
     rows.push({ kind: "section", id: section.id, name: section.name || "Untitled section", lineCount: lines.length });
     rows.push(...lines);
   }
@@ -32889,10 +32882,12 @@ var OPS = {
     };
   },
   // The Run settings' named, ordered output sections (engine/outputGroups.js).
+  // Sections arrange outputs and tick any variable they name, so a variable
+  // placed in a section is shown; nothing here unticks an output.
   // Replaces the whole list rather than offering five small ops: an assistant
   // says "these are the sections, in this order". Variables keep their ids and
-  // the engine-facing flat outputVariables list is derived, exactly as the
-  // app's own editor does it (withOutputGroups), so the two cannot drift.
+  // the ticked outputVariables list is updated in the same write, exactly as
+  // the app's own editor does it (withOutputGroups), so the two cannot drift.
   set_output_sections(m, op) {
     if (!Array.isArray(op.sections)) {
       throw new EditError('"set_output_sections" needs `sections`: a list of { "name", "variables": [names] } in order.');
@@ -33138,7 +33133,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.24";
+var VERSION = "0.8.25";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -33274,7 +33269,7 @@ function formatGuide(example = "basic") {
     "",
     'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
     "",
-    'OUTPUT SECTIONS (recommended once a model has more than a handful of outputs): "outputGroups": [{ "id", "name", "variableIds": [ids] }] \u2014 the named, ordered groups a reader scans together in the Results table, the financial table and the run report. Use 2 to 5 sections in reading order (for a financial model: "Profit & loss", "Cash & funding", "Customers"); each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections. One giant "Outputs" section is harder to read than the same lines grouped.'
+    'OUTPUT SECTIONS (optional): "outputGroups": [{ "id", "name", "variableIds": [ids] }]. Which variables are outputs is the experimentDefaults.outputVariables list; sections only arrange those outputs, as a named, ordered layout for the financial table, the CSV and the run report. Without sections the layout follows the sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. for a financial model "Profit & loss", "Cash & funding", "Customers". Each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections, which also ticks any variable it names as an output.'
   ];
   const exampleModel = example === "with-data" ? referenceModels.find((m) => m.id === "ref-fit-to-data-walkthrough") : example === "none" ? null : referenceModels.find((m) => m.id === "ref-bass-diffusion");
   if (exampleModel) {
@@ -34098,7 +34093,7 @@ async function statement(args, folder) {
   });
   const lines = table2.rows.filter((row) => row.kind === "line");
   if (lines.length === 0) {
-    throw new ToolError("This model has no output lines to report. Put the variables you want in an output section first (the app: Run settings \u2192 Output sections).");
+    throw new ToolError("This model has no output lines to report. Tick the variables you want to report (the app: Run settings \u2192 Outputs).");
   }
   const columns = table2.columns.slice(0, STATEMENT_MAX_COLUMNS);
   const shown = new Set(lines.slice(0, STATEMENT_MAX_ROWS));

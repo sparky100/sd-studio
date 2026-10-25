@@ -704,7 +704,7 @@ function OwnerSimulatorSection({ modelId, model }) {
 
       <VariablePicker
         label="Outputs to show"
-        hint="Charted for the visitor. Ticked by default: the variables marked in Run → Settings → Output sections — or all of them, if you have not marked any."
+        hint="Charted for the visitor. Ticked by default: the variables ticked in Run → Settings → Outputs — or all of them, if you have not ticked any."
         items={outputChoices}
         selected={draft.exposedOutputs}
         onChange={ids => setDraft({ ...draft, exposedOutputs: ids })}

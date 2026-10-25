@@ -193,6 +193,7 @@ describe('validateModel', () => {
   test('W3: auxiliary referenced by no equation and not an output → warning', () => {
     const m = minimal();
     m.auxiliaries.push({ id: 'a1', name: 'Lonely', units: 'u', equation: '10' });
+    m.experimentDefaults.outputVariables = [];
     const { warnings } = validateModel(m);
     expect(warnings.some(w => w.includes('Lonely') && w.includes('not referenced'))).toBe(true);
   });

@@ -174,7 +174,7 @@ describe('statement sections and scope', () => {
       '# Profit & loss', 'Revenue', 'Price',
       '# Balance sheet', 'Cash', 'Customers',
     ]);
-    expect(statement.sections.map(s => s.name)).toEqual(['Profit & loss', 'Balance sheet']);
+    expect(statement.sections.map(s => s.name)).toEqual(['Profit & loss', 'Balance sheet', 'Other']);
   });
 
   test('the scope picks which sections the table shows, without touching the model', () => {
@@ -182,7 +182,7 @@ describe('statement sections and scope', () => {
     expect(statement.rows.every(r => r.kind === 'section' ? r.id === 'g_pnl' : true)).toBe(true);
     expect(statement.rows.map(r => r.label)).not.toContain('Cash');
     // Every section is still offered, so the ticks can be changed back.
-    expect(statement.sections).toHaveLength(2);
+    expect(statement.sections).toHaveLength(3);
   });
 
   test('a subscripted variable becomes one row per element', () => {
@@ -230,7 +230,10 @@ describe('statement difference', () => {
   });
 
   test('a line the baseline did not record is blank rather than zero', () => {
-    const base = buildStatement(model({ outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue'] }] }), monthlyRun(), { period: 'year' });
+    const base = buildStatement(model({
+      outputGroups: [{ id: 'g', name: 'All', variableIds: ['a_revenue'] }],
+      experimentDefaults: { startDate: '2026-01-01', timeUnit: 'years', stopTime: 2, dt: 1 / 12, outputVariables: ['a_revenue'] },
+    }), monthlyRun(), { period: 'year' });
     const other = buildStatement(model(), monthlyRun(), { period: 'year' });
     const diff = differenceStatement(base, other);
     expect(diff.rows.find(r => r.variableId === 's_cash').cells.every(c => c === null)).toBe(true);

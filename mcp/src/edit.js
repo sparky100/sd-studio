@@ -276,10 +276,12 @@ const OPS = {
   },
 
   // The Run settings' named, ordered output sections (engine/outputGroups.js).
+  // Sections arrange outputs and tick any variable they name, so a variable
+  // placed in a section is shown; nothing here unticks an output.
   // Replaces the whole list rather than offering five small ops: an assistant
   // says "these are the sections, in this order". Variables keep their ids and
-  // the engine-facing flat outputVariables list is derived, exactly as the
-  // app's own editor does it (withOutputGroups), so the two cannot drift.
+  // the ticked outputVariables list is updated in the same write, exactly as
+  // the app's own editor does it (withOutputGroups), so the two cannot drift.
   set_output_sections(m, op) {
     if (!Array.isArray(op.sections)) {
       throw new EditError('"set_output_sections" needs `sections`: a list of { "name", "variables": [names] } in order.');
