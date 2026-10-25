@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered,
-  composeElementKey, elementsOfSubscripts,
+  composeElementKey, elementsOfSubscripts, elementLabel, constantValueText,
 } from '../../src/engine/subscriptUtils.js';
 
 describe('getSubscripts', () => {
@@ -29,6 +29,28 @@ describe('hasSubscripts', () => {
     expect(hasSubscripts({ subscript: 'region' })).toBe(true);
     expect(hasSubscripts({ subscripts: ['region', 'product'] })).toBe(true);
     expect(hasSubscripts({})).toBe(false);
+  });
+});
+
+describe('elementLabel and constantValueText', () => {
+  test('a composite key reads with a comma', () => {
+    expect(elementLabel('East|Widget')).toBe('East, Widget');
+    expect(elementLabel('East')).toBe('East');
+  });
+
+  test('a scalar constant value is its string', () => {
+    expect(constantValueText(2)).toBe('2');
+    expect(constantValueText(null)).toBe('');
+  });
+
+  test('a per-element value map is read out per element, not "[object Object]"', () => {
+    expect(constantValueText({ Default: 0.5, Fixed: 0.3, Prepay: 0.14, SmartToU: 0.06 }))
+      .toBe('Default: 0.5; Fixed: 0.3; Prepay: 0.14; SmartToU: 0.06');
+  });
+
+  test('a 2-D per-element value map labels its composite keys', () => {
+    expect(constantValueText({ 'East|Widget': 4, 'West|Widget': 5 }))
+      .toBe('East, Widget: 4; West, Widget: 5');
   });
 });
 

@@ -70,6 +70,18 @@ export function elementLabel(element) {
   return String(element ?? '').split('|').join(', ');
 }
 
+// A constant's value as a person reads it. A subscripted constant's value is
+// a per-element map; read it out per element rather than coercing the object
+// to "[object Object]". The one rendering used by the Inspector's explanation
+// and peek, the documentation, and the canvas tooltip.
+export function constantValueText(value) {
+  if (value === undefined || value === null) return '';
+  if (typeof value !== 'object') return String(value);
+  return Object.entries(value)
+    .map(([element, v]) => `${elementLabel(element)}: ${v}`)
+    .join('; ');
+}
+
 // A variable's name at one element: "Customers[East]", or the plain name
 // for a scalar / whole-variable reference.
 export function elementVariableName(name, element) {

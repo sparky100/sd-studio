@@ -16,7 +16,7 @@
 import { explainSubModel } from '../engine/modelExplanation.js';
 import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups.js';
 import { outlineForFormula, outlineToText, allVariableNames } from '../engine/formulaOutline.js';
-import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
+import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts, constantValueText } from '../engine/subscriptUtils.js';
 import { markdownToHtml } from '../shared/markdown.js';
 
 // The kinds of element a variable can be, in the order a reader wants
@@ -71,9 +71,7 @@ function equationFor(v, kind) {
   if (kind === 'flow') return v.equation || '';
   if (kind === 'auxiliary') return v.equation || '';
   if (kind === 'constant') {
-    if (v.value === undefined || v.value === null) return '';
-    if (typeof v.value !== 'object') return String(v.value);
-    return Object.entries(v.value).map(([element, value]) => `${elementLabel(element)}: ${value}`).join('; ');
+    return constantValueText(v.value);
   }
   return '';
 }

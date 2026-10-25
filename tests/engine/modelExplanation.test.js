@@ -105,6 +105,13 @@ describe('buildDerivation', () => {
     expect(node.children).toEqual([]);
   });
 
+  test('a subscripted constant carries its per-element values, not "[object Object]"', () => {
+    const m = fixture();
+    m.constants.push({ id: 'c_mix', name: 'Segment mix', units: '1', value: { Default: 0.5, Fixed: 0.3 } });
+    const node = buildDerivation(m, 'c_mix');
+    expect(node.source).toEqual({ label: 'Value', text: 'Default: 0.5; Fixed: 0.3' });
+  });
+
   // A constant has nothing under it, so it must never be reported as
   // "expansion stopped here" — that reads as "something is under this"
   // and there is not.

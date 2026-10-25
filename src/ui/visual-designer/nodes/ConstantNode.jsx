@@ -6,6 +6,7 @@ import PortBadge from './PortBadge.jsx';
 import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { formatConstantBadgeValue } from '../../shared/charts/formatValue.js';
+import { constantValueText } from '../../../engine/subscriptUtils.js';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
 import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from '../satellites.js';
@@ -23,7 +24,7 @@ function DockedConstantChip({ data, selected }) {
   const badgeValue = formatConstantBadgeValue(data.value);
   return (
     <div
-      title={`${data.name || NODE_LABELS.constant.singular} = ${data.value}${data.units ? ` ${data.units}` : ''}${data.description ? `\n${data.description}` : ''}`}
+      title={`${data.name || NODE_LABELS.constant.singular} = ${constantValueText(data.value)}${data.units ? ` ${data.units}` : ''}${data.description ? `\n${data.description}` : ''}`}
       style={{
         width: `${SATELLITE_CHIP_WIDTH}px`, height: `${SATELLITE_CHIP_HEIGHT}px`, boxSizing: 'border-box',
         borderRadius: '4px', border: `1px dashed ${d.sdConstant.border}${selected ? '' : '99'}`,

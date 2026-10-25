@@ -31,7 +31,7 @@
 import { parseEquation, getReferencedVariables } from './equations.js';
 import { findVariableReferences } from './variableUsage.js';
 import { detectLoops } from './loops.js';
-import { getSubscripts, elementsOfSubscripts } from './subscriptUtils.js';
+import { getSubscripts, elementsOfSubscripts, constantValueText } from './subscriptUtils.js';
 import { isInterfaceDeclared, subModelPorts, subModelInterfaceIssues } from './subModelInterface.js';
 
 export const VARIABLE_KINDS = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
@@ -274,7 +274,7 @@ function subscriptInfo(model, v) {
 function sourceOf(entry) {
   const { kind, variable } = entry;
   if (kind === 'constant') {
-    return { label: SOURCE_LABEL.constant, text: variable.value === undefined || variable.value === null ? '' : String(variable.value) };
+    return { label: SOURCE_LABEL.constant, text: constantValueText(variable.value) };
   }
   if (kind === 'tableFunction') {
     return { label: SOURCE_LABEL.tableFunction, text: `${(variable.xyData || []).length} point${(variable.xyData || []).length === 1 ? '' : 's'}` };
