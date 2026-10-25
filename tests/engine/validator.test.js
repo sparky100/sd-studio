@@ -87,16 +87,28 @@ describe('validateModel', () => {
     expect(errors).toHaveLength(0);
   });
 
-  test('E5: a stock initial naming a subscripted auxiliary says so, not “depends on a stock”', () => {
+  test('E5: a subscripted helper built from constants is valid in a stock initial', () => {
     const m = minimal();
+    m.flows = [];
     m.subscriptRanges = [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }];
     m.constants.push({ id: 'c1', name: 'start', units: 'u', value: { East: 1, West: 2 }, subscripts: ['r1'] });
     m.auxiliaries.push({ id: 'a1', name: 'expected', units: 'u', equation: 'start * 2', subscripts: ['r1'] });
     m.stocks[0].subscripts = ['r1'];
     m.stocks[0].initialEquation = 'expected';
     const { errors } = validateModel(m);
+    expect(errors).toEqual([]);
+  });
+
+  test('E5: a subscripted helper that depends on a stock is refused with the real reason', () => {
+    const m = minimal();
+    m.flows = [];
+    m.subscriptRanges = [{ id: 'r1', name: 'Region', elements: ['East', 'West'] }];
+    m.auxiliaries.push({ id: 'a1', name: 'expected', units: 'u', equation: 'S * 2', subscripts: ['r1'] });
+    m.stocks[0].subscripts = ['r1'];
+    m.stocks[0].initialEquation = 'expected';
+    const { errors } = validateModel(m);
     expect(errors.some(e => e.includes("can't use subscripted auxiliary 'expected'"))).toBe(true);
-    expect(errors.some(e => e.includes('depends (directly or indirectly)'))).toBe(false);
+    expect(errors.some(e => e.includes('must depend only on constants'))).toBe(true);
   });
 
   test('E5: stock initial equation references a flow → error, not a runtime crash', () => {

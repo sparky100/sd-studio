@@ -23580,11 +23580,13 @@ function initialEvaluableAuxNames(model) {
     const a = auxByName.get(name);
     if (!a) return false;
     status.set(name, "pending");
-    let ok = !hasSubscripts(a) && !!a.equation;
+    const equations = [a.equation, ...Object.values(a.exceptEquations || {})].filter((text2) => !!text2);
+    let ok = equations.length > 0;
     if (ok) {
-      const r = parseEquation(a.equation, allNames);
-      ok = r.ok && !usesDelayOrInitial(r.ast) && !usesStochastic(r.ast);
-      if (ok) {
+      for (const text2 of equations) {
+        const r = parseEquation(text2, allNames);
+        ok = r.ok && !usesDelayOrInitial(r.ast) && !usesStochastic(r.ast);
+        if (!ok) break;
         for (const ref of getComputeDependencies(r.ast)) {
           if (ref === "TIME" || ref === "DATE") continue;
           if (constNames.has(ref)) continue;
@@ -23598,6 +23600,7 @@ function initialEvaluableAuxNames(model) {
           ok = false;
           break;
         }
+        if (!ok) break;
       }
     }
     status.set(name, !!ok);
@@ -24310,8 +24313,23 @@ function runModel(model, config2) {
       for (const id of computeOrder) {
         const entry = computeById[id];
         if (!entry || entry.kind !== "aux" || !initialAuxNames.has(entry.ref.name)) continue;
-        const v = evaluateEquation(entry.ast.default, initialScope, null);
-        initialScope[entry.ref.name] = typeof v === "number" ? v : 0;
+        const refSubs = getSubscripts(entry.ref);
+        if (refSubs.length === 0) {
+          const v = evaluateEquation(entry.ast.default, initialScope, null);
+          initialScope[entry.ref.name] = typeof v === "number" ? v : 0;
+        } else {
+          const values = {};
+          for (const element of elementsOf(refSubs)) {
+            const elementScope = buildElementScope(initialScope, initialArrays, refSubs, element);
+            const v = evaluateEquation(astForElement(entry.ast, element), elementScope, null);
+            const value = typeof v === "number" ? v : 0;
+            if (!Number.isFinite(value)) {
+              throw new Error(`Auxiliary '${entry.ref.name}[${element}]' initial equation evaluated to ${value} \u2014 check for a division that can hit zero or a negative input to SQRT/LN.`);
+            }
+            values[element] = value;
+          }
+          initialArrays[entry.ref.name] = values;
+        }
       }
     }
     for (const s of stocks) {
@@ -25954,7 +25972,7 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         const referencedAux = auxiliaries.find((a) => a.name === ref);
         if (referencedAux && !initialAuxNames.has(ref)) {
           if (hasSubscripts(referencedAux)) {
-            errors.push(`${labelFor("stock")} '${s.name}': initial value can't use subscripted ${labelFor("auxiliary").toLowerCase()} '${ref}' yet \u2014 a per-element initial from an arrayed ${labelFor("auxiliary").toLowerCase()} is not supported. Use a subscripted constant, or set the stock's per-element initial values.`);
+            errors.push(`${labelFor("stock")} '${s.name}': initial value can't use subscripted ${labelFor("auxiliary").toLowerCase()} '${ref}' \u2014 it must depend only on constants, TIME/DATE, LOOKUP, or other initial helpers.`);
           } else {
             errors.push(`${labelFor("stock")} '${s.name}': initial value can't use ${labelFor("auxiliary").toLowerCase()} '${ref}' \u2014 it depends (directly or indirectly) on a ${labelFor("stock").toLowerCase()}, ${labelFor("flow").toLowerCase()}, delay, or random draw, none of which exist before the first step. Auxiliaries computed purely from constants are fine.`);
           }
@@ -28145,6 +28163,9 @@ CRITICAL RULES:
   subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
   whole-variable link \u2014 they are separate targets. A total by ONE dimension of a 2-D array is
   SUM(x[Region!]) inside a variable subscripted by the remaining dimensions; do not write one variable per slice.
+- A stock's "initialEquation" may name a helper auxiliary built only from constants, TIME/DATE, LOOKUP and
+  other such helpers \u2014 including a subscripted helper evaluated per element. Prefer named steps over one long
+  initial expression, and give each helper its own description and evidence.
 ${allowBackingData ? `- Always return "referenceModes" as an empty array \u2014 these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source \u2014 a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it \u2014 model it as an assumption instead.
@@ -31994,6 +32015,7 @@ A segmented model should not become one copy of the model per segment. This temp
 
 - **One equation, applied to every element.** \`new_customers = customers * growth_rate\` is written once. East and West use the same equation.
 - **Differences are parameters.** \`initial_customers\` and \`growth_rate\` are subscripted constants with one value per region. To change West's growth, change its value \u2014 not the equation.
+- **The opening balance is a named step.** The stock starts from \`opening_customers\`, a helper auxiliary with its own description, rather than from a bare constant. The starting formula reads as a step, and each step can carry its own description and evidence.
 - **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
 - **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define \u2192 Subscripts and the editor asks how to seed its values instead of leaving them at 0.
 
@@ -32006,7 +32028,7 @@ Try: open Run \u2192 Tests to see the conservation check and the per-element goa
         id: "customers",
         name: "customers",
         units: "people",
-        initialEquation: "initial_customers",
+        initialEquation: "opening_customers",
         subscripts: ["region"],
         nonNegative: true,
         description: "Customers in each region. The same equation and the same stock definition apply to both."
@@ -32025,6 +32047,14 @@ Try: open Run \u2192 Tests to see the conservation check and the per-element goa
       }
     ],
     auxiliaries: [
+      {
+        id: "opening_customers",
+        name: "opening_customers",
+        units: "people",
+        equation: "initial_customers",
+        subscripts: ["region"],
+        description: "Named initial step: the customers each region starts with. The stock names this step rather than a bare constant, so the starting formula reads as a described step."
+      },
       {
         id: "total_customers",
         name: "total_customers",
@@ -32997,7 +33027,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.20";
+var VERSION = "0.8.21";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

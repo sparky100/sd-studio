@@ -1,5 +1,5 @@
 {
-  "version": "0.8.20",
-  "notes": "Partial aggregation: SUM(x[Region!]) totals one dimension of an array and leaves the others live, so a 2-D total no longer needs one variable per slice. Cross-element feeds that are acyclic per element now validate and run. Evidence can be attached to an element or to an explicit sum/mean, and coverage reports each segment. Model format is v2; older servers ask to update.",
-  "serverSha256": "a348f21b898adefefc675f30152d0c1f5f28f30f9bf4f5f4218a0b64f7d0a150"
+  "version": "0.8.21",
+  "notes": "Named initial steps: a stock's starting value may name helper auxiliaries built from constants, TIME/DATE, LOOKUP and other such helpers, including subscripted helpers evaluated per element. The guide recommends named steps with their own descriptions and evidence. The Two-Segment Customers template shows an opening_customers step.",
+  "serverSha256": "994463b1ecc731aa9081e9e760bffa6ad7696dbccf3ff81316d74e83a57d35e2"
 }

@@ -395,6 +395,7 @@ A segmented model should not become one copy of the model per segment. This temp
 
 - **One equation, applied to every element.** \`new_customers = customers * growth_rate\` is written once. East and West use the same equation.
 - **Differences are parameters.** \`initial_customers\` and \`growth_rate\` are subscripted constants with one value per region. To change West's growth, change its value — not the equation.
+- **The opening balance is a named step.** The stock starts from \`opening_customers\`, a helper auxiliary with its own description, rather than from a bare constant. The starting formula reads as a step, and each step can carry its own description and evidence.
 - **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
 - **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define → Subscripts and the editor asks how to seed its values instead of leaving them at 0.
 
@@ -407,7 +408,7 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
         id: 'customers',
         name: 'customers',
         units: 'people',
-        initialEquation: 'initial_customers',
+        initialEquation: 'opening_customers',
         subscripts: ['region'],
         nonNegative: true,
         description: 'Customers in each region. The same equation and the same stock definition apply to both.',
@@ -426,6 +427,14 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
       },
     ],
     auxiliaries: [
+      {
+        id: 'opening_customers',
+        name: 'opening_customers',
+        units: 'people',
+        equation: 'initial_customers',
+        subscripts: ['region'],
+        description: 'Named initial step: the customers each region starts with. The stock names this step rather than a bare constant, so the starting formula reads as a described step.',
+      },
       {
         id: 'total_customers',
         name: 'total_customers',

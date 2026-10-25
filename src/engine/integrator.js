@@ -664,8 +664,23 @@ export function runModel(model, config) {
       for (const id of computeOrder) {
         const entry = computeById[id];
         if (!entry || entry.kind !== 'aux' || !initialAuxNames.has(entry.ref.name)) continue;
-        const v = evaluateEquation(entry.ast.default, initialScope, null);
-        initialScope[entry.ref.name] = typeof v === 'number' ? v : 0;
+        const refSubs = getSubscripts(entry.ref);
+        if (refSubs.length === 0) {
+          const v = evaluateEquation(entry.ast.default, initialScope, null);
+          initialScope[entry.ref.name] = typeof v === 'number' ? v : 0;
+        } else {
+          const values = {};
+          for (const element of elementsOf(refSubs)) {
+            const elementScope = buildElementScope(initialScope, initialArrays, refSubs, element);
+            const v = evaluateEquation(astForElement(entry.ast, element), elementScope, null);
+            const value = typeof v === 'number' ? v : 0;
+            if (!Number.isFinite(value)) {
+              throw new Error(`Auxiliary '${entry.ref.name}[${element}]' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
+            }
+            values[element] = value;
+          }
+          initialArrays[entry.ref.name] = values;
+        }
       }
     }
     for (const s of stocks) {

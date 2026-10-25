@@ -200,6 +200,30 @@ passing; MCP unit 74 passing and e2e 23/23; production build succeeds.
   passing (2 skipped by design); targeted UI 132; MCP unit 101 and e2e
   23/23; build succeeds.
 
+### Named initial steps, including per element
+- **`initialEvaluation.js`** no longer excludes subscripted helpers. An
+  auxiliary is initial-evaluable when every equation — default and each
+  except-clause — parses and depends only on constants, TIME/DATE,
+  `LOOKUP`, or another initial-evaluable helper. No stock/flow/delay/
+  `INITIAL`/random dependency.
+- **`integrator.js`** evaluates a subscripted helper once per element at t0
+  in dependency order, into the initial arrays. A stock initial on the same
+  dimensions can read it bare; any initial can read `Helper[Element]` or
+  `SUM(Helper)`.
+- **Validator** now accepts a subscripted helper built from constants and
+  says “must depend only on constants, TIME/DATE, LOOKUP, or other initial
+  helpers” when it is refused.
+- **Two-Segment Customers** starts from a named `opening_customers` helper,
+  so the starting formula reads as a described step. The prompt pack tells
+  the model builder to prefer named initial steps and give each its own
+  description and evidence.
+- **Loop MCP 0.8.21** carries the change; bundle repacked.
+- `tests/engine/initialHelpers.test.js` (7: scalar chain with LOOKUP;
+  stock-dependent helper refused; per-element helpers and helper chains;
+  per-element LOOKUP; an override reaching a stock; SMOOTH refused).
+  `tests/engine/validator.test.js` updated. Engine suite 101 files / 1,879
+  passing (2 skipped by design); MCP e2e 23/23; build succeeds.
+
 ---
 
 ## The financial table: sections as rows, periods as columns
