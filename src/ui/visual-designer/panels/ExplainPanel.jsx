@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { explainVariable, explainSubModel } from '../../../engine/modelExplanation.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import t from '../../shared/tokens.js';
@@ -69,16 +69,64 @@ function Bullets({ items, tone = 'muted' }) {
   );
 }
 
+// A foldable sub-heading inside "How this works". Each starts collapsed so the
+// explanation opens as a list of headings and the reader unfolds the one part
+// they want, instead of a wall — the derivation tree below is then its own
+// further, per-level folding.
+function SubSection({ title, tone = 'muted', children, defaultOpen = false, testId }) {
+  const { C: d } = useTheme();
+  const [open, setOpen] = useState(defaultOpen);
+  const color = tone === 'warning' ? d.warning : d.textMuted;
+  return (
+    <div data-testid={testId}>
+      <button
+        type="button"
+        onClick={() => setOpen(o => !o)}
+        aria-expanded={open}
+        aria-label={`${open ? 'Collapse' : 'Expand'} ${title}`}
+        style={{
+          display: 'flex', alignItems: 'center', gap: 4, width: '100%', padding: 0,
+          background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left',
+          marginBottom: open ? t.space.xs : 0,
+        }}
+      >
+        <span style={{ fontSize: '10px', color: d.textMuted, width: 10, flexShrink: 0 }}>{open ? '▾' : '▸'}</span>
+        <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{title}</span>
+      </button>
+      {open && children}
+    </div>
+  );
+}
+
 // A node in the derivation tree. Clicking the name selects the element
 // on the canvas, which is what makes the tree a navigation control
-// rather than a picture.
+// rather than a picture. A node with parts underneath folds them away by
+// default; clicking the chevron reveals one level, so a deep formula is
+// read a level at a time instead of all at once.
 function DerivationNode({ node, onSelect }) {
   const { C: d } = useTheme();
+  const [open, setOpen] = useState(false);
   const selectable = !!node.id && node.kind !== 'unknown';
+  const hasParts = node.children.length > 0 || node.inflows.length > 0 || node.outflows.length > 0;
 
   return (
     <div style={{ marginBottom: t.space.xs }}>
-      <div style={{ display: 'flex', alignItems: 'baseline', gap: 6, flexWrap: 'wrap' }}>
+      <div style={{ display: 'flex', alignItems: 'baseline', gap: 4, flexWrap: 'wrap' }}>
+        {hasParts ? (
+          <button
+            type="button"
+            onClick={() => setOpen(o => !o)}
+            aria-expanded={open}
+            aria-label={`${open ? 'Collapse' : 'Expand'} ${node.name}`}
+            style={{
+              flexShrink: 0, width: 12, background: 'none', border: 'none', padding: 0,
+              cursor: 'pointer', color: d.textMuted, fontSize: t.fontSize.xs, lineHeight: 1.5,
+            }}
+          >{open ? '▾' : '▸'}</button>
+        ) : (
+          <span style={{ flexShrink: 0, width: 12 }} />
+        )}
+
         {selectable ? (
           <button
             onClick={() => onSelect?.(node.id, node.kind)}
@@ -113,25 +161,25 @@ function DerivationNode({ node, onSelect }) {
         </div>
       )}
 
-      {node.children.length > 0 && (
-        <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 4, paddingLeft: 10, marginTop: 3 }}>
+      {open && node.children.length > 0 && (
+        <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 5, paddingLeft: 10, marginTop: 3 }}>
           {node.children.map((child, i) => <DerivationNode key={`${child.id || child.name}-${i}`} node={child} onSelect={onSelect} />)}
         </div>
       )}
 
-      {node.inflows.length > 0 && (
+      {open && node.inflows.length > 0 && (
         <div style={{ marginTop: 3 }}>
           <div style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>inflows</div>
-          <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 4, paddingLeft: 10 }}>
+          <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 5, paddingLeft: 10 }}>
             {node.inflows.map((f, i) => <DerivationNode key={`in-${f.id}-${i}`} node={f} onSelect={onSelect} />)}
           </div>
         </div>
       )}
 
-      {node.outflows.length > 0 && (
+      {open && node.outflows.length > 0 && (
         <div style={{ marginTop: 3 }}>
           <div style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>outflows</div>
-          <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 4, paddingLeft: 10 }}>
+          <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 5, paddingLeft: 10 }}>
             {node.outflows.map((f, i) => <DerivationNode key={`out-${f.id}-${i}`} node={f} onSelect={onSelect} />)}
           </div>
         </div>
@@ -184,50 +232,35 @@ export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
   const referenceModes = explanation.references.filter(r => r.via === 'referenceMode');
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.md }}>
+    <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
       {derivation && (
-        <div data-testid="explain-calculation">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 4 }}>
-            How it is calculated
-          </div>
+        <SubSection title="How it is calculated" testId="explain-calculation">
           <DerivationNode node={derivation} onSelect={onSelect} />
-        </div>
+        </SubSection>
       )}
 
       {explanation.references.length > 0 && (
-        <div data-testid="explain-used-by">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-            Used by
-          </div>
+        <SubSection title="Used by" testId="explain-used-by">
           <Bullets items={usedBy.map(r => `${r.name} (via ${r.via === 'equation' ? 'its equation' : r.via})`)} />
-        </div>
+        </SubSection>
       )}
 
       {referenceModes.length > 0 && (
-        <div data-testid="explain-reference-modes">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-            Reference modes
-          </div>
+        <SubSection title="Reference modes" testId="explain-reference-modes">
           <Bullets items={referenceModes.map(r => r.name)} />
-        </div>
+        </SubSection>
       )}
 
       {explanation.goals.length > 0 && (
-        <div data-testid="explain-goals">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-            Goals
-          </div>
+        <SubSection title="Goals" testId="explain-goals">
           <Bullets items={explanation.goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`)} />
-        </div>
+        </SubSection>
       )}
 
       {explanation.warnings.length > 0 && (
-        <div>
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.warning, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
-            What the validator says
-          </div>
+        <SubSection title="What the validator says" tone="warning">
           <Bullets items={explanation.warnings} tone="warning" />
-        </div>
+        </SubSection>
       )}
 
       {explanation.ambiguous.length > 0 && (

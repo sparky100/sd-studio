@@ -51,17 +51,34 @@ function model() {
 }
 
 describe('ExplainVariableBody', () => {
-  test('shows how the variable is calculated', () => {
+  test('shows the headings collapsed, and reveals on demand', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={vi.fn()} />);
+    // Every heading is present but its content is folded away.
     expect(screen.getByText('How it is calculated')).toBeTruthy();
+    expect(screen.queryByText('Utilisation')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
+    // The derivation root — the variable's own name and equation — is now shown.
     expect(screen.getByText('Utilisation')).toBeTruthy();
     expect(screen.getByText(/Capacity \* "Base rate"/)).toBeTruthy();
+    // But the parts underneath are still folded.
+    expect(screen.queryByText('Capacity')).toBeNull();
   });
 
-  test('shows the value of a constant', () => {
+  test('the derivation tree expands one level at a time', () => {
+    const m = model();
+    render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Expand Utilisation/ }));
+    expect(screen.getByText('Capacity')).toBeTruthy();
+    expect(screen.getByText('Base rate')).toBeTruthy();
+  });
+
+  test('shows the value of a constant, once opened', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 'c_base')} onSelect={vi.fn()} />);
+    expect(screen.queryByText('= 2')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
     expect(screen.getByText('= 2')).toBeTruthy();
   });
 
@@ -71,22 +88,26 @@ describe('ExplainVariableBody', () => {
     const m = model();
     const onSelect = vi.fn();
     render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={onSelect} />);
+    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Expand Utilisation/ }));
     fireEvent.click(screen.getByText('Capacity'));
     expect(onSelect).toHaveBeenCalledWith('s_cap', 'stock');
   });
 
-  test('shows what depends on the variable', () => {
+  test('shows what depends on the variable, once opened', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 's_cap')} onSelect={vi.fn()} />);
     expect(screen.getByText('Used by')).toBeTruthy();
+    expect(screen.queryByText(/Utilisation/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /Expand Used by/ }));
     expect(screen.getByText(/Utilisation/)).toBeTruthy();
   });
 
-  test('shows the goals that measure it', () => {
+  test('shows the goals that measure it, once opened', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 's_cap')} onSelect={vi.fn()} />);
-    const goals = screen.getByTestId('explain-goals');
-    expect(goals.textContent).toContain('Capacity above 40');
+    fireEvent.click(screen.getByRole('button', { name: /Expand Goals/ }));
+    expect(screen.getByTestId('explain-goals').textContent).toContain('Capacity above 40');
   });
 
   // A goal and a reference mode refer to a variable but do not USE it —
@@ -95,6 +116,7 @@ describe('ExplainVariableBody', () => {
   test('does not list a goal as something that uses the variable', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 's_cap')} onSelect={vi.fn()} />);
+    fireEvent.click(screen.getByRole('button', { name: /Expand Used by/ }));
     const usedBy = screen.getByTestId('explain-used-by');
     expect(usedBy.textContent).toContain('Utilisation');
     expect(usedBy.textContent).not.toContain('Capacity above 40');
