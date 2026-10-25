@@ -40,9 +40,10 @@ describe('InspectorPanel — How this works', () => {
     expect(screen.getByText('How it is calculated')).toBeTruthy();
   });
 
-  test('does not show it without an onSelect — the section is the canvas navigation', () => {
+  test('shows it without an onSelect too; only the names stop being links', () => {
     render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} />);
-    expect(screen.queryByText('How this works')).toBeNull();
+    expect(screen.getByText('How this works')).toBeTruthy();
+    expect(screen.getByText('How it is calculated')).toBeTruthy();
   });
 
   test('clicking a name in the tree selects that element', () => {
@@ -55,10 +56,10 @@ describe('InspectorPanel — How this works', () => {
   });
 });
 
-describe('InspectorPanel — How this formula is built', () => {
-  // Plan A of the "long formula" work: a reading layer under the equation
-  // field. Nothing is written to the model — these tests pin the wiring, not
-  // the outline itself (tests/ui/FormulaReader.test.jsx covers that).
+describe('InspectorPanel — formula explanation', () => {
+  // "How this works" now sits where the formula section used to be: under
+  // the equation, with the formula reading folded into it. These tests pin
+  // that wiring; the reader itself is covered by FormulaReader.test.jsx.
   const model = {
     ...baseModel,
     stocks: [{ id: 's1', name: 'Population', units: 'people', initialEquation: '100 * 1.2' }],
@@ -68,82 +69,22 @@ describe('InspectorPanel — How this formula is built', () => {
     ],
   };
 
-  const longModel = {
-    ...model,
-    auxiliaries: [{
-      id: 'a1', name: 'birth_rate', units: '1/year',
-      equation: 'Population * total_population + Population * total_population / 2 + Population * total_population / 4',
-    }],
-  };
-
-  // A formula that is long by REFERENCE COUNT only, so its names are the
-  // root sum's direct children and therefore visible at the reader's default
-  // depth — the shape the click tests need to reach without expanding first.
-  const flatLongModel = {
-    ...model,
-    auxiliaries: [{
-      id: 'a1', name: 'birth_rate', units: '1/year',
-      equation: 'Population + total_population + Population + total_population + Population + total_population + Population + total_population + Population',
-    }],
-  };
-
-  test('a long formula opens the section by itself', () => {
-    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={longModel} onChange={onChange} onSelect={vi.fn()} />);
-    expect(screen.getByText('How this formula is built')).toBeTruthy();
-    expect(screen.getByTestId('formula-reader')).toBeTruthy();
-  });
-
-  test('a short formula keeps it folded until asked', () => {
+  test('an equation variable shows How this works under its equation', () => {
     render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelect={vi.fn()} />);
-    expect(screen.getByText('How this formula is built')).toBeTruthy();
-    expect(screen.queryByTestId('formula-reader')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Expand How this formula is built/ }));
-    expect(screen.getByTestId('formula-reader')).toBeTruthy();
-  });
-
-  test('a stock initial value is labelled as one', () => {
-    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} onSelect={vi.fn()} />);
-    expect(screen.getByText('How this initial value is built')).toBeTruthy();
-  });
-
-  test('a constant has no formula, so no section', () => {
-    render(<InspectorPanel selectedId="c1" selectedType="constant" model={model} onChange={onChange} onSelect={vi.fn()} />);
+    expect(screen.getByText('How this works')).toBeTruthy();
     expect(screen.queryByText('How this formula is built')).toBeNull();
   });
 
-  test('without an onSelect there is still a reader, but names do not select', () => {
-    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} />);
-    expect(screen.getByText('How this formula is built')).toBeTruthy();
-  });
-
-  // Desktop hosts the Inspector through RightPanel, which forwards the canvas
-  // selector as `onSelectNode`. Reading only `onSelect` left the variable view
-  // without its Explain section on desktop and made every name in the outline
-  // a span: it promised a click and did nothing.
-  test('the desktop wiring (onSelectNode) enables both the explanation and the name links', () => {
-    const onSelectNode = vi.fn();
-    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={flatLongModel} onChange={onChange} onSelectNode={onSelectNode} />);
+  test('a stock shows How this works for its initial value', () => {
+    render(<InspectorPanel selectedId="s1" selectedType="stock" model={model} onChange={onChange} onSelect={vi.fn()} />);
     expect(screen.getByText('How this works')).toBeTruthy();
-    fireEvent.click(within(screen.getByTestId('formula-reader')).getAllByRole('button', { name: 'total_population' })[0]);
-    expect(onSelectNode).toHaveBeenCalledWith('c1', 'constant');
   });
 
-  // The canvas's "take me to it" is onReveal (focusOnCanvas): select, unhide
-  // the kind, leave Stocks & flows, centre the viewport. A plain select left
-  // the node where it was, which is how "it doesn't take me to the object" was
-  // reported.
-  test('a click goes through onReveal, not a plain select, when the canvas can move', () => {
-    const onSelect = vi.fn();
-    const onReveal = vi.fn();
-    render(
-      <InspectorPanel
-        selectedId="a1" selectedType="auxiliary" model={flatLongModel}
-        onChange={onChange} onSelect={onSelect} onReveal={onReveal}
-      />,
-    );
-    fireEvent.click(within(screen.getByTestId('formula-reader')).getAllByRole('button', { name: 'total_population' })[0]);
-    expect(onReveal).toHaveBeenCalledWith('c1', 'constant');
-    expect(onSelect).not.toHaveBeenCalled();
+  test('the desktop wiring (onSelectNode) makes the calculation names selectable', () => {
+    const onSelectNode = vi.fn();
+    render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelectNode={onSelectNode} />);
+    fireEvent.click(within(screen.getByTestId('explain-calculation')).getByText('Population'));
+    expect(onSelectNode).toHaveBeenCalledWith('s1', 'stock');
   });
 });
 

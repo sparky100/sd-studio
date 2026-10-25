@@ -14,7 +14,7 @@ import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { BackingSection } from '../visual-designer/InspectorPanel.jsx';
-import FormulaStructureSection from '../visual-designer/panels/FormulaStructureSection.jsx';
+import { ExplainSection } from '../visual-designer/panels/ExplainPanel.jsx';
 import t from '../shared/tokens.js';
 import SubModelFilterPills, { matchesSubModelFilter } from './SubModelFilterPills.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -446,11 +446,14 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   // equation overrides) don't apply to constants at all — a constant's
   // per-element override IS its value map, there's no separate equation to
   // override — so that section is stock/flow/auxiliary-only too.
+  function descriptionField(key, item) {
+    return Field({ label: 'Description (optional)' },
+      React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
+    );
+  }
+
   function commonTrailingFields(key, item, { subscript = true } = {}) {
     return [
-      Field({ label: 'Description (optional)' },
-        React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
-      ),
       subscript && React.createElement(SubscriptSelector, {
         model, subscripts: getSubscripts(item),
         onChange: rangeIds => handleUpdate(key, item.id, subscriptFieldPatch(rangeIds)),
@@ -639,6 +642,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     switch (key) {
       case 'stocks':
         return React.createElement('div', null,
+          descriptionField(key, item),
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(EquationEditor, {
             label: 'Initial Value', value: item.initialEquation,
@@ -647,12 +651,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             model,
             placeholder: 'e.g. 100',
           }),
-          React.createElement(FormulaStructureSection, {
-            model,
-            equationText: item.initialEquation,
-            overrides: item.exceptEquations ? Object.keys(item.exceptEquations).length : 0,
-            label: 'How this initial value is built',
-          }),
+          React.createElement(ExplainSection, { model, variableId: item.id }),
           Field({ label: '' },
             React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.sm, cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm } },
               React.createElement('input', { type: 'checkbox', checked: !!item.nonNegative, onChange: e => handleUpdate(key, item.id, { nonNegative: e.target.checked }) }),
@@ -664,6 +663,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
 
       case 'flows':
         return React.createElement('div', null,
+          descriptionField(key, item),
           Field({ label: 'Units' },
             React.createElement('div', null,
               React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle }),
@@ -677,11 +677,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             model,
             placeholder: 'e.g. 0.1 * Population',
           }),
-          React.createElement(FormulaStructureSection, {
-            model,
-            equationText: item.equation,
-            overrides: item.exceptEquations ? Object.keys(item.exceptEquations).length : 0,
-          }),
+          React.createElement(ExplainSection, { model, variableId: item.id }),
           Field({ label: `Source ${NODE_LABELS.stock.singular}` },
             React.createElement('select', { value: item.sourceStockId || '', onChange: e => handleUpdate(key, item.id, { sourceStockId: e.target.value || null }), style: selectStyle },
               React.createElement('option', { value: '' }, 'Cloud'),
@@ -705,6 +701,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
 
       case 'auxiliaries':
         return React.createElement('div', null,
+          descriptionField(key, item),
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(EquationEditor, {
             label: 'Equation', value: item.equation,
@@ -713,11 +710,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             model,
             placeholder: 'e.g. birth_rate * Population',
           }),
-          React.createElement(FormulaStructureSection, {
-            model,
-            equationText: item.equation,
-            overrides: item.exceptEquations ? Object.keys(item.exceptEquations).length : 0,
-          }),
+          React.createElement(ExplainSection, { model, variableId: item.id }),
           ...commonTrailingFields(key, item),
         );
 
@@ -727,6 +720,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
         const compositeElements = itemHasSubs ? elementsOfSubscripts(itemSubs, rangeById) : [];
         return React.createElement('div', null,
+          descriptionField(key, item),
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(SubscriptSelector, { model, subscripts: itemSubs, onChange: rangeIds => handleConstantSubscriptChange(item.id, rangeIds) }),
           !itemHasSubs && React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginBottom: t.space.md } },

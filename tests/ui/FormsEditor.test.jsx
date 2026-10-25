@@ -152,16 +152,17 @@ describe('FormsEditor filter box', () => {
 // variable was actually being focused (e.g. Table tab's "Edit in Define" on
 // a flow row) — it now resolves to whichever tab actually holds the id.
 describe('FormsEditor — formula reading', () => {
-  test('an expanded card shows how its formula is built', () => {
+  test('an expanded card shows How this works under its equation', () => {
     const m = baseModel();
     m.flows = [{ id: 'f1', name: 'outflow', units: '', equation: 'reservoir * rate + reservoir', sourceStockId: 's1', destStockId: null, biflow: false, description: '' }];
     render(<FormsEditor model={m} onChange={() => {}} focusVariableId="f1" onClearFocusVariable={() => {}} />);
-    expect(screen.getByText('How this formula is built')).toBeTruthy();
+    expect(screen.getByText('How this works')).toBeTruthy();
+    expect(screen.queryByText('How this formula is built')).toBeNull();
   });
 
-  test('a one-name formula gets no section — there is nothing to break down', () => {
+  test('a one-name formula still shows How this works', () => {
     render(<FormsEditor model={baseModel()} onChange={() => {}} focusVariableId="a1" onClearFocusVariable={() => {}} />);
-    expect(screen.queryByText('How this formula is built')).toBeNull();
+    expect(screen.getByText('How this works')).toBeTruthy();
   });
 });
 
