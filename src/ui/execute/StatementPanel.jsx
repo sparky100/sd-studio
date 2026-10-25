@@ -5,6 +5,7 @@ import { buildStatement, differenceStatement } from '../../engine/statementTable
 import { buildStatementCsv } from '../../reports/csvExport.js';
 import { downloadText } from '../shared/downloadText.js';
 import { IconDownload } from '../shared/Icon.jsx';
+import OutputLayoutEditor from './OutputLayoutEditor.jsx';
 
 // The financial table: the modeller's output sections as rows, reporting
 // periods as columns. The arithmetic lives in engine/statementTable.js, which
@@ -41,8 +42,11 @@ function formatCell(value, units) {
   return Number(value.toPrecision(2)).toString();
 }
 
-export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true, comparisons = [] }) {
+// onChangeModel (optional) lets the modeller arrange the lines: the report
+// layout editor opens above the table. The published page has no editor.
+export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true, comparisons = [], onChangeModel = null }) {
   const { C: d } = useTheme();
+  const [arranging, setArranging] = useState(false);
   const [period, setPeriod] = useState(null);
   const [hidden, setHidden] = useState(() => new Set());
   const [runId, setRunId] = useState('this');
@@ -127,6 +131,14 @@ export default function StatementPanel({ model, result, showScope = true, expose
         {scoped.period === 'slices' && (
           <span style={{ fontSize: '10px', color: d.textMuted }}>10 equal slices of the run</span>
         )}
+        {onChangeModel && (
+          <button
+            type="button"
+            aria-pressed={arranging}
+            onClick={() => setArranging(a => !a)}
+            style={{ marginLeft: 'auto', padding: '4px 10px', border: `1px solid ${arranging ? d.accent : d.border}`, borderRadius: t.radius.md, background: arranging ? d.accent + '18' : 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+          >Arrange lines</button>
+        )}
         {allowDownload && (
           <button
             type="button"
@@ -135,6 +147,11 @@ export default function StatementPanel({ model, result, showScope = true, expose
           ><IconDownload size={13} />Download CSV</button>
         )}
       </div>
+      {arranging && onChangeModel && (
+        <div style={{ marginBottom: t.space.sm }}>
+          <OutputLayoutEditor model={model} onChange={onChangeModel} />
+        </div>
+      )}
 
       {runs.length > 1 && (
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.md, marginBottom: t.space.sm }}>

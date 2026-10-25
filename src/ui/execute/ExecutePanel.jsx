@@ -491,6 +491,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               way) was just dead chrome above the canvas. */}
           <ResultsCanvas
             idPrefix="live-" zenMode={zenMode}
+            onChangeModel={onChange}
             model={model} result={displayResult}
             comparisons={comparisonRuns}
             showBaseline={showBaseline} baselineSeries={baselineSeries} baselineChartData={baselineChartData}
