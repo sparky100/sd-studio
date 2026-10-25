@@ -164,3 +164,23 @@ describe('StatementPanel — comparing runs', () => {
     expect(screen.getByLabelText('Difference vs this run').disabled).toBe(true);
   });
 });
+
+describe('StatementPanel — arranging the lines', () => {
+  test('without a change handler there is no Arrange control (the published page)', () => {
+    render(<StatementPanel model={model()} result={result()} />);
+    expect(screen.queryByRole('button', { name: 'Arrange lines' })).toBeNull();
+  });
+
+  test('Arrange lines opens the layout editor, and an edit in it is sent up as a model change', () => {
+    const onChangeModel = vi.fn();
+    render(<StatementPanel model={model()} result={result()} onChangeModel={onChangeModel} />);
+    expect(screen.queryByLabelText('Rename section Profit & loss')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Arrange lines' }));
+    const input = screen.getByLabelText('Rename section Profit & loss');
+    fireEvent.change(input, { target: { value: 'P&L' } });
+    fireEvent.blur(input);
+    expect(onChangeModel).toHaveBeenCalled();
+    const written = onChangeModel.mock.calls.at(-1)[0];
+    expect(written.outputGroups[0].name).toBe('P&L');
+  });
+});

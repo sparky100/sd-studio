@@ -43,7 +43,7 @@ export default function ResultsCanvas({
   model, result, comparisons = [],
   hiddenKeys, onToggleHiddenKey, onHiddenKeysChange,
   view, dateMode, runMeta, onTraceVariable,
-  zenMode = false,
+  zenMode = false, onChangeModel = null,
   showBaseline = false, baselineSeries = [], baselineChartData = [],
   idPrefix = '', footer = null,
 }) {
@@ -136,7 +136,7 @@ export default function ResultsCanvas({
             {view === 'Table' ? (
               <ResultsTable result={result} model={model} comparisons={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={runMeta} />
             ) : view === 'Statement' ? (
-              <StatementPanel model={model} result={result} comparisons={comparisons} />
+              <StatementPanel model={model} result={result} comparisons={comparisons} onChangeModel={onChangeModel} />
             ) : view === 'Overlay' ? (
               resultGroups ? resultGroups.map(g => {
                 // Unlike Per variable below, ResultsOverlayChart's
