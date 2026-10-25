@@ -234,7 +234,7 @@ export function ExplainVariableBody({ explanation, onSelect, onAskAbout }) {
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
       {derivation && (
-        <SubSection title="How it is calculated" testId="explain-calculation">
+        <SubSection title="How it is calculated" testId="explain-calculation" defaultOpen>
           <DerivationNode node={derivation} onSelect={onSelect} />
         </SubSection>
       )}

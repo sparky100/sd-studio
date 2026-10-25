@@ -49,11 +49,9 @@ describe('InspectorPanel — How this works', () => {
   test('clicking a name in the tree selects that element', () => {
     const onSelect = vi.fn();
     render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelect={onSelect} />);
-    // Scoped to the tree: the name also appears in the equation editor. The
-    // tree starts collapsed, so open the section then the root before the
-    // name is visible.
+    // Scoped to the tree: the name also appears in the equation editor. "How
+    // it is calculated" is open by default; the derivation root still folds.
     const tree = within(screen.getByTestId('explain-calculation'));
-    fireEvent.click(tree.getByRole('button', { name: /Expand How it is calculated/ }));
     fireEvent.click(tree.getByRole('button', { name: /Expand birth_rate/ }));
     fireEvent.click(tree.getByText('Population'));
     expect(onSelect).toHaveBeenCalledWith('s1', 'stock');
@@ -88,7 +86,6 @@ describe('InspectorPanel — formula explanation', () => {
     const onSelectNode = vi.fn();
     render(<InspectorPanel selectedId="a1" selectedType="auxiliary" model={model} onChange={onChange} onSelectNode={onSelectNode} />);
     const calc = within(screen.getByTestId('explain-calculation'));
-    fireEvent.click(calc.getByRole('button', { name: /Expand How it is calculated/ }));
     fireEvent.click(calc.getByRole('button', { name: /Expand birth_rate/ }));
     fireEvent.click(calc.getByText('Population'));
     expect(onSelectNode).toHaveBeenCalledWith('s1', 'stock');

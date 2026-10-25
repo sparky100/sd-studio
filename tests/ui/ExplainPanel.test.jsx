@@ -51,34 +51,28 @@ function model() {
 }
 
 describe('ExplainVariableBody', () => {
-  test('shows the headings collapsed, and reveals on demand', () => {
+  test('How it is calculated is open by default; its parts still fold', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={vi.fn()} />);
-    // Every heading is present but its content is folded away.
+    // The primary section is open: the variable's name and equation show.
     expect(screen.getByText('How it is calculated')).toBeTruthy();
-    expect(screen.queryByText('Utilisation')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
-    // The derivation root — the variable's own name and equation — is now shown.
     expect(screen.getByText('Utilisation')).toBeTruthy();
     expect(screen.getByText(/Capacity \* "Base rate"/)).toBeTruthy();
-    // But the parts underneath are still folded.
+    // But the parts underneath are folded away.
     expect(screen.queryByText('Capacity')).toBeNull();
   });
 
   test('the derivation tree expands one level at a time', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={vi.fn()} />);
-    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
     fireEvent.click(screen.getByRole('button', { name: /Expand Utilisation/ }));
     expect(screen.getByText('Capacity')).toBeTruthy();
     expect(screen.getByText('Base rate')).toBeTruthy();
   });
 
-  test('shows the value of a constant, once opened', () => {
+  test('shows the value of a constant', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 'c_base')} onSelect={vi.fn()} />);
-    expect(screen.queryByText('= 2')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
     expect(screen.getByText('= 2')).toBeTruthy();
   });
 
@@ -88,7 +82,6 @@ describe('ExplainVariableBody', () => {
     const m = model();
     const onSelect = vi.fn();
     render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={onSelect} />);
-    fireEvent.click(screen.getByRole('button', { name: /Expand How it is calculated/ }));
     fireEvent.click(screen.getByRole('button', { name: /Expand Utilisation/ }));
     fireEvent.click(screen.getByText('Capacity'));
     expect(onSelect).toHaveBeenCalledWith('s_cap', 'stock');
