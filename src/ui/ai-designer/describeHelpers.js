@@ -175,7 +175,10 @@ export function quickTestRun(model) {
   const start = Number(ed.startTime ?? 0);
   const stop = Number(ed.stopTime ?? 100);
   const dt = Number(ed.dt ?? 0.25);
-  if (!(dt > 0) || (stop - start) / dt > MAX_TEST_STEPS) {
+  if (![start, stop, dt].every(Number.isFinite) || !(dt > 0) || !(stop > start)) {
+    return { status: 'failed', issues: [], message: 'The model cannot be quick-tested: start and stop times must be finite, stop must be after start, and dt must be a positive finite number.' };
+  }
+  if ((stop - start) / dt > MAX_TEST_STEPS) {
     return { status: 'skipped', issues: [], message: 'Skipped the quick test run — this model has too many steps to run here.' };
   }
   let result;
@@ -198,7 +201,7 @@ export function quickTestRun(model) {
     if (bad >= 0) { issues.push(`${name} stops being a real number (NaN or infinite) at t=${at(bad)}.`); continue; }
     if (kindOf.get(id) === 'stock') {
       const neg = firstBadStep(series, v => v < -1e-9);
-      if (neg > 0) issues.push(`${name} goes negative at t=${at(neg)}.`);
+      if (neg >= 0) issues.push(`${name} goes negative at t=${at(neg)}.`);
     }
   }
   if (issues.length === 0) return { status: 'ok', issues: [], message: `Quick test run: ran from t=${start} to t=${stop} with no problems.` };
