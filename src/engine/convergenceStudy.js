@@ -1,0 +1,93 @@
+// Pure, deterministic convergence analysis. Running simulations belongs to the caller.
+// Each entry is { dt, result } with the same model, horizon and integration method.
+function flatten(result) {
+  const out = new Map();
+  for (const [id, rows] of Object.entries(result?.timeSeries || {})) {
+    if (!Array.isArray(rows) || !rows.length) continue;
+    if (rows[0] !== null && typeof rows[0] === 'object') {
+      for (const key of Object.keys(rows[0])) out.set(`${id}[${key}]`, rows.map(r => Number(r?.[key])));
+    } else out.set(id, rows.map(Number));
+  }
+  return out;
+}
+
+function matchingAxes(a, b) {
+  const x = a?.timeAxis, y = b?.timeAxis;
+  return Array.isArray(x) && Array.isArray(y) && x.length >= 2 &&
+    x.length === y.length && x.every((t, i) =>
+      Number.isFinite(t) && Number.isFinite(y[i]) &&
+      Math.abs(t - y[i]) <= 1e-9 * Math.max(1, Math.abs(t), Math.abs(y[i])));
+}
+
+export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absoluteTolerance = 1e-9 } = {}) {
+  if (!(relativeTolerance > 0) || !(absoluteTolerance >= 0))
+    return { compared: false, reason: 'invalid-tolerance' };
+  if (!matchingAxes(coarse, fine)) return { compared: false, reason: 'axes-differ' };
+  const a = flatten(coarse), b = flatten(fine), variables = [];
+  const missing = [];
+  for (const [key, x] of a) {
+    const y = b.get(key);
+    if (!y || x.length !== y.length || x.length !== coarse.timeAxis.length) {
+      missing.push(key);
+      continue;
+    }
+    if (x.some((v, i) => !Number.isFinite(v) || !Number.isFinite(y[i]))) {
+      return { compared: false, reason: 'non-finite', variable: key };
+    }
+    const scale = Math.max(...x.map(Math.abs), ...y.map(Math.abs), 0);
+    const maxAbsolute = x.reduce((m, v, i) => Math.max(m, Math.abs(v - y[i])), 0);
+    const rmsAbsolute = Math.sqrt(x.reduce((s, v, i) => s + (v - y[i]) ** 2, 0) / x.length);
+    const threshold = absoluteTolerance + relativeTolerance * scale;
+    variables.push({
+      variable: key, scale, maxAbsolute, rmsAbsolute,
+      normalizedError: threshold > 0 ? maxAbsolute / threshold : (maxAbsolute === 0 ? 0 : Infinity),
+      acceptable: maxAbsolute <= threshold,
+    });
+  }
+  if (!variables.length) return { compared: false, reason: 'nothing-comparable' };
+  variables.sort((x, y) => y.normalizedError - x.normalizedError);
+  return {
+    compared: true,
+    acceptable: missing.length === 0 && variables.every(v => v.acceptable),
+    worst: variables[0],
+    variables,
+    missing,
+    relativeTolerance,
+    absoluteTolerance,
+  };
+}
+
+/**
+ * Requires at least three resolutions to avoid treating a single DT/2 agreement
+ * as proof. Successive differences must not increase materially. This is a
+ * convergence diagnostic, not an analytic error bound.
+ */
+export function evaluateConvergenceStudy(runs, options = {}) {
+  if (!Array.isArray(runs) || runs.length < 3)
+    return { status: 'inconclusive', reason: 'need-three-resolutions', comparisons: [] };
+  const ordered = [...runs].sort((a, b) => b.dt - a.dt);
+  if (ordered.some(r => !(r.dt > 0) || !r.result) ||
+      new Set(ordered.map(r => r.dt)).size !== ordered.length)
+    return { status: 'inconclusive', reason: 'invalid-runs', comparisons: [] };
+  const comparisons = [];
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const metrics = compareConvergenceRuns(ordered[i].result, ordered[i + 1].result, options);
+    comparisons.push({ coarseDt: ordered[i].dt, fineDt: ordered[i + 1].dt, ...metrics });
+    if (!metrics.compared)
+      return { status: 'inconclusive', reason: metrics.reason, comparisons };
+  }
+  // The finest two comparisons must agree and refinement must not worsen
+  // the worst normalized discrepancy beyond numerical noise.
+  const latest = comparisons.at(-1), previous = comparisons.at(-2);
+  const decreasing = latest.worst.normalizedError <= previous.worst.normalizedError * 1.05 + 1e-12;
+  const acceptable = latest.acceptable && decreasing;
+  return {
+    status: acceptable ? 'converged' : 'not-converged',
+    reason: acceptable ? 'refinement-within-tolerance' : 'refinement-not-sufficient',
+    recommendedDt: acceptable ? latest.coarseDt : null,
+    comparisons,
+    limitingVariables: latest.variables.filter(v => !v.acceptable).slice(0, 5),
+    // Recommendation is only the largest DT confirmed by this refinement
+    // pair, not a claim of globally optimal DT.
+  };
+}
