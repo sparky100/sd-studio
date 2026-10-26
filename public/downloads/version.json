@@ -1,5 +1,5 @@
 {
-  "version": "0.8.27",
-  "notes": "New tool loop_assess_model: four separate verdicts over a model (Sound, Robust, Substantiated, Readable), with no score and nothing blocking. Robust checks non-finite values, a stock held at zero, ringing near the step size, and whether halving DT moves the answer. conclusionTest also moves each unbacked constant by 10% each way and reports whether the conclusion changes.",
-  "serverSha256": "90771b08ec7a6368c691eab05bd1e1d7d6343564d5cd80ef9ed6df9020aa72e5"
+  "version": "0.8.28",
+  "notes": "MCP 0.8.28: publish the current Loop simulation and assessment server, including loop_assess_model (Sound, Robust, Substantiated, Readable and optional conclusionTest), updated modelling guidance for evidence/assumptions, output sections and safe model editing, and all current bundled engine improvements.",
+  "serverSha256": "75244d0ea10ed6e5d3d3c5e1f2da1d068b1db35960c1465eb224e482ac80c1a6"
 }
