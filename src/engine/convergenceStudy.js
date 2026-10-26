@@ -34,9 +34,16 @@ export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01,
     if (x.some((v, i) => !Number.isFinite(v) || !Number.isFinite(y[i]))) {
       return { compared: false, reason: 'non-finite', variable: key };
     }
-    const scale = Math.max(...x.map(Math.abs), ...y.map(Math.abs), 0);
-    const maxAbsolute = x.reduce((m, v, i) => Math.max(m, Math.abs(v - y[i])), 0);
-    const rmsAbsolute = Math.sqrt(x.reduce((s, v, i) => s + (v - y[i]) ** 2, 0) / x.length);
+    let scale = 0;
+    for (let i = 0; i < x.length; i++) scale = Math.max(scale, Math.abs(x[i]), Math.abs(y[i]));
+    let maxAbsolute = 0;
+    let squaredError = 0;
+    for (let i = 0; i < x.length; i++) {
+      const difference = Math.abs(x[i] - y[i]);
+      maxAbsolute = Math.max(maxAbsolute, difference);
+      squaredError += difference * difference;
+    }
+    const rmsAbsolute = Math.sqrt(squaredError / x.length);
     const threshold = absoluteTolerance + relativeTolerance * scale;
     variables.push({
       variable: key, scale, maxAbsolute, rmsAbsolute,
@@ -44,6 +51,7 @@ export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01,
       acceptable: maxAbsolute <= threshold,
     });
   }
+  for (const key of b.keys()) if (!a.has(key)) missing.push(key);
   if (!variables.length) return { compared: false, reason: 'nothing-comparable' };
   variables.sort((x, y) => y.normalizedError - x.normalizedError);
   return {
@@ -79,8 +87,12 @@ export function evaluateConvergenceStudy(runs, options = {}) {
   // The finest two comparisons must agree and refinement must not worsen
   // the worst normalized discrepancy beyond numerical noise.
   const latest = comparisons.at(-1), previous = comparisons.at(-2);
-  const decreasing = latest.worst.normalizedError <= previous.worst.normalizedError * 1.05 + 1e-12;
-  const acceptable = latest.acceptable && decreasing;
+  const previousByVariable = new Map(previous.variables.map(v => [v.variable, v]));
+  const decreasing = latest.variables.every(v => {
+    const earlier = previousByVariable.get(v.variable);
+    return earlier && v.maxAbsolute <= earlier.maxAbsolute * 1.05 + 1e-12 * Math.max(1, v.scale);
+  });
+  const acceptable = latest.acceptable && previous.missing.length === 0 && decreasing;
   return {
     status: acceptable ? 'converged' : 'not-converged',
     reason: acceptable ? 'refinement-within-tolerance' : 'refinement-not-sufficient',
