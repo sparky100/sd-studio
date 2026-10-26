@@ -1064,7 +1064,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
 
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
-      activeView === 'overview' && React.createElement(OverviewTab, { model, onChange: handleModelChange }),
+      activeView === 'overview' && React.createElement(OverviewTab, {
+        model, onChange: handleModelChange,
+        // The assessment card offers "Open Assess"; the Run sub-tab itself is
+        // ExecuteShell's own state, so this only reaches the Run tab.
+        onNavigateToTab: tab => changeActiveView(tab),
+      }),
       activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariableInDefine: handleFocusVariableInDefine }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,

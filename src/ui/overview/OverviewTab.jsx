@@ -5,6 +5,7 @@ import Markdown from '../shared/Markdown.jsx';
 import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import ApproachCard from './ApproachCard.jsx';
+import AssessmentCard from './AssessmentCard.jsx';
 
 // R12: a freshly created, still-empty model has no guided entry point —
 // HelpAssistant is reactive-only (the user has to know to open it), and
@@ -47,7 +48,7 @@ function StartChecklist({ d }) {
   );
 }
 
-export default function OverviewTab({ model, onChange }) {
+export default function OverviewTab({ model, onChange, onNavigateToTab }) {
   const { C: d } = useTheme();
   const readOnly = !!model?.is_locked;
   const [notesEditing, setNotesEditing] = useState(false);
@@ -116,6 +117,7 @@ export default function OverviewTab({ model, onChange }) {
         </div>
 
         {!isEmptyModel(model) && <ApproachCard model={model} />}
+        {!isEmptyModel(model) && <AssessmentCard model={model} onNavigateToTab={onNavigateToTab} />}
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm }}>

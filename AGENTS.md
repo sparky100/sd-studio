@@ -1,5 +1,74 @@
 # SD Studio — Sprint Log and Decisions
 
+## The assessor: four separate verdicts, and Run → Assess
+**Date:** October 2026 | **Status:** First slice — Run → Assess and the Overview card; the MCP tool and AI narration follow
+
+### Problem
+The formula work gave one dimension. Nothing answered "can I trust this model?"
+in one place: the validator reports 25 warnings and 12 errors, dominance and
+fit each answer their own question, and the AI's grounding bundle was never
+shown to a person. The only grouping of warnings lived in the health panel, and
+the warning → category mapping was inside a UI file, so a second consumer would
+have needed a copy — two places to drift.
+
+### What shipped
+- **`src/engine/warningDimensions.js`** (new): the warning → dimension mapping
+  and `summariseWarnings`, moved out of `ModelHealthPanel.jsx`, which now
+  re-exports `summariseHealth = summariseWarnings`. One definition, two
+  consumers, so a warning cannot be filed under Units in the panel and
+  Structure in the verdict.
+- **`src/engine/behaviourChecks.js`** (new): `nonFiniteSeries`,
+  `clampWarnings`, `fastOscillation` / `oscillationArtifacts`, `dtConvergence`.
+  Pure, reading only the recorded series. Oscillation is judged in time units
+  against DT (not in saved steps, since SAVEPER may differ), and the DT
+  comparison **declines when the two runs' time axes differ** rather than
+  guessing.
+- **`src/engine/assessModel.js`** (new):
+  `assessModel(model, { validation, result, halvedResult, comparison })` →
+  `{ verdicts: { sound, robust, substantiated, readable }, findings, facts }`.
+  Each verdict is its own state (`good` / `attention` / `problem` / `unknown`)
+  and its own headline. No score and no arithmetic across dimensions.
+  **"Not checked" is a state, not a pass**: without a run Robust is `unknown`;
+  with no variables everything is `unknown`.
+- **Run → Assess** (`AssessPanel.jsx`, new sub-tab before AI Insights): the four
+  questions, each showing the worst thing it found. The one expensive check is
+  a button — **Check the step size** runs the model at DT/2 through the existing
+  worker hook and re-assesses; the half-step result is dropped if the model is
+  edited, so it never compares two different models' runs.
+- **Overview → How this model holds up** (`AssessmentCard.jsx`): the two
+  verdicts that need no run (Sound, Readable), plus a line saying the other two
+  need a run and a button to the Run tab. `OverviewTab` gained a
+  `onNavigateToTab` prop, wired from `ModelDetail`.
+
+### Decisions
+1. **No score.** "71/100" says nothing about which question failed, and the
+   checks have no common units.
+2. **Sound counts units, structure and simulation settings only.** Drift,
+   evidence and readability are different questions with their own verdicts.
+3. **Robust never claims a pass it has not checked.** Non-finite values are a
+   problem; a clamped stock, a period close to DT, or a result that moves when
+   DT is halved are each "worth a look".
+4. **Substantiated is advisory only** — it reports nothing backed, evidence
+   warnings, missed goals and a poor fit, and never blocks.
+5. The behaviour checks run in the worker through `useSimulation`; opening the
+   tab runs nothing.
+
+### Not yet
+- `loop_assess_model`, the library badge, and AI narration with citation
+  validation.
+- The conclusion-flip test (perturb the unbacked constants, see whether the
+  headline conclusion changes) — the differentiator, and the most expensive.
+- The panel does not yet pass the fit comparison to `assessModel`; it reads
+  goals when a run is present.
+
+### Verification
+`tests/engine/behaviourChecks.test.js` (12), `tests/engine/assessModel.test.js`
+(17), `tests/ui/AssessPanel.test.jsx` (5), `tests/ui/AssessmentCard.test.jsx`
+(5). Engine 108 files / 1,967 passing; UI 202 files / 2,467 passing with the
+recorded `formatValue` ICU failure; production build succeeds.
+
+---
+
 ## UI refinements: visibility, filtering, layouts and Ask responsiveness
 **Date:** October 2026 | **Status:** Implemented on review branch
 

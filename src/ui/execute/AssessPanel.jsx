@@ -1,0 +1,129 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import t from '../shared/tokens.js';
+import { useTheme } from '../shared/ThemeContext.jsx';
+import { assessModel, stateWords } from '../../engine/assessModel.js';
+import { validateModel } from '../../engine/validator.js';
+import { useSimulation } from './useSimulation.js';
+import { runConfigFor } from './FitToDataPanel.jsx';
+
+// Run → Assess: four questions about the model, answered separately, never
+// averaged into a score.
+//
+//   Sound · Robust · Substantiated · Readable
+//
+// Each is its own verdict and shows the worst thing it found, because a score
+// implies a precision these checks do not have, and "71/100" tells a modeller
+// nothing about which question failed. "Not checked" is a real state: without
+// a run, Robust is unknown, and that is not the same as fine.
+//
+// The only expensive check — halving DT — is a button, not something that
+// happens when the tab opens. Everything else reads what is already on screen.
+
+const VERDICTS = [
+  { key: 'sound', title: 'Sound', question: 'Does it run, are the units coherent, are there dead ends?' },
+  { key: 'robust', title: 'Robust', question: 'Did the behaviour survive the step size?' },
+  { key: 'substantiated', title: 'Substantiated', question: 'Is anything behind the numbers?' },
+  { key: 'readable', title: 'Readable', question: 'Can a reader follow the formulas?' },
+];
+
+const TONE = { good: 'success', attention: 'warning', problem: 'danger', unknown: 'textMuted' };
+
+export default function AssessPanel({ model, result }) {
+  const { C: d } = useTheme();
+  const validation = useMemo(() => validateModel(model), [model]);
+  const sim = useSimulation();
+  const [halvedRun, setHalvedRun] = useState(null); // { model, result }
+  const ranFor = useRef(null);
+
+  // The DT/2 result belongs to the model it was made from — an edit drops it
+  // rather than comparing two different models' runs.
+  useEffect(() => {
+    if (!sim.result || !ranFor.current) return;
+    setHalvedRun({ model: ranFor.current, result: sim.result });
+  }, [sim.result]);
+
+  const halved = halvedRun && halvedRun.model === model ? halvedRun.result : null;
+  const assessment = useMemo(
+    () => assessModel(model, { validation, result, halvedResult: halved }),
+    [model, validation, result, halved],
+  );
+
+  function checkStepSize() {
+    const dt = model?.experimentDefaults?.dt;
+    if (!(dt > 0)) return;
+    ranFor.current = model;
+    setHalvedRun(null);
+    sim.run(JSON.parse(JSON.stringify(model)), { ...runConfigFor(model), dt: dt / 2 });
+  }
+
+  const mutedStyle = { fontSize: t.fontSize.xs, color: d.textMuted };
+  const chip = state => ({
+    flexShrink: 0, padding: '1px 8px', borderRadius: t.radius.full,
+    fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold,
+    background: t.alpha(d[TONE[state]] || d.textMuted, 0.15),
+    color: d[TONE[state]] || d.textMuted,
+    whiteSpace: 'nowrap',
+  });
+
+  return (
+    <div style={{ padding: t.page.gutter, maxWidth: 860 }}>
+      <div style={{ fontSize: t.fontSize.base, fontWeight: t.fontWeight.bold, color: d.text }}>Assess this model</div>
+      <div style={{ ...mutedStyle, marginBottom: t.space.md }}>
+        Four separate questions. No score, and nothing here blocks a run or a save.
+      </div>
+
+      {VERDICTS.map(v => {
+        const entry = assessment.verdicts?.[v.key];
+        if (!entry) return null;
+        const shown = entry.findings.slice(0, 3);
+        return (
+          <div
+            key={v.key}
+            data-testid={`assess-verdict-${v.key}`}
+            style={{
+              borderTop: `1px solid ${d.border}`, padding: `${t.space.sm} 0`,
+              display: 'flex', flexDirection: 'column', gap: 4,
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, minWidth: 110 }}>{v.title}</span>
+              <span style={chip(entry.state)} data-testid={`assess-state-${v.key}`}>{stateWords(entry.state)}</span>
+              <span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>{v.question}</span>
+            </div>
+            <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{entry.headline}</div>
+            {shown.map(f => (
+              <div key={f.id} style={{ ...mutedStyle, paddingLeft: t.space.sm }}>{f.message}</div>
+            ))}
+            {entry.findings.length > shown.length && (
+              <div style={{ ...mutedStyle, paddingLeft: t.space.sm }}>
+                {`and ${entry.findings.length - shown.length} more`}
+              </div>
+            )}
+            {v.key === 'robust' && result && model?.experimentDefaults?.dt > 0 && (
+              <div style={{ paddingLeft: t.space.sm }}>
+                <button
+                  onClick={checkStepSize}
+                  disabled={sim.status === 'running'}
+                  data-testid="assess-check-step"
+                  title="Runs the model again at half the step size and compares the two"
+                  style={{
+                    padding: '4px 10px', minHeight: '28px', cursor: sim.status === 'running' ? 'default' : 'pointer',
+                    fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
+                    border: `1px solid ${d.border}`, background: 'none', color: d.text,
+                  }}
+                >
+                  {sim.status === 'running' ? 'Running at half the step…' : halved ? 'Check again at half the step' : 'Check the step size'}
+                </button>
+                {sim.error && <span style={{ ...mutedStyle, color: d.danger, marginLeft: t.space.sm }}>{sim.error}</span>}
+              </div>
+            )}
+          </div>
+        );
+      })}
+
+      <div style={{ ...mutedStyle, marginTop: t.space.md }}>
+        {`${assessment.findings.length} finding${assessment.findings.length === 1 ? '' : 's'} in total. Readability notes are editable in Design → Model → Readability.`}
+      </div>
+    </div>
+  );
+}
