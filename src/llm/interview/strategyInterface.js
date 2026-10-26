@@ -266,12 +266,21 @@ const MODEL_ELEMENT_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants'];
 // to it attach to the real element. Matching is by name across all four
 // kinds (a variable the interview called "auxiliary" may be a constant in
 // the model — it's still the same thing to the person).
-export function matchDraftToExisting(draft, model) {
+export function matchDraftToExisting(draft, model, fullDraft = draft) {
   const existing = new Map();
   for (const key of MODEL_ELEMENT_KEYS) {
     for (const v of model?.[key] || []) existing.set(normalizeElementName(v.name), v.id);
   }
   const preMapped = new Map();
+  // In a later promotion, new links and flows can refer to items promoted
+  // earlier in the same interview. Those draft IDs are not in the filtered
+  // new-only draft, so seed their IDs from the full extracted snapshot.
+  for (const key of MODEL_ELEMENT_KEYS) {
+    for (const item of fullDraft[key] || []) {
+      const id = existing.get(normalizeElementName(item.name));
+      if (id != null) preMapped.set(item.id, id);
+    }
+  }
   const matchedNames = [];
   const filtered = { ...draft };
   for (const key of MODEL_ELEMENT_KEYS) {
