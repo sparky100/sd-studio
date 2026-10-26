@@ -62,8 +62,9 @@ export function emptyExtractedState() {
 
 // Merges a turn's extractedDelta into the accumulated ExtractedState.
 // A delta item with an id matching an existing item replaces it in place
-// (correction); a new id is appended. Returns the merged state plus how
-// many items were touched, for the caller to feed into recentDeltaSizes.
+// (correction); a new id is appended. Only genuinely changed items count as
+// progress; repeating unchanged entries must not indefinitely defer the
+// interview's convergence suggestion.
 export function mergeExtractedStateDelta(current, delta) {
   const merged = { ...emptyExtractedState(), ...(current || {}) };
   let deltaSize = 0;
@@ -73,6 +74,10 @@ export function mergeExtractedStateDelta(current, delta) {
     const byId = new Map((merged[key] || []).map(item => [item.id, item]));
     for (const item of items) {
       if (!item?.id) continue;
+      const previous = byId.get(item.id);
+      // The model can repeat previously extracted entries verbatim. Such
+      // repeats aren't new structure and shouldn't prolong the interview.
+      if (previous && JSON.stringify(previous) === JSON.stringify(item)) continue;
       byId.set(item.id, item);
       deltaSize++;
     }
