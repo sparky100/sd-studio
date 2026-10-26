@@ -182,7 +182,15 @@ export function formatGoalValue(v, units) {
   const currency = CURRENCY_BY_SYMBOL[canonical];
   if (currency) {
     const decimals = currency === 'JPY' || Math.abs(v) >= 100 ? 0 : 2;
-    const money = v.toLocaleString(undefined, { style: 'currency', currency, minimumFractionDigits: decimals, maximumFractionDigits: decimals });
+    // `narrowSymbol` on purpose. With the default 'symbol', the SAME model
+    // reads as "$1,234" in en-US, "US$1,234" in en-GB and "1 234 $US" in
+    // fr-FR: the disambiguating prefix is a property of the reader's locale,
+    // not of the model, and this app's units already say which dollar it is.
+    // Number grouping, decimal separator and symbol position stay local.
+    const money = v.toLocaleString(undefined, {
+      style: 'currency', currency, currencyDisplay: 'narrowSymbol',
+      minimumFractionDigits: decimals, maximumFractionDigits: decimals,
+    });
     return `${money}${perSuffix}`;
   }
 

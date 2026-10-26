@@ -1,5 +1,45 @@
 # SD Studio — Sprint Log and Decisions
 
+## Currency symbols no longer depend on the reader's locale
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+`tests/ui/formatValue.test.js` failed on any machine whose default locale is not
+en-US: `formatGoalValue(1234567.4, 'dollars')` returned **`US$1,234,567`**
+instead of `$1,234,567`. It had been recorded in this log for weeks as "this
+machine's ICU quirk" and skipped. It is not ICU and not this machine.
+
+`formatGoalValue` formats with `toLocaleString(undefined, { style: 'currency' })`,
+and the default `currencyDisplay: 'symbol'` *disambiguates* a foreign currency
+in the reader's locale: `$1,234` in en-US, `US$1,234` in en-GB, `$US` in fr-FR.
+So the same model read differently depending on who opened it, and the test
+pinned one reader's output.
+
+### Fix
+`src/ui/shared/charts/formatValue.js` asks for `currencyDisplay: 'narrowSymbol'`:
+the model's own units already say which dollar it is, so the symbol should be the
+symbol. Number grouping, decimal separator and symbol position stay local — a
+German reader still sees `1.234.567 $`, just without `US$`/`$US` appearing
+because of where they live. GBP, EUR and JPY are unchanged in every locale.
+
+**The test was not touched to make it pass.** Its expectation (`$1,234,567`) was
+right; the formatter was wrong. One test was added — `a dollar amount keeps the
+model's symbol, not the reader's prefix` — so the *reason* is recorded next to
+the assertion.
+
+### Not changed
+- Every other number in the app (grouping, decimals, percentages) still follows
+  the reader's locale; only the currency disambiguation prefix is suppressed.
+- `formatGoalValue` is the only place in `src/` that formats with
+  `style: 'currency'`, so there is no second formatter to keep in step.
+
+### Verification
+`tests/ui/formatValue.test.js` 26 passing (25 existing + 1 new) on a machine
+whose default locale is en-GB, where it previously failed; `SimulatorPage.test.jsx`
+(53, the largest consumer of formatted money) passing; production build succeeds.
+
+---
+
 ## The assessor: four separate verdicts, and Run → Assess
 **Date:** October 2026 | **Status:** First slice — Run → Assess and the Overview card; the MCP tool and AI narration follow
 

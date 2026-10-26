@@ -158,6 +158,16 @@ describe('formatGoalValue', () => {
     expect(formatGoalValue(500.4, 'Euros')).toBe('€500');
   });
 
+  test('a dollar amount keeps the model\'s symbol, not the reader\'s prefix', () => {
+    // The default 'symbol' display renders USD as "US$" in en-GB and "$US" in
+    // fr-FR. The model's own units already say which dollar it is, and the
+    // same model must not read differently in a British and an American
+    // browser — so the formatter asks for the narrow symbol.
+    const text = formatGoalValue(1234567.4, 'USD');
+    expect(text).toBe('$1,234,567');
+    expect(text).not.toContain('US');
+  });
+
   test('non-numbers show a dash', () => {
     expect(formatGoalValue(null, '%')).toBe('—');
     expect(formatGoalValue(NaN)).toBe('—');
