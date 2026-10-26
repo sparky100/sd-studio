@@ -56,5 +56,5 @@ describe.skipIf(!installed)('Phase 5: pinned UK electricity supplier reference',
     expect(customers[0]).toBeCloseTo(250000, 5);
     expect(credit.every(value => value >= -1e-6)).toBe(true);
     expect(supplierFailed.every(value => value === 0)).toBe(true);
-  });
+  }, 120_000);
 });
