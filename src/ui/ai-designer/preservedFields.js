@@ -19,7 +19,7 @@
 // outputs, so an edit that returns an empty array must not wipe a report's
 // section order. It is not something the model builder legitimately proposes,
 // unlike subModels below.
-export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests', 'outputGroups'];
+export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests', 'outputGroups', 'openQuestions'];
 
 export function restorePreservedFields(candidateModel, sourceModel) {
   let restored = { ...candidateModel };
