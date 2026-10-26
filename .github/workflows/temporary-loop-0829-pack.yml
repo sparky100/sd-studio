@@ -1,0 +1,51 @@
+name: Temporary Loop 0.8.29 release packaging
+
+on:
+  push:
+    branches:
+      - release/loop-mcp-0829-prompt-parity
+
+permissions:
+  contents: write
+
+jobs:
+  pack:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - name: Install application packages
+        run: npm ci
+      - name: Install MCP packages
+        run: npm ci
+        working-directory: mcp
+      - name: Generate published prompt pack
+        run: npm run prompt-pack
+      - name: Build and package public MCP downloads
+        run: npm run pack
+        working-directory: mcp
+      - name: Verify generated files and release
+        run: |
+          npm run test:engine
+          cd mcp
+          npm run check
+          npm test
+      - name: Commit generated release artifacts to branch
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PROMPT_PACK.md public/downloads/loop-mcp.mjs public/downloads/loop.mcpb public/downloads/version.json
+          if git diff --cached --quiet; then
+            echo "Release artifacts already current."
+          else
+            git commit -m "Publish Loop MCP 0.8.29 and refreshed AI Prompt Pack [skip ci]"
+            git push origin "HEAD:release/loop-mcp-0829-prompt-parity"
+          fi
