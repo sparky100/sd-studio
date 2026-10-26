@@ -45,6 +45,87 @@ describe('mergeExtractedStateDelta', () => {
     expect(state.stocks).toHaveLength(1);
   });
 
+  test('partial corrections preserve captured metadata and only real changes count', () => {
+    const original = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's1', name: 'Population', units: 'people', initialEquation: '100' }],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+    }).state;
+    const changed = mergeExtractedStateDelta(original, {
+      stocks: [{ id: 's1', name: 'Residents' }],
+      causalLinks: [{ id: 'cl1', polarity: '-' }],
+    });
+    expect(changed.deltaSize).toBe(2);
+    expect(changed.state.stocks[0]).toEqual({
+      id: 's1', name: 'Residents', units: 'people', initialEquation: '100',
+    });
+    expect(changed.state.causalLinks[0]).toEqual({
+      id: 'cl1', fromId: 's1', toId: 'f1', polarity: '-',
+    });
+    const redundant = mergeExtractedStateDelta(changed.state, {
+      stocks: [{ id: 's1', name: 'Residents' }],
+    });
+    expect(redundant.deltaSize).toBe(0);
+  });
+
+  test('replaying an unchanged extracted element is not counted as progress', () => {
+    const initial = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's1', name: 'Population', units: 'people' }],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+    }).state;
+    const repeated = mergeExtractedStateDelta(initial, {
+      stocks: [{ id: 's1', name: 'Population', units: 'people' }],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+    });
+    expect(repeated.deltaSize).toBe(0);
+    expect(repeated.state).toEqual(initial);
+    const reordered = mergeExtractedStateDelta(initial, {
+      stocks: [{ units: 'people', name: 'Population', id: 's1' }],
+      causalLinks: [{ polarity: '+', toId: 'f1', fromId: 's1', id: 'cl1' }],
+    });
+    expect(reordered.deltaSize).toBe(0); // key order is not a model change
+  });
+
+  test('real corrections count once and retain unrelated extracted records', () => {
+    const initial = mergeExtractedStateDelta(emptyExtractedState(), {
+      referenceModes: [{ id: 'rm1', variableId: 's1', trendSketch: 'steady growth' }],
+      stocks: [{ id: 's1', name: 'Population', units: 'people' }],
+      assumptions: [{ id: 'as1', text: 'rate stays constant' }],
+    }).state;
+    const changed = mergeExtractedStateDelta(initial, {
+      referenceModes: [{ id: 'rm1', variableId: 's1', trendSketch: 'growth then plateau' }],
+      stocks: [{ id: 's1', name: 'Population', units: 'people' }],
+    });
+    expect(changed.deltaSize).toBe(1);
+    expect(changed.state.referenceModes[0].trendSketch).toBe('growth then plateau');
+    expect(changed.state.assumptions).toEqual(initial.assumptions);
+  });
+
+  test('three verbatim repeated turns can converge without demanding more evidence', () => {
+    const first = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's1', name: 'Population' }],
+      referenceModes: [{ id: 'rm1', variableId: 's1', trendSketch: 'grows' }],
+    });
+    let current = first.state;
+    const recentDeltaSizes = [first.deltaSize];
+    for (let n = 0; n < 3; n++) {
+      const next = mergeExtractedStateDelta(current, {
+        stocks: [{ id: 's1', name: 'Population' }],
+        referenceModes: [{ id: 'rm1', variableId: 's1', trendSketch: 'grows' }],
+      });
+      current = next.state;
+      recentDeltaSizes.push(next.deltaSize);
+    }
+    expect(recentDeltaSizes).toEqual([2, 0, 0, 0]);
+    for (const strategy of STRATEGY_LIST) {
+      expect(strategy.isConverged({ recentDeltaSizes, extractedState: current })).toBe(true);
+      const draft = strategy.extractModel({ extractedState: current });
+      expect(draft.stocks).toHaveLength(1);
+      expect(draft.referenceModes).toHaveLength(1);
+      expect(draft.evidence).toEqual([]);
+      expect(draft.backingLinks).toEqual([]);
+    }
+  });
+
   test('backingLinks merge the same generic way as every other list', () => {
     const first = mergeExtractedStateDelta(emptyExtractedState(), {
       evidence: [{ id: 'ev1', type: 'data', description: 'sales report' }],

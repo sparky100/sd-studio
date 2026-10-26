@@ -62,8 +62,24 @@ export function emptyExtractedState() {
 
 // Merges a turn's extractedDelta into the accumulated ExtractedState.
 // A delta item with an id matching an existing item replaces it in place
-// (correction); a new id is appended. Returns the merged state plus how
-// many items were touched, for the caller to feed into recentDeltaSizes.
+// (correction); a new id is appended. Only genuinely changed items count as
+// progress; repeating unchanged entries must not indefinitely defer the
+// interview's convergence suggestion.
+// Order-independent JSON equality: the LLM may emit the exact same fields
+// in a different key order on successive turns. Array order still matters.
+function sameExtractedItem(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== typeof b || typeof a !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((value, index) => sameExtractedItem(value, b[index]));
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  return keysA.length === keysB.length
+    && keysA.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameExtractedItem(a[key], b[key]));
+}
+
 export function mergeExtractedStateDelta(current, delta) {
   const merged = { ...emptyExtractedState(), ...(current || {}) };
   let deltaSize = 0;
@@ -73,7 +89,13 @@ export function mergeExtractedStateDelta(current, delta) {
     const byId = new Map((merged[key] || []).map(item => [item.id, item]));
     for (const item of items) {
       if (!item?.id) continue;
-      byId.set(item.id, item);
+      const previous = byId.get(item.id);
+      // Correct only the fields supplied in a delta. An LLM may omit fields
+      // it is not changing (such as a stock's units or a link's endpoints).
+      // Retaining them also prevents accidental loss on repeated turns.
+      const next = previous ? { ...previous, ...item } : item;
+      if (previous && sameExtractedItem(previous, next)) continue;
+      byId.set(item.id, next);
       deltaSize++;
     }
     merged[key] = [...byId.values()];
