@@ -5,6 +5,8 @@ import { assessModel, stateWords } from '../../engine/assessModel.js';
 import { validateModel } from '../../engine/validator.js';
 import { useSimulation } from './useSimulation.js';
 import { runConfigFor } from './FitToDataPanel.jsx';
+import { callLLM, isAiConfigured } from '../../llm/apiClient.js';
+import { buildAssessmentPrompt, parseAssessmentNarration } from '../../llm/assessmentNarration.js';
 
 // Run → Assess: four questions about the model, answered separately, never
 // averaged into a score.
@@ -34,6 +36,9 @@ export default function AssessPanel({ model, result }) {
   const sim = useSimulation();
   const [halvedRun, setHalvedRun] = useState(null); // { model, result }
   const ranFor = useRef(null);
+  const [narration, setNarration] = useState(null);
+  const [narrationError, setNarrationError] = useState(null);
+  const [narrating, setNarrating] = useState(false);
 
   // The DT/2 result belongs to the model it was made from — an edit drops it
   // rather than comparing two different models' runs.
@@ -54,6 +59,19 @@ export default function AssessPanel({ model, result }) {
     ranFor.current = model;
     setHalvedRun(null);
     sim.run(JSON.parse(JSON.stringify(model)), { ...runConfigFor(model), dt: dt / 2 });
+  }
+
+  async function explain() {
+    setNarrating(true);
+    setNarrationError(null);
+    try {
+      const text = await callLLM(buildAssessmentPrompt(model, assessment), 500);
+      setNarration(parseAssessmentNarration(text, assessment.findings));
+    } catch (e) {
+      setNarrationError(e?.message || 'Analysis unavailable. Try again.');
+    } finally {
+      setNarrating(false);
+    }
   }
 
   const mutedStyle = { fontSize: t.fontSize.xs, color: d.textMuted };
@@ -124,6 +142,38 @@ export default function AssessPanel({ model, result }) {
       <div style={{ ...mutedStyle, marginTop: t.space.md }}>
         {`${assessment.findings.length} finding${assessment.findings.length === 1 ? '' : 's'} in total. Readability notes are editable in Design → Model → Readability.`}
       </div>
+
+      {assessment.findings.length > 0 && isAiConfigured() && (
+        <div style={{ marginTop: t.space.sm }} data-testid="assess-narration">
+          <button
+            type="button"
+            onClick={explain}
+            disabled={narrating}
+            style={{
+              padding: '4px 10px', minHeight: '28px', cursor: narrating ? 'default' : 'pointer',
+              fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
+              border: `1px solid ${d.border}`, background: 'none', color: d.text,
+            }}
+          >{narrating ? 'Explaining…' : narration ? 'Explain again' : 'Explain these findings'}</button>
+          <span style={{ ...mutedStyle, marginLeft: t.space.sm }}>
+            The wording is the AI's; every point it makes cites a finding above.
+          </span>
+          {narrationError && (
+            <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{narrationError}</div>
+          )}
+          {narration && narration.paragraphs.map((p, i) => (
+            <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.loose }}>
+              {p.text}
+              <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
+            </div>
+          ))}
+          {narration && narration.dropped > 0 && (
+            <div style={{ ...mutedStyle, marginTop: t.space.xs }}>
+              {`${narration.dropped} paragraph${narration.dropped === 1 ? '' : 's'} dropped — it made a point the findings do not support.`}
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }

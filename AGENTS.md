@@ -64,9 +64,19 @@ have needed a copy — two places to drift.
   `conclusionTest` opting into up to 8 extra runs. Halving DT is attempted and
   skipped silently when a model is too large to run twice.
 
+### Third slice
+- **AI narration with citation validation**
+  (`src/llm/assessmentNarration.js`): the prompt carries the verdicts and every
+  finding with its id, and requires each paragraph to begin with the ids it
+  rests on. The parser keeps only paragraphs citing at least one real finding,
+  strips the markers, and counts the ones it dropped — so the answer cannot
+  contain an observation the engine did not make, which is the worst failure
+  mode for a feature about telling someone their model may be wrong. The panel
+  offers it only when an AI is configured, and says plainly that the wording is
+  the AI's.
+
 ### Still not built
 - The library badge (a cheap static subset on the model cards).
-- AI narration with citation validation.
 - The Assess panel offers the step-size check but not the conclusion test, and
   does not pass the fit comparison; both are wired in the engine and the MCP.
 

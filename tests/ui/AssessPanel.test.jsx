@@ -20,6 +20,11 @@ vi.mock('../../src/ui/execute/useSimulation.js', () => ({
   },
 }));
 
+vi.mock('../../src/llm/apiClient.js', () => ({
+  isAiConfigured: () => true,
+  callLLM: async () => '[readable:shape:deep] The formula nests four levels deep.\n\nThis model is well built overall.',
+}));
+
 afterEach(cleanup);
 
 function model(overrides = {}) {
@@ -88,5 +93,24 @@ describe('AssessPanel', () => {
     render(<AssessPanel model={deep} result={null} />);
     expect(screen.getByTestId('assess-state-readable').textContent).toBe('worth a look');
     expect(screen.getByText(/nests 4 levels deep/)).toBeTruthy();
+  });
+
+  test('explaining the findings keeps only the paragraphs that cite one', async () => {
+    const deep = model({
+      constants: [
+        ...model().constants,
+        ...['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ id: `x${n}`, name: n, units: 'units', value: 1, description: 'A constant.' })),
+      ],
+      auxiliaries: [{
+        id: 'deep', name: 'deep', units: 'units', equation: '(a + b) * (c + d * (e + f))', description: 'A value.',
+      }],
+    });
+    render(<AssessPanel model={deep} result={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Explain these findings' }));
+    await waitFor(() => expect(screen.getByText(/The formula nests four levels deep/)).toBeTruthy());
+    // The uncited sentence is not shown, and the count says why.
+    expect(screen.queryByText(/well built overall/)).toBeNull();
+    expect(screen.getByText(/1 paragraph dropped/)).toBeTruthy();
+    expect(screen.getByText(/readable:shape:deep/)).toBeTruthy();
   });
 });
