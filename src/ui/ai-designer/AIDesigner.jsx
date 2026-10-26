@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { callLLM, callModelBuilder } from '../../llm/apiClient.js';
-import { buildIncrementalEditPrompt, parseIncrementalEditResponse, applyIncrementalProposal } from './incrementalEdits.js';
+import { buildIncrementalEditPrompt, parseIncrementalEditResponse, applyIncrementalProposal, shouldTryIncrementalEdit } from './incrementalEdits.js';
 import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
@@ -126,7 +126,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       // A small edit needs neither the entire existing model as LLM output
       // nor a replacement write. The MCP engine applies an explicit edit plan
       // to the original model, keeping untouched fields and layout intact.
-      if (hasExistingModel) {
+      if (hasExistingModel && shouldTryIncrementalEdit(promptText, sourceAtRequest)) {
         setPhase('Planning targeted edit…');
         try {
           const planText = await callLLM(buildIncrementalEditPrompt(promptText, sourceAtRequest), 1800);
