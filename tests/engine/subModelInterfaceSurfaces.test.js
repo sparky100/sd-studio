@@ -68,7 +68,7 @@ describe('model documentation', () => {
 describe('AI Designer', () => {
   test('the shared prompt describes interface and port and says to keep them', () => {
     const text = buildPromptPackText();
-    expect(text).toContain('subModels: [{id, name, color, headlineVariableId, interface}]');
+    expect(text).toContain('subModels: [{id, name, description, color, headlineVariableId, interface}]');
     expect(text).toContain('"interface": "declared"');
     expect(text).toContain('on an edit keep them exactly as shown');
   });
