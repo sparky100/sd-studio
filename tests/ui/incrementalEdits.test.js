@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { buildIncrementalEditPrompt, parseIncrementalEditResponse, applyIncrementalProposal } from '../../src/ui/ai-designer/incrementalEdits.js';
-import { validateModel } from '../../src/engine/validator.js';
+import { buildIncrementalEditPrompt, parseIncrementalEditResponse, applyIncrementalProposal, shouldTryIncrementalEdit } from '../../src/ui/ai-designer/incrementalEdits.js';
 
 const model = () => ({
   name: 'Test model',
@@ -37,7 +36,16 @@ describe('Describe incremental editing', () => {
     expect(parseIncrementalEditResponse('{"mode":"operations","operations":[{"op":"set_output_sections","sections":[]}]}')).toBeNull();
     expect(parseIncrementalEditResponse('{"mode":"operations","operations":[{"op":"delete","name":"customers","force":true}]}')).toBeNull();
     expect(parseIncrementalEditResponse('{"mode":"operations","operations":[]}')).toBeNull();
+    expect(parseIncrementalEditResponse('{"mode":"operations","operations":[{"op":"update","name":"rate","value":0.2,"unknownMetadata":true}]}')).toBeNull();
     expect(parseIncrementalEditResponse(JSON.stringify({mode:'operations', operations:Array.from({length:13},()=>({op:'add_link',from:'customers',to:'rate'}))}))).toBeNull();
+  });
+
+  test('large models and overlong requests skip the planner', () => {
+    expect(shouldTryIncrementalEdit('Change rate', model())).toBe(true);
+    expect(shouldTryIncrementalEdit('x'.repeat(1201), model())).toBe(false);
+    const huge = model();
+    huge.auxiliaries = Array.from({ length: 101 }, (_, i) => ({ id: 'a' + i, name: 'a' + i, equation: '1' }));
+    expect(shouldTryIncrementalEdit('Change rate', huge)).toBe(false);
   });
 
   test('a single change does not rewrite unrelated model content', () => {
