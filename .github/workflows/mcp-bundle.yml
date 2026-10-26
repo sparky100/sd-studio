@@ -54,3 +54,46 @@ jobs:
         run: npm run check
       - name: Server works end to end (MCP over stdio)
         run: npm test
+
+  release_0829_pack:
+    name: Temporary pack MCP 0.8.29
+    if: github.event_name == 'pull_request' && github.head_ref == 'release/loop-mcp-0829-prompt-parity'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.head_ref }}
+          persist-credentials: true
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            mcp/package-lock.json
+      - name: Install app packages
+        run: npm ci
+      - name: Install MCP packages
+        run: npm ci
+        working-directory: mcp
+      - name: Regenerate AI Prompt Pack
+        run: npm run prompt-pack
+      - name: Rebuild and publish MCP downloads
+        run: npm run pack
+        working-directory: mcp
+      - name: Verify fresh downloads
+        run: npm run check
+        working-directory: mcp
+      - name: Commit regenerated downloads
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add PROMPT_PACK.md public/downloads/loop-mcp.mjs public/downloads/loop.mcpb public/downloads/version.json
+          if git diff --cached --quiet; then
+            echo "Already up to date"
+          else
+            git commit -m "Publish MCP 0.8.29 and regenerate external AI Prompt Pack"
+            git push origin "HEAD:release/loop-mcp-0829-prompt-parity"
+          fi
