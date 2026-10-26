@@ -49,6 +49,64 @@ describe('interview prompts', () => {
   });
 });
 
+describe('Phase 4.1: prototyping-first Interview prompts', () => {
+  const makePrompt = strategy => strategy.buildTurnPrompt({
+    transcript: [], existingModel: model,
+    extractedState: {
+      variables: [{ id: 'v1', name: 'price', type: 'auxiliary' }],
+      causalLinks: [{ id: 'cl1', fromId: 'v1', toId: 'S_POP', polarity: '-' }],
+      referenceModes: [{ id: 'rm1', variableId: 'S_POP', description: 'Growth', trendSketch: 'rises' }],
+      backingLinks: [],
+    },
+  }, 'I am testing a hypothetical system.');
+
+  test('all three strategies default to exploratory modelling and prohibit unsolicited research', () => {
+    expect(STRATEGY_LIST).toHaveLength(3);
+    for (const strategy of STRATEGY_LIST) {
+      const prompt = makePrompt(strategy);
+      expect(prompt).toContain('PROTOTYPE FIRST');
+      expect(prompt).toContain('Do NOT search for sources, conduct research, demand proof');
+      expect(prompt).toContain('A missing backing link is allowed');
+      expect(prompt).toContain('not annotated');
+      expect(prompt).toContain('ROUGH NUMBERS');
+      expect(prompt).toContain('do not require it to promote');
+      expect(prompt).not.toContain('Never let an asserted causal link or reference-mode trend go unbacked');
+      expect(prompt).not.toContain('follow up lightly with "how do you know?"');
+    }
+  });
+
+  test('all strategies retain optional source-backed and rigorous workflows', () => {
+    for (const strategy of STRATEGY_LIST) {
+      const prompt = makePrompt(strategy);
+      expect(prompt).toContain('explicitly asks for evidence capture');
+      expect(prompt).toContain('research-grade interview');
+      expect(prompt).toContain('do not browse or research unless separately requested and authorised');
+      expect(prompt).toContain('Never invent sources');
+      expect(prompt).toContain('"backingLinks"');
+      expect(prompt).toContain('Ask one useful question per turn');
+    }
+  });
+
+  test('reference-mode-first permits imagined or expected trends', () => {
+    const strategy = STRATEGY_LIST.find(s => s.id === 'reference_mode_first');
+    expect(makePrompt(strategy)).toContain('observed or hypothetical trend');
+  });
+
+  test('causal mapping asks one question and can explore hypotheses', () => {
+    const strategy = STRATEGY_LIST.find(s => s.id === 'causal_mapping');
+    const prompt = makePrompt(strategy);
+    expect(prompt).toContain('investigate polarity and delay on later turns');
+    expect(prompt).toContain('exploratory hypotheses');
+  });
+
+  test('iceberg accepts hypothetical incidents instead of demanding a real event', () => {
+    const strategy = STRATEGY_LIST.find(s => s.id === 'structural_iceberg');
+    const prompt = makePrompt(strategy);
+    expect(prompt).toContain('plausible imagined incident');
+    expect(prompt).toContain('Do not require a full evidence audit');
+  });
+});
+
 describe('interview helpers', () => {
   test('assistantTurnMessage keeps the parts separate and a flat content for replay', () => {
     const m = assistantTurnMessage({ restatement: 'So prices rise.', question: 'Why?', rationale: 'to find the cause' });
