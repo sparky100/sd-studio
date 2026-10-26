@@ -77,6 +77,43 @@ describe('Phase 5: semantic reference baselines', () => {
     expect(increasedProduction[0]).toBeGreaterThan(baseProduction[0] + 1);
   });
 
+  test('workforce pipeline: trainees transfer into workers, and training delay changes capacity', () => {
+    const model = reference('ref-workforce-supply');
+    expect(model.stocks.map(s => s.id)).toEqual(['workforce', 'trainees']);
+    expect(model.stocks.every(s => s.units === 'people')).toBe(true);
+    expect(model.flows.every(f => f.units === 'people/year')).toBe(true);
+    const flows = Object.fromEntries(model.flows.map(f => [f.id, f]));
+    expect([flows.hiring.sourceStockId, flows.hiring.destStockId]).toEqual([null, 'trainees']);
+    expect([flows.graduation.sourceStockId, flows.graduation.destStockId]).toEqual(['trainees', 'workforce']);
+    expect([flows.retirement.sourceStockId, flows.retirement.destStockId]).toEqual(['workforce', null]);
+
+    const closed = structuredClone(model);
+    closed.constants.find(c => c.id === 'hiring_fraction').value = 0;
+    closed.constants.find(c => c.id === 'retirement_rate').value = 0;
+    const closedRun = assertValidAndRuns(closed);
+    const workers = series(closedRun, 'workforce');
+    const trainees = series(closedRun, 'trainees');
+    expect(workers[0] + trainees[0]).toBe(1200);
+    for (let i = 0; i < workers.length; i++) {
+      expect(workers[i] + trainees[i]).toBeCloseTo(1200, 5);
+      expect(workers[i]).toBeGreaterThanOrEqual(0);
+      expect(trainees[i]).toBeGreaterThanOrEqual(0);
+    }
+    expect(workers.at(-1)).toBeGreaterThan(workers[0]);
+    expect(trainees.at(-1)).toBeLessThan(trainees[0]);
+
+    const faster = structuredClone(closed);
+    const slower = structuredClone(closed);
+    faster.constants.find(c => c.id === 'training_time').value = 1;
+    slower.constants.find(c => c.id === 'training_time').value = 4;
+    const fastWorkers = series(assertValidAndRuns(faster), 'workforce');
+    const slowWorkers = series(assertValidAndRuns(slower), 'workforce');
+    // At the first integration step, quicker training converts more
+    // trainees into productive workers, without creating people.
+    expect(fastWorkers[1]).toBeGreaterThan(slowWorkers[1]);
+    expect(fastWorkers.at(-1)).toBeGreaterThanOrEqual(slowWorkers.at(-1));
+  });
+
   test.each(['ref-sir-epidemic', 'ref-inventory-oscillation'])(
     '%s: Describe acceptance preserves curated records and detects bad equations',
     id => {
