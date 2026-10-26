@@ -373,7 +373,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     else if (key === 'auxiliaries') item = { id: uid('a'), name: `New ${NODE_LABELS.auxiliary.singular}`, units: '', equation: '0', description: '' };
     else if (key === 'constants') item = { id: uid('c'), name: `New ${NODE_LABELS.constant.singular}`, units: '', value: 1, min: null, max: null, description: '' };
     else if (key === 'tableFunctions') item = { id: uid('tf'), name: 'New Table Function', inputVariableId: null, outputUnits: '', xyData: [{x:0,y:0},{x:1,y:1}], interpolation: 'linear', extrapolation: 'clamp', description: '' };
-    else if (key === 'subscripts') item = { id: uid('s'), name: 'New Range', elements: ['Element1', 'Element2'] };
+    else if (key === 'subscripts') item = { id: uid('s'), name: 'New Range', description: '', elements: ['Element1', 'Element2'] };
     else if (key === 'sectors') {
       const used = new Set((model.subModels || []).map(s => s.color));
       const color = SWATCHES.find(c => !used.has(c)) || SWATCHES[(model.subModels || []).length % SWATCHES.length];
@@ -844,6 +844,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         const allVars = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])];
         if (item.subscripts?.length) {
           return React.createElement('div', null,
+            descriptionField(key, item),
             Field({ label: 'Curves by' },
               React.createElement(SubscriptSelector, {
                 model, subscripts: item.subscripts || [],
@@ -873,9 +874,6 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
             React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.md}` } },
               'An arrayed table is read with LOOKUP(tableName, x) inside an equation with the same subscript dimensions. It cannot auto-compute from an input variable.',
             ),
-            Field({ label: 'Description (optional)' },
-              React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
-            ),
           );
         }
         const xyData = item.xyData || [];
@@ -898,6 +896,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         }
 
         return React.createElement('div', null,
+          descriptionField(key, item),
           React.createElement(TableFunctionPreview, { item, model }),
           Field({ label: 'Curves by (optional)' },
             React.createElement(SubscriptSelector, {
@@ -979,9 +978,6 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
               csvMsg && React.createElement('span', { style: { fontSize: t.fontSize.xs, color: csvMsg.ok ? d.success : d.danger } }, csvMsg.text),
             ),
           ),
-          Field({ label: 'Description (optional)' },
-            React.createElement('textarea', { value: item.description || '', rows: 4, onChange: e => handleUpdate(key, item.id, { description: e.target.value }), style: { ...inStyle, resize: 'vertical' } }),
-          ),
         );
       }
 
@@ -989,6 +985,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         const usedBy = [...(model.stocks||[]), ...(model.flows||[]), ...(model.auxiliaries||[]), ...(model.constants||[])]
           .filter(v => getSubscripts(v).includes(item.id));
         return React.createElement('div', null,
+          descriptionField(key, item),
           // Each element its own field, so a rename is carried through the
           // model (values, per-element equations, Var[Element] references)
           // rather than read as "remove one, add another" — see
