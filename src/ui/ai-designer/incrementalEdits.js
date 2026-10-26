@@ -8,6 +8,23 @@ export const DESCRIBE_EDIT_OPS = [
   'update', 'rename', 'delete', 'add_link', 'remove_link',
 ];
 
+const OP_FIELDS = {
+  add_stock: ['name', 'initial', 'units', 'description', 'nonNegative'],
+  add_flow: ['name', 'equation', 'from', 'to', 'units', 'description'],
+  add_auxiliary: ['name', 'equation', 'units', 'description'],
+  add_constant: ['name', 'value', 'units', 'description', 'min', 'max'],
+  update: ['name', 'initial', 'equation', 'value', 'from', 'to', 'units', 'description', 'min', 'max', 'nonNegative'],
+  rename: ['name', 'to'], delete: ['name'],
+  add_link: ['from', 'to', 'polarity'], remove_link: ['from', 'to'],
+};
+
+// Avoid an unnecessarily large planner prompt on complex models. Full-model
+// Describe stays available when the narrow path would be counterproductive.
+export function shouldTryIncrementalEdit(request, model) {
+  const count = ['stocks','flows','auxiliaries','constants'].reduce((n, k) => n + (model?.[k] || []).length, 0);
+  return typeof request === 'string' && request.length <= 1200 && count > 0 && count <= 100;
+}
+
 // Keep the context compact while including the equations and identities the
 // editor needs. Model-wide metadata, evidence and layout never leave the model.
 export function buildIncrementalEditPrompt(request, model) {
@@ -26,7 +43,7 @@ A structural redesign, introducing subscript dimensions, changing table curves, 
 Permitted operations: ${DESCRIBE_EDIT_OPS.join(', ')}.
 Shapes:
 {"op":"add_stock","name":"...","initial":"0","units":"...","description":"..."}
-{"op":"add_flow","name":"...","equation":"...","from":"stock name or null","to":"stock name or null","units":"...","description":"..."}
+{"op":"add_flow","name":"...","equation":"...","from":null,"to":"existing stock name","units":"...","description":"..."}
 {"op":"add_auxiliary","name":"...","equation":"...","units":"...","description":"..."}
 {"op":"add_constant","name":"...","value":0,"units":"...","description":"..."}
 {"op":"update","name":"existing name","equation":"..."} OR {"op":"update","name":"existing name","value":0} (also supports initial, units, description, min, max, from, to)
@@ -42,21 +59,25 @@ Current sub-models: ${JSON.stringify((model.subModels || []).map(x => ({id:x.id,
 User request: ${request}`;
 }
 
+function validOperation(op) {
+  if (!op || !Object.hasOwn(OP_FIELDS, op.op) || typeof op !== 'object' || Array.isArray(op)) return false;
+  const permitted = new Set(['op', ...OP_FIELDS[op.op]]);
+  return Object.keys(op).every(key => permitted.has(key));
+}
+
 export function parseIncrementalEditResponse(text) {
   const raw = String(text || '').trim().replace(/^\`\`\`(?:json)?\s*/i, '').replace(/\s*\`\`\`$/, '');
   const value = JSON.parse(raw);
   if (value?.mode === 'full_model') return null;
   if (value?.mode !== 'operations' || !Array.isArray(value.operations) || !value.operations.length || value.operations.length > 12) return null;
-  const allowed = new Set(DESCRIBE_EDIT_OPS);
-  if (value.operations.some(op => !op || !allowed.has(op.op) || op.force !== undefined || op.subModel !== undefined)) return null;
+  if (value.operations.some(op => !validOperation(op))) return null;
   return value.operations;
 }
 
 export function applyIncrementalProposal(source, operations) {
   if (!Array.isArray(operations) || !operations.length || operations.length > 12) throw new EditError('Invalid edit plan.');
-  const allowed = new Set(DESCRIBE_EDIT_OPS);
   for (const op of operations) {
-    if (!op || !allowed.has(op.op) || 'force' in op || 'subModel' in op) throw new EditError('Unsupported edit operation.');
+    if (!validOperation(op)) throw new EditError('Unsupported edit operation.');
   }
   return applyEdits(source, operations);
 }
