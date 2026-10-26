@@ -9,6 +9,11 @@
 // share. Every hint is phrased as a question to check, matching
 // validator.js's existing advisory tone (see its W12/W13 checks), never
 // an assertion the model has one of these problems.
+//
+// No surface displays these hints today. The Design panel that listed them
+// was removed in October 2026 as noise; the intended home is a single caption
+// on the loop inspector, where the two loops and the variable they share are
+// already on screen. See ADR-018's amendment before building either.
 
 import { detectLoops } from './loops.js';
 
