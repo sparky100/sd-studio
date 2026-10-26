@@ -64,6 +64,70 @@ describe('promote does not duplicate what the model already has', () => {
     expect(result.dropped.unattachedReferenceModes).toBe(0);
   });
 
+  test('later backing links resolve to previously promoted evidence, assumptions, causal links and reference modes', () => {
+    const fullDraft = {
+      stocks: [{ id: 'draft-stock', name: 'Population' }],
+      flows: [], auxiliaries: [], constants: [{ id: 'draft-rate', name: 'rate' }],
+      causalLinks: [{ id: 'draft-causal', fromId: 'draft-rate', toId: 'draft-stock' }],
+      referenceModes: [{ id: 'draft-ref', variableId: 'draft-stock', description: 'growing' }],
+      evidence: [{ id: 'draft-evidence', description: 'baseline observations' }],
+      assumptions: [{ id: 'draft-assumption', text: 'growth constant' }],
+      backingLinks: [
+        { id: 'new-link-1', recordType: 'evidence', recordId: 'draft-evidence', targetType: 'causal_link', targetId: 'draft-causal' },
+        { id: 'new-link-2', recordType: 'assumption', recordId: 'draft-assumption', targetType: 'reference_mode', targetId: 'draft-ref' },
+      ],
+      openQuestions: [],
+    };
+    const live = {
+      stocks: [{ id: 'live-stock', name: 'Population' }],
+      flows: [], auxiliaries: [], constants: [{ id: 'live-rate', name: 'rate' }],
+      causalLinks: [{ id: 'live-causal', fromId: 'live-rate', toId: 'live-stock' }],
+      referenceModes: [{ id: 'live-ref', variableId: 'live-stock', description: 'growing' }],
+      evidence: [{ id: 'live-evidence', description: 'baseline observations' }],
+      assumptions: [{ id: 'live-assumption', text: 'growth constant' }],
+      backingLinks: [], openQuestions: [],
+    };
+    const previous = new Map([
+      ['draft-stock', 'live-stock'], ['draft-rate', 'live-rate'],
+      ['draft-causal', 'live-causal'], ['draft-ref', 'live-ref'],
+      ['draft-evidence', 'live-evidence'], ['draft-assumption', 'live-assumption'],
+    ]);
+    const newOnly = { ...fullDraft,
+      stocks: [], constants: [], causalLinks: [], referenceModes: [], evidence: [], assumptions: [],
+    };
+    const { draft, preMapped } = matchDraftToExisting(newOnly, live, fullDraft, previous);
+    const remapped = remapDraftIds(draft, preMapped);
+    expect(remapped.backingLinks).toHaveLength(2);
+    expect(remapped.backingLinks).toEqual(expect.arrayContaining([
+      expect.objectContaining({ recordId: 'live-evidence', targetId: 'live-causal' }),
+      expect.objectContaining({ recordId: 'live-assumption', targetId: 'live-ref' }),
+    ]));
+    expect(remapped.dropped.backingLinks).toBe(0);
+    // New mapping can be serialised with the existing interview session.
+    expect(Object.fromEntries(remapped.idMap)['draft-evidence']).toBe('live-evidence');
+  });
+
+  test('does not resurrect a previously promoted backing target deleted from the live model', () => {
+    const live = {
+      stocks: [], flows: [], auxiliaries: [], constants: [], causalLinks: [],
+      referenceModes: [], evidence: [], assumptions: [{ id: 'live-assumption', text: 'old hypothesis' }],
+      openQuestions: [],
+    };
+    const fullDraft = {
+      stocks: [], flows: [], auxiliaries: [], constants: [], causalLinks: [],
+      referenceModes: [{ id: 'draft-ref', variableId: null, description: 'deleted' }],
+      evidence: [], assumptions: [{ id: 'draft-assumption', text: 'old hypothesis' }],
+      backingLinks: [{ id: 'new-link', recordType: 'assumption', recordId: 'draft-assumption', targetType: 'reference_mode', targetId: 'draft-ref' }],
+      openQuestions: [],
+    };
+    const newOnly = { ...fullDraft, referenceModes: [], assumptions: [] };
+    const previous = new Map([['draft-ref', 'deleted-live-ref'], ['draft-assumption', 'live-assumption']]);
+    const { draft, preMapped } = matchDraftToExisting(newOnly, live, fullDraft, previous);
+    const remapped = remapDraftIds(draft, preMapped);
+    expect(remapped.backingLinks).toHaveLength(0);
+    expect(remapped.dropped.backingLinks).toBe(1);
+  });
+
 });
 
 describe('interview prompts', () => {
