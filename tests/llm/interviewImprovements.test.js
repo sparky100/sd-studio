@@ -32,6 +32,38 @@ describe('promote does not duplicate what the model already has', () => {
     expect(links[0].toId).toBe('S_POP');
     expect(links[0].fromId).toBe(remapped.stocks[0].id);
   });
+  test('a second promotion retains links and flow endpoints to previously promoted Interview variables', () => {
+    // First promotion assigned fresh model IDs. The session still refers to
+    // its original extracted IDs, and later filtering excludes those items.
+    const live = {
+      stocks: [{ id: 'live-pop', name: 'Population' }],
+      flows: [], auxiliaries: [], constants: [{ id: 'live-rate', name: 'birth_rate' }],
+      causalLinks: [],
+    };
+    const fullDraft = {
+      stocks: [{ id: 'draft-pop', name: 'Population' }],
+      flows: [{ id: 'draft-births', name: 'births', sourceStockId: null, destStockId: 'draft-pop' }],
+      auxiliaries: [], constants: [{ id: 'draft-rate', name: 'birth_rate' }],
+      causalLinks: [{ id: 'draft-link', fromId: 'draft-rate', toId: 'draft-births' }],
+      referenceModes: [{ id: 'draft-rm', variableId: 'draft-pop', trendSketch: 'growing' }],
+      evidence: [], assumptions: [], backingLinks: [], openQuestions: [],
+    };
+    const promotedIds = new Set(['draft-pop', 'draft-rate']);
+    const newOnly = Object.fromEntries(Object.entries(fullDraft).map(([key, values]) =>
+      [key, values.filter(item => !promotedIds.has(item.id))]));
+    const { draft, preMapped } = matchDraftToExisting(newOnly, live, fullDraft);
+    expect(preMapped.get('draft-pop')).toBe('live-pop');
+    expect(preMapped.get('draft-rate')).toBe('live-rate');
+    const result = remapDraftIds(draft, preMapped);
+    expect(result.flows[0].destStockId).toBe('live-pop');
+    expect(result.causalLinks).toHaveLength(1);
+    expect(result.causalLinks[0].fromId).toBe('live-rate');
+    expect(result.causalLinks[0].toId).toBe(result.flows[0].id);
+    expect(result.referenceModes[0].variableId).toBe('live-pop');
+    expect(result.dropped.causalLinks).toBe(0);
+    expect(result.dropped.unattachedReferenceModes).toBe(0);
+  });
+
 });
 
 describe('interview prompts', () => {
