@@ -93,7 +93,11 @@ export default function AssessPanel({ model, result }) {
       {VERDICTS.map(v => {
         const entry = assessment.verdicts?.[v.key];
         if (!entry) return null;
-        const shown = entry.findings.slice(0, 3);
+        const shown = entry.findings
+          .slice(0, 3)
+          // Belt and braces: a headline that happens to equal the first finding
+          // must not print the same sentence twice.
+          .filter((f, i) => !(i === 0 && f.message === entry.headline));
         return (
           <div
             key={v.key}

@@ -1,5 +1,47 @@
 # SD Studio — Sprint Log and Decisions
 
+## Assessment verdicts: summaries, not echoes
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Reported from a real assessment. Substantiated printed the same sentence twice —
+"21 evidence warnings — …" as its headline and again as its first finding —
+because the headline *was* `findings[0].message` and the panel renders the
+headline and then the findings. Robust had the same defect latent: any run that
+produced a finding would have repeated it. Two smaller faults in the same
+output: the readable headline appended "384 of 384 variables have a description"
+unconditionally, which reads as a complaint about a complete set, and
+"21 evidence warnings" gave a count with no example, so a modeller had to go
+hunting in Health — and the sentence named only two of the three kinds that
+bucket holds (it also catches dangling backing links).
+
+### Fix
+- `assessModel`: Robust and Substantiated headlines come from `summarise()`,
+  which names the areas rather than copying finding #1 — "2 things to look at:
+  nothing is backed; 21 evidence warnings". A short `robustArea` /
+  `substantiatedArea` label per finding id keeps the wording in one place.
+- The readable headline mentions description coverage **only** when some
+  variables lack one.
+- The evidence finding quotes the first warning ("…, e.g. \"Backing link 'b':
+  references unknown assumption record 'missing'.\""), which is more actionable
+  than a count and describes the bucket accurately.
+- `AssessPanel`: a first finding identical to the headline is skipped, so the
+  shape cannot recur even if a future verdict composes them the same way.
+
+### Not changed
+No score, no gating, and the counts are unchanged — they still match the Health
+panel's buckets, because both read `warningDimensions.js`.
+
+### Verification
+`tests/engine/assessModel.test.js` (+3: neither verdict's headline equals its
+first finding; the readable headline omits coverage when complete; the evidence
+finding quotes one), `tests/ui/AssessPanel.test.jsx` (+1: a finding is printed
+once). Engine 113 files / 2,019 passing (2 skipped by design); AssessPanel and
+AssessmentCard 12 passing; MCP **0.8.30** repacked, `check` current, e2e 23/23;
+production build succeeds.
+
+---
+
 ## The assessor: four separate verdicts, and Run → Assess
 **Date:** October 2026 | **Status:** First slice — Run → Assess and the Overview card; the MCP tool and AI narration follow
 

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.29",
-  "notes": "MCP 0.8.29: align downloadable Loop modelling guidance and AI Prompt Pack with exploratory-first Interview/Describe, preserving optional evidence-led work, no fabricated sources and no unsolicited research; refresh bundled server and checksums.",
-  "serverSha256": "20932793189bc0a631f9127238358edc77923b87d3d1c4909c074a44331fdea6"
+  "version": "0.8.30",
+  "notes": "Assessment verdicts now summarise instead of repeating their first finding, a readability note only mentions description coverage when some variables lack one, and an evidence warning quotes one of the warnings instead of only counting them.",
+  "serverSha256": "16b8acf4661cd5291e1fb4836942fbfbde4e4423458bc3c443c1152f3f0dc548"
 }
