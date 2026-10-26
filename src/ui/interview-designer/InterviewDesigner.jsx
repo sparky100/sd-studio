@@ -214,7 +214,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
     // Elements the model already has (by name) aren't added again; links
     // to them attach to the existing element.
     const { draft, preMapped, matchedNames } = matchDraftToExisting(newOnly, model, fullDraft, new Map(Object.entries(promotedIdMap)));
-    const remapped = remapDraftIds(draft, preMapped);
+    const remapped = remapDraftIds(draft, preMapped, model.causalLinks);
     remapped.causalLinks = dropDuplicateLinks(remapped.causalLinks, model.causalLinks);
     const merged = { ...model };
     for (const key of EXTRACTED_LIST_KEYS) merged[key] = [...(model[key] || []), ...(remapped[key] || [])];
@@ -224,8 +224,8 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
     const newlyPromotedIds = new Set(promotedIds);
     for (const key of EXTRACTED_LIST_KEYS) for (const item of newOnly[key]) newlyPromotedIds.add(item.id);
     setPromotedIds(newlyPromotedIds);
-    // Persist the true draft-ID to live-ID mapping. Name matching alone
-    // cannot restore earlier evidence, assumptions or reference modes.
+    // Retain the exact draft-ID to live-ID mapping, including metadata
+    // and any causal edge which was deduplicated against the live model.
     const liveIds = new Set(EXTRACTED_LIST_KEYS.flatMap(key => (merged[key] || []).map(item => item.id)));
     const nextPromotedIdMap = Object.fromEntries([...remapped.idMap].filter(([, id]) => liveIds.has(id)));
     setPromotedIdMap(nextPromotedIdMap);
