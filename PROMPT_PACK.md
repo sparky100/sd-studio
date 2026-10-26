@@ -160,6 +160,7 @@ CRITICAL RULES:
   other such helpers — including a subscripted helper evaluated per element. Prefer named steps over one long
   initial expression, and give each helper its own description and evidence.
 - Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
+- Prototype freely using the information supplied. Do not independently browse, gather sources, demand proof or delay generation to research. If evidence is requested, preserve genuine sources only; missing sources are not a reason to refuse a provisional model.
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.
   - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on — these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
