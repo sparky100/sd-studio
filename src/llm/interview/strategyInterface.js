@@ -90,10 +90,12 @@ export function mergeExtractedStateDelta(current, delta) {
     for (const item of items) {
       if (!item?.id) continue;
       const previous = byId.get(item.id);
-      // The model can repeat previously extracted entries verbatim. Such
-      // repeats aren't new structure and shouldn't prolong the interview.
-      if (previous && sameExtractedItem(previous, item)) continue;
-      byId.set(item.id, item);
+      // Correct only the fields supplied in a delta. An LLM may omit fields
+      // it is not changing (such as a stock's units or a link's endpoints).
+      // Retaining them also prevents accidental loss on repeated turns.
+      const next = previous ? { ...previous, ...item } : item;
+      if (previous && sameExtractedItem(previous, next)) continue;
+      byId.set(item.id, next);
       deltaSize++;
     }
     merged[key] = [...byId.values()];
