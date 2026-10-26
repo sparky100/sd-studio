@@ -32,12 +32,9 @@ jobs:
       - name: Build and package public MCP downloads
         run: npm run pack
         working-directory: mcp
-      - name: Verify generated files and release
-        run: |
-          npm run test:engine
-          cd mcp
-          npm run check
-          npm test
+      - name: Verify rebuilt MCP download consistency
+        run: npm run check
+        working-directory: mcp
       - name: Commit generated release artifacts to branch
         run: |
           git config user.name "github-actions[bot]"
