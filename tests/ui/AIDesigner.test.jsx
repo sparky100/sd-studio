@@ -5,7 +5,7 @@ vi.mock('../../src/llm/apiClient.js', () => ({ callLLM: vi.fn(), callModelBuilde
 vi.mock('../../src/ui/visual-designer/VisualDesigner.jsx', () => ({ default: () => <div>diagram</div> }));
 
 import AIDesigner from '../../src/ui/ai-designer/AIDesigner.jsx';
-import { callModelBuilder } from '../../src/llm/apiClient.js';
+import { callLLM, callModelBuilder } from '../../src/llm/apiClient.js';
 
 const empty = { id: 'm1', name: 'Untitled', stocks: [], flows: [], auxiliaries: [], constants: [] };
 const good = {
@@ -32,6 +32,7 @@ describe('AIDesigner (Describe)', () => {
     const onChange = vi.fn();
     render(<AIDesigner model={empty} onChange={onChange} />);
     send('a growing population');
+    // The comprehensive diff counts the four variables plus their generated causal links.
     expect((await screen.findByTestId('diff-summary')).textContent).toBe('New model: 7 elements');
     expect(screen.getByText('+ density')).toBeTruthy(); // auxiliaries were missing from the old preview
     expect(screen.getByTestId('test-run').textContent).toMatch(/no problems/);
@@ -53,6 +54,20 @@ describe('AIDesigner (Describe)', () => {
     expect(screen.getByRole('button', { name: 'Copy errors' })).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: /Accept anyway/ }));
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+
+  test('a short Interview handoff uses full formulation instead of the targeted-edit planner', async () => {
+    const source = { ...good, id: 'interview', parameterGuesses: [] };
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify({ ...good, parameterGuesses: [] }));
+    render(<AIDesigner
+      model={source}
+      onChange={() => {}}
+      pendingPrompt={{ id: 14, display: 'Fill in equations', prompt: 'Fill in missing equations' }}
+    />);
+    await waitFor(() => expect(callModelBuilder).toHaveBeenCalledTimes(1));
+    expect(callLLM).not.toHaveBeenCalled();
+    expect(callModelBuilder.mock.calls[0][0]).toContain('Fill in missing equations');
+    expect(await screen.findByTestId('diff-summary')).toBeTruthy();
   });
 
   test('a Shift+Enter keeps typing; the chat survives remounting', async () => {
