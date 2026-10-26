@@ -2,13 +2,10 @@ import { useState, useEffect, useMemo, useRef } from 'react';
 import { callLLM, callModelBuilder } from '../../llm/apiClient.js';
 import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
-import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
-import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
-import { restorePreservedFields } from './preservedFields.js';
 import ModelSummaryCard, { MODEL_SUMMARY_KIND, isModelSummaryMessage } from './ModelSummaryCard.jsx';
 import {
-  normalizeModelVars, parseModelJson, isEmptyModel, diffModels, guessesToAssumptions,
+  normalizeModelVars, parseModelJson, isEmptyModel, diffModels, prepareEffectiveProposal, guessesToAssumptions,
   quickTestRun, loadChat, saveChat,
 } from './describeHelpers.js';
 import { formatValidationReport, copyText } from '../../reports/validationReport.js';
@@ -44,6 +41,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   const [input, setInput] = useState('');
   const [phase, setPhase] = useState(null); // null | status text while working
   const [candidate, setCandidate] = useState(null);
+  const [candidateSource, setCandidateSource] = useState(null);
   const [candidateErrors, setCandidateErrors] = useState([]);
   const [testRun, setTestRun] = useState(null);
   const [saveGuesses, setSaveGuesses] = useState(true);
@@ -109,11 +107,13 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   }
 
   async function generate(displayText, promptText = displayText) {
+    const sourceAtRequest = model;
     // The model-summary greeting is UI only: the prompt already carries the
     // whole current model, so it isn't sent again as chat history.
     const history = messages.filter(m => !isModelSummaryMessage(m));
     setMessages(m => [...m, { role: 'user', content: displayText }]);
     setCandidate(null);
+    setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
     setCopyStatus(null);
@@ -156,7 +156,12 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
         }
       }
 
-      setCandidate(final);
+      // The proposal is reconciled before validation, preview and testing.
+      // Always review the same effective model that Accept will apply.
+      const effective = prepareEffectiveProposal(final, sourceAtRequest);
+      errors = validateModel(effective).errors;
+      setCandidate({ ...effective, parameterGuesses: final.parameterGuesses });
+      setCandidateSource(sourceAtRequest);
       setCandidateErrors(errors);
       const guesses = Array.isArray(final.parameterGuesses) ? final.parameterGuesses : [];
       const guessNote = guesses.length ? `\n\nThings I had to guess:\n${guesses.map(g => `- ${g}`).join('\n')}` : '';
@@ -167,7 +172,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       }
 
       setPhase('Test-running the model…');
-      const run = quickTestRun(final);
+      const run = quickTestRun(effective);
       setTestRun(run);
       const runNote = run.status === 'ok' ? '' : run.status === 'issues' ? '\n\nThe quick test run found possible problems — see the preview.' : `\n\n${run.message}`;
       say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${guessNote}`);
@@ -187,18 +192,22 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   }
 
   function accept() {
-    if (!candidate) return;
-    // "parameterGuesses" is chat-facing, not part of the model schema.
-    const { parameterGuesses, ...candidateModel } = candidate;
-    const modelOnly = restorePreservedFields(candidateModel, model);
+    if (!candidate || !candidateSource) return;
+    // A stale proposal cannot overwrite work done since generation.
+    if (JSON.stringify(model) !== JSON.stringify(candidateSource)) {
+      say('This model changed since the proposal was generated. Please generate a fresh proposal before accepting.');
+      return;
+    }
+    const { parameterGuesses, ...reviewedModel } = candidate;
     const newAssumptions = saveGuesses ? guessesToAssumptions(parameterGuesses) : [];
-    if (newAssumptions.length) modelOnly.assumptions = [...(modelOnly.assumptions || []), ...newAssumptions];
-    // causalLinks: a deterministic safety net for any the AI didn't list.
-    // ensureImportedModelLayout (ADR-030): AI output has no positions; this
-    // runs the same SD-aware layout as the manual Auto button.
-    onChange(ensureImportedModelLayout({ ...modelOnly, causalLinks: backfillCausalLinks(modelOnly) }));
+    // Apply exactly the reviewed snapshot, except for assumptions that the
+    // modeller explicitly opts into at acceptance.
+    onChange(newAssumptions.length
+      ? { ...reviewedModel, assumptions: [...(reviewedModel.assumptions || []), ...newAssumptions] }
+      : reviewedModel);
     const hadErrors = candidateErrors.length > 0;
     setCandidate(null);
+    setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
     say(`Model accepted and applied.${newAssumptions.length ? ` ${newAssumptions.length} guess${newAssumptions.length === 1 ? ' was' : 'es were'} saved as assumptions (see Evidence & Assumptions).` : ''}${hadErrors ? ' It still has validation errors — they’re listed in the editor.' : ''}`);
@@ -206,6 +215,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
 
   function reject() {
     setCandidate(null);
+    setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
     say('Model rejected. Describe what you want changed.');
@@ -219,15 +229,16 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   function clearChat() {
     setMessages([]);
     setCandidate(null);
+    setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
   }
 
-  const diff = useMemo(() => (candidate ? diffModels(hasExistingModel ? model : {}, candidate) : null), [candidate, model, hasExistingModel]);
+  const staleProposal = !!candidateSource && JSON.stringify(model) !== JSON.stringify(candidateSource);
+  const diff = useMemo(() => (candidate ? diffModels(hasExistingModel ? candidateSource : {}, candidate) : null), [candidate, candidateSource, hasExistingModel]);
   const diagramModel = useMemo(() => {
     if (!candidate || previewTab !== 'diagram') return null;
-    const { parameterGuesses: _g, ...m } = candidate;
-    return ensureImportedModelLayout({ ...m, id: undefined, causalLinks: backfillCausalLinks(m) });
+    return candidate;
   }, [candidate, previewTab]);
   const guesses = Array.isArray(candidate?.parameterGuesses) ? candidate.parameterGuesses : [];
 
@@ -308,6 +319,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
                 : `New model: ${diff.totals.added} elements`}
             </p>
 
+            {staleProposal && <p role="alert" style={{ color: d.danger }}>The model changed after this proposal was generated. Generate a new proposal before accepting.</p>}
             {candidateErrors.length > 0 && (
               <div data-testid="candidate-errors" style={{ ...box, border: `1px solid ${d.danger}`, background: d.danger + '12', color: d.text }}>
                 <strong>{candidateErrors.length} validation error{candidateErrors.length === 1 ? '' : 's'}</strong>
@@ -332,6 +344,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
               ))}
             </div>
 
+            {previewTab === 'changes' && diff.modelChanges.length > 0 && <p style={{ color: d.warning, fontSize: t.fontSize.sm }}>Model settings / metadata changed: {diff.modelChanges.join(', ')}</p>}
             {previewTab === 'changes' && diff.kinds.filter(k => k.added.length || k.changed.length || k.removed.length || k.unchanged).map(k => (
               <div key={k.key} style={{ marginBottom: t.space.md }}>
                 <strong style={{ fontSize: t.fontSize.sm, color: d.text }}>{k.label}</strong>
@@ -361,7 +374,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
             )}
 
             <div style={{ display: 'flex', gap: t.space.sm, marginTop: t.space.lg }}>
-              <button type="button" onClick={accept}
+              <button type="button" onClick={accept} disabled={staleProposal}
                 style={{ padding: '8px 16px', background: candidateErrors.length ? d.warning : d.success, color: '#fff', border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, display: 'flex', alignItems: 'center', gap: 6 }}>
                 <IconCheck size={14} />{candidateErrors.length ? 'Accept anyway' : 'Accept'}
               </button>

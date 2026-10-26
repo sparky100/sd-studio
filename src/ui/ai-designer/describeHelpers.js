@@ -5,6 +5,9 @@
 
 import { buildModel } from '../../engine/index.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { restorePreservedFields } from './preservedFields.js';
+import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
+import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
 
 // If the LLM names a variable "contact_rate" but writes "const_contact_rate"
 // in an equation (or the other way round), fix the reference. Mutates and
@@ -53,46 +56,60 @@ export function isEmptyModel(model) {
 
 const json = v => JSON.stringify(v ?? null);
 const DIFF_KINDS = [
-  { key: 'stocks', label: NODE_LABELS.stock.plural, fields: [['initialEquation', 'initial value'], ['units', 'units'], ['subscripts', 'subscripts']] },
-  { key: 'flows', label: NODE_LABELS.flow.plural, fields: [['equation', 'equation'], ['units', 'units'], ['sourceStockId', 'from'], ['destStockId', 'to'], ['subscripts', 'subscripts']] },
-  { key: 'auxiliaries', label: NODE_LABELS.auxiliary.plural, fields: [['equation', 'equation'], ['units', 'units'], ['subscripts', 'subscripts']] },
-  { key: 'constants', label: NODE_LABELS.constant.plural, fields: [['value', 'value'], ['units', 'units'], ['subscripts', 'subscripts']] },
-  { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, fields: [['xyData', 'points'], ['outputUnits', 'units']] },
-  { key: 'subscriptRanges', label: 'Subscripts', fields: [['elements', 'elements']] },
-  { key: 'subModels', label: 'Sub-models', fields: [] },
+  ['stocks', NODE_LABELS.stock.plural], ['flows', NODE_LABELS.flow.plural],
+  ['auxiliaries', NODE_LABELS.auxiliary.plural], ['constants', NODE_LABELS.constant.plural],
+  ['tableFunctions', NODE_LABELS.tableFunction.plural], ['subscriptRanges', 'Subscripts'],
+  ['subModels', 'Sub-models'], ['causalLinks', 'Causal links'],
+  ['goals', 'Goals'], ['outputGroups', 'Output sections'],
+  ['referenceModes', 'Reference modes'], ['evidence', 'Evidence'],
+  ['assumptions', 'Assumptions'], ['backingLinks', 'Backing links'], ['tests', 'Tests'],
 ];
+const FIELD_LABELS = {
+  initialEquation: 'initial value', sourceStockId: 'from', destStockId: 'to',
+  xyData: 'points', outputUnits: 'units', subModelId: 'sub-model',
+  exceptEquations: 'per-element equations', exceptTables: 'per-element curves',
+};
+function changedFields(before, after) {
+  return [...new Set([...Object.keys(before || {}), ...Object.keys(after || {})])]
+    .filter(key => json(before?.[key]) !== json(after?.[key]))
+    .map(key => FIELD_LABELS[key] || key);
+}
 
-// What a candidate model changes relative to the current one, per kind.
-// Items are matched by id first, then by name (the LLM sometimes re-issues
-// ids for elements it kept). Every kind is covered — auxiliaries, table
-// functions, subscripts and sub-models included — so the preview never
-// hides part of what Accept would apply.
+// Build the exact effective proposal once. Acceptance must not repeat any
+// restoration, causal-link or layout transformations.
+export function prepareEffectiveProposal(candidate, source) {
+  const { parameterGuesses: _guesses, ...modelOnly } = candidate;
+  const restored = restorePreservedFields(modelOnly, source);
+  return ensureImportedModelLayout({ ...restored, causalLinks: backfillCausalLinks(restored) });
+}
+
 export function diffModels(current, candidate) {
-  const kinds = DIFF_KINDS.map(({ key, label, fields }) => {
-    const before = current?.[key] || [];
-    const after = candidate?.[key] || [];
-    const byId = new Map(before.map(v => [v.id, v]));
-    const byName = new Map(before.map(v => [v.name, v]));
-    const matched = new Set();
-    const added = [];
-    const changed = [];
+  const kinds = DIFF_KINDS.map(([key, label]) => {
+    const before = Array.isArray(current?.[key]) ? current[key] : [];
+    const after = Array.isArray(candidate?.[key]) ? candidate[key] : [];
+    const byId = new Map(before.filter(x => x?.id != null).map(x => [x.id, x]));
+    const byName = new Map(before.filter(x => x?.name != null).map(x => [x.name, x]));
+    const matched = new Set(), added = [], changed = [];
     let unchanged = 0;
     for (const item of after) {
-      const prev = (item.id != null && byId.get(item.id)) || byName.get(item.name);
-      if (!prev) { added.push(item.name || item.id); continue; }
+      const prev = (item?.id != null && byId.get(item.id)) || byName.get(item?.name);
+      if (!prev || matched.has(prev)) { added.push(item?.name || item?.id || 'Unnamed'); continue; }
       matched.add(prev);
-      const what = fields.filter(([f]) => json(prev[f]) !== json(item[f])).map(([, name]) => name);
-      if (prev.name !== item.name) what.unshift(`renamed from ${prev.name}`);
-      if (what.length) changed.push({ name: item.name || item.id, what });
+      const what = changedFields(prev, item);
+      if (what.length) changed.push({ name: item?.name || item?.id || 'Unnamed', what });
       else unchanged++;
     }
-    const removed = before.filter(v => !matched.has(v)).map(v => v.name || v.id);
+    const removed = before.filter(x => !matched.has(x)).map(x => x?.name || x?.id || 'Unnamed');
     return { key, label, added, changed, removed, unchanged };
   });
+  const collectionKeys = new Set(DIFF_KINDS.map(x => x[0]));
+  const root = o => Object.fromEntries(Object.entries(o || {}).filter(([k]) => !collectionKeys.has(k) && k !== 'parameterGuesses'));
+  const modelChanges = changedFields(root(current), root(candidate));
   const totals = kinds.reduce((t, k) => ({
-    added: t.added + k.added.length, changed: t.changed + k.changed.length, removed: t.removed + k.removed.length,
+    added: t.added + k.added.length, changed: t.changed + k.changed.length,
+    removed: t.removed + k.removed.length,
   }), { added: 0, changed: 0, removed: 0 });
-  return { kinds, totals };
+  return { kinds, totals, modelChanges };
 }
 
 // ── Assumptions from the AI's guesses ───────────────────────────────────────
