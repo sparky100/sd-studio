@@ -1,0 +1,116 @@
+import React from 'react';
+import { describe, test, expect, vi, afterEach } from 'vitest';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
+import { buildModel } from '../../src/engine/index.js';
+import AssessPanel from '../../src/ui/execute/AssessPanel.jsx';
+
+// useSimulation drives a Web Worker, unavailable in jsdom: run the real engine
+// in a microtask instead, so status goes running → complete.
+vi.mock('../../src/ui/execute/useSimulation.js', () => ({
+  useSimulation: () => {
+    const [status, setStatus] = React.useState('idle');
+    const [result, setResult] = React.useState(null);
+    return {
+      status, result, error: null, cancel: () => {},
+      run: (snapshot, config) => {
+        setStatus('running');
+        Promise.resolve().then(() => { setResult(buildModel(snapshot, config).run()); setStatus('complete'); });
+      },
+    };
+  },
+}));
+
+vi.mock('../../src/llm/apiClient.js', () => ({
+  isAiConfigured: () => true,
+  callLLM: async () => '[readable:shape:deep] The formula nests four levels deep.\n\nThis model is well built overall.',
+}));
+
+afterEach(cleanup);
+
+function model(overrides = {}) {
+  return {
+    stocks: [{ id: 's', name: 'stock', units: 'units', initialEquation: '10', description: 'A stock.' }],
+    flows: [{
+      id: 'f', name: 'outflow', units: 'units/year', equation: 'stock * loss',
+      sourceStockId: 's', destStockId: null, description: 'Drains the stock.',
+    }],
+    auxiliaries: [],
+    constants: [{ id: 'c', name: 'loss', units: '1/year', value: 0.1, description: 'The loss fraction.' }],
+    goals: [], causalLinks: [], backingLinks: [],
+    experimentDefaults: { startTime: 0, stopTime: 10, dt: 0.5, timeUnit: 'years', outputVariables: ['s'] },
+    ...overrides,
+  };
+}
+
+const result = () => ({
+  timeAxis: [0, 1, 2, 3],
+  timeSeries: { s: [10, 9.05, 8.19, 7.41], f: [-1, -0.9, -0.82, -0.74] },
+  warnings: [],
+});
+
+describe('AssessPanel', () => {
+  test('shows the four questions, and calls an unchecked one "not checked"', () => {
+    render(<AssessPanel model={model()} result={null} />);
+    for (const key of ['sound', 'robust', 'substantiated', 'readable']) {
+      expect(screen.getByTestId(`assess-verdict-${key}`)).toBeTruthy();
+    }
+    expect(screen.getByTestId('assess-state-robust').textContent).toBe('not checked');
+    expect(screen.getByText(/No score, and nothing here blocks a run or a save/)).toBeTruthy();
+  });
+
+  test('with a run, Robust is assessed and the step-size check is offered', () => {
+    render(<AssessPanel model={model()} result={result()} />);
+    expect(screen.getByTestId('assess-state-robust').textContent).not.toBe('not checked');
+    expect(screen.getByTestId('assess-check-step')).toBeTruthy();
+  });
+
+  test('the step-size check runs the model and keeps the result', async () => {
+    render(<AssessPanel model={model()} result={result()} />);
+    fireEvent.click(screen.getByTestId('assess-check-step'));
+    await waitFor(() => {
+      expect(screen.getByTestId('assess-check-step').textContent).toMatch(/Check again at half the step/);
+    });
+  });
+
+  test('a model that cannot run says so, with the error as a finding', () => {
+    const broken = model();
+    broken.flows[0].equation = 'nope';
+    render(<AssessPanel model={broken} result={null} />);
+    expect(screen.getByTestId('assess-state-sound').textContent).toBe('problem');
+    expect(screen.getByText(/nope/)).toBeTruthy();
+  });
+
+  test('Readable reflects a formula that nests too deep', () => {
+    const deep = model({
+      constants: [
+        ...model().constants,
+        ...['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ id: `x${n}`, name: n, units: 'units', value: 1, description: 'A constant.' })),
+      ],
+      auxiliaries: [{
+        id: 'deep', name: 'deep', units: 'units', equation: '(a + b) * (c + d * (e + f))', description: 'A value.',
+      }],
+    });
+    render(<AssessPanel model={deep} result={null} />);
+    expect(screen.getByTestId('assess-state-readable').textContent).toBe('worth a look');
+    expect(screen.getByText(/nests 4 levels deep/)).toBeTruthy();
+  });
+
+  test('explaining the findings keeps only the paragraphs that cite one', async () => {
+    const deep = model({
+      constants: [
+        ...model().constants,
+        ...['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ id: `x${n}`, name: n, units: 'units', value: 1, description: 'A constant.' })),
+      ],
+      auxiliaries: [{
+        id: 'deep', name: 'deep', units: 'units', equation: '(a + b) * (c + d * (e + f))', description: 'A value.',
+      }],
+    });
+    render(<AssessPanel model={deep} result={null} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Explain these findings' }));
+    await waitFor(() => expect(screen.getByText(/The formula nests four levels deep/)).toBeTruthy());
+    // The uncited sentence is not shown, and the count says why.
+    expect(screen.queryByText(/well built overall/)).toBeNull();
+    expect(screen.getByText(/1 paragraph dropped/)).toBeTruthy();
+    expect(screen.getByText(/readable:shape:deep/)).toBeTruthy();
+  });
+});

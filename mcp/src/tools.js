@@ -18,6 +18,8 @@ import { validateModel } from '../../src/engine/validator.js';
 import { parseEquation, getHardCodedNumbers } from '../../src/engine/equations.js';
 import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { promptExampleModel } from '../../src/data/promptExampleModel.js';
+import { assessModel } from '../../src/engine/assessModel.js';
+import { conclusionFlipCandidates } from '../../src/engine/conclusionFlip.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
@@ -38,7 +40,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.26';
+export const VERSION = '0.8.27';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1861,5 +1863,94 @@ export async function editModel(args, folder) {
   await copyFile(full, `${full}.bak`);
   await writeFile(full, `${JSON.stringify(edited, null, 2)}\n`, 'utf8');
   lines.push('', `Saved ${full}. The previous version is kept as ${path.basename(full)}.bak.`);
+  return lines.join('\n');
+}
+
+// ── Assessing ──────────────────────────────────────────────────────────────
+//
+// Four separate verdicts over a model, from the app's own assessor
+// (src/engine/assessModel.js): does it run and hang together (Sound), did the
+// behaviour survive the step size (Robust), is anything behind the numbers
+// (Substantiated), can a reader follow the formulas (Readable). No score, and
+// "not checked" is never reported as a pass.
+//
+// The conclusion test is opt-in because it re-runs the model once per unbacked
+// constant (up to 8 runs): it asks whether the answer moves when a number with
+// nothing behind it moves 10%.
+export async function assess(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+
+  const { model, changes } = withSet(original, args.set);
+  const config = runConfig(model, args);
+  const result = runOnce(model, config);
+
+  // DT convergence: the same model at half the step. A model too large to run
+  // twice simply goes unchecked on this one, rather than failing the tool.
+  let halved = null;
+  const dt = model.experimentDefaults?.dt;
+  if (dt > 0) {
+    try {
+      halved = runOnce(model, { ...config, dt: dt / 2 });
+    } catch (_) {
+      halved = null;
+    }
+  }
+
+  let flipVariants = [];
+  let flipNote = null;
+  if (args.conclusionTest) {
+    const candidates = conclusionFlipCandidates(model, { maxRuns: 8 });
+    if (candidates.length === 0) {
+      flipNote = 'Every constant is backed, so there is nothing unbacked to move.';
+    }
+    flipVariants = candidates
+      .map(c => {
+        try {
+          return { ...c, result: runOnce(c.model, config) };
+        } catch (_) {
+          return null;
+        }
+      })
+      .filter(Boolean);
+  }
+
+  const assessment = assessModel(model, { validation, result, halvedResult: halved, flipVariants });
+
+  if (args.format === 'json') {
+    return asJson({
+      name: model.name || 'model',
+      verdicts: Object.fromEntries(
+        Object.entries(assessment.verdicts).map(([key, v]) => [key, { state: v.state, headline: v.headline }]),
+      ),
+      findings: assessment.findings.slice(0, 40).map(f => ({
+        id: f.id, dimension: f.dimension, severity: f.severity, message: f.message,
+      })),
+      conclusionTest: args.conclusionTest ? { ran: flipVariants.length, note: flipNote } : null,
+      warnings: validation.warnings.length,
+    });
+  }
+
+  const lines = [
+    `Assessed "${model.name || 'model'}".`,
+    ...changedLine(changes),
+    '',
+    ...['sound', 'robust', 'substantiated', 'readable'].map(key => {
+      const v = assessment.verdicts[key];
+      const title = `${key[0].toUpperCase()}${key.slice(1)}`;
+      return v?.state === 'unknown' ? `${title}: not checked — ${v.headline}` : `${title}: ${v.headline}`;
+    }),
+  ];
+
+  const problems = assessment.findings.filter(f => f.severity === 'problem').slice(0, 12);
+  if (problems.length) lines.push('', 'Problems:', ...problems.map(f => `- ${f.message}`));
+  const worthALook = assessment.findings.filter(f => f.severity !== 'problem').slice(0, 12);
+  if (worthALook.length) lines.push('', 'Worth a look:', ...worthALook.map(f => `- ${f.message}`));
+  if (!problems.length && !worthALook.length) lines.push('', 'Nothing to flag.');
+  if (flipNote) lines.push('', flipNote);
+  else if (args.conclusionTest) {
+    lines.push('', `Moved ${flipVariants.length} unbacked constant${flipVariants.length === 1 ? '' : 's'} by 10% each way and compared the answer with the model as it stands.`);
+  }
   return lines.join('\n');
 }

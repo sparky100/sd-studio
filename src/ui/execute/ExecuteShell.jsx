@@ -6,6 +6,7 @@ import AIInsightsPanel from './AIInsightsPanel.jsx';
 import FitToDataPanel from './FitToDataPanel.jsx';
 import ModelTestsPanel from './ModelTestsPanel.jsx';
 import LoopDominancePanel from './LoopDominancePanel.jsx';
+import AssessPanel from './AssessPanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -30,6 +31,10 @@ const TABS = [
   // called "Loops" in the app. Internal `key` stays 'loops' -- nothing
   // downstream (tab routing, LoopDominancePanel) needs to change.
   { key: 'loops', label: 'Dominance' },
+  // Four questions about the model, answered separately, never a score:
+  // Sound, Robust, Substantiated, Readable. Sits before AI Insights because it
+  // is deterministic — everything it says holds with no provider configured.
+  { key: 'assess', label: 'Assess' },
   { key: 'ai', label: 'AI Insights' },
 ];
 
@@ -97,6 +102,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
         {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}
         {tab === 'tests' && <ModelTestsPanel model={model} onChange={onChange} result={simulationResult} resultContext={resultContext} />}
         {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}
+        {tab === 'assess' && <AssessPanel model={model} result={simulationResult} />}
         {tab === 'ai' && <AIInsightsPanel model={model} result={simulationResult} sensitivityResults={sensitivityResults} allRunResults={allRunResults} onRunExperiment={handleRunExperiment} />}
       </div>
     </div>

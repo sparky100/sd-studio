@@ -14,7 +14,7 @@ import { fenceModelContent } from '../../src/llm/prompts.js';
 import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
 import { loadGuideText } from './guide.js';
-import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
+import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, assess, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -347,6 +347,17 @@ server.registerTool('loop_check_units', {
   inputSchema: { model: modelArg, file: fileArg, format: formatArg },
   annotations: { readOnlyHint: true },
 }, handler(args => checkUnits(args, FOLDER)));
+
+server.registerTool('loop_assess_model', {
+  title: 'Assess a model',
+  description: 'Four separate verdicts over a model, with no score and nothing blocking. Sound: does it run, are units coherent, are there dead ends. Robust: non-finite values, a stock held at zero by the clamp, an oscillation whose period sits near the step size, and whether halving DT moves the answer. Substantiated: is anything behind the numbers (coverage, evidence warnings, goals, fit). Readable: formulas that nest too deeply, variables that only rename another. "Not checked" is never reported as a pass. conclusionTest also moves each unbacked constant by 10% each way and says whether the answer changes (up to 8 extra runs).',
+  inputSchema: {
+    model: modelArg, file: fileArg, set: setArg, format: formatArg,
+    conclusionTest: z.boolean().optional().describe('Also move each unbacked constant by 10% each way and report whether the answer changes (up to 8 extra runs). The check that connects evidence to the conclusion.'),
+    ...runArgs,
+  },
+  annotations: { readOnlyHint: true },
+}, handler(args => assess(args, FOLDER)));
 
 const editOp = z.object({
   op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'add_element', 'remove_element', 'declare_interface', 'remove_interface', 'set_run']),

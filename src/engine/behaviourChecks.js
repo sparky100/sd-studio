@@ -1,0 +1,180 @@
+// Behaviour checks on a completed run — the evidence behind the assessor's
+// "Robust" verdict. Pure: runs nothing, reads only the series the engine
+// recorded, and never mutates the result.
+//
+// Three questions, all about the numbers rather than the model's structure:
+//
+//   - nonFiniteSeries    did the run produce NaN or Infinity anywhere?
+//   - clampWarnings      did a stock have to be held at zero (the engine's own
+//                        non-negative clamp)? A clamped plateau is not an
+//                        equilibrium, and the model may be over-draining.
+//   - fastOscillation    is the run oscillating at a period close to the step
+//                        size? That is usually the integrator ringing, not the
+//                        system — the difference between "this model
+//                        oscillates" and "this step size does".
+//   - dtConvergence      does the answer move materially when the step is
+//                        halved? Nothing else in the app can tell a modeller
+//                        that a result is an artefact of DT.
+//
+// Every check is advisory and states what it looked at, so a panel can say
+// "not checked" rather than "fine" when it had nothing to go on.
+
+const MAX_LISTED = 5;
+
+function variableIndex(model) {
+  const byId = new Map();
+  for (const list of [model?.stocks, model?.flows, model?.auxiliaries, model?.constants]) {
+    for (const v of list || []) if (v && v.id) byId.set(v.id, v);
+  }
+  return byId;
+}
+
+// One entry per recorded series, splitting a subscripted series per element —
+// the same shape anomalyAnalysis.js and the results digest read.
+function eachSeries(model, result, visit) {
+  const byId = variableIndex(model);
+  const series = result?.timeSeries || {};
+  for (const [id, raw] of Object.entries(series)) {
+    if (!Array.isArray(raw) || raw.length === 0) continue;
+    const name = byId.get(id)?.name || id;
+    const first = raw[0];
+    if (first && typeof first === 'object') {
+      for (const element of Object.keys(first)) {
+        visit({ id, name, element, values: raw.map(row => Number(row?.[element])) });
+      }
+    } else {
+      visit({ id, name, element: null, values: raw.map(Number) });
+    }
+  }
+}
+
+/** Variables whose recorded series contains NaN or ±Infinity. */
+export function nonFiniteSeries(model, result) {
+  const found = [];
+  eachSeries(model, result, ({ id, name, element, values }) => {
+    let count = 0;
+    let firstIndex = -1;
+    values.forEach((v, i) => {
+      if (!Number.isFinite(v)) {
+        count++;
+        if (firstIndex < 0) firstIndex = i;
+      }
+    });
+    if (count > 0) found.push({ variableId: id, name, element, count, firstIndex });
+  });
+  return found.slice(0, MAX_LISTED);
+}
+
+/** The engine's own non-negative clamp notices, if the run produced any. */
+export function clampWarnings(result) {
+  return (result?.warnings || []).filter(w => /negative|clamp/i.test(String(w)));
+}
+
+/**
+ * A run whose direction reverses every few steps is ringing, not evolving.
+ * `axis` is the recorded time axis, so the period is compared with DT in time
+ * units rather than in saved steps (SAVEPER may differ from DT).
+ *
+ * Conservative on purpose: a real oscillation (predator-prey, a business
+ * cycle) has a period of many DT, so only a period under ~8 DT is reported.
+ */
+export function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt = 8 } = {}) {
+  if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
+  if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
+
+  const turning = [];
+  let previousSign = 0;
+  for (let i = 1; i < values.length; i++) {
+    const diff = values[i] - values[i - 1];
+    if (!Number.isFinite(diff) || diff === 0) continue;
+    const sign = Math.sign(diff);
+    if (previousSign !== 0 && sign !== previousSign) turning.push(i);
+    previousSign = sign;
+  }
+  if (turning.length < minTurningPoints) return null;
+
+  const gaps = [];
+  for (let i = 1; i < turning.length; i++) gaps.push(turning[i] - turning[i - 1]);
+  const meanGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+  const stepTime = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
+  // A full period spans two direction changes.
+  const periodTime = 2 * meanGap * stepTime;
+  if (!(periodTime > 0) || periodTime > maxPeriodInDt * dt) return null;
+  return { periodTime, inDt: periodTime / dt, turningPoints: turning.length };
+}
+
+/** Every series in the run that rings at a period close to the step size. */
+export function oscillationArtifacts(model, result, dt) {
+  const out = [];
+  const axis = result?.timeAxis || [];
+  eachSeries(model, result, entry => {
+    const found = fastOscillation(entry.values, axis, dt);
+    if (found) out.push({ variableId: entry.id, name: entry.name, element: entry.element, ...found });
+  });
+  return out.slice(0, MAX_LISTED);
+}
+
+/**
+ * Compares a run with the same model at half the step. Both runs save at the
+ * same saved times, so the axes should match; if they do not, the comparison
+ * declines rather than guessing (a claim about convergence with unmatched
+ * axes would be worse than none).
+ *
+ * The relative difference is measured against each series' own scale, so a
+ * variable in millions is not penalised for a difference that would be large
+ * for a fraction.
+ */
+export function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
+  if (!base?.timeSeries || !halved?.timeSeries) {
+    return { compared: false, reason: 'no-run' };
+  }
+  const baseAxis = base.timeAxis || [];
+  const halfAxis = halved.timeAxis || [];
+  if (baseAxis.length !== halfAxis.length
+    || baseAxis.some((t, i) => Math.abs(t - halfAxis[i]) > 1e-9)) {
+    return { compared: false, reason: 'axes-differ' };
+  }
+
+  const differences = [];
+  for (const [id, a] of Object.entries(base.timeSeries)) {
+    const b = halved.timeSeries[id];
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;
+    const first = a[0];
+    if (first && typeof first === 'object') {
+      for (const element of Object.keys(first)) {
+        const diffs = relativeDifference(
+          a.map(row => Number(row?.[element])),
+          b.map(row => Number(row?.[element])),
+        );
+        if (diffs) differences.push({ variableId: id, element, ...diffs });
+      }
+    } else {
+      const diffs = relativeDifference(a.map(Number), b.map(Number));
+      if (diffs) differences.push({ variableId: id, element: null, ...diffs });
+    }
+  }
+  if (differences.length === 0) return { compared: false, reason: 'nothing-comparable' };
+
+  differences.sort((x, y) => y.relative - x.relative);
+  return {
+    compared: true,
+    tolerance,
+    worst: differences[0],
+    over: differences.filter(d => d.relative > tolerance).slice(0, MAX_LISTED),
+    series: differences.length,
+  };
+}
+
+function relativeDifference(a, b) {
+  let scale = 0;
+  let maxDiff = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    scale = Math.max(scale, Math.abs(x), Math.abs(y));
+    maxDiff = Math.max(maxDiff, Math.abs(x - y));
+  }
+  if (scale === 0) return { relative: 0, maxDiff: 0, scale: 0 };
+  return { relative: maxDiff / scale, maxDiff, scale };
+}

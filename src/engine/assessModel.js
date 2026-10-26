@@ -1,0 +1,301 @@
+// The assessor: three trust verdicts over a model, plus the fourth dimension
+// (Readable) the Design panel already owns.
+//
+//   Sound          does it run, are units coherent, are there structural dead ends?
+//   Robust         did the behaviour survive numerical scrutiny?
+//   Substantiated  is anything behind the numbers, and does the conclusion move
+//                  when they do?
+//   Readable       can a reader follow the formulas? (formulaShape.js owns it)
+//
+// No score, no weighting, and no arithmetic across dimensions: each verdict is
+// its own question and the worst thing it found. Every verdict can say "not
+// checked yet", which is deliberately not the same as "fine" — the app has
+// fought for that distinction in model tests and goals, and the assessor is the
+// surface where claiming a pass without evidence would do most damage.
+//
+// Pure: no React, no DOM. The caller supplies the run (and, for the DT check,
+// the same model at half the step), because running is the worker's job.
+
+import { validateModel } from './validator.js';
+import { warningCounts } from './warningDimensions.js';
+import { readabilityFindings } from './formulaShape.js';
+import { nonFiniteSeries, clampWarnings, oscillationArtifacts, dtConvergence } from './behaviourChecks.js';
+import { evaluateGoals } from './goalsEvaluation.js';
+import { overallFit } from './fitSummary.js';
+import { conclusionFlipFindings } from './conclusionFlip.js';
+
+const MAX_FINDINGS = 20;
+
+export const VERDICT_STATES = ['good', 'attention', 'problem', 'unknown'];
+
+export function stateWords(state) {
+  switch (state) {
+    case 'good': return 'holds up';
+    case 'attention': return 'worth a look';
+    case 'problem': return 'problem';
+    default: return 'not checked';
+  }
+}
+
+function verdict(state, headline, findings = [], detail = {}) {
+  return { state, headline, findings: findings.slice(0, MAX_FINDINGS), detail };
+}
+
+function hasVariables(model) {
+  return ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
+    .some(k => (model?.[k] || []).length > 0);
+}
+
+// What could be backed, and how much of it is. Element-level and aggregate
+// links both back their variable, so the key is type + id only.
+function backingCoverage(model) {
+  const targets = [
+    ...(model?.stocks || []).map(v => `stock:${v.id}`),
+    ...(model?.flows || []).map(v => `flow:${v.id}`),
+    ...(model?.auxiliaries || []).map(v => `variable:${v.id}`),
+    ...(model?.causalLinks || []).map(l => `causal_link:${l.id}`),
+  ];
+  const backed = new Set((model?.backingLinks || []).map(b => `${b.targetType}:${b.targetId}`));
+  const count = targets.filter(t => backed.has(t)).length;
+  return { total: targets.length, backed: count, ratio: targets.length === 0 ? 1 : count / targets.length };
+}
+
+function soundVerdict(model, validation) {
+  const errors = validation?.errors || [];
+  if (errors.length > 0) {
+    const findings = errors.map((message, i) => ({
+      id: `sound:error:${i}`,
+      dimension: 'sound',
+      severity: 'problem',
+      scope: {},
+      message,
+      variables: [],
+      detail: {},
+    }));
+    return verdict('problem', `Cannot run: ${errors.length} validation error${errors.length === 1 ? '' : 's'}.`, findings);
+  }
+
+  const counts = warningCounts(validation);
+  // Units, structure and simulation settings are facts about whether the model
+  // is built correctly. Drift, evidence and readability are different questions
+  // and belong to other dimensions.
+  const relevant = counts.units + counts.structure + counts.simulation;
+  const detail = { units: counts.units, structure: counts.structure, simulation: counts.simulation };
+  if (relevant === 0) return verdict('good', 'Runs, with coherent units and no structural dead ends.', [], detail);
+
+  const parts = [
+    counts.units > 0 ? `${counts.units} unit${counts.units === 1 ? '' : 's'}` : null,
+    counts.structure > 0 ? `${counts.structure} structural` : null,
+    counts.simulation > 0 ? `${counts.simulation} simulation setting${counts.simulation === 1 ? '' : 's'}` : null,
+  ].filter(Boolean).join(', ');
+  return verdict('attention', `Runs, but ${parts} warning${relevant === 1 ? '' : 's'} to look at.`, [], detail);
+}
+
+function robustVerdict(model, result, halvedResult) {
+  if (!result?.timeSeries) {
+    return verdict('unknown', 'Run the model to check its behaviour.', [], {});
+  }
+  const findings = [];
+
+  const nonFinite = nonFiniteSeries(model, result);
+  for (const entry of nonFinite) {
+    findings.push({
+      id: `robust:non-finite:${entry.variableId}${entry.element ? `:${entry.element}` : ''}`,
+      dimension: 'robust',
+      severity: 'problem',
+      scope: { variableId: entry.variableId },
+      message: `${entry.name}${entry.element ? `[${entry.element}]` : ''} has ${entry.count} non-finite value${entry.count === 1 ? '' : 's'} — the run produced ${entry.count === 1 ? 'a value' : 'values'} that are not a number.`,
+      variables: [entry.variableId],
+      detail: entry,
+    });
+  }
+  if (findings.length > 0) {
+    return verdict('problem', `${findings.length} series produced NaN or Infinity.`, findings);
+  }
+
+  const clamped = clampWarnings(result);
+  if (clamped.length > 0) {
+    findings.push({
+      id: 'robust:clamp',
+      dimension: 'robust',
+      severity: 'attention',
+      scope: {},
+      message: `${clamped.length === 1 ? 'A stock was' : `${clamped.length} stocks were`} held at zero by the non-negative clamp — a clamped plateau is not an equilibrium, so the model may be draining more than it has.`,
+      variables: [],
+      detail: { warnings: clamped },
+    });
+  }
+
+  const dt = model?.experimentDefaults?.dt;
+  const ringing = oscillationArtifacts(model, result, dt);
+  for (const entry of ringing.slice(0, 3)) {
+    findings.push({
+      id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ''}`,
+      dimension: 'robust',
+      severity: 'attention',
+      scope: { variableId: entry.variableId },
+      message: `${entry.name}${entry.element ? `[${entry.element}]` : ''} reverses direction every ${entry.inDt.toFixed(1)} steps — a period that close to DT is usually the integrator ringing, not the system.`,
+      variables: [entry.variableId],
+      detail: entry,
+    });
+  }
+
+  let convergence = { compared: false, reason: 'not-run' };
+  if (halvedResult) {
+    convergence = dtConvergence(result, halvedResult);
+    if (convergence.compared && convergence.over.length > 0) {
+      const worst = convergence.over[0];
+      findings.push({
+        id: 'robust:dt-convergence',
+        dimension: 'robust',
+        severity: 'attention',
+        scope: { variableId: worst.variableId },
+        message: `Halving DT moves ${convergence.over.length === 1 ? 'one series' : `${convergence.over.length} series`} by more than ${Math.round(convergence.tolerance * 100)}% (worst: ${(worst.relative * 100).toFixed(1)}%) — the run is sensitive to the step size.`,
+        variables: convergence.over.map(d => d.variableId),
+        detail: convergence,
+      });
+    }
+  }
+
+  if (findings.length === 0) {
+    return verdict('good', convergence.compared
+      ? 'No non-finite values, no clamped stocks, and halving DT changes nothing material.'
+      : 'No non-finite values and no clamped stocks.', [], { convergence });
+  }
+  return verdict('attention', findings[0].message, findings, { convergence });
+}
+
+function substantiatedVerdict(model, result, comparison, validation, flipVariants) {
+  if (!hasVariables(model)) return verdict('unknown', 'Nothing to assess yet.', [], {});
+  const coverage = backingCoverage(model);
+  const counts = warningCounts(validation);
+  const findings = [];
+  let flip = { checked: 0, outputs: [], findings: [] };
+
+  if (coverage.backed === 0) {
+    findings.push({
+      id: 'substantiated:coverage',
+      dimension: 'substantiated',
+      severity: 'attention',
+      scope: {},
+      message: `Nothing in the model is backed — none of its ${coverage.total} stocks, flows, calculations or links has evidence or an assumption behind it.`,
+      variables: [],
+      detail: coverage,
+    });
+  } else if (coverage.ratio < 0.2) {
+    findings.push({
+      id: 'substantiated:coverage',
+      dimension: 'substantiated',
+      severity: 'attention',
+      scope: {},
+      message: `Only ${coverage.backed} of ${coverage.total} elements are backed by evidence or an assumption.`,
+      variables: [],
+      detail: coverage,
+    });
+  }
+
+  if (counts.evidence > 0) {
+    findings.push({
+      id: 'substantiated:evidence-warnings',
+      dimension: 'substantiated',
+      severity: 'attention',
+      scope: {},
+      message: `${counts.evidence} evidence warning${counts.evidence === 1 ? '' : 's'} — a contested assumption or an unbacked high-centrality link.`,
+      variables: [],
+      detail: { warningCount: counts.evidence },
+    });
+  }
+
+  if (result) {
+    const outcomes = evaluateGoals(model.goals || [], result, model);
+    const failed = outcomes.filter(g => g.evaluated && !g.pass);
+    if (failed.length > 0) {
+      findings.push({
+        id: 'substantiated:goals',
+        dimension: 'substantiated',
+        severity: 'attention',
+        scope: {},
+        message: `${failed.length} goal${failed.length === 1 ? '' : 's'} not met by this run: ${failed.slice(0, 3).map(g => g.label || 'goal').join('; ')}.`,
+        variables: failed.map(g => g.variableId).filter(Boolean),
+        detail: { failed: failed.length, evaluated: outcomes.length },
+      });
+    }
+  }
+
+  if (comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0) {
+    const fit = overallFit(comparison.comparisons);
+    if (fit && fit.verdict && fit.verdict !== 'close') {
+      findings.push({
+        id: 'substantiated:fit',
+        dimension: 'substantiated',
+        severity: 'attention',
+        scope: {},
+        message: fit.sentence,
+        variables: [],
+        detail: { gap: fit.gap, verdict: fit.verdict },
+      });
+    }
+  }
+
+  // The conclusion test: does the answer move when an unbacked constant does?
+  // The caller has already run the variants (running is not the engine's job).
+  if (result && Array.isArray(flipVariants) && flipVariants.length > 0) {
+    flip = conclusionFlipFindings(model, result, flipVariants);
+    findings.push(...flip.findings);
+  }
+
+  if (findings.length === 0) {
+    return verdict('good', 'The numbers are backed, and the run holds up against its goals and data.', [], { coverage, flip });
+  }
+  return verdict('attention', findings[0].message, findings, { coverage, flip });
+}
+/**
+ * assessModel(model, options) → { verdicts, findings, facts }
+ *
+ * options:
+ *   validation   an existing validateModel result (avoids recomputing it)
+ *   result       a completed run, for Robust and for goal outcomes
+ *   halvedResult the same model at DT/2, for the convergence check
+ *   comparison   { comparisons, summary } from compareEmpiricalData
+ */
+export function assessModel(model, { validation, result, halvedResult, comparison, flipVariants } = {}) {
+  if (!model) return { verdicts: {}, findings: [], facts: {} };
+  const checked = validation || validateModel(model);
+
+  if (!hasVariables(model)) {
+    const nothing = verdict('unknown', 'Nothing to assess yet — add a stock, flow or calculation first.', [], {});
+    return {
+      verdicts: { sound: nothing, robust: nothing, substantiated: nothing, readable: nothing },
+      findings: [],
+      facts: { errors: 0, warnings: 0, hasRun: false },
+    };
+  }
+
+  const readability = readabilityFindings(model);
+  const readable = verdict(
+    readability.findings.length === 0 ? 'good' : 'attention',
+    readability.findings.length === 0
+      ? 'Every formula reads in blocks, and every variable says what it is.'
+      : `${readability.findings.length} readability note${readability.findings.length === 1 ? '' : 's'} — ${readability.coverage.described} of ${readability.coverage.total} variables have a description.`,
+    readability.findings,
+    { coverage: readability.coverage },
+  );
+
+  const verdicts = {
+    sound: soundVerdict(model, checked),
+    robust: robustVerdict(model, result, halvedResult),
+    substantiated: substantiatedVerdict(model, result, comparison, checked, flipVariants),
+    readable,
+  };
+
+  return {
+    verdicts,
+    findings: Object.values(verdicts).flatMap(v => v.findings),
+    facts: {
+      errors: (checked.errors || []).length,
+      warnings: (checked.warnings || []).length,
+      hasRun: !!result?.timeSeries,
+      readabilityCoverage: readability.coverage,
+    },
+  };
+}

@@ -1,5 +1,93 @@
 # SD Studio — Sprint Log and Decisions
 
+## The assessor: four separate verdicts, and Run → Assess
+**Date:** October 2026 | **Status:** First slice — Run → Assess and the Overview card; the MCP tool and AI narration follow
+
+### Problem
+The formula work gave one dimension. Nothing answered "can I trust this model?"
+in one place: the validator reports 25 warnings and 12 errors, dominance and
+fit each answer their own question, and the AI's grounding bundle was never
+shown to a person. The only grouping of warnings lived in the health panel, and
+the warning → category mapping was inside a UI file, so a second consumer would
+have needed a copy — two places to drift.
+
+### What shipped
+- **`src/engine/warningDimensions.js`** (new): the warning → dimension mapping
+  and `summariseWarnings`, moved out of `ModelHealthPanel.jsx`, which now
+  re-exports `summariseHealth = summariseWarnings`. One definition, two
+  consumers, so a warning cannot be filed under Units in the panel and
+  Structure in the verdict.
+- **`src/engine/behaviourChecks.js`** (new): `nonFiniteSeries`,
+  `clampWarnings`, `fastOscillation` / `oscillationArtifacts`, `dtConvergence`.
+  Pure, reading only the recorded series. Oscillation is judged in time units
+  against DT (not in saved steps, since SAVEPER may differ), and the DT
+  comparison **declines when the two runs' time axes differ** rather than
+  guessing.
+- **`src/engine/assessModel.js`** (new):
+  `assessModel(model, { validation, result, halvedResult, comparison })` →
+  `{ verdicts: { sound, robust, substantiated, readable }, findings, facts }`.
+  Each verdict is its own state (`good` / `attention` / `problem` / `unknown`)
+  and its own headline. No score and no arithmetic across dimensions.
+  **"Not checked" is a state, not a pass**: without a run Robust is `unknown`;
+  with no variables everything is `unknown`.
+- **Run → Assess** (`AssessPanel.jsx`, new sub-tab before AI Insights): the four
+  questions, each showing the worst thing it found. The one expensive check is
+  a button — **Check the step size** runs the model at DT/2 through the existing
+  worker hook and re-assesses; the half-step result is dropped if the model is
+  edited, so it never compares two different models' runs.
+- **Overview → How this model holds up** (`AssessmentCard.jsx`): the two
+  verdicts that need no run (Sound, Readable), plus a line saying the other two
+  need a run and a button to the Run tab. `OverviewTab` gained a
+  `onNavigateToTab` prop, wired from `ModelDetail`.
+
+### Decisions
+1. **No score.** "71/100" says nothing about which question failed, and the
+   checks have no common units.
+2. **Sound counts units, structure and simulation settings only.** Drift,
+   evidence and readability are different questions with their own verdicts.
+3. **Robust never claims a pass it has not checked.** Non-finite values are a
+   problem; a clamped stock, a period close to DT, or a result that moves when
+   DT is halved are each "worth a look".
+4. **Substantiated is advisory only** — it reports nothing backed, evidence
+   warnings, missed goals and a poor fit, and never blocks.
+5. The behaviour checks run in the worker through `useSimulation`; opening the
+   tab runs nothing.
+
+### Second slice
+- **The conclusion-flip test** (`src/engine/conclusionFlip.js`): candidates are
+  the unbacked, non-subscripted constants moved ±10%; the comparison reports a
+  direction that reverses, or an endpoint that moves past 25% of the output's
+  own range. `assessModel` takes `flipVariants` and puts its findings in
+  Substantiated, so the check reads as an argument: *customers is rising in the
+  model as it stands, but falling when growth moves up 10%*.
+- **`loop_assess_model`** (MCP 0.8.27): the four verdicts as text or JSON, with
+  `conclusionTest` opting into up to 8 extra runs. Halving DT is attempted and
+  skipped silently when a model is too large to run twice.
+
+### Third slice
+- **AI narration with citation validation**
+  (`src/llm/assessmentNarration.js`): the prompt carries the verdicts and every
+  finding with its id, and requires each paragraph to begin with the ids it
+  rests on. The parser keeps only paragraphs citing at least one real finding,
+  strips the markers, and counts the ones it dropped — so the answer cannot
+  contain an observation the engine did not make, which is the worst failure
+  mode for a feature about telling someone their model may be wrong. The panel
+  offers it only when an AI is configured, and says plainly that the wording is
+  the AI's.
+
+### Still not built
+- The library badge (a cheap static subset on the model cards).
+- The Assess panel offers the step-size check but not the conclusion test, and
+  does not pass the fit comparison; both are wired in the engine and the MCP.
+
+### Verification
+`tests/engine/behaviourChecks.test.js` (12), `tests/engine/assessModel.test.js`
+(17), `tests/ui/AssessPanel.test.jsx` (5), `tests/ui/AssessmentCard.test.jsx`
+(5). Engine 108 files / 1,967 passing; UI 202 files / 2,467 passing with the
+recorded `formatValue` ICU failure; production build succeeds.
+
+---
+
 ## UI refinements: visibility, filtering, layouts and Ask responsiveness
 **Date:** October 2026 | **Status:** Implemented on review branch
 
