@@ -386,8 +386,8 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   }
 
   return (
-    <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ width: '100%', maxWidth: '900px' }}>
+    <div style={{ padding: t.page.gutter, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '100%' }}>
         <h3 style={{ margin: '0 0 4px', fontSize: t.fontSize.lg, color: d.text }}>Loop Dominance</h3>
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: 0, marginBottom: t.space.md }}>
           Which feedback loop is in charge of the behaviour, and when — worked out from the last run’s results.

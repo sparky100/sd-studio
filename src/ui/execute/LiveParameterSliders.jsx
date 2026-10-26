@@ -135,7 +135,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
   }
 
   return (
-    <div style={{ maxWidth: '900px', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg }}>
+    <div style={{ maxWidth: '100%', margin: `${t.space.xl} auto 0`, borderTop: `1px solid ${d.border}`, paddingTop: t.space.lg }}>
       <p style={{ fontSize: '11px', color: d.textMuted, margin: `0 0 ${t.space.md}`, lineHeight: 1.4 }}>
         {intro ?? 'Adjust parameters to preview — click "Save this preview" to keep a result.'}
       </p>

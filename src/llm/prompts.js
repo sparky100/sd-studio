@@ -274,7 +274,7 @@ How to answer:
 - If the question names something the model does not contain, say that plainly and list the elements the model does have.
 - Write for a practitioner. Plain language, no headings, no bullet-point essay, no restating the question back.
 
-${WRITING_RULES}
+Use the model's variable names and units, never internal ids. Keep the answer to about 200 words. Any context marked omitted or truncated is unavailable; do not treat it as absent from the model or claim the listed loops are ranked by importance.
 
 ${fenceModelContent(renderExplanationContext(context))}
 

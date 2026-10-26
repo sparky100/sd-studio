@@ -1065,7 +1065,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     // ── Content area ───────────────────────────────────────────────────────
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'overview' && React.createElement(OverviewTab, { model, onChange: handleModelChange }),
-      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariable: handleFocusVariable, onFocusVariableInDefine: handleFocusVariableInDefine }),
+      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariableInDefine: handleFocusVariableInDefine }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
         focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),

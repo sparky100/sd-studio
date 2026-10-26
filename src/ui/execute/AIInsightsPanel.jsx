@@ -162,7 +162,7 @@ export default function AIInsightsPanel({ model, result, sensitivityResults = nu
         <Tab label="Compare Scenarios" active={activeTab === 'Compare'} onClick={() => setActiveTab('Compare')} disabled={allRunResults.length < 2} d={d} />
         <Tab label="Ask" active={activeTab === 'Ask'} onClick={() => setActiveTab('Ask')} disabled={!result} d={d} />
       </div>
-      <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>
+      <div style={{ flex: 1, overflowY: 'auto', padding: t.page.gutter }}>
         {activeTab === 'Narrative' && (
           <div>
             {anomalies.length > 0 && (

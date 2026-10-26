@@ -4,7 +4,6 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 import { usePopover } from '../../shared/usePopover.js';
 import { IconChevronDown } from '../../shared/Icon.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
-import { viewPresetLabel } from '../viewPresets.js';
 
 // The canvas "View" menu — the ONE place every display-only setting lives,
 // for both the Design canvas and the readOnly Run diagram. It replaced five
@@ -51,7 +50,7 @@ export default function ViewMenu({
     <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em', margin: `${t.space.sm} 6px 4px` }}>{text}</div>
   );
   const divider = <div style={{ borderTop: `1px solid ${d.border}`, margin: `${t.space.xs} 0` }} />;
-  const rowStyle = disabled => ({ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 6px', borderRadius: t.radius.sm, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1, minHeight: '28px' });
+  const rowStyle = disabled => ({ display: 'flex', alignItems: 'center', gap: '8px', padding: '4px 6px', borderRadius: t.radius.sm, cursor: disabled ? 'default' : 'pointer', opacity: disabled ? 0.55 : 1, minHeight: '36px' });
   const labelText = { fontSize: t.fontSize.sm, color: d.text };
   const segStyle = active => ({
     flex: 1, padding: '6px 8px', minHeight: '32px', border: 'none', cursor: 'pointer',
@@ -91,27 +90,6 @@ export default function ViewMenu({
           // (e.g. the canvas's onPaneClick) and be mistaken for one.
           onClick={e => e.stopPropagation()}
         >
-          {onApplyViewPreset && (
-            <>
-              {sectionTitle('Views')}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', padding: '0 2px' }}>
-                {[
-                  { preset: 'everything' },
-                  { preset: 'stocksFlows' },
-                  ...sectors.map(sm => ({ preset: 'oneSubModel', subModelId: sm.id, name: sm.name })),
-                ].map(item => (
-                  <button
-                    key={item.preset + (item.subModelId || '')}
-                    onClick={() => { onApplyViewPreset(item.preset, item.subModelId); setOpen(false); }}
-                    style={{ textAlign: 'left', padding: '6px', minHeight: '28px', background: 'transparent', border: 'none', borderRadius: t.radius.sm, cursor: 'pointer', color: d.text, fontSize: t.fontSize.sm }}
-                  >
-                    {viewPresetLabel(item.preset, item.name)}
-                  </button>
-                ))}
-              </div>
-              {divider}
-            </>
-          )}
           {sectionTitle('Diagram')}
           <div role="group" aria-label="Diagram" style={{ display: 'flex', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden', margin: '0 6px' }}>
             <button onClick={onSelectFull} aria-pressed={!structureView} title="Full diagram — your layout, with the kinds ticked below" style={segStyle(!structureView)}>{DIAGRAM_LABELS.full}</button>
@@ -173,6 +151,7 @@ export default function ViewMenu({
             <>
               {divider}
               {sectionTitle('Sub-models')}
+              {onApplyViewPreset && <button onClick={() => onApplyViewPreset('everything')} style={{ ...labelText, background: 'none', border: 'none', padding: '6px', minHeight: '36px', color: d.accent, cursor: 'pointer' }}>Show all</button>}
               {sectors.map(sm => {
                 const collapsed = !!collapsedSubModelIds?.has(sm.id);
                 const foldDisabled = flattenSubModels || !onToggleSubModelCollapsed;
@@ -183,6 +162,11 @@ export default function ViewMenu({
                       <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: sm.color, flexShrink: 0 }} />
                       <span style={{ ...labelText, flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{sm.name}</span>
                     </label>
+                    {onApplyViewPreset && <button
+                      onClick={() => onApplyViewPreset('oneSubModel', sm.id)}
+                      aria-label={`Show only ${sm.name}`} title={`Show only ${sm.name}`}
+                      style={{ background: 'none', border: 'none', minHeight: '36px', padding: '0 6px', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
+                    >Only</button>}
                     <button
                       onClick={() => onToggleSubModelCollapsed?.(sm.id)}
                       disabled={foldDisabled}
@@ -191,7 +175,7 @@ export default function ViewMenu({
                         ? 'Flatten sub-models expands them all — turn Flatten off first'
                         : collapsed ? 'Expand this sub-model' : 'Collapse this sub-model'}
                       style={{
-                        background: 'none', border: 'none', padding: '0 4px', flexShrink: 0, cursor: foldDisabled ? 'default' : 'pointer',
+                        background: 'none', border: 'none', padding: '0 4px', minWidth: '36px', minHeight: '36px', flexShrink: 0, cursor: foldDisabled ? 'default' : 'pointer',
                         color: d.textMuted, fontSize: t.fontSize.xs, opacity: foldDisabled ? 0.55 : 1, lineHeight: 1,
                       }}
                     >{collapsed ? '▸' : '▾'}</button>

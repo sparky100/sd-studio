@@ -338,7 +338,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
           style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box', overflowY: 'auto' }}
           onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
         >
-          <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
+          <div style={{ width: '100%', maxWidth: '100%', marginTop: t.space.xl }}>
             <ErrorBoundary
               resetKey={traceRootId}
               fallback={() => (

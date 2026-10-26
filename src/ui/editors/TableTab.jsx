@@ -9,7 +9,7 @@ import { createVariable, VARIABLE_LIST_KEY } from '../shared/variableFactory.js'
 import { resolveNodesDelete } from '../visual-designer/VisualDesigner.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTrash, IconDownload, IconClipboard, IconFile, IconSearch, IconPencil } from '../shared/Icon.jsx';
+import { IconTrash, IconDownload, IconClipboard, IconFile, IconPencil } from '../shared/Icon.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { downloadText } from '../shared/downloadText.js';
 import { buildDefinitionsCsv } from '../../reports/csvExport.js';
@@ -516,7 +516,7 @@ function TextCell({ row, field, label, model, onChange, multiline = false, expan
 // A single collapsible card for the mobile view. Header shows type, name,
 // and formula/value at a glance; expanding reveals editable fields plus the
 // static inputs/outputs/evidence metadata.
-function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete, onFocus, onFocusDefine }) {
+function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEditingId, onMove, onDelete, onFocusDefine }) {
   const { C: d } = useTheme();
   const color = d[row.colorKey]?.border || d.textMuted;
   const isEditing = editingId === row.id;
@@ -649,13 +649,6 @@ function MobileCard({ row, model, onChange, expanded, onToggle, editingId, setEd
         </MobileField>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: t.space.sm, marginTop: t.space.sm }}>
-          {onFocus && (
-            <button
-              onClick={onFocus}
-              aria-label={`Show ${row.name} on canvas`}
-              style={{ padding: '6px 12px', display: 'flex', alignItems: 'center', gap: '5px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.text, fontSize: '12px', cursor: 'pointer' }}
-            ><IconSearch size={13} />Show on canvas</button>
-          )}
           {onFocusDefine && (
             <button
               onClick={onFocusDefine}
@@ -691,7 +684,7 @@ function MobileField({ label, children }) {
 // work. Commits go through updateVariableField, the exact same patch path
 // Define's handleUpdate uses, so an edit here behaves identically (causal
 // link sync included) to typing it into a Define card.
-export default function TableTab({ model, onChange, onFocusVariable, onFocusVariableInDefine }) {
+export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [nameFilter, setNameFilter] = useState('');
@@ -713,7 +706,7 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
   const [importSummary, setImportSummary] = useState(null); // { ok, text } | null -- result of the last CSV import
   const [copied, setCopied] = useState(false); // brief "Copied!" confirmation after the clipboard button
-  // Row action icons (Show on canvas / Edit in Define / Delete) only render
+  // Row action icons (Edit in Define / Delete) only render
   // at full opacity on hover or focus-within, or while the row is being
   // edited — hoveredRowId tracks the mouse, focusedRowId emulates
   // :focus-within (there's no stylesheet in this app to write a real
@@ -1156,7 +1149,6 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                           editingId={editingId} setEditingId={setEditingId}
                           onMove={moveEdit}
                           onDelete={() => tryDeleteVariable(row)}
-                          onFocus={onFocusVariable ? () => onFocusVariable(row.id) : null}
                           onFocusDefine={onFocusVariableInDefine ? () => onFocusVariableInDefine(row.id) : null}
                         />
                       ))}
@@ -1277,24 +1269,7 @@ export default function TableTab({ model, onChange, onFocusVariable, onFocusVari
                                       onStopEdit={() => setEditingNameId(null)}
                                     />
                                   </span>
-                                  {/* Jump to this variable's node on the Draw canvas — same
-                                      IconSearch affordance as VariableExplorer's own "Focus on
-                                      canvas" button, and the same handleFocusVariable path
-                                      ValidationPanel's "Go to" links use (ModelDetail.jsx).
-                                      Prop-gated: absent when no canvas jump is available. */}
-                                  {onFocusVariable && (
-                                    <button
-                                      aria-label={`Show ${row.name} on canvas`}
-                                      title="Show on canvas"
-                                      onClick={() => onFocusVariable(row.id)}
-                                      style={actionBtnStyle}
-                                    ><IconSearch size={13} /></button>
-                                  )}
-                                  {/* Jump to this variable's own card in Define — same
-                                      handleFocusVariableInDefine path ModelDetail.jsx wires up.
-                                      IconPencil (not IconSearch, which is reserved for the
-                                      canvas-jump meaning above) since this opens the variable's
-                                      definition rather than locating it spatially. */}
+                                  {/* Open this variable's definition. */}
                                   {onFocusVariableInDefine && (
                                     <button
                                       aria-label={`Edit ${row.name} in Define`}

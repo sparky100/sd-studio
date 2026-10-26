@@ -10,7 +10,7 @@ import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconAlertTriangle, IconLink } from '../shared/Icon.jsx';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconX, IconAlertTriangle, IconLink } from '../shared/Icon.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -156,8 +156,8 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
                       tableFunction "Edit in Define" button already takes;
                       FormsEditor's focusVariableId now resolves evidence/
                       assumption ids too (see FormsEditor.jsx's tabForVariable). */}
-                  {onSwitchToForms && <button onClick={() => onSwitchToForms(ev.id)} title="Open in Define" aria-label="Open evidence in Define" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, cursor: 'pointer', padding: '6px 8px', display: 'flex' }}><IconLink size={13} /></button>}
-                  <button onClick={() => detach(bl.id)} title="Detach" aria-label="Detach evidence" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}>✕</button>
+                  {onSwitchToForms && <button onClick={() => onSwitchToForms(ev.id)} title="Open in Define" aria-label="Open evidence in Define" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, cursor: 'pointer', padding: '6px 8px', display: 'flex' }}><IconLink size={14} /></button>}
+                  <button onClick={() => detach(bl.id)} title="Detach" aria-label="Detach evidence" style={{ background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '6px 10px' }}><IconX size={14} /></button>
                 </div>
                 {ev.type === 'data' && (
                   <DataPointsEditor
@@ -306,9 +306,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-            <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={deleteLink} />
-            {onClose && (
-              <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+            <ActionBtn icon={<IconTrash size={14} />} label="Delete" danger onClick={deleteLink} />
+            {isMobile && onClose && (
+              <button onClick={onClose} title="Close inspector" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}><IconX size={14} /></button>
             )}
           </div>
         </div>
@@ -382,8 +382,8 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subModel.name || 'Sub-model'}</span>
             <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, letterSpacing: '0.08em', color: d.textMuted }}>SUB-MODEL</span>
           </div>
-          {onClose && (
-            <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+          {isMobile && onClose && (
+            <button onClick={onClose} title="Close inspector" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}><IconX size={14} /></button>
           )}
         </div>
         <SubModelInterfacePanel model={model} subModelId={subModelId} onChange={onChange} onSelect={selectNode} />
@@ -412,8 +412,8 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: loopColor, padding: '4px 8px', background: loopColor + '18', borderRadius: t.radius.sm }}>
             {loop.label} · {loop.type === 'R' ? 'REINFORCING' : 'BALANCING'}
           </span>
-          {onClose && (
-            <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+          {isMobile && onClose && (
+            <button onClick={onClose} title="Close inspector" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}><IconX size={14} /></button>
           )}
         </div>
 
@@ -443,9 +443,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-            <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={deleteRM} />
-            {onClose && (
-              <button onClick={onClose} title="Close" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}>✕</button>
+            <ActionBtn icon={<IconTrash size={14} />} label="Delete" danger onClick={deleteRM} />
+            {isMobile && onClose && (
+              <button onClick={onClose} title="Close inspector" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}><IconX size={14} /></button>
             )}
           </div>
         </div>
@@ -519,12 +519,12 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
               IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}
-          {onFocus && <ActionBtn icon={<IconSearch size={13} />} label="Focus" onClick={() => onFocus(selectedId)} />}
+          {onFocus && <ActionBtn icon={<IconSearch size={14} />} label="Focus" onClick={() => onFocus(selectedId)} />}
           {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
               double-click already opens — see EditableLabel.jsx's
               startEditing prop — rather than duplicating a second name
               editor here next to the Name field below. */}
-          {onRequestRename && <ActionBtn icon={<IconPencil size={13} />} label="Rename" onClick={onRequestRename} />}
+          {onRequestRename && <ActionBtn icon={<IconPencil size={14} />} label="Rename" onClick={onRequestRename} />}
           {/* More (R2): the node right-click menu ("Add ghost"/"Add ghost
               here" has no other path at all) opened from a real button
               instead of relying on long-press-to-contextmenu, which React
@@ -534,17 +534,17 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               a right-click does. */}
           {onOpenMenu && (
             <ActionBtn
-              icon={<IconMoreHorizontal size={13} />} label="More"
+              icon={<IconMoreHorizontal size={14} />} label="More"
               onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onOpenMenu(r.left, r.bottom + 4); }}
             />
           )}
-          {onDuplicate && <ActionBtn icon={<IconDuplicate size={13} />} label="Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
-          {onDelete && <ActionBtn icon={<IconTrash size={13} />} label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
-          {onClose && (
+          {!onOpenMenu && onDuplicate && <ActionBtn icon={<IconDuplicate size={14} />} label="Duplicate" onClick={() => onDuplicate(selectedId, selectedType)} />}
+          {!onOpenMenu && onDelete && <ActionBtn icon={<IconTrash size={14} />} label="Delete" danger onClick={() => onDelete(selectedId, selectedType)} />}
+          {isMobile && onClose && (
             <button
-              onClick={onClose} title="Close" aria-label="Close inspector"
+              onClick={onClose} title="Close inspector" aria-label="Close inspector"
               style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}
-            >✕</button>
+            ><IconX size={14} /></button>
           )}
         </div>
       </div>

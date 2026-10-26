@@ -1094,21 +1094,20 @@ describe('Show on canvas action', () => {
     expect(screen.queryByLabelText('Show rate on canvas')).toBeNull();
   });
 
-  test('clicking a row\'s button calls onFocusVariable with that variable\'s id', () => {
+  test('Edit omits canvas navigation even when the parent supplies a handler', () => {
     const onFocusVariable = vi.fn();
     render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariable={onFocusVariable} />);
-    fireEvent.click(screen.getByLabelText('Show rate on canvas'));
-    expect(onFocusVariable).toHaveBeenCalledTimes(1);
-    expect(onFocusVariable).toHaveBeenCalledWith('a1');
+    expect(screen.queryByLabelText('Show rate on canvas')).toBeNull();
+    expect(onFocusVariable).not.toHaveBeenCalled();
   });
 
-  test('mobile card exposes the same action in its expanded footer', () => {
+  test('mobile Edit also omits canvas navigation', () => {
     setMobile(true);
     const onFocusVariable = vi.fn();
     render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariable={onFocusVariable} />);
     fireEvent.click(screen.getByLabelText('Expand kappa'));
-    fireEvent.click(screen.getByLabelText('Show kappa on canvas'));
-    expect(onFocusVariable).toHaveBeenCalledWith('c1');
+    expect(screen.queryByLabelText('Show kappa on canvas')).toBeNull();
+    expect(onFocusVariable).not.toHaveBeenCalled();
   });
 });
 
@@ -1126,7 +1125,7 @@ describe('Edit in Define action', () => {
     expect(onFocusVariableInDefine).toHaveBeenCalledWith('a1');
   });
 
-  test('mobile card exposes the same action in its expanded footer', () => {
+  test('mobile Edit also omits canvas navigation', () => {
     setMobile(true);
     const onFocusVariableInDefine = vi.fn();
     render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariableInDefine={onFocusVariableInDefine} />);
