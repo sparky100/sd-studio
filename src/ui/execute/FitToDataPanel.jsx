@@ -43,8 +43,8 @@ export default function FitToDataPanel({ model, result, onChange, onResult }) {
   const running = sim.status === 'running';
 
   return (
-    <div style={{ padding: t.space.lg, fontFamily: t.fontFamily, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ width: '100%', maxWidth: '900px' }}>
+    <div style={{ padding: t.page.gutter, fontFamily: t.fontFamily, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '100%' }}>
         <h2 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, color: d.text, margin: '0 0 4px' }}>Fit to data</h2>
         <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.lg}` }}>
           Check how closely the model matches the real data attached to its variables, then let it search for constant values that match better.

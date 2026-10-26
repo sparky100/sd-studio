@@ -30,7 +30,7 @@ function StartChecklist({ d }) {
   ];
 
   return (
-    <div style={{ border: `1px solid ${t.alpha(d.accent, 0.3)}`, background: t.alpha(d.accent, 0.08), borderRadius: t.radius.md, padding: t.space.lg }}>
+    <div style={{ border: `1px solid ${t.alpha(d.accent, 0.3)}`, background: t.alpha(d.accent, 0.08), borderRadius: t.radius.md, padding: t.page.gutter }}>
       <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.sm }}>
         <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text }}>New model — three things to try first</div>
         <button
@@ -81,7 +81,7 @@ export default function OverviewTab({ model, onChange }) {
 
   return (
     <div style={{ flex: 1, overflowY: 'auto', padding: `${t.space.xl} ${t.space.lg}` }}>
-      <div style={{ maxWidth: '760px', margin: '0 auto', display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
+      <div style={{ maxWidth: t.page.prose, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
 
         {!readOnly && isEmptyModel(model) && <StartChecklist d={d} />}
 

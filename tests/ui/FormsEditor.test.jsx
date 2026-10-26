@@ -664,3 +664,23 @@ describe('FormsEditor — per-element descriptions', () => {
     expect(latest.constants[0].elementDescriptions).toEqual({ East: 'East, described.' });
   });
 });
+
+// Refinements: search must never mount every matching equation editor.
+describe('independent compact filters', () => {
+  const sample = { stocks: [{ id: 's', name: 'Customers', initialEquation: '1' }], flows: [], auxiliaries: [], constants: [], tableFunctions: [{ id: 'tf', name: 'Tariff curve', xyData: [{ x: 0, y: 0 }, { x: 1, y: 2 }] }], subModels: [] };
+  test('one table function has a visible filter and does not inherit stock search', () => {
+    render(<FormsEditor model={sample} onChange={vi.fn()} />);
+    fireEvent.change(screen.getByLabelText('Filter Stocks'), { target: { value: 'Customers' } });
+    expect(screen.queryByText('Initial Value')).toBeNull();
+    fireEvent.click(screen.getByText('Table Functions'));
+    expect(screen.getByLabelText('Filter Table Functions').value).toBe('');
+    expect(screen.getByDisplayValue('Tariff curve')).toBeTruthy();
+    expect(screen.queryByText('Curve preview')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Filter Table Functions'), { target: { value: 'missing' } });
+    expect(screen.getByText(/No table functions match/i)).toBeTruthy();
+    fireEvent.click(screen.getByText('Stocks'));
+    expect(screen.getByLabelText('Filter Stocks').value).toBe('Customers');
+    fireEvent.click(screen.getByLabelText('Clear filter'));
+    expect(screen.getByLabelText('Filter Stocks').value).toBe('');
+  });
+});

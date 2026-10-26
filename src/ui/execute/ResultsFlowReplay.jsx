@@ -379,12 +379,10 @@ export default function ResultsFlowReplay({
           )}
         </div>
 
-        {/* Stacked fallback (<=1024px) — same shape as before this layout
-            existed, including the maxWidth centering (still correct for a
-            full-width-under-the-diagram chart). */}
+        {/* Stacked fallback (<=1024px): the chart fills the available width. */}
         {hasChartData && isTablet && (
           <ResultsSection id="flow-replay-timeseries" label="Time series" defaultOpen={!isMobile}>
-            <div style={{ maxWidth: '900px', margin: '0 auto', width: '100%' }}>
+            <div style={{ maxWidth: '100%', margin: '0 auto', width: '100%' }}>
               {chartControls}
             </div>
           </ResultsSection>

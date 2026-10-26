@@ -459,7 +459,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
 
   if (overridables.length === 0) {
     return (
-      <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, padding: t.space.lg }}>
+      <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, padding: t.page.gutter }}>
         {`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to sweep. Add a constant to the model first.`}
       </p>
     );
@@ -507,8 +507,8 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   const outputName = outputDisplayName(outputs, outputId, outputElement);
 
   return (
-    <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ width: '100%', maxWidth: '900px' }}>
+    <div style={{ padding: t.page.gutter, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '100%' }}>
         {/* Mode selector — three mutually-exclusive sweep strategies, so a
             segmented button group rather than a checkbox (which only ever
             worked for a two-way toggle). "Two parameters" only appears once

@@ -264,7 +264,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   const nothingChecked = passedCount === 0 && failedCount === 0;
 
   return (
-    <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+    <div style={{ maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm, flexWrap: 'wrap', gap: t.space.sm }}>
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>
           {`Model tests (${tests.length})`}

@@ -395,7 +395,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // whatever didn't fit permanently unreachable (reported: "doesn't let
     // me scroll down if metrics are showing"). Regular document scroll is
     // the right trade-off on a screen too small for the fill trick anyway.
-    <div style={{ padding: t.space.md, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
+    <div style={{ padding: t.page.gutter, fontFamily: t.fontFamily, display: 'flex', flexDirection: 'column', minHeight: 0, boxSizing: 'border-box', height: '100%', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
       {!zenMode && (
         <RunControls
           status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
@@ -453,7 +453,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {/* Results: chart / per-variable / table / diagram */}
       {showResults && (
-        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: view === 'Flow' || view === 'Per variable' || view === 'Statement' ? '100%' : '900px', margin: '0 auto', gap: t.space.lg }}>
+        <div style={{ flex: 1, minHeight: 0, display: 'flex', flexDirection: 'column', width: '100%', maxWidth: '100%', margin: '0 auto', gap: t.space.lg }}>
           {/* result is this session's fresh run (useSimulation()'s local
               state, reset on remount); simulationResult is the parent's
               longer-lived copy, which survives switching away to another
@@ -521,10 +521,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           fresh drill path instead of resuming a stale one. */}
       {traceRootId && displayResult && (
         <div
-          style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.space.lg, boxSizing: 'border-box', overflowY: 'auto' }}
+          style={{ position: 'fixed', inset: 0, background: d.overlay, display: 'flex', alignItems: 'flex-start', justifyContent: 'center', zIndex: t.zIndex.modal, padding: t.page.gutter, boxSizing: 'border-box', overflowY: 'auto' }}
           onClick={e => { if (e.target === e.currentTarget) setTraceRootId(null); }}
         >
-          <div style={{ width: '100%', maxWidth: '960px', marginTop: t.space.xl }}>
+          <div style={{ width: '100%', maxWidth: t.page.prose, marginTop: t.space.xl }}>
             <ErrorBoundary
               resetKey={traceRootId}
               fallback={() => (

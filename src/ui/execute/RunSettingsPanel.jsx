@@ -102,7 +102,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
   const hiddenSliderCount = sliderParams.filter(p => hiddenSliderParams.includes(p.id)).length;
 
   return (
-    <div style={{ maxWidth: '900px', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+    <div style={{ maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
       <SettingsGroup
         id="run" first title="Run settings" summary={runSettingsSummary(ed)}
         open={openPanels.run} onToggle={() => togglePanel('run')}

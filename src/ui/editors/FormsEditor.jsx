@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo } from 'react';
 import SubscriptElementsEditor from './SubscriptElementsEditor.jsx';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
+import TableFunctionPreview from './TableFunctionPreview.jsx';
 
 import { getVariableNames } from './variableNames.js';
 import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
@@ -199,6 +200,7 @@ function TableFunctionCurveEditor({ item, model, onUpdate, d, t, inStyle, select
   }
 
   return React.createElement('div', null,
+    React.createElement(TableFunctionPreview, { item: { ...item, xyData: data }, model, curveLabel: isElement ? selected : 'Base curve' }),
     subs.length > 0 && Field({ label: 'Curve' },
       React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'center', flexWrap: 'wrap' } },
         React.createElement('select', {
@@ -271,7 +273,7 @@ function TableFunctionCurveEditor({ item, model, onUpdate, d, t, inStyle, select
 export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  const [search, setSearch] = useState('');
+  const [searches, setSearches] = useState({});
   const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
   const [expandedIds, setExpandedIds] = useState(new Set());
   // Variable cards whose "Evidence & assumptions" section is open.
@@ -283,7 +285,17 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
   // Sub-model filter on the variable tabs (SubModelFilterPills): [] = all,
   // ['unassigned'], or sub-model ids.
-  const [subModelFilter, setSubModelFilter] = useState([]);
+  const [subModelFilters, setSubModelFilters] = useState({});
+  const search = searches[activeTab] || '';
+  const setSearch = value => {
+    setSearches(prev => ({ ...prev, [activeTab]: value }));
+    setExpandedIds(new Set());
+  };
+  const subModelFilter = subModelFilters[activeTab] || [];
+  const setSubModelFilter = value => {
+    setSubModelFilters(prev => ({ ...prev, [activeTab]: value }));
+    setExpandedIds(new Set());
+  };
   // Items added on this tab since it was opened, newest first. They're shown
   // at the top of the list so a new item is in view without scrolling; the
   // model's own order is unchanged.
@@ -299,6 +311,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     const tabKey = tabForVariable(model, id);
     if (!tabKey) return;
     setActiveTab(tabKey);
+    setSearches(prev => ({ ...prev, [tabKey]: '' }));
+    setSubModelFilters(prev => ({ ...prev, [tabKey]: [] }));
     setExpandedIds(prev => new Set([...prev, id]));
     requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
   }
@@ -527,9 +541,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
   const isRecordTab = activeTab === 'evidence' || activeTab === 'assumptions';
 
   // ── Expand all / collapse all ───────────────────────────────────────────
-  // Records stay collapsed while filtering: their one-line preview is what
-  // the filter matched, and dozens of open records would bury each other.
-  const effectiveExpanded = lcFilter && !isRecordTab ? new Set(items.map(v => v.id)) : expandedIds;
+  // Filtering never opens details: expensive explanations render only on request.
+  const effectiveExpanded = expandedIds;
 
   function renderCards() {
     if (items.length === 0) {
@@ -838,7 +851,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
               }),
             ),
             React.createElement(TableFunctionCurveEditor, { item, model, onUpdate: patch => handleUpdate(key, item.id, patch), d, t, inStyle, selectStyle, Field }),
-            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+            React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: t.space.md, marginBottom: t.space.md } },
               Field({ label: 'Output units' }, React.createElement('input', { type: 'text', value: item.outputUnits || '', onChange: e => handleUpdate(key, item.id, { outputUnits: e.target.value }), style: inStyle })),
               Field({ label: 'Interpolation' },
                 React.createElement('select', { value: item.interpolation || 'linear', onChange: e => handleUpdate(key, item.id, { interpolation: e.target.value }), style: selectStyle },
@@ -885,6 +898,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         }
 
         return React.createElement('div', null,
+          React.createElement(TableFunctionPreview, { item, model }),
           Field({ label: 'Curves by (optional)' },
             React.createElement(SubscriptSelector, {
               model, subscripts: item.subscripts || [],
@@ -897,7 +911,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
               ...allVars.map(v => React.createElement('option', { key: v.id, value: v.id }, v.name)),
             ),
           ),
-          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: t.space.md, marginBottom: t.space.md } },
+          React.createElement('div', { style: { display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(160px, 100%), 1fr))', gap: t.space.md, marginBottom: t.space.md } },
             Field({ label: 'Output units' }, React.createElement('input', { type: 'text', value: item.outputUnits || '', onChange: e => handleUpdate(key, item.id, { outputUnits: e.target.value }), style: inStyle })),
             Field({ label: 'Interpolation' },
               React.createElement('select', { value: item.interpolation || 'linear', onChange: e => handleUpdate(key, item.id, { interpolation: e.target.value }), style: selectStyle },
@@ -1266,7 +1280,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
 
     // Content (centred) — includes section header, filter, and cards
     React.createElement('div', { ref: scrollRef, style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } },
-      React.createElement('div', { style: { width: '100%', maxWidth: '800px', display: 'flex', flexDirection: 'column' } },
+      React.createElement('div', { style: { width: '100%', boxSizing: 'border-box', padding: `0 ${t.page.gutter}`, maxWidth: t.page.editor, display: 'flex', flexDirection: 'column' } },
         // Section header — left-aligned title, right-aligned Add button, plain-English explanation below
         React.createElement('div', { style: { padding: t.space.md, borderBottom: `1px solid ${d.border}22` } },
           React.createElement('div', { style: { display: 'flex', alignItems: 'center', justifyContent: 'space-between' } },
@@ -1294,20 +1308,24 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
         // that narrowing the results down to 0 or 1 match hid this whole row —
         // including the filter <input> itself — with no other way to clear
         // `search` and get back to the full list (regression report).
-        (allItems.length > 1 || activeSubModelFilter.length > 0) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
+        (allItems.length > 0 || search || activeSubModelFilter.length > 0) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
           React.createElement('input', {
-            type: 'text', value: search,
+            type: 'text', value: search, 'aria-label': `Filter ${activeTabConfig?.label || activeTab}`,
             onChange: e => setSearch(e.target.value),
             placeholder: activeTabConfig?.filterPlaceholder || 'Filter by name…',
-            style: { flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' },
+            style: { flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: t.fontSize.sm, minHeight: 36, boxSizing: 'border-box', padding: '5px 8px' },
           }),
+          search && React.createElement('button', {
+            onClick: () => setSearch(''), 'aria-label': 'Clear filter',
+            style: { background: 'none', border: 'none', color: d.accent, cursor: 'pointer', minHeight: 36 },
+          }, 'Clear'),
           React.createElement('button', {
             onClick: () => setExpandedIds(new Set(items.map(v => v.id))),
-            style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+            style: { minHeight: 36, padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Expand all'),
           React.createElement('button', {
             onClick: () => setExpandedIds(new Set()),
-            style: { padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
+            style: { minHeight: 36, padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Collapse all'),
         ),
         isRecordTab ? renderRecordCards() : renderCards(),

@@ -113,12 +113,12 @@ describe('ResultsFlowReplay — time-series panel (per-variable tiles)', () => {
     expect(screen.getByText('Start at zero')).toBeTruthy();
   });
 
-  test('time-series content is still centered with a max width in the stacked fallback (true tablet)', () => {
+  test('time-series content uses available width in the stacked fallback (true tablet)', () => {
     setViewport({ isMobile: false, isTablet: true });
     render(<ResultsFlowReplay {...baseProps()} />);
     const wrapper = screen.getByText('Start at zero').closest('div[style*="max-width"]');
     expect(wrapper).toBeTruthy();
-    expect(wrapper.style.maxWidth).toBe('900px');
+    expect(wrapper.style.maxWidth).toBe('100%');
     expect(wrapper.style.marginLeft).toBe('auto');
     expect(wrapper.style.marginRight).toBe('auto');
   });

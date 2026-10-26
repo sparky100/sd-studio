@@ -172,3 +172,13 @@ describe('LayoutMenu', () => {
     expect(screen.queryByRole('menu')).toBeNull();
   });
 });
+
+test('sub-model section owns Show all and Only, without a duplicate Views list', () => {
+  const p = props({ sectors: [{ id: 'a', name: 'Supply' }, { id: 'b', name: 'Demand' }], onApplyViewPreset: vi.fn() });
+  open(p);
+  expect(screen.queryByText('Views')).toBeNull();
+  fireEvent.click(screen.getByLabelText('Show only Supply'));
+  expect(p.onApplyViewPreset).toHaveBeenCalledWith('oneSubModel', 'a');
+  fireEvent.click(screen.getByText('Show all'));
+  expect(p.onApplyViewPreset).toHaveBeenCalledWith('everything');
+});

@@ -4,7 +4,10 @@ import AskPanel from '../../src/ui/ask-designer/AskPanel.jsx';
 
 const callLLM = vi.fn(() => Promise.resolve('It is worked out from Capacity.'));
 vi.mock('../../src/llm/apiClient.js', () => ({
-  callLLM: (...args) => callLLM(...args),
+  streamNarrative: async (request, callbacks) => {
+    try { callbacks.onToken(await callLLM(request.messages[0].content)); callbacks.onComplete(); }
+    catch (error) { callbacks.onError(error); }
+  },
   isAiConfigured: () => true,
 }));
 
@@ -100,7 +103,9 @@ describe('AskPanel', () => {
     render(<AskPanel model={model} modelId="m1" />);
     fireEvent.change(screen.getByLabelText('Ask a question about this model'), { target: { value: 'How is Utilisation calculated?' } });
     fireEvent.click(screen.getByText('Ask'));
-    expect(await screen.findByText('Unable to answer. Please try again.')).toBeTruthy();
+    expect(await screen.findByText('proxy unavailable')).toBeTruthy();
+    expect(screen.getByText('Retry')).toBeTruthy();
+    expect(screen.getByLabelText('Ask a question about this model').value).toBe('How is Utilisation calculated?');
     expect(screen.getByRole('alert')).toBeTruthy();
   });
 
@@ -138,4 +143,16 @@ describe('AskPanel', () => {
     fireEvent.click(screen.getByText('Clear this conversation'));
     expect(screen.queryByText('It is worked out from Capacity.')).toBeNull();
   });
+});
+
+test('acknowledges immediately and cancellation restores the question', async () => {
+  callLLM.mockImplementationOnce(() => new Promise(() => {}));
+  render(<AskPanel model={model} modelId="m1" />);
+  fireEvent.click(screen.getByText('How is Utilisation calculated?'));
+  expect(screen.getByRole('status').textContent).toContain('Preparing');
+  await waitFor(() => expect(callLLM).toHaveBeenCalled());
+  fireEvent.click(screen.getByText('Cancel'));
+  expect(screen.queryByText('Cancel')).toBeNull();
+  expect(screen.getByLabelText('Ask a question about this model').value).toBe('How is Utilisation calculated?');
+  expect(localStorage.getItem('sd.askChat.m1')).toBe('[]');
 });

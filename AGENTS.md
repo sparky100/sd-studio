@@ -1,5 +1,27 @@
 # SD Studio — Sprint Log and Decisions
 
+## UI refinements: visibility, filtering, layouts and Ask responsiveness
+**Date:** October 2026 | **Status:** Implemented on review branch
+
+Plan and acceptance evidence: `docs/ui-refinements-plan.md`.
+- View presets consolidated into Sub-models (Show all / Only).
+- Define filters are independent per object tab, visible for a single table
+  function, and keep results collapsed. Table functions have read-only curves.
+- Run analytical content uses available width; Design shares page-width and
+  gutter tokens. Mobile wrapping, graph sizing and inspector dismissal retained.
+- Inspector actions use shared SVG icons; Duplicate/Delete live in More;
+  the fixed desktop inspector no longer shows a redundant Close button.
+- Edit no longer offers Show on canvas.
+- Ask prepares bounded context in a cancellable worker, streams the answer,
+  and shows progress/cancel/retry. The exact-number rule no longer conflicts
+  with the run-analysis rounding rule. Existing loop caching is preserved.
+
+Verification: 305 test files / 4,394 tests pass; production build passes;
+Chromium checks at 1920px / 375px show no body overflow in the tested editor.
+Live provider latency remains unmeasured without an authenticated app session.
+
+---
+
 ## Product v1.0 Status
 
 - **Sprints completed:** S0–S7 (full implementation)

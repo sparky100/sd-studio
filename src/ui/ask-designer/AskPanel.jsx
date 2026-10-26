@@ -1,7 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { buildQuestionContext } from '../../engine/modelExplanation.js';
-import { buildModelAskPrompt } from '../../llm/prompts.js';
-import { callLLM, isAiConfigured } from '../../llm/apiClient.js';
+import { prepareAskAsync } from '../../llm/prepareAskAsync.js';
+import { streamNarrative, isAiConfigured } from '../../llm/apiClient.js';
 import Markdown from '../shared/Markdown.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -15,8 +14,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 // to understand a model you have just built, or inherited.
 //
 // **The AI is a narrator, not an analyst.** Three things happen before the
-// model is ever called, and each one exists so the AI cannot get it
-// wrong:
+// model is ever called, to reduce the scope for unsupported answers:
 //
 //  1. The app resolves WHICH element the question is about, by matching
 //     the question against the model's own element names
@@ -26,9 +24,6 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 //     derivation tree, the boundary, the loops, the evidence.
 //  3. The AI is handed those FACTS and asked to say them in plain
 //     language. It is never handed the raw model JSON to interpret.
-//
-// So a wrong answer about how the model works is not a thing this can
-// produce: the mechanisms are the engine's, and the AI only words them.
 //
 // The chat persists per model in localStorage, like Describe's.
 
@@ -56,6 +51,18 @@ export default function AskPanel({ model, modelId, pendingQuestion, onConsumePen
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState(null);
   const [focusNote, setFocusNote] = useState(null);
+  const [pending, setPending] = useState(null);
+  const [partial, setPartial] = useState('');
+  const [stage, setStage] = useState('');
+  const [longWait, setLongWait] = useState(false);
+  const requestRef = useRef(null);
+  const lastQuestion = useRef('');
+  useEffect(() => () => requestRef.current?.abort(), []);
+  useEffect(() => {
+    if (!loading) { setLongWait(false); return; }
+    const timer = setTimeout(() => setLongWait(true), 10000);
+    return () => clearTimeout(timer);
+  }, [loading]);
   const storageKey = modelId ? `${STORAGE_PREFIX}${modelId}` : null;
   const inputRef = useRef(null);
   const bottomRef = useRef(null);
@@ -96,36 +103,67 @@ export default function AskPanel({ model, modelId, pendingQuestion, onConsumePen
   const suggestions = useMemo(() => suggestedQuestions(model), [model]);
   const aiReady = isAiConfigured();
 
+  function cancelAsk() {
+    requestRef.current?.abort();
+    requestRef.current = null;
+    setLoading(false);
+    setPending(null);
+    setPartial('');
+    setQuestion(lastQuestion.current);
+  }
+
   async function handleAsk(text) {
     const q = (text ?? question).trim();
-    if (!q || loading) return;
+    if (!q || requestRef.current) return;
+    const controller = new AbortController();
+    requestRef.current = controller;
+    lastQuestion.current = q;
     setQuestion('');
     setError(null);
+    setPartial('');
+    setPending(q);
+    setStage('Preparing the model context…');
     setLoading(true);
-
-    // Resolve the question, and build the facts, BEFORE calling the model.
-    const context = buildQuestionContext(model, q);
-    setFocusNote(
-      context.ambiguous
-        ? `"${q}" could match more than one element — the answer below is about the model as a whole`
-        : context.focus
-          ? `Asking about ${context.focus.name}`
-          : null,
-    );
-
     try {
-      const answer = await callLLM(buildModelAskPrompt(context, q), 700);
-      setHistory(h => [...h, { q, a: answer, focus: context.focus ? context.focus.name : null }]);
+      const context = await prepareAskAsync(model, q, controller.signal);
+      if (controller.signal.aborted) return;
+      setFocusNote(context.ambiguous
+        ? `"${q}" could match more than one element — the answer below is about the model as a whole`
+        : context.focus ? `Asking about ${context.focus}` : null);
+      setStage('Preparing your answer…');
+      let answer = '';
+      await new Promise((resolve, reject) => {
+        controller.signal.addEventListener('abort', () => reject(new DOMException('Cancelled', 'AbortError')), { once: true });
+        streamNarrative({ messages: [{ role: 'user', content: context.prompt }], maxTokens: 700 }, {
+          signal: controller.signal,
+          onToken: token => {
+            if (controller.signal.aborted) return;
+            answer += token;
+            setPartial(answer);
+          },
+          onComplete: resolve,
+          onError: reject,
+        }).catch(reject);
+      });
+      if (!answer.trim()) throw new Error('No answer was returned. Please retry.');
+      if (!controller.signal.aborted) setHistory(h => [...h, { q, a: answer, focus: context.focus }]);
     } catch (e) {
-      setError(e?.message || 'The question could not be answered. Please try again.');
-      setHistory(h => [...h, { q, a: 'Unable to answer. Please try again.', focus: null, failed: true }]);
+      if (!controller.signal.aborted) {
+        setError(e?.message || 'The question could not be answered. Please try again.');
+        setQuestion(q);
+      }
     } finally {
-      setLoading(false);
+      if (requestRef.current === controller) {
+        requestRef.current = null;
+        setLoading(false);
+        setPending(null);
+        setPartial('');
+      }
     }
   }
 
   const inputStyle = {
-    flex: 1, minWidth: '200px', padding: '8px 10px', border: `1px solid ${d.border}`,
+    flex: 1, minWidth: 'min(200px, 100%)', padding: '8px 10px', border: `1px solid ${d.border}`,
     borderRadius: t.radius.md, fontSize: t.fontSize.sm, background: d.inputBg, color: d.text,
     fontFamily: 'inherit',
   };
@@ -136,7 +174,7 @@ export default function AskPanel({ model, modelId, pendingQuestion, onConsumePen
   };
 
   return (
-    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, maxWidth: '900px', margin: '0 auto', width: '100%' }}>
+    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, maxWidth: t.page.prose, margin: '0 auto', width: '100%', boxSizing: 'border-box' }}>
       <h2 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, color: d.text, margin: '0 0 4px' }}>Ask about this model</h2>
       <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.lg}`, lineHeight: 1.5 }}>
         Ask how any part of the model works — how something is calculated, what feeds it, what a
@@ -198,14 +236,19 @@ export default function AskPanel({ model, modelId, pendingQuestion, onConsumePen
       )}
 
       {error && (
-        <p role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, margin: '0 0 6px' }}>{error}</p>
+        <div><button onClick={() => handleAsk(lastQuestion.current)} style={buttonStyle}>Retry</button><p role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, margin: '0 0 6px' }}>{error}</p></div>
       )}
 
       {loading && (
-        <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 6px' }}>Working out the answer from the model…</p>
+        <div aria-busy="true" style={{ marginBottom: t.space.md }}>
+          <p style={{ color: d.accent, fontWeight: t.fontWeight.medium }}>{pending}</p>
+          {partial && <Markdown text={partial} d={d} />}
+          <p role="status" aria-live="polite" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{longWait ? 'Still working…' : stage}</p>
+          <button onClick={cancelAsk} style={{ ...buttonStyle, background: d.surfaceAlt, color: d.text }}>Cancel</button>
+        </div>
       )}
 
-      <div style={{ display: 'flex', gap: t.space.sm, alignItems: 'flex-start' }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'flex-start' }}>
         <input
           ref={inputRef}
           type="text"
@@ -222,7 +265,7 @@ export default function AskPanel({ model, modelId, pendingQuestion, onConsumePen
         </button>
       </div>
 
-      {history.length > 0 && (
+      {history.length > 0 && !loading && (
         <button
           onClick={() => setHistory([])}
           style={{ background: 'none', border: 'none', padding: '8px 0 0', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.textMuted }}

@@ -136,6 +136,10 @@ export function IconAlertTriangle(props) {
   </>, props);
 }
 
+export function IconX(props) {
+  return base(<path d="m6 6 12 12M6 18 18 6" />, props);
+}
+
 export function IconCircleX(props) {
   return base(<>
     <circle cx="12" cy="12" r="10" />

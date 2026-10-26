@@ -296,7 +296,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
           <div style={{ padding: `${t.space.xs} ${t.space.lg} 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.4 }}>{strategy.premise}</div>
         )}
 
-        <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: t.page.gutter, boxSizing: 'border-box', width: '100%', maxWidth: t.page.prose, margin: '0 auto' }}>
           {sessionLoading && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Loading interview session…</p>}
           {!sessionLoading && transcript.length === 0 && !turnLoading && (
             <div style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>

@@ -378,8 +378,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   }, [model]);
 
   return (
-    <div style={{ padding: t.space.lg, display: 'flex', justifyContent: 'center' }}>
-      <div style={{ width: '100%', maxWidth: '900px' }}>
+    <div style={{ padding: t.page.gutter, display: 'flex', justifyContent: 'center' }}>
+      <div style={{ width: '100%', maxWidth: '100%' }}>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.xs }}>
           <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>Scenarios</h3>
           {!showForm && !editingScenario && (

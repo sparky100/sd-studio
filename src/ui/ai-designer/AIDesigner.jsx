@@ -241,7 +241,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       <div style={isMobile
         ? { flex: '0 0 50%', minHeight: 0, display: 'flex', flexDirection: 'column', borderBottom: `1px solid ${d.border}` }
         : { width: '50%', display: 'flex', flexDirection: 'column', borderRight: `1px solid ${d.border}` }}>
-        <div style={{ flex: 1, overflowY: 'auto', padding: t.space.lg }}>
+        <div style={{ flex: 1, overflowY: 'auto', padding: t.page.gutter, boxSizing: 'border-box', width: '100%', maxWidth: t.page.prose, margin: '0 auto' }}>
           {messages.length === 0 && (
             <div style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
               <p style={{ marginTop: 0 }}>Describe a system in plain language — a sentence or several paragraphs, e.g. “Model a simple SIR epidemic with 10,000 people.”</p>

@@ -186,13 +186,15 @@ export const chartColorsLight = [
 // so kept separate from fontSize above.
 export const chartTick = { small: 10, base: 11 };
 
+export const page = { editor: '1200px', prose: '900px', gutter: 'clamp(12px, 2vw, 32px)' };
+
 // ── Convenience composite ─────────────────────────────────────────────────────
 const tokens = {
   navy, slate, steel, silver, cloud, white,
   danger, warning, success, info, red, green, amber, blue, purple,
   dark,
   fontFamily, fontFamilyBody, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
-  space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
+  page, space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
   chartColors, chartColorsLight, chartTick,
 };

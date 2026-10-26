@@ -120,7 +120,8 @@ function makeContext(model, options = {}) {
     names: new Set(byName.keys()),
     astCache: new Map(),
     refMap: null,
-    loopCache: null,
+    loopCache: options.loopCache ?? null,
+    remainingNodes: options.maxNodes ?? Infinity,
     maxDepth: options.maxDepth ?? DEFAULT_MAX_DEPTH,
     validation: options.validation ?? null,
   };
@@ -315,6 +316,10 @@ function blankNode(entry) {
  */
 function expandNode(ctx, entry, path, depth) {
   const node = blankNode(entry);
+  if (ctx.remainingNodes-- <= 0) {
+    node.truncated = true;
+    return node;
+  }
 
   if (entry.missing) {
     node.missing = true;
@@ -355,6 +360,7 @@ function expandNode(ctx, entry, path, depth) {
   }
 
   for (const ref of referencesOf(ctx, entry)) {
+    if (ctx.remainingNodes <= 0) { node.truncated = true; break; }
     if (ref.missing) {
       const missing = blankNode({ id: null, kind: 'unknown', name: ref.name });
       missing.missing = true;
@@ -367,9 +373,11 @@ function expandNode(ctx, entry, path, depth) {
 
   if (entry.kind === 'stock') {
     for (const flow of flowsInto(ctx.model, entry.id)) {
+      if (ctx.remainingNodes <= 0) { node.truncated = true; break; }
       node.inflows.push(expandNode(ctx, { id: flow.id, kind: 'flow', variable: flow }, nextPath, depth + 1));
     }
     for (const flow of flowsOutOf(ctx.model, entry.id)) {
+      if (ctx.remainingNodes <= 0) { node.truncated = true; break; }
       node.outflows.push(expandNode(ctx, { id: flow.id, kind: 'flow', variable: flow }, nextPath, depth + 1));
     }
   }
@@ -737,7 +745,7 @@ export function explainModel(model, options = {}) {
     }
   }
 
-  const loopCache = detectLoops(ctx.model);
+  const loopCache = options.loopCache ?? detectLoops(ctx.model);
   const allLoops = [...(loopCache.reinforcing || []), ...(loopCache.balancing || [])];
 
   return {
@@ -1022,6 +1030,7 @@ export function renderExplanationContext(context) {
  * instead of results.
  */
 export function buildExplanationContext(model, options = {}) {
+  options = { ...options, loopCache: options.loopCache ?? detectLoops(model) };
   const summary = explainModel(model, options);
   const focus = options.variableId
     ? explainVariable(model, options.variableId, options)
