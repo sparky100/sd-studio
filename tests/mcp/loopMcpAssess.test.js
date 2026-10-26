@@ -1,0 +1,35 @@
+import { describe, test, expect } from 'vitest';
+import { assess } from '../../mcp/src/tools.js';
+import { referenceModels } from '../../src/data/referenceModels.js';
+
+const bass = referenceModels.find(m => m.id === 'ref-bass-diffusion');
+
+describe('loop_assess_model', () => {
+  test('a real model gets four verdicts, not a score', async () => {
+    const text = await assess({ model: bass });
+    expect(text).toMatch(/^Assessed "Bass Diffusion"/);
+    expect(text).toMatch(/Sound: /);
+    expect(text).toMatch(/Robust: /);
+    expect(text).toMatch(/Substantiated: /);
+    expect(text).toMatch(/Readable: /);
+  });
+
+  test('json carries the verdicts and findings as data', async () => {
+    const out = JSON.parse(await assess({ model: bass, format: 'json' }));
+    expect(out.verdicts.sound.state).toBeTruthy();
+    expect(out.verdicts.robust.state).toBeTruthy();
+    expect(Array.isArray(out.findings)).toBe(true);
+    expect(out.findings.every(f => typeof f.id === 'string' && f.dimension)).toBe(true);
+    expect(out.conclusionTest).toBeNull();
+  });
+
+  test('the conclusion test moves the unbacked constants, and says how many', async () => {
+    const text = await assess({ model: bass, conclusionTest: true });
+    expect(text).toMatch(/Moved \d+ unbacked constant/);
+  });
+
+  test('a model with errors is not assessed', async () => {
+    const text = await assess({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
+    expect(text).toMatch(/error/i);
+  });
+});

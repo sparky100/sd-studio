@@ -53,13 +53,22 @@ have needed a copy — two places to drift.
 5. The behaviour checks run in the worker through `useSimulation`; opening the
    tab runs nothing.
 
-### Not yet
-- `loop_assess_model`, the library badge, and AI narration with citation
-  validation.
-- The conclusion-flip test (perturb the unbacked constants, see whether the
-  headline conclusion changes) — the differentiator, and the most expensive.
-- The panel does not yet pass the fit comparison to `assessModel`; it reads
-  goals when a run is present.
+### Second slice
+- **The conclusion-flip test** (`src/engine/conclusionFlip.js`): candidates are
+  the unbacked, non-subscripted constants moved ±10%; the comparison reports a
+  direction that reverses, or an endpoint that moves past 25% of the output's
+  own range. `assessModel` takes `flipVariants` and puts its findings in
+  Substantiated, so the check reads as an argument: *customers is rising in the
+  model as it stands, but falling when growth moves up 10%*.
+- **`loop_assess_model`** (MCP 0.8.27): the four verdicts as text or JSON, with
+  `conclusionTest` opting into up to 8 extra runs. Halving DT is attempted and
+  skipped silently when a model is too large to run twice.
+
+### Still not built
+- The library badge (a cheap static subset on the model cards).
+- AI narration with citation validation.
+- The Assess panel offers the step-size check but not the conclusion test, and
+  does not pass the fit comparison; both are wired in the engine and the MCP.
 
 ### Verification
 `tests/engine/behaviourChecks.test.js` (12), `tests/engine/assessModel.test.js`

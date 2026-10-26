@@ -43,7 +43,7 @@ test('lists the twenty-four tools and the build_model prompt, with workflow inst
   assert.deepEqual(tools.map(t => t.name).sort(), [
     'loop_assert_model', 'loop_calibrate', 'loop_check_approach', 'loop_check_fit', 'loop_check_units', 'loop_compare_scenarios', 'loop_diff_models', 'loop_document',
     'loop_edit_model', 'loop_evidence_coverage', 'loop_explain', 'loop_extreme_conditions', 'loop_get_format', 'loop_get_guide', 'loop_list_models', 'loop_loop_dominance', 'loop_monte_carlo',
-    'loop_open_in_app', 'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_statement', 'loop_validate_model',
+    'loop_assess_model', 'loop_open_in_app', 'loop_read_model', 'loop_run_model', 'loop_save_model', 'loop_sensitivity', 'loop_statement', 'loop_validate_model',
   ].sort());
   const { prompts } = await client.listPrompts();
   assert.deepEqual(prompts.map(p => p.name), ['build_model']);

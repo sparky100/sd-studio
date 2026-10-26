@@ -1,3 +1,3 @@
 {
-  "notes": "The format guide's worked example is now a complete electricity-tariff model whose unit rate is built from named steps; the validator reports readability warnings (a formula that nests too deeply, an auxiliary that only renames another variable) and never an error; and the generation prompt asks for both a named step instead of a nested formula and a one-line description on every variable."
+  "notes": "New tool loop_assess_model: four separate verdicts over a model (Sound, Robust, Substantiated, Readable), with no score and nothing blocking. Robust checks non-finite values, a stock held at zero, ringing near the step size, and whether halving DT moves the answer. conclusionTest also moves each unbacked constant by 10% each way and reports whether the conclusion changes."
 }

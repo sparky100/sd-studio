@@ -22,6 +22,7 @@ import { readabilityFindings } from './formulaShape.js';
 import { nonFiniteSeries, clampWarnings, oscillationArtifacts, dtConvergence } from './behaviourChecks.js';
 import { evaluateGoals } from './goalsEvaluation.js';
 import { overallFit } from './fitSummary.js';
+import { conclusionFlipFindings } from './conclusionFlip.js';
 
 const MAX_FINDINGS = 20;
 
@@ -164,11 +165,12 @@ function robustVerdict(model, result, halvedResult) {
   return verdict('attention', findings[0].message, findings, { convergence });
 }
 
-function substantiatedVerdict(model, result, comparison, validation) {
+function substantiatedVerdict(model, result, comparison, validation, flipVariants) {
   if (!hasVariables(model)) return verdict('unknown', 'Nothing to assess yet.', [], {});
   const coverage = backingCoverage(model);
   const counts = warningCounts(validation);
   const findings = [];
+  let flip = { checked: 0, outputs: [], findings: [] };
 
   if (coverage.backed === 0) {
     findings.push({
@@ -235,12 +237,18 @@ function substantiatedVerdict(model, result, comparison, validation) {
     }
   }
 
-  if (findings.length === 0) {
-    return verdict('good', 'The numbers are backed, and the run holds up against its goals and data.', [], { coverage });
+  // The conclusion test: does the answer move when an unbacked constant does?
+  // The caller has already run the variants (running is not the engine's job).
+  if (result && Array.isArray(flipVariants) && flipVariants.length > 0) {
+    flip = conclusionFlipFindings(model, result, flipVariants);
+    findings.push(...flip.findings);
   }
-  return verdict('attention', findings[0].message, findings, { coverage });
-}
 
+  if (findings.length === 0) {
+    return verdict('good', 'The numbers are backed, and the run holds up against its goals and data.', [], { coverage, flip });
+  }
+  return verdict('attention', findings[0].message, findings, { coverage, flip });
+}
 /**
  * assessModel(model, options) → { verdicts, findings, facts }
  *
@@ -250,7 +258,7 @@ function substantiatedVerdict(model, result, comparison, validation) {
  *   halvedResult the same model at DT/2, for the convergence check
  *   comparison   { comparisons, summary } from compareEmpiricalData
  */
-export function assessModel(model, { validation, result, halvedResult, comparison } = {}) {
+export function assessModel(model, { validation, result, halvedResult, comparison, flipVariants } = {}) {
   if (!model) return { verdicts: {}, findings: [], facts: {} };
   const checked = validation || validateModel(model);
 
@@ -276,7 +284,7 @@ export function assessModel(model, { validation, result, halvedResult, compariso
   const verdicts = {
     sound: soundVerdict(model, checked),
     robust: robustVerdict(model, result, halvedResult),
-    substantiated: substantiatedVerdict(model, result, comparison, checked),
+    substantiated: substantiatedVerdict(model, result, comparison, checked, flipVariants),
     readable,
   };
 

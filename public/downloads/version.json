@@ -1,5 +1,5 @@
 {
-  "version": "0.8.26",
-  "notes": "The format guide's worked example is now a complete electricity-tariff model whose unit rate is built from named steps; the validator reports readability warnings (a formula that nests too deeply, an auxiliary that only renames another variable) and never an error; and the generation prompt asks for both a named step instead of a nested formula and a one-line description on every variable.",
-  "serverSha256": "ae42996cce693d6830f57f420d33702e5bcc160b99888ed5c1dfafbc7387b79e"
+  "version": "0.8.27",
+  "notes": "New tool loop_assess_model: four separate verdicts over a model (Sound, Robust, Substantiated, Readable), with no score and nothing blocking. Robust checks non-finite values, a stock held at zero, ringing near the step size, and whether halving DT moves the answer. conclusionTest also moves each unbacked constant by 10% each way and reports whether the conclusion changes.",
+  "serverSha256": "90771b08ec7a6368c691eab05bd1e1d7d6343564d5cd80ef9ed6df9020aa72e5"
 }
