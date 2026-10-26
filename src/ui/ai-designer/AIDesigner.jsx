@@ -69,7 +69,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   useEffect(() => {
     if (!pendingPrompt || handledPending.current === pendingPrompt.id || loading) return;
     handledPending.current = pendingPrompt.id;
-    generate(pendingPrompt.display, pendingPrompt.prompt);
+    generate(pendingPrompt.display, pendingPrompt.prompt, { forceFullModel: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt?.id]);
 
@@ -107,7 +107,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     }
   }
 
-  async function generate(displayText, promptText = displayText) {
+  async function generate(displayText, promptText = displayText, { forceFullModel = false } = {}) {
     const sourceAtRequest = model;
     // The model-summary greeting is UI only: the prompt already carries the
     // whole current model, so it isn't sent again as chat history.
@@ -126,7 +126,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       // A small edit needs neither the entire existing model as LLM output
       // nor a replacement write. The MCP engine applies an explicit edit plan
       // to the original model, keeping untouched fields and layout intact.
-      if (hasExistingModel && shouldTryIncrementalEdit(promptText, sourceAtRequest)) {
+      if (!forceFullModel && hasExistingModel && shouldTryIncrementalEdit(promptText, sourceAtRequest)) {
         setPhase('Planning targeted edit…');
         try {
           const planText = await callLLM(buildIncrementalEditPrompt(promptText, sourceAtRequest), 1800);
