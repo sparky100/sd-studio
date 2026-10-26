@@ -21,6 +21,21 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
   });
 });
 
+describe('Element descriptions', () => {
+  test('schema describes flows, subscript ranges and sub-models', () => {
+    const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(p).toContain('flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('subscriptRanges: [{id, name, description, elements}]');
+    expect(p).toContain('subModels: [{id, name, description, color, headlineVariableId, interface}]');
+  });
+  test('both generated prompts guide descriptions for all kinds', () => {
+    for (const p of [buildAIDesignerPrompt('Model a bathtub', {}, []), buildPromptPackText()]) {
+      expect(p).toContain('table function, subscript range and sub-model');
+      expect(p).toContain('Keep existing descriptions intact');
+    }
+  });
+});
+
 describe('Boolean & percent-display constants', () => {
   test('constants schema documents isBoolean and displayAsPercent', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
@@ -85,9 +100,9 @@ describe('buildPromptPackText (external LLM round-trip)', () => {
 describe('Sub-models (ADR-024)', () => {
   test('schema block documents subModels and each variable kind\'s subModelId', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('subModels: [{id, name, color, headlineVariableId, interface}]');
+    expect(p).toContain('subModels: [{id, name, description, color, headlineVariableId, interface}]');
     expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}]');
-    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
     expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}]');
   });
 
@@ -99,7 +114,7 @@ describe('Sub-models (ADR-024)', () => {
 
   test('the exported prompt pack carries the same sub-models schema and instruction', () => {
     const p = buildPromptPackText();
-    expect(p).toContain('subModels: [{id, name, color, headlineVariableId, interface}]');
+    expect(p).toContain('subModels: [{id, name, description, color, headlineVariableId, interface}]');
     expect(p).toContain('more than 15-20 combined stocks/flows/auxiliaries/constants');
   });
 
@@ -154,7 +169,7 @@ describe('Subscripts', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
     expect(p).toContain('subscriptRanges: [{id, name, elements}]');
     expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}]');
-    expect(p).toContain('flows: [{id, name, units, equation, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
+    expect(p).toContain('flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
     expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}]');
     // Constants get "subscripts" but not "exceptEquations" -- their
     // per-element data lives in "value" itself (see CRITICAL RULES).
