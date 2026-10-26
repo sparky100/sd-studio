@@ -1,5 +1,5 @@
 {
-  "version": "0.8.28",
-  "notes": "MCP 0.8.28: publish the current Loop simulation and assessment server, including loop_assess_model (Sound, Robust, Substantiated, Readable and optional conclusionTest), updated modelling guidance for evidence/assumptions, output sections and safe model editing, and all current bundled engine improvements.",
-  "serverSha256": "901499adedc70049d34097ad22b322d7d3bca8c1b25b46bf08afe2c6e0ba76cc"
+  "version": "0.8.29",
+  "notes": "MCP 0.8.29: align downloadable Loop modelling guidance and AI Prompt Pack with exploratory-first Interview/Describe, preserving optional evidence-led work, no fabricated sources and no unsolicited research; refresh bundled server and checksums.",
+  "serverSha256": "20932793189bc0a631f9127238358edc77923b87d3d1c4909c074a44331fdea6"
 }
