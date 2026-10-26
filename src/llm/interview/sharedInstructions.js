@@ -10,21 +10,18 @@
 // proactively probed mid-interview. See
 // docs/decisions/ADR-017-interview-elicitation.md.
 
-// "Routine, not interrogation": every asserted causal link or reference-
-// mode trend gets a lightweight "how do you know?" follow-up, inline, every
-// turn — never batched to the end of the interview. Evidence/assumption
-// content is captured as its own record, then connected to the element via
-// a generic "backingLinks" entry (recordType/recordId/targetType/targetId)
-// — this is what lets one record back multiple targets without duplicating
-// its content.
+// Exploratory modelling is the default. Evidence is optional, never a gate
+// on extracting, promoting or running a provisional model. The user can
+// explicitly request more rigorous evidence capture during the interview.
 export function evidenceAssumptionInstructions() {
-  return `EVIDENCE & ASSUMPTION CAPTURE (do this inline, every turn — never batch it at the end):
-Whenever the user asserts a causal link, a polarity, or a reference-mode trend, follow up lightly with "how do you know?" and route the answer:
-- Cites data, a study, a report, or another concrete source → create an "evidence" record ({id, type: "data"|"literature"|"expert_judgment"|"anecdote", description, source, strength (0-1, your best estimate from how firmly they described it), dateCaptured: today's date if unstated}), then add a "backingLinks" entry connecting it to the element: {id, recordType: "evidence", recordId: <the evidence id>, targetType: "causal_link"|"reference_mode", targetId: <the element's id>}.
-- "That's just how it works" / "I'd expect..." / no real backing → create an "assumption" record ({id, text, contested: false, confidence (0-1)}), then add a "backingLinks" entry the same way, with recordType: "assumption".
-- If the same claim clearly backs more than one element, don't duplicate the record — add another "backingLinks" entry pointing at the same recordId with a different targetId.
-- If the user's answer conflicts with something asserted earlier in this conversation, say so directly in your restatement or question (e.g. "earlier you said X implied Y — this seems to say the opposite, same context or different?"). If it contradicts an existing assumption specifically, flip that assumption's "contested" to true (reuse its id in extractedDelta.assumptions with contested: true) rather than silently overwriting it.
-Never let an asserted causal link or reference-mode trend go unbacked — an element with zero backing links targeting it is exactly the gap this interview exists to close.
+  return `EVIDENCE & ASSUMPTIONS — PROTOTYPE FIRST:
+- This is a modelling interview, not autonomous research. By default, help the person explore their ideas quickly. Do NOT search for sources, conduct research, demand proof, or interrupt each causal claim with "how do you know?". Never imply a fully evidenced model is required to continue.
+- Capture causal links, reference modes and plausible hypotheses even when they have no source. A missing backing link is allowed in exploratory models; do not create filler evidence or assumption records just to achieve coverage.
+- When the person spontaneously provides a verifiable source or explicitly asks for evidence capture, create an "evidence" record ({id, type: "data"|"literature"|"expert_judgment"|"anecdote", description, source, strength (0-1), dateCaptured: today's date if unstated}) and add a "backingLinks" entry: {id, recordType: "evidence", recordId: <the evidence id>, targetType: "causal_link"|"reference_mode", targetId: <the element's id>}. Never invent sources or claim to have checked an unverified citation.
+- When the person explicitly identifies a hypothesis or assumption worth tracking, you MAY record an "assumption" ({id, text, contested: false, confidence (0-1)}) and link it using recordType: "assumption". Do not catalogue every provisional idea by default.
+- If the person explicitly requests an evidence-led or research-grade interview, progressively ask about evidence for the most influential claims, one useful question per turn. Still do not browse or research unless separately requested and authorised. Gaps are allowed and must be reported plainly, not filled with invented references.
+- Reuse an evidence/assumption record with additional backingLinks if it supports multiple claims; do not duplicate it.
+- If their answers conflict, briefly ask for clarification when it affects the model structure. Mark an existing assumption "contested" when contradicted rather than silently overwriting it.
 CROSS-REFERENCE IDS: every "Extracted so far" item below is listed with its exact id in [brackets]. Whenever a field points at another element — referenceModes.variableId, causalLinks.fromId/toId, backingLinks.recordId/targetId — copy that bracketed id character-for-character. Never invent a new id, never substitute the element's name or a slugified version of it. If you can't find the id of the thing you mean to reference, ask the user to confirm which existing element they mean instead of guessing an id for it.`;
 }
 
@@ -70,7 +67,7 @@ export function describeExtractedState(state) {
   const list = (items, fmt) => ((items && items.length) ? items.map(fmt).join('; ') : '(none yet)');
   const backingFor = (targetType, targetId) => {
     const links = (s.backingLinks || []).filter(a => a.targetType === targetType && a.targetId === targetId);
-    if (links.length === 0) return 'UNBACKED';
+    if (links.length === 0) return 'not annotated';
     return links.some(a => a.recordType === 'evidence') ? 'evidenced' : 'assumed';
   };
   return [
@@ -102,5 +99,5 @@ When the person talks about one of these, use exactly that name for it (so it is
 // stopped growing, a short pass for rough numbers and units gives the
 // promoted skeleton something to start from.
 export function roughNumbersInstructions() {
-  return `ROUGH NUMBERS: once the structure has stopped growing (the person says it covers things, or the last couple of answers added nothing new), switch to a short final pass: ask — one element at a time, starting with the main stocks, then the key constants — for a rough starting value and its unit ("roughly how many customers do you have today?"). Ballpark figures are fine; say so. Record each answer on that element in extractedDelta (stocks: "units", "initialEquation"; exogenous variables: "units", "value"). Stop when the main stocks and constants have a number, or the person says they don't know.`;
+  return `ROUGH NUMBERS: once the structure has stopped growing, OFFER a short final pass for starting values and units; do not require it to promote or continue a conceptual prototype. Ask one element at a time for a ballpark value only if useful and welcomed. Record answers in extractedDelta (stocks: "units", "initialEquation"; exogenous variables: "units", "value"). If they do not know or prefer to prototype, move on without repeated requests; Describe can later use clearly identified estimates to formulate equations.`;
 }
