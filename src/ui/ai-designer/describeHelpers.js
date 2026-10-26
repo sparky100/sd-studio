@@ -88,12 +88,19 @@ export function prepareEffectiveProposal(candidate, source, { preserveInterviewL
     const ids = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
       .flatMap(key => (restored[key] || []).map(item => item.id)));
     const links = [...(restored.causalLinks || [])];
-    const pairs = new Set(links.map(link => `${link.fromId}->${link.toId}`));
+    const pairOf = link => `${link.fromId}->${link.toId}`;
+    const byPair = new Map(links.map((link, index) => [pairOf(link), index]));
     for (const link of source?.causalLinks || []) {
-      const pair = `${link.fromId}->${link.toId}`;
-      if (!ids.has(link.fromId) || !ids.has(link.toId) || pairs.has(pair)) continue;
-      links.push(link);
-      pairs.add(pair);
+      if (!ids.has(link.fromId) || !ids.has(link.toId)) continue;
+      const pair = pairOf(link);
+      if (byPair.has(pair)) {
+        // The Interview's elicited polarity and linked ID are intentional.
+        // Do not let a regenerated equivalent edge silently reverse them.
+        links[byPair.get(pair)] = link;
+      } else {
+        byPair.set(pair, links.length);
+        links.push(link);
+      }
     }
     restored.causalLinks = links;
   }
