@@ -20,13 +20,13 @@ A passing deterministic suite does not mean the AI can independently invent or f
 |---|---|---|---|
 | Population and disease dynamics | `ref-sir-epidemic` | Three stocks; infections transfer susceptible → infected; recoveries transfer infected → recovered; total population conserved; transmission reduced to zero by beta=0; compatible people and people/week units | Describe a closed SIR system without pre-giving equations; independently inspect stock conservation, unit quality and edge direction |
 | Inventory and order pipeline | `ref-inventory-oscillation` | Stock and supply line; three correctly connected flows; units vs units/week; increasing desired inventory raises initial production; validated full simulation | Describe ordering/replenishment, lead times and inventory; inspect supply-line vs available-stock distinction and delay-driven feedback |
-| UK electricity supplier | **Actual user electricity-supplier model not present in the repository's canonical reference catalogue** | To define after attaching a pinned, provenance-labelled version of the real model; inspect energy demand and supply balances, retail costs, wholesale purchases, tariffs, customer churn, financial accounting, unit dimensions, policy assumptions and time horizons | Run live AI from an independently written brief, then test changes to tariffs and procurement assumptions against expected directional behaviour; domain expert review essential |
+| UK electricity supplier | **User supplied the actual 26 October 2026 GAP3 JSON; needs pinning in the PR fixture path** | Pinned test suite checks its 19 stocks, 45 flows, 138 auxiliaries, 182 constants, 12 scenarios, 32 model tests, baseline validation and simulation. Once fixture is committed, inspect financial/scenario sensitivities and evidence quality independently | Run live AI from an independently written brief, then test changes to tariffs and procurement assumptions against expected directional behaviour; domain expert review essential |
 
 ### Important boundaries
 
 - SIR is a conservation-focused **population case**, not a demographic birth/death model. A later population-growth scenario should exercise endogenous births, deaths and resource limits.
 - The Beer Game reference tests **response to increased desired inventory**, not a numerical proof of a bullwhip oscillation pattern.
-- The electricity supplier case must not be marked complete using an invented simplified substitute. Acquire the versioned JSON and README first. Research-grade realism and empirical calibration require a separate evidence review.
+- The user supplied `uk_electricity_supplier_gap3_notes_updated.json` on 26 October 2026 (529,497 bytes). It is the exact synthetic supplier source for this phase. To activate `tests/engine/phase5ElectricitySupplier.test.js`, copy the unchanged JSON to `tests/engine/fixtures/uk-electricity-supplier-gap3.json`, commit that pinned fixture and rerun the test. The suite is **skipped** until it is present; a skipped suite is not a pass. Its Notes contain the scenario and sourcing register. Research-grade realism and empirical calibration require a separate evidence review.
 - Passing validation is necessary but not sufficient to call a model correct; invalid assumptions can run perfectly.
 
 ## Live AI evaluation protocol (not yet executed)
@@ -52,7 +52,7 @@ Record each run: case, strategy, prompt, provider/model version, raw structured 
 
 ```powershell
 npm ci
-npx vitest run tests/engine/phase5ReferenceEvaluation.test.js tests/ui/describeHelpers.test.js
+npx vitest run tests/engine/phase5ReferenceEvaluation.test.js tests/engine/phase5ElectricitySupplier.test.js tests/ui/describeHelpers.test.js
 npm run test:engine
 ```
 
@@ -61,6 +61,25 @@ The account has previously experienced GitHub Actions budget failures; this PR's
 ## Next work
 
 1. Verify this PR's new deterministic tests locally; repair any discovered test defects.
-2. Introduce a version-controlled UK supplier model fixture with its README and expected scenario outcomes.
+2. Commit the exact user-supplied supplier JSON into `tests/engine/fixtures/uk-electricity-supplier-gap3.json`; execute its 32 embedded model tests and validate the claimed 12 scenario outcomes at both saved weekly dt and separately assessed dt=1/208. The fixed test suite must not be called passing while its fixture is absent.
 3. Capture and score live AI results; distinguish model-generation errors from engine bugs and UX issues.
 4. Keep all changes in small reviewable PRs, update #257 and require explicit merge approval.
+
+## Attached supplier model — baseline details (26 October 2026)
+
+The user-provided GAP3 model is a **synthetic** GB electricity-only retailer, not a validated company forecast. Its starting accounts are 250,000 across Default/Fixed/Prepay/SmartToU segments. The uploaded JSON includes 19 stocks, 45 flows, 138 auxiliaries, 182 constants, 602 causal links, one `seg` subscript range, 12 saved scenarios, 32 internal tests, 34 evidence records, 34 assumptions and 1,390 backing links. Default integration is five years with Euler and dt=1/52 year; its notes also report a separate dt=1/208 assessment. Do not silently change either.
+
+Its notes report baseline end accounts near 264k, total margin £38.3m, lowest free cash £12.9m, lowest capital ratio 1.44, no failure; and a 2.5× price shock with 50% hedging that fails January 2028. These are **author-reported numbers**, not independently reproduced results, and are proposed targets for scenario regression checks once its JSON is pinned and executable. The 32 internal tests are model-authored assertions, so passing them alone is not independent validation.
+
+Copy and commit the fixture from the user's upload before merging this PR:
+
+```powershell
+Copy-Item .\uk_electricity_supplier_gap3_notes_updated.json .\tests\engine\fixtures\uk-electricity-supplier-gap3.json
+npx vitest run tests/engine/phase5ElectricitySupplier.test.js
+# Confirm tests were executed, not skipped.
+git add tests/engine/fixtures/uk-electricity-supplier-gap3.json
+git commit -m "Pin UK supplier Phase 5 evaluation fixture"
+git push
+```
+
+If the uploaded file is located elsewhere, change only the **source** path in Copy-Item, not the destination. Protect evidence and author Notes in the original fixture, rather than rewriting or normalizing the model to meet expectations.
