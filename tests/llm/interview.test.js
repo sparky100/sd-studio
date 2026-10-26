@@ -45,6 +45,28 @@ describe('mergeExtractedStateDelta', () => {
     expect(state.stocks).toHaveLength(1);
   });
 
+  test('partial corrections preserve captured metadata and only real changes count', () => {
+    const original = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's1', name: 'Population', units: 'people', initialEquation: '100' }],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '+' }],
+    }).state;
+    const changed = mergeExtractedStateDelta(original, {
+      stocks: [{ id: 's1', name: 'Residents' }],
+      causalLinks: [{ id: 'cl1', polarity: '-' }],
+    });
+    expect(changed.deltaSize).toBe(2);
+    expect(changed.state.stocks[0]).toEqual({
+      id: 's1', name: 'Residents', units: 'people', initialEquation: '100',
+    });
+    expect(changed.state.causalLinks[0]).toEqual({
+      id: 'cl1', fromId: 's1', toId: 'f1', polarity: '-',
+    });
+    const redundant = mergeExtractedStateDelta(changed.state, {
+      stocks: [{ id: 's1', name: 'Residents' }],
+    });
+    expect(redundant.deltaSize).toBe(0);
+  });
+
   test('replaying an unchanged extracted element is not counted as progress', () => {
     const initial = mergeExtractedStateDelta(emptyExtractedState(), {
       stocks: [{ id: 's1', name: 'Population', units: 'people' }],
