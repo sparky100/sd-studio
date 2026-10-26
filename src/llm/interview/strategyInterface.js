@@ -181,7 +181,7 @@ function freshId(prefix) {
 // causes that whole entry to be dropped rather than promoted broken. The
 // returned `dropped` counts let the caller report this instead of it
 // silently vanishing.
-export function remapDraftIds(draft, preMapped = new Map()) {
+export function remapDraftIds(draft, preMapped = new Map(), existingCausalLinks = []) {
   // preMapped: draft id -> an EXISTING model element's id, for draft
   // elements that matchDraftToExisting() found already in the model. Their
   // references (flows' stocks, causal links, reference modes, backing
@@ -209,6 +209,19 @@ export function remapDraftIds(draft, preMapped = new Map()) {
     ...f, sourceStockId: via(f.sourceStockId), destStockId: via(f.destStockId),
   }));
 
+  // When an Interview link already exists in the live model, retain its
+  // original ID as the target for any newly promoted evidence/assumptions.
+  // Otherwise a later dropDuplicateLinks() removes the newly assigned link,
+  // leaving the backing record pointing to a non-existent link.
+  const existingPairs = new Map(existingCausalLinks.map(link => [`${link.fromId}->${link.toId}`, link.id]));
+  for (const link of draft.causalLinks || []) {
+    const fromId = via(link.fromId);
+    const toId = via(link.toId);
+    if (fromId == null || toId == null) continue;
+    const existingId = existingPairs.get(`${fromId}->${toId}`);
+    if (existingId != null) idMap.set(link.id, existingId);
+  }
+
   let droppedCausalLinks = 0;
   const causalLinks = remap('cl', draft.causalLinks || [])
     .map(l => ({ ...l, fromId: via(l.fromId), toId: via(l.toId) }))
@@ -217,6 +230,17 @@ export function remapDraftIds(draft, preMapped = new Map()) {
       if (!keep) droppedCausalLinks++;
       return keep;
     });
+
+  // remap() assigns new IDs, so override duplicate IDs again before
+  // backingLinks are resolved. Duplicate edges themselves are not added.
+  const keptCausalLinks = causalLinks.filter(link => {
+    const existingId = existingPairs.get(`${link.fromId}->${link.toId}`);
+    if (existingId == null) return true;
+    const original = (draft.causalLinks || []).find(d =>
+      via(d.fromId) === link.fromId && via(d.toId) === link.toId);
+    if (original) idMap.set(original.id, existingId);
+    return false;
+  });
 
   let unattachedReferenceModes = 0;
   for (const r of referenceModes) {
@@ -245,7 +269,7 @@ export function remapDraftIds(draft, preMapped = new Map()) {
     });
 
   return {
-    stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
+    stocks, flows, auxiliaries, constants, causalLinks: keptCausalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
     dropped: { causalLinks: droppedCausalLinks, backingLinks: droppedBackingLinks, unattachedReferenceModes },
   };
 }

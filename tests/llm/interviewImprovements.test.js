@@ -64,6 +64,29 @@ describe('promote does not duplicate what the model already has', () => {
     expect(result.dropped.unattachedReferenceModes).toBe(0);
   });
 
+  test('backing records target the existing causal edge when a duplicate Interview link is omitted', () => {
+    const live = {
+      stocks: [{ id: 'live-pop', name: 'Population' }],
+      flows: [], auxiliaries: [], constants: [{ id: 'live-rate', name: 'birth_rate' }],
+      causalLinks: [{ id: 'live-edge', fromId: 'live-rate', toId: 'live-pop', polarity: '+' }],
+    };
+    const fullDraft = {
+      stocks: [{ id: 'd-pop', name: 'Population' }],
+      flows: [], auxiliaries: [], constants: [{ id: 'd-rate', name: 'birth_rate' }],
+      causalLinks: [{ id: 'd-edge', fromId: 'd-rate', toId: 'd-pop', polarity: '+' }],
+      evidence: [{ id: 'd-evidence', text: 'Interview source' }],
+      assumptions: [], referenceModes: [], openQuestions: [],
+      backingLinks: [{ id: 'd-back', recordType: 'evidence', recordId: 'd-evidence', targetType: 'causal_link', targetId: 'd-edge' }],
+    };
+    const { draft, preMapped } = matchDraftToExisting(fullDraft, live);
+    const result = remapDraftIds(draft, preMapped, live.causalLinks);
+    expect(result.causalLinks).toEqual([]);
+    expect(result.backingLinks).toHaveLength(1);
+    expect(result.backingLinks[0].targetId).toBe('live-edge');
+    expect(result.backingLinks[0].recordId).toBe(result.evidence[0].id);
+    expect(result.dropped.backingLinks).toBe(0);
+  });
+
 });
 
 describe('interview prompts', () => {

@@ -211,7 +211,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
     // Elements the model already has (by name) aren't added again; links
     // to them attach to the existing element.
     const { draft, preMapped, matchedNames } = matchDraftToExisting(newOnly, model, fullDraft);
-    const remapped = remapDraftIds(draft, preMapped);
+    const remapped = remapDraftIds(draft, preMapped, model.causalLinks);
     remapped.causalLinks = dropDuplicateLinks(remapped.causalLinks, model.causalLinks);
     const merged = { ...model };
     for (const key of EXTRACTED_LIST_KEYS) merged[key] = [...(model[key] || []), ...(remapped[key] || [])];
