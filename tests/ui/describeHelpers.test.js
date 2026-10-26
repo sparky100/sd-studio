@@ -156,6 +156,29 @@ describe('Phase 4.4: all Interview strategies to Describe, validate and run', ()
     });
   }
 
+  test('Interview polarity and backing-linked ID win over a conflicting Describe edge', () => {
+    const source = base();
+    source.causalLinks = [{ id: 'interview-link', fromId: 's1', toId: 'a1', polarity: '-', delay: 'long' }];
+    source.assumptions = [{ id: 'as1', text: 'Higher population reduces pressure', confidence: 0.5 }];
+    source.backingLinks = [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: 'interview-link' }];
+    const candidate = {
+      ...base(),
+      causalLinks: [
+        { id: 'hallucinated-link', fromId: 's1', toId: 'a1', polarity: '+' },
+        { id: 'new-edge', fromId: 'c1', toId: 'f1', polarity: '+' },
+      ],
+      assumptions: [], backingLinks: [],
+    };
+    const effective = prepareEffectiveProposal(candidate, source, { preserveInterviewLinks: true });
+    const pair = effective.causalLinks.filter(link => link.fromId === 's1' && link.toId === 'a1');
+    expect(pair).toEqual(source.causalLinks);
+    expect(effective.causalLinks).toEqual(expect.arrayContaining([{ id: 'new-edge', fromId: 'c1', toId: 'f1', polarity: '+' }]));
+    expect(effective.backingLinks[0].targetId).toBe('interview-link');
+    // In a normal Describe edit the explicit proposal is not overridden.
+    const ordinary = prepareEffectiveProposal(candidate, source);
+    expect(ordinary.causalLinks.find(link => link.id === 'hallucinated-link')?.polarity).toBe('+');
+  });
+
   test('does not reintroduce orphaned Interview causal links when endpoints were removed', () => {
     const source = base();
     source.causalLinks = [{ id: 'hyp1', fromId: 's1', toId: 'a1', polarity: '-' }];
