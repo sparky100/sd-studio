@@ -32,7 +32,7 @@ describe('AIDesigner (Describe)', () => {
     const onChange = vi.fn();
     render(<AIDesigner model={empty} onChange={onChange} />);
     send('a growing population');
-    expect((await screen.findByTestId('diff-summary')).textContent).toBe('New model: 4 elements');
+    expect((await screen.findByTestId('diff-summary')).textContent).toBe('New model: 7 elements');
     expect(screen.getByText('+ density')).toBeTruthy(); // auxiliaries were missing from the old preview
     expect(screen.getByTestId('test-run').textContent).toMatch(/no problems/);
     fireEvent.click(screen.getByRole('button', { name: /^Accept$/ }));
