@@ -1,5 +1,6 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { callLLM, callModelBuilder } from '../../llm/apiClient.js';
+import { buildIncrementalEditPrompt, parseIncrementalEditResponse, applyIncrementalProposal } from './incrementalEdits.js';
 import { buildAIDesignerPrompt, buildAIDesignerSuggestionsPrompt } from '../../llm/prompts.js';
 import { validateModel } from '../../engine/validator.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
@@ -121,20 +122,50 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     const withRequest = [...history, { role: 'user', content: promptText }];
     try {
       let parsed;
-      try {
-        parsed = await requestModel(buildAIDesignerPrompt(promptText, model, history), model, withRequest);
-      } catch (e) {
-        if (e instanceof SyntaxError) {
-          say('Sorry, I couldn’t generate a complete model for that description. Try simplifying it or breaking it into smaller pieces.');
-          return;
+      let usedOperations = false;
+      // A small edit needs neither the entire existing model as LLM output
+      // nor a replacement write. The MCP engine applies an explicit edit plan
+      // to the original model, keeping untouched fields and layout intact.
+      if (hasExistingModel) {
+        setPhase('Planning targeted edit…');
+        try {
+          const planText = await callLLM(buildIncrementalEditPrompt(promptText, sourceAtRequest), 1800);
+          const operations = parseIncrementalEditResponse(planText);
+          if (operations) {
+            const changed = applyIncrementalProposal(sourceAtRequest, operations);
+            // An operation must not introduce validation failures. If it does,
+            // fall back to the existing full-model correction workflow.
+            const before = new Set(validateModel(sourceAtRequest).errors);
+            const introduced = validateModel(changed.model).errors.filter(e => !before.has(e));
+            if (!introduced.length) {
+              parsed = changed.model;
+              usedOperations = true;
+            }
+          }
+        } catch (e) {
+          // The planner is intentionally conservative: a malformed or
+          // unsupported plan can never mutate the source. Full-model editing
+          // remains available for richer or ambiguous changes.
+          console.warn('Describe incremental edit unavailable; using full model', e);
         }
-        throw e;
+      }
+      if (!usedOperations) {
+        setPhase('Generating model…');
+        try {
+          parsed = await requestModel(buildAIDesignerPrompt(promptText, sourceAtRequest, history), sourceAtRequest, withRequest);
+        } catch (e) {
+          if (e instanceof SyntaxError) {
+            say('Sorry, I couldn’t generate a complete model for that description. Try simplifying it or breaking it into smaller pieces.');
+            return;
+          }
+          throw e;
+        }
       }
 
       if (parsed.clarifyingQuestion) { say(parsed.clarifyingQuestion); return; }
       if (parsed.error) { say(parsed.error); return; }
 
-      normalizeModelVars(parsed);
+      if (!usedOperations) normalizeModelVars(parsed);
       let final = parsed;
       let { errors } = validateModel(parsed);
 
