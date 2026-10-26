@@ -301,6 +301,31 @@ describe('Formula shape and descriptions', () => {
   });
 });
 
+describe('Batch 3: output sections and model credibility', () => {
+  test('new models may author output sections, but the in-app edit workflow preserves existing sections', () => {
+    const fresh = buildAIDesignerPrompt('Model a supplier', {}, []);
+    const edit = buildAIDesignerPrompt('Update a rate', {
+      stocks: [{ id: 's1', name: 'customers' }], flows: [], auxiliaries: [], constants: [],
+      outputGroups: [{ id: 'g1', name: 'Key outputs', variableIds: ['s1'] }],
+    }, []);
+    expect(fresh).toContain('For a NEW model, add outputGroups only');
+    expect(fresh).not.toContain('For Describe edits of an existing model');
+    expect(edit).toContain('For Describe edits of an existing model, do NOT author or change outputGroups');
+    expect(edit).toContain('the app restores the existing sections');
+    expect(edit).toContain('"loopNames", "tests", and "outputGroups" data not shown');
+    expect(edit).not.toContain('For a NEW model, add outputGroups only');
+  });
+
+  test('generation and exported pack distinguish credibility from validation', () => {
+    for (const prompt of [buildAIDesignerPrompt('Model a supplier', {}, []), buildPromptPackText()]) {
+      expect(prompt).toContain('a syntactically valid equation or successful simulation does not establish');
+      expect(prompt).toContain('list unverified parameter, unit and structural choices in "parameterGuesses"');
+      expect(prompt).toContain('Prefer the simplest structure');
+    }
+    expect(buildPromptPackText()).toContain('For a NEW model, add outputGroups only');
+  });
+});
+
 describe('PROMPT_PACK.md freshness', () => {
   test('the committed PROMPT_PACK.md matches what the in-app download produces (run `npm run prompt-pack` if this fails)', () => {
     const committed = readFileSync(new URL('../../PROMPT_PACK.md', import.meta.url), 'utf8');
