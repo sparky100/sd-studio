@@ -65,6 +65,21 @@ export function emptyExtractedState() {
 // (correction); a new id is appended. Only genuinely changed items count as
 // progress; repeating unchanged entries must not indefinitely defer the
 // interview's convergence suggestion.
+// Order-independent JSON equality: the LLM may emit the exact same fields
+// in a different key order on successive turns. Array order still matters.
+function sameExtractedItem(a, b) {
+  if (a === b) return true;
+  if (a === null || b === null || typeof a !== typeof b || typeof a !== 'object') return false;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length
+      && a.every((value, index) => sameExtractedItem(value, b[index]));
+  }
+  const keysA = Object.keys(a);
+  const keysB = Object.keys(b);
+  return keysA.length === keysB.length
+    && keysA.every(key => Object.prototype.hasOwnProperty.call(b, key) && sameExtractedItem(a[key], b[key]));
+}
+
 export function mergeExtractedStateDelta(current, delta) {
   const merged = { ...emptyExtractedState(), ...(current || {}) };
   let deltaSize = 0;
@@ -77,7 +92,7 @@ export function mergeExtractedStateDelta(current, delta) {
       const previous = byId.get(item.id);
       // The model can repeat previously extracted entries verbatim. Such
       // repeats aren't new structure and shouldn't prolong the interview.
-      if (previous && JSON.stringify(previous) === JSON.stringify(item)) continue;
+      if (previous && sameExtractedItem(previous, item)) continue;
       byId.set(item.id, item);
       deltaSize++;
     }
