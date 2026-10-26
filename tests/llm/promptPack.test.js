@@ -167,7 +167,7 @@ describe('Table functions', () => {
 describe('Subscripts', () => {
   test('schema documents subscriptRanges and each variable kind\'s subscripts/exceptEquations', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('subscriptRanges: [{id, name, elements}]');
+    expect(p).toContain('subscriptRanges: [{id, name, description, elements}]');
     expect(p).toContain('stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}]');
     expect(p).toContain('flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}]');
     expect(p).toContain('auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}]');
@@ -210,7 +210,7 @@ describe('Subscripts', () => {
 
   test('the exported prompt pack inherits the same subscripts schema, grammar, and rules', () => {
     const p = buildPromptPackText();
-    expect(p).toContain('subscriptRanges: [{id, name, elements}]');
+    expect(p).toContain('subscriptRanges: [{id, name, description, elements}]');
     expect(p).toContain('Var[Element]');
     expect(p).toContain('A subscripted CONSTANT has no equation');
   });
