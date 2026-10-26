@@ -21844,6 +21844,11 @@ function composeElementKey(values) {
 function elementLabel(element) {
   return String(element ?? "").split("|").join(", ");
 }
+function constantValueText(value) {
+  if (value === void 0 || value === null) return "";
+  if (typeof value !== "object") return String(value);
+  return Object.entries(value).map(([element, v]) => `${elementLabel(element)}: ${v}`).join("; ");
+}
 function elementVariableName(name, element) {
   return element ? `${name}[${elementLabel(element)}]` : name;
 }
@@ -25913,6 +25918,502 @@ function hasAuthoredSections(model) {
   return Array.isArray(model?.outputGroups) && model.outputGroups.length > 0;
 }
 
+// ../src/engine/formulaOutline.js
+var FORMULA_BUDGET = { references: 8, depth: 3 };
+var MAX_OUTLINE_DEPTH = 12;
+var REPEAT_MIN_NODES = 5;
+var MAX_REPEAT_MARKS = 3;
+var SHORT_TEXT_LIMIT = 72;
+function displayName(name) {
+  return BARE_IDENT_RE.test(name) ? name : `"${name}"`;
+}
+var NAMES_CACHE = /* @__PURE__ */ new WeakMap();
+function allVariableNames(model) {
+  if (!model) return /* @__PURE__ */ new Set();
+  const cached2 = NAMES_CACHE.get(model);
+  if (cached2) return cached2;
+  const names = /* @__PURE__ */ new Set();
+  for (const list of [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]) {
+    for (const v of list || []) if (v && v.name) names.add(v.name);
+  }
+  names.add("TIME");
+  if (model.experimentDefaults?.startDate) names.add("DATE");
+  NAMES_CACHE.set(model, names);
+  return names;
+}
+function formulaSize(ast) {
+  const size = { references: 0, distinctReferences: 0, operators: 0, functions: 0, depth: 0, nodes: 0 };
+  const names = /* @__PURE__ */ new Set();
+  function walk(node, level) {
+    if (!node) return;
+    size.nodes++;
+    if (level > size.depth) size.depth = level;
+    switch (node.type) {
+      case "Var":
+      case "IndexedVar":
+        size.references++;
+        names.add(node.name);
+        return;
+      case "Num":
+        return;
+      case "Unary":
+      case "Not":
+        size.operators++;
+        walk(node.operand, level + 1);
+        return;
+      case "BinOp":
+        size.operators++;
+        walk(node.left, level + 1);
+        walk(node.right, level + 1);
+        return;
+      case "Call":
+        size.functions++;
+        for (const arg of node.args || []) walk(arg, level + 1);
+        return;
+      default:
+        return;
+    }
+  }
+  walk(ast, 1);
+  size.distinctReferences = names.size;
+  return size;
+}
+function overBudget(size, budget = FORMULA_BUDGET) {
+  const reasons = [];
+  if (!size) return { over: false, reasons };
+  if (size.references > budget.references) reasons.push(`${size.references} variables`);
+  if (size.depth > budget.depth) reasons.push(`${size.depth} levels deep`);
+  return { over: reasons.length > 0, reasons };
+}
+function indexText(node) {
+  return (node.indices || []).map((value, i) => node.marked?.[i] ? `${value}!` : value).join(", ");
+}
+function keyOf(node) {
+  if (!node) return "";
+  switch (node.type) {
+    case "Var":
+      return `v:${node.name}`;
+    case "IndexedVar":
+      return `v:${node.name}[${indexText(node)}]`;
+    case "Num":
+      return `n:${node.value}`;
+    case "Unary":
+      return `u(${keyOf(node.operand)})`;
+    case "Not":
+      return `not(${keyOf(node.operand)})`;
+    case "BinOp":
+      return `(${keyOf(node.left)}${node.op}${keyOf(node.right)})`;
+    case "Call":
+      return `${node.name}(${(node.args || []).map(keyOf).join(",")})`;
+    default:
+      return "?";
+  }
+}
+function subtreeNodes(node) {
+  if (!node) return 0;
+  switch (node.type) {
+    case "Unary":
+    case "Not":
+      return 1 + subtreeNodes(node.operand);
+    case "BinOp":
+      return 1 + subtreeNodes(node.left) + subtreeNodes(node.right);
+    case "Call":
+      return 1 + (node.args || []).reduce((n, a) => n + subtreeNodes(a), 0);
+    default:
+      return 1;
+  }
+}
+function formatNumber2(value) {
+  if (typeof value !== "number" || !Number.isFinite(value)) return String(value);
+  return String(value);
+}
+var PRECEDENCE = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 3 };
+function precedenceOf(node) {
+  if (!node) return 5;
+  if (node.type === "BinOp") return PRECEDENCE[node.op] || 1;
+  if (node.type === "Unary" || node.type === "Not") return 4;
+  return 5;
+}
+function childText(node, parentPrec, parentOp, side) {
+  const text2 = renderShort(node);
+  const prec = precedenceOf(node);
+  const needs = prec < parentPrec || prec === parentPrec && side === "right" && (parentOp === "-" || parentOp === "/");
+  return needs ? `(${text2})` : text2;
+}
+function renderShort(node) {
+  if (!node) return "";
+  switch (node.type) {
+    case "Var":
+      return displayName(node.name);
+    case "IndexedVar":
+      return `${displayName(node.name)}[${indexText(node)}]`;
+    case "Num":
+      return formatNumber2(node.value);
+    case "Unary":
+      return `${node.op === "-" ? "-" : `${node.op} `}${childText(node.operand, 4, node.op, "right")}`;
+    case "Not":
+      return `NOT ${renderShort(node.operand)}`;
+    case "BinOp": {
+      const prec = PRECEDENCE[node.op] || 1;
+      return `${childText(node.left, prec, node.op, "left")} ${node.op} ${childText(node.right, prec, node.op, "right")}`;
+    }
+    case "Call":
+      return `${node.name}(${(node.args || []).map(renderShort).join(", ")})`;
+    default:
+      return "?";
+  }
+}
+function shorten(text2, limit = SHORT_TEXT_LIMIT) {
+  if (typeof text2 !== "string") return "";
+  const flat = text2.replace(/\s+/g, " ").trim();
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}\u2026`;
+}
+var REPEAT_LETTERS = "ABCDEFGH";
+function findRepeatedParts(ast) {
+  const counts = /* @__PURE__ */ new Map();
+  (function walk(node) {
+    if (!node) return;
+    const key = keyOf(node);
+    const existing = counts.get(key);
+    if (existing) existing.count++;
+    else counts.set(key, { key, count: 1, node });
+    switch (node.type) {
+      case "Unary":
+      case "Not":
+        walk(node.operand);
+        break;
+      case "BinOp":
+        walk(node.left);
+        walk(node.right);
+        break;
+      case "Call":
+        for (const a of node.args || []) walk(a);
+        break;
+      default:
+        break;
+    }
+  })(ast);
+  const repeated = [...counts.values()].filter((e) => e.count > 1).map((e) => ({ ...e, nodes: subtreeNodes(e.node), size: formulaSize(e.node) })).filter((e) => e.nodes >= REPEAT_MIN_NODES && e.size.references >= 2).sort((a, b) => b.nodes - a.nodes || b.count - a.count).slice(0, MAX_REPEAT_MARKS);
+  const marks = /* @__PURE__ */ new Map();
+  const list = repeated.map((e, i) => {
+    const letter = REPEAT_LETTERS[i] || String(i + 1);
+    marks.set(e.key, { letter, count: e.count });
+    return { letter, count: e.count, text: shorten(renderShort(e.node), 48), nodes: e.nodes };
+  });
+  return { marks, list };
+}
+function flipSign(sign) {
+  return sign === "-" ? "+" : "-";
+}
+function additiveTerms(node, sign, out) {
+  if (node.type === "BinOp" && (node.op === "+" || node.op === "-")) {
+    additiveTerms(node.left, sign, out);
+    additiveTerms(node.right, node.op === "-" ? flipSign(sign) : sign, out);
+    return;
+  }
+  out.push({ node, sign });
+}
+function productParts(node, inverted, out) {
+  if (node.type === "BinOp" && node.op === "*") {
+    productParts(node.left, inverted, out);
+    productParts(node.right, inverted, out);
+    return;
+  }
+  if (node.type === "BinOp" && node.op === "/" && !inverted) {
+    productParts(node.left, false, out);
+    if (node.right.type === "BinOp" && node.right.op === "*") {
+      productParts(node.right, true, out);
+    } else {
+      out.push({ node: node.right, op: "\xF7" });
+    }
+    return;
+  }
+  if (node.type === "BinOp" && node.op === "/" && inverted) {
+    out.push({ node, op: "\xF7" });
+    return;
+  }
+  out.push({ node, op: inverted ? "\xF7" : "\xD7" });
+}
+function topFactors(node) {
+  if (node.type === "BinOp" && (node.op === "*" || node.op === "/")) {
+    return [...topFactors(node.left), ...topFactors(node.right)];
+  }
+  return [node];
+}
+function flagNames(term) {
+  return topFactors(term).filter((n) => n.type === "Var").map((n) => n.name);
+}
+function complementBeanNames(term) {
+  return topFactors(term).map((n) => n.type === "BinOp" && n.op === "-" && n.left.type === "Num" && Number(n.left.value) === 1 && n.right.type === "Var" ? n.right.name : null).filter(Boolean);
+}
+function detectEitherOr(terms) {
+  if (terms.length !== 2) return null;
+  const first = terms[0].node;
+  const second = terms[1].node;
+  const secondComplements = new Set(complementBeanNames(second));
+  for (const name of flagNames(first)) if (secondComplements.has(name)) return name;
+  const firstComplements = new Set(complementBeanNames(first));
+  for (const name of flagNames(second)) if (firstComplements.has(name)) return name;
+  return null;
+}
+function baseNode(ast, marks) {
+  const key = keyOf(ast);
+  return {
+    key,
+    kind: "opaque",
+    label: "",
+    text: shorten(renderShort(ast)),
+    fullText: renderShort(ast),
+    name: null,
+    type: null,
+    element: null,
+    sign: null,
+    op: null,
+    branch: null,
+    mark: marks && marks.get(key) || null,
+    truncated: false,
+    children: []
+  };
+}
+function blockFor(ast, depth, maxDepth, marks) {
+  const node = baseNode(ast, marks);
+  if (!ast) return node;
+  if (depth > maxDepth) {
+    node.truncated = true;
+    return node;
+  }
+  if (ast.type === "Var" || ast.type === "IndexedVar") {
+    node.kind = "variable";
+    node.name = ast.name;
+    node.type = "variable";
+    node.element = ast.type === "IndexedVar" ? indexText(ast) : null;
+    node.text = ast.type === "IndexedVar" ? `${displayName(ast.name)}[${indexText(ast)}]` : displayName(ast.name);
+    return node;
+  }
+  if (ast.type === "Num") {
+    node.kind = "constant";
+    node.text = formatNumber2(ast.value);
+    return node;
+  }
+  if (ast.type === "Unary" || ast.type === "Not") {
+    node.kind = "unary";
+    node.label = ast.type === "Not" ? "not" : "negated";
+    node.children = [blockFor(ast.operand, depth + 1, maxDepth, marks)];
+    return node;
+  }
+  if (ast.type === "BinOp" && (ast.op === "+" || ast.op === "-")) {
+    const terms = [];
+    additiveTerms(ast, "+", terms);
+    if (terms.length === 1) return blockFor(terms[0].node, depth, maxDepth, marks);
+    const eitherOr = detectEitherOr(terms);
+    node.kind = eitherOr ? "eitherOr" : "sum";
+    node.label = eitherOr ? `either/or on ${displayName(eitherOr)}` : `sum of ${terms.length} terms`;
+    node.children = terms.map(({ node: childAst, sign }, i) => {
+      const child = blockFor(childAst, depth + 1, maxDepth, marks);
+      child.sign = sign;
+      if (eitherOr) child.branch = i === 0 ? `if ${displayName(eitherOr)}` : "otherwise";
+      return child;
+    });
+    return node;
+  }
+  if (ast.type === "BinOp" && (ast.op === "*" || ast.op === "/")) {
+    const parts = [];
+    productParts(ast, false, parts);
+    if (parts.length === 1) return blockFor(parts[0].node, depth, maxDepth, marks);
+    node.kind = "product";
+    node.label = `product of ${parts.length} factors`;
+    node.children = parts.map(({ node: childAst, op }) => {
+      const child = blockFor(childAst, depth + 1, maxDepth, marks);
+      child.op = op;
+      return child;
+    });
+    return node;
+  }
+  if (ast.type === "BinOp" && ast.op === "^") {
+    node.kind = "power";
+    node.label = "power";
+    const left = blockFor(ast.left, depth + 1, maxDepth, marks);
+    const right = blockFor(ast.right, depth + 1, maxDepth, marks);
+    left.op = "base";
+    right.op = "exponent";
+    node.children = [left, right];
+    return node;
+  }
+  if (ast.type === "Call") {
+    const args = ast.args || [];
+    if (ast.name === "IF_THEN_ELSE" && args.length === 3) {
+      node.kind = "if";
+      node.label = "if / else";
+      const condition = blockFor(args[0], depth + 1, maxDepth, marks);
+      const then = blockFor(args[1], depth + 1, maxDepth, marks);
+      const otherwise = blockFor(args[2], depth + 1, maxDepth, marks);
+      condition.op = "if";
+      then.op = "then";
+      otherwise.op = "else";
+      node.children = [condition, then, otherwise];
+      return node;
+    }
+    node.kind = "call";
+    node.label = ast.name;
+    node.children = args.map((arg, i) => {
+      const child = blockFor(arg, depth + 1, maxDepth, marks);
+      if (ast.name === "LOOKUP" && i === 0) child.op = "table";
+      return child;
+    });
+    return node;
+  }
+  return node;
+}
+function buildFormulaOutline(ast, options = {}) {
+  const marks = options.marks || null;
+  const maxDepth = options.maxDepth ?? MAX_OUTLINE_DEPTH;
+  return blockFor(ast, 1, maxDepth, marks);
+}
+function outlineForFormula(text2, variableNames = /* @__PURE__ */ new Set(), options = {}) {
+  const parsed = parseEquation(text2 || "", variableNames);
+  if (!parsed.ok) {
+    return { ok: false, error: parsed.error, outline: null, size: null, repeats: [], budget: { over: false, reasons: [] } };
+  }
+  const size = formulaSize(parsed.ast);
+  const repeats = options.repeats === false ? { marks: null, list: [] } : findRepeatedParts(parsed.ast);
+  const outline = buildFormulaOutline(parsed.ast, { maxDepth: options.maxDepth, marks: repeats.marks });
+  return {
+    ok: true,
+    error: null,
+    outline,
+    size,
+    repeats: repeats.list,
+    budget: overBudget(size, options.budget)
+  };
+}
+function outlineToText(outline, options = {}) {
+  const indent = options.indent ?? "  ";
+  const lines = [];
+  function walk(node, level) {
+    if (!node) return;
+    const prefix = indent.repeat(level);
+    const marker = node.branch ? `${node.branch}: ` : node.op ? `${node.op} ` : node.sign ? `${node.sign} ` : "";
+    const badge = node.mark ? ` [${node.mark.letter}]` : "";
+    const name = node.kind === "variable" || node.kind === "constant" ? node.text : node.label || node.text;
+    const detail = node.kind === "variable" || node.kind === "constant" ? "" : ` \u2014 ${shorten(node.fullText || node.text, 120)}`;
+    lines.push(`${prefix}${marker}${name}${detail}${badge}`);
+    for (const child of node.children || []) walk(child, level + 1);
+  }
+  walk(outline, 0);
+  return lines.join("\n");
+}
+
+// ../src/engine/formulaShape.js
+var SHAPE_BUDGET = 3;
+var FORMULA_KINDS = [
+  { kind: "auxiliary", key: "auxiliaries" },
+  { kind: "flow", key: "flows" }
+];
+var STRUCTURAL_KINDS = /* @__PURE__ */ new Set(["sum", "product", "power", "if", "eitherOr"]);
+function blockDepth(node) {
+  if (!node || !node.children || node.children.length === 0) return 0;
+  let inner = 0;
+  for (const child of node.children) {
+    const d = blockDepth(child);
+    if (d > inner) inner = d;
+  }
+  return STRUCTURAL_KINDS.has(node.kind) ? inner + 1 : inner;
+}
+function referenceCount(node) {
+  if (!node) return 0;
+  if (node.kind === "variable") return 1;
+  let n = 0;
+  for (const child of node.children || []) n += referenceCount(child);
+  return n;
+}
+function quote(text2, limit = 56) {
+  const flat = String(text2 || "").replace(/\s+/g, " ").trim();
+  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}\u2026`;
+}
+function blockToName(root) {
+  let best = null;
+  function walk(node) {
+    if (!node || !node.children || node.children.length === 0) return;
+    if (node !== root && STRUCTURAL_KINDS.has(node.kind)) {
+      const candidate = { node, depth: blockDepth(node), references: referenceCount(node) };
+      if (!best || candidate.depth > best.depth || candidate.depth === best.depth && candidate.references > best.references) {
+        best = candidate;
+      }
+    }
+    for (const child of node.children) walk(child);
+  }
+  walk(root);
+  return best;
+}
+function equationFieldOf(kind) {
+  return kind === "flow" || kind === "auxiliary" ? "equation" : null;
+}
+function variableNameSet(model) {
+  const names = allVariableNames(model);
+  return names instanceof Set ? names : /* @__PURE__ */ new Set();
+}
+function shapeFindings(model) {
+  const names = variableNameSet(model);
+  const findings = [];
+  for (const { kind, key } of FORMULA_KINDS) {
+    const field = equationFieldOf(kind);
+    for (const variable of model?.[key] || []) {
+      if (!variable || !variable.id) continue;
+      const text2 = variable[field];
+      if (typeof text2 !== "string" || text2.trim() === "") continue;
+      const parsed = parseEquation(text2, names);
+      if (!parsed.ok) continue;
+      const outline = buildFormulaOutline(parsed.ast);
+      const depth = blockDepth(outline);
+      if (depth <= SHAPE_BUDGET) continue;
+      const block = blockToName(outline);
+      const blockText = block ? block.node.fullText : outline.fullText;
+      const references = block ? block.references : referenceCount(outline);
+      const sentence = `nests ${depth} levels deep \u2014 "${quote(blockText)}" could be its own variable.`;
+      findings.push({
+        id: `readable:shape:${variable.id}`,
+        dimension: "readable",
+        severity: "advisory",
+        scope: { variableId: variable.id, variableName: variable.name, kind, field },
+        message: `${variable.name} ${sentence}`,
+        variables: [variable.id],
+        detail: { depth, budget: SHAPE_BUDGET, blockText, references, sentence },
+        fix: "name-part"
+      });
+    }
+  }
+  return findings.sort((a, b) => b.detail.depth - a.detail.depth || a.scope.variableName.localeCompare(b.scope.variableName));
+}
+function thinVariableFindings(model) {
+  const names = variableNameSet(model);
+  const findings = [];
+  for (const variable of model?.auxiliaries || []) {
+    if (!variable || !variable.id || variable.port === "in") continue;
+    const text2 = variable.equation;
+    if (typeof text2 !== "string" || text2.trim() === "") continue;
+    if (typeof variable.description === "string" && variable.description.trim() !== "") continue;
+    const parsed = parseEquation(text2, names);
+    if (!parsed.ok) continue;
+    const target = parsed.ast.type === "Var" ? parsed.ast.name : parsed.ast.type === "IndexedVar" ? `${parsed.ast.name}[${(parsed.ast.indices || []).join(", ")}]` : null;
+    if (!target) continue;
+    const sentence = `only restates '${target}' \u2014 it adds nothing of its own.`;
+    findings.push({
+      id: `readable:thin:${variable.id}`,
+      dimension: "readable",
+      severity: "advisory",
+      scope: { variableId: variable.id, variableName: variable.name, kind: "auxiliary", field: "equation" },
+      message: `${variable.name} ${sentence}`,
+      variables: [variable.id],
+      detail: { target, sentence },
+      fix: "inline"
+    });
+  }
+  return findings;
+}
+function findingWarning(finding) {
+  return `${labelFor(finding.scope.kind)} '${finding.scope.variableName}': ${finding.detail.sentence}`;
+}
+
 // ../src/engine/validator.js
 var VALIDATION_LOOP_CAP = 500;
 function validateModel(modelJson, { errorsOnly = false } = {}) {
@@ -26695,6 +27196,9 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       }
     }
   }
+  for (const finding of [...shapeFindings(modelJson), ...thinVariableFindings(modelJson)]) {
+    warnings.push(findingWarning(finding));
+  }
   return { errors, warnings };
 }
 
@@ -27237,7 +27741,7 @@ function unscoredReason(loop) {
 
 // ../src/llm/resultsDigest.js
 var outputsOf2 = (model) => Array.isArray(model?.experimentDefaults?.outputVariables) || hasAuthoredSections(model) ? outputsOf(model) : [];
-function formatNumber2(v) {
+function formatNumber3(v) {
   if (typeof v !== "number" || !Number.isFinite(v)) return String(v);
   if (v === 0) return "0";
   const abs = Math.abs(v);
@@ -27307,16 +27811,16 @@ function describeSeries(label, vals, timeAxis, timeUnit) {
   }
   const range = max - min;
   const first = nums[0], last = nums.at(-1);
-  if (range === 0) return `${label}: constant at ${formatNumber2(first)}`;
-  const parts = [`starts ${formatNumber2(first)}`];
+  if (range === 0) return `${label}: constant at ${formatNumber3(first)}`;
+  const parts = [`starts ${formatNumber3(first)}`];
   const extrema = significantExtrema(nums, range * 0.05);
   const shown = extrema.slice(0, MAX_EXTREMA);
   shown.forEach((e, k) => {
     const again = shown.slice(0, k).some((p) => p.kind === e.kind) ? "again " : "";
-    parts.push(`${e.kind === "peak" ? "peaks" : "bottoms"} ${again}at ${formatNumber2(nums[e.i])} in ${at(e.i)}`);
+    parts.push(`${e.kind === "peak" ? "peaks" : "bottoms"} ${again}at ${formatNumber3(nums[e.i])} in ${at(e.i)}`);
   });
   if (extrema.length > MAX_EXTREMA) parts.push(`then ${extrema.length - MAX_EXTREMA} more turns`);
-  parts.push(`ends ${formatNumber2(last)}`);
+  parts.push(`ends ${formatNumber3(last)}`);
   const notes = [];
   if (extrema.length >= 4) notes.push(`oscillates, ${extrema.length} turning points`);
   const ending = endingWords(nums, range);
@@ -27836,7 +28340,7 @@ function subscriptInfo(model, v) {
 function sourceOf(entry) {
   const { kind, variable } = entry;
   if (kind === "constant") {
-    return { label: SOURCE_LABEL.constant, text: variable.value === void 0 || variable.value === null ? "" : String(variable.value) };
+    return { label: SOURCE_LABEL.constant, text: constantValueText(variable.value) };
   }
   if (kind === "tableFunction") {
     return { label: SOURCE_LABEL.tableFunction, text: `${(variable.xyData || []).length} point${(variable.xyData || []).length === 1 ? "" : "s"}` };
@@ -28215,6 +28719,13 @@ CRITICAL RULES:
   specifically calls for a warm-up period, a fixed random seed, stochastic terms, or hiding specific
   parameters from the slider panel.
 - No hard-coded numbers inside equations. Every meaningful value \u2014 a rate, a fraction, a time constant, a target, a threshold, a STEP/PULSE/RAMP height or time, a unit conversion \u2014 must be its own named constant (with units) that the equation references, so it can be seen, documented, varied and calibrated. Only trivial numbers such as 0 and 1 may appear in an equation (e.g. "1 - churn_fraction", "MAX(0, gap)"). Write "population * birth_rate", not "population * 0.03"; "inventory / adjustment_time", not "inventory / 4"; "daily_demand * days_per_year", not "daily_demand * 365". A stock's initial value may be a plain number, or a named constant when it is a meaningful assumption.
+- Formula shape: give a nested sub-calculation its own named variable instead of burying it in a longer formula. Depth is the test, not length \u2014 a long flat sum ("a + b + c + d") reads fine and should stay one formula, but a formula that nests an operation inside an operation inside an operation is hard to follow however short it is. When a subexpression has three or more operands, or contains a nested block of its own, name it for what it is and let the formula reference it: each named part then appears in the Inspector, can be described, varied and calibrated on its own, and reads correctly in the model documentation. For an electricity tariff, write the unit rate as named steps \u2014
+  blended_kwh       = customers * customer_shape
+  energy_cost       = blended_kwh * fwd_curve_price * load_shape_ratio
+  grossed_up_volume = blended_kwh * (1 - loss_factor)
+  unit_rate         = (energy_cost + capacity_cost) / grossed_up_volume
+  \u2014 rather than one formula that computes all of it at once. Do not split a flat sum just because it is long: a formula is only too complex when it nests.
+- Descriptions: every stock, flow, auxiliary and constant gets a "description" of one short sentence saying what it IS \u2014 not how it is used, and not a restatement of its name or equation. "blended_kwh": "The electricity the unit rate is spread over, after losses." Not "Used in unit_rate". A description is what a reader sees in the Inspector, the model documentation and the hover peek, so a model with none is hard to read even when every equation is right. Leave one out only when there is genuinely nothing to add beyond the name (a constant called "loss_factor" in "fraction" may need none; anything calculated almost always does).
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 - Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas \u2014 a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model \u2014 roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") \u2014 propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable \u2014 don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) \u2014 leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
 - Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
@@ -28356,391 +28867,6 @@ function updateNotice(update, current) {
   ].join(" ");
 }
 
-// ../src/engine/formulaOutline.js
-var FORMULA_BUDGET = { references: 8, depth: 3 };
-var MAX_OUTLINE_DEPTH = 12;
-var REPEAT_MIN_NODES = 5;
-var MAX_REPEAT_MARKS = 3;
-var SHORT_TEXT_LIMIT = 72;
-function displayName(name) {
-  return BARE_IDENT_RE.test(name) ? name : `"${name}"`;
-}
-var NAMES_CACHE = /* @__PURE__ */ new WeakMap();
-function allVariableNames(model) {
-  if (!model) return /* @__PURE__ */ new Set();
-  const cached2 = NAMES_CACHE.get(model);
-  if (cached2) return cached2;
-  const names = /* @__PURE__ */ new Set();
-  for (const list of [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]) {
-    for (const v of list || []) if (v && v.name) names.add(v.name);
-  }
-  names.add("TIME");
-  if (model.experimentDefaults?.startDate) names.add("DATE");
-  NAMES_CACHE.set(model, names);
-  return names;
-}
-function formulaSize(ast) {
-  const size = { references: 0, distinctReferences: 0, operators: 0, functions: 0, depth: 0, nodes: 0 };
-  const names = /* @__PURE__ */ new Set();
-  function walk(node, level) {
-    if (!node) return;
-    size.nodes++;
-    if (level > size.depth) size.depth = level;
-    switch (node.type) {
-      case "Var":
-      case "IndexedVar":
-        size.references++;
-        names.add(node.name);
-        return;
-      case "Num":
-        return;
-      case "Unary":
-      case "Not":
-        size.operators++;
-        walk(node.operand, level + 1);
-        return;
-      case "BinOp":
-        size.operators++;
-        walk(node.left, level + 1);
-        walk(node.right, level + 1);
-        return;
-      case "Call":
-        size.functions++;
-        for (const arg of node.args || []) walk(arg, level + 1);
-        return;
-      default:
-        return;
-    }
-  }
-  walk(ast, 1);
-  size.distinctReferences = names.size;
-  return size;
-}
-function overBudget(size, budget = FORMULA_BUDGET) {
-  const reasons = [];
-  if (!size) return { over: false, reasons };
-  if (size.references > budget.references) reasons.push(`${size.references} variables`);
-  if (size.depth > budget.depth) reasons.push(`${size.depth} levels deep`);
-  return { over: reasons.length > 0, reasons };
-}
-function indexText(node) {
-  return (node.indices || []).map((value, i) => node.marked?.[i] ? `${value}!` : value).join(", ");
-}
-function keyOf(node) {
-  if (!node) return "";
-  switch (node.type) {
-    case "Var":
-      return `v:${node.name}`;
-    case "IndexedVar":
-      return `v:${node.name}[${indexText(node)}]`;
-    case "Num":
-      return `n:${node.value}`;
-    case "Unary":
-      return `u(${keyOf(node.operand)})`;
-    case "Not":
-      return `not(${keyOf(node.operand)})`;
-    case "BinOp":
-      return `(${keyOf(node.left)}${node.op}${keyOf(node.right)})`;
-    case "Call":
-      return `${node.name}(${(node.args || []).map(keyOf).join(",")})`;
-    default:
-      return "?";
-  }
-}
-function subtreeNodes(node) {
-  if (!node) return 0;
-  switch (node.type) {
-    case "Unary":
-    case "Not":
-      return 1 + subtreeNodes(node.operand);
-    case "BinOp":
-      return 1 + subtreeNodes(node.left) + subtreeNodes(node.right);
-    case "Call":
-      return 1 + (node.args || []).reduce((n, a) => n + subtreeNodes(a), 0);
-    default:
-      return 1;
-  }
-}
-function formatNumber3(value) {
-  if (typeof value !== "number" || !Number.isFinite(value)) return String(value);
-  return String(value);
-}
-var PRECEDENCE = { "+": 1, "-": 1, "*": 2, "/": 2, "^": 3 };
-function precedenceOf(node) {
-  if (!node) return 5;
-  if (node.type === "BinOp") return PRECEDENCE[node.op] || 1;
-  if (node.type === "Unary" || node.type === "Not") return 4;
-  return 5;
-}
-function childText(node, parentPrec, parentOp, side) {
-  const text2 = renderShort(node);
-  const prec = precedenceOf(node);
-  const needs = prec < parentPrec || prec === parentPrec && side === "right" && (parentOp === "-" || parentOp === "/");
-  return needs ? `(${text2})` : text2;
-}
-function renderShort(node) {
-  if (!node) return "";
-  switch (node.type) {
-    case "Var":
-      return displayName(node.name);
-    case "IndexedVar":
-      return `${displayName(node.name)}[${indexText(node)}]`;
-    case "Num":
-      return formatNumber3(node.value);
-    case "Unary":
-      return `${node.op === "-" ? "-" : `${node.op} `}${childText(node.operand, 4, node.op, "right")}`;
-    case "Not":
-      return `NOT ${renderShort(node.operand)}`;
-    case "BinOp": {
-      const prec = PRECEDENCE[node.op] || 1;
-      return `${childText(node.left, prec, node.op, "left")} ${node.op} ${childText(node.right, prec, node.op, "right")}`;
-    }
-    case "Call":
-      return `${node.name}(${(node.args || []).map(renderShort).join(", ")})`;
-    default:
-      return "?";
-  }
-}
-function shorten(text2, limit = SHORT_TEXT_LIMIT) {
-  if (typeof text2 !== "string") return "";
-  const flat = text2.replace(/\s+/g, " ").trim();
-  return flat.length <= limit ? flat : `${flat.slice(0, limit - 1)}\u2026`;
-}
-var REPEAT_LETTERS = "ABCDEFGH";
-function findRepeatedParts(ast) {
-  const counts = /* @__PURE__ */ new Map();
-  (function walk(node) {
-    if (!node) return;
-    const key = keyOf(node);
-    const existing = counts.get(key);
-    if (existing) existing.count++;
-    else counts.set(key, { key, count: 1, node });
-    switch (node.type) {
-      case "Unary":
-      case "Not":
-        walk(node.operand);
-        break;
-      case "BinOp":
-        walk(node.left);
-        walk(node.right);
-        break;
-      case "Call":
-        for (const a of node.args || []) walk(a);
-        break;
-      default:
-        break;
-    }
-  })(ast);
-  const repeated = [...counts.values()].filter((e) => e.count > 1).map((e) => ({ ...e, nodes: subtreeNodes(e.node), size: formulaSize(e.node) })).filter((e) => e.nodes >= REPEAT_MIN_NODES && e.size.references >= 2).sort((a, b) => b.nodes - a.nodes || b.count - a.count).slice(0, MAX_REPEAT_MARKS);
-  const marks = /* @__PURE__ */ new Map();
-  const list = repeated.map((e, i) => {
-    const letter = REPEAT_LETTERS[i] || String(i + 1);
-    marks.set(e.key, { letter, count: e.count });
-    return { letter, count: e.count, text: shorten(renderShort(e.node), 48), nodes: e.nodes };
-  });
-  return { marks, list };
-}
-function flipSign(sign) {
-  return sign === "-" ? "+" : "-";
-}
-function additiveTerms(node, sign, out) {
-  if (node.type === "BinOp" && (node.op === "+" || node.op === "-")) {
-    additiveTerms(node.left, sign, out);
-    additiveTerms(node.right, node.op === "-" ? flipSign(sign) : sign, out);
-    return;
-  }
-  out.push({ node, sign });
-}
-function productParts(node, inverted, out) {
-  if (node.type === "BinOp" && node.op === "*") {
-    productParts(node.left, inverted, out);
-    productParts(node.right, inverted, out);
-    return;
-  }
-  if (node.type === "BinOp" && node.op === "/" && !inverted) {
-    productParts(node.left, false, out);
-    if (node.right.type === "BinOp" && node.right.op === "*") {
-      productParts(node.right, true, out);
-    } else {
-      out.push({ node: node.right, op: "\xF7" });
-    }
-    return;
-  }
-  if (node.type === "BinOp" && node.op === "/" && inverted) {
-    out.push({ node, op: "\xF7" });
-    return;
-  }
-  out.push({ node, op: inverted ? "\xF7" : "\xD7" });
-}
-function topFactors(node) {
-  if (node.type === "BinOp" && (node.op === "*" || node.op === "/")) {
-    return [...topFactors(node.left), ...topFactors(node.right)];
-  }
-  return [node];
-}
-function flagNames(term) {
-  return topFactors(term).filter((n) => n.type === "Var").map((n) => n.name);
-}
-function complementBeanNames(term) {
-  return topFactors(term).map((n) => n.type === "BinOp" && n.op === "-" && n.left.type === "Num" && Number(n.left.value) === 1 && n.right.type === "Var" ? n.right.name : null).filter(Boolean);
-}
-function detectEitherOr(terms) {
-  if (terms.length !== 2) return null;
-  const first = terms[0].node;
-  const second = terms[1].node;
-  const secondComplements = new Set(complementBeanNames(second));
-  for (const name of flagNames(first)) if (secondComplements.has(name)) return name;
-  const firstComplements = new Set(complementBeanNames(first));
-  for (const name of flagNames(second)) if (firstComplements.has(name)) return name;
-  return null;
-}
-function baseNode(ast, marks) {
-  const key = keyOf(ast);
-  return {
-    key,
-    kind: "opaque",
-    label: "",
-    text: shorten(renderShort(ast)),
-    fullText: renderShort(ast),
-    name: null,
-    type: null,
-    element: null,
-    sign: null,
-    op: null,
-    branch: null,
-    mark: marks && marks.get(key) || null,
-    truncated: false,
-    children: []
-  };
-}
-function blockFor(ast, depth, maxDepth, marks) {
-  const node = baseNode(ast, marks);
-  if (!ast) return node;
-  if (depth > maxDepth) {
-    node.truncated = true;
-    return node;
-  }
-  if (ast.type === "Var" || ast.type === "IndexedVar") {
-    node.kind = "variable";
-    node.name = ast.name;
-    node.type = "variable";
-    node.element = ast.type === "IndexedVar" ? indexText(ast) : null;
-    node.text = ast.type === "IndexedVar" ? `${displayName(ast.name)}[${indexText(ast)}]` : displayName(ast.name);
-    return node;
-  }
-  if (ast.type === "Num") {
-    node.kind = "constant";
-    node.text = formatNumber3(ast.value);
-    return node;
-  }
-  if (ast.type === "Unary" || ast.type === "Not") {
-    node.kind = "unary";
-    node.label = ast.type === "Not" ? "not" : "negated";
-    node.children = [blockFor(ast.operand, depth + 1, maxDepth, marks)];
-    return node;
-  }
-  if (ast.type === "BinOp" && (ast.op === "+" || ast.op === "-")) {
-    const terms = [];
-    additiveTerms(ast, "+", terms);
-    if (terms.length === 1) return blockFor(terms[0].node, depth, maxDepth, marks);
-    const eitherOr = detectEitherOr(terms);
-    node.kind = eitherOr ? "eitherOr" : "sum";
-    node.label = eitherOr ? `either/or on ${displayName(eitherOr)}` : `sum of ${terms.length} terms`;
-    node.children = terms.map(({ node: childAst, sign }, i) => {
-      const child = blockFor(childAst, depth + 1, maxDepth, marks);
-      child.sign = sign;
-      if (eitherOr) child.branch = i === 0 ? `if ${displayName(eitherOr)}` : "otherwise";
-      return child;
-    });
-    return node;
-  }
-  if (ast.type === "BinOp" && (ast.op === "*" || ast.op === "/")) {
-    const parts = [];
-    productParts(ast, false, parts);
-    if (parts.length === 1) return blockFor(parts[0].node, depth, maxDepth, marks);
-    node.kind = "product";
-    node.label = `product of ${parts.length} factors`;
-    node.children = parts.map(({ node: childAst, op }) => {
-      const child = blockFor(childAst, depth + 1, maxDepth, marks);
-      child.op = op;
-      return child;
-    });
-    return node;
-  }
-  if (ast.type === "BinOp" && ast.op === "^") {
-    node.kind = "power";
-    node.label = "power";
-    const left = blockFor(ast.left, depth + 1, maxDepth, marks);
-    const right = blockFor(ast.right, depth + 1, maxDepth, marks);
-    left.op = "base";
-    right.op = "exponent";
-    node.children = [left, right];
-    return node;
-  }
-  if (ast.type === "Call") {
-    const args = ast.args || [];
-    if (ast.name === "IF_THEN_ELSE" && args.length === 3) {
-      node.kind = "if";
-      node.label = "if / else";
-      const condition = blockFor(args[0], depth + 1, maxDepth, marks);
-      const then = blockFor(args[1], depth + 1, maxDepth, marks);
-      const otherwise = blockFor(args[2], depth + 1, maxDepth, marks);
-      condition.op = "if";
-      then.op = "then";
-      otherwise.op = "else";
-      node.children = [condition, then, otherwise];
-      return node;
-    }
-    node.kind = "call";
-    node.label = ast.name;
-    node.children = args.map((arg, i) => {
-      const child = blockFor(arg, depth + 1, maxDepth, marks);
-      if (ast.name === "LOOKUP" && i === 0) child.op = "table";
-      return child;
-    });
-    return node;
-  }
-  return node;
-}
-function buildFormulaOutline(ast, options = {}) {
-  const marks = options.marks || null;
-  const maxDepth = options.maxDepth ?? MAX_OUTLINE_DEPTH;
-  return blockFor(ast, 1, maxDepth, marks);
-}
-function outlineForFormula(text2, variableNames = /* @__PURE__ */ new Set(), options = {}) {
-  const parsed = parseEquation(text2 || "", variableNames);
-  if (!parsed.ok) {
-    return { ok: false, error: parsed.error, outline: null, size: null, repeats: [], budget: { over: false, reasons: [] } };
-  }
-  const size = formulaSize(parsed.ast);
-  const repeats = options.repeats === false ? { marks: null, list: [] } : findRepeatedParts(parsed.ast);
-  const outline = buildFormulaOutline(parsed.ast, { maxDepth: options.maxDepth, marks: repeats.marks });
-  return {
-    ok: true,
-    error: null,
-    outline,
-    size,
-    repeats: repeats.list,
-    budget: overBudget(size, options.budget)
-  };
-}
-function outlineToText(outline, options = {}) {
-  const indent = options.indent ?? "  ";
-  const lines = [];
-  function walk(node, level) {
-    if (!node) return;
-    const prefix = indent.repeat(level);
-    const marker = node.branch ? `${node.branch}: ` : node.op ? `${node.op} ` : node.sign ? `${node.sign} ` : "";
-    const badge = node.mark ? ` [${node.mark.letter}]` : "";
-    const name = node.kind === "variable" || node.kind === "constant" ? node.text : node.label || node.text;
-    const detail = node.kind === "variable" || node.kind === "constant" ? "" : ` \u2014 ${shorten(node.fullText || node.text, 120)}`;
-    lines.push(`${prefix}${marker}${name}${detail}${badge}`);
-    for (const child of node.children || []) walk(child, level + 1);
-  }
-  walk(outline, 0);
-  return lines.join("\n");
-}
-
 // ../src/reports/modelDocumentation.js
 var PORT_GROUPS = [
   { port: "in", title: "Inputs" },
@@ -28758,9 +28884,7 @@ function equationFor(v, kind) {
   if (kind === "flow") return v.equation || "";
   if (kind === "auxiliary") return v.equation || "";
   if (kind === "constant") {
-    if (v.value === void 0 || v.value === null) return "";
-    if (typeof v.value !== "object") return String(v.value);
-    return Object.entries(v.value).map(([element, value]) => `${elementLabel(element)}: ${value}`).join("; ");
+    return constantValueText(v.value);
   }
   return "";
 }
@@ -30518,6 +30642,251 @@ function buildStatement(model, result, options = {}) {
     calendar
   };
 }
+
+// ../src/data/promptExampleModel.js
+var promptExampleModel = {
+  name: "Electricity tariff",
+  description: "A domestic electricity tariff priced from a forward curve: the unit rate is built from named parts \u2014 consumption, forward price, load shape, energy cost and network losses \u2014 and the resulting rate decides how attractive the tariff is against the market, which in turn drives accounts won and lost. Demonstrates decomposed formulas, described variables and named output sections.",
+  stocks: [
+    {
+      id: "st_customers",
+      name: "customers",
+      units: "accounts",
+      initialEquation: "initial_customers",
+      nonNegative: true,
+      description: "The accounts on the tariff, and the base the unit rate is spread over.",
+      subModelId: "sm_customers"
+    }
+  ],
+  flows: [
+    {
+      id: "fl_acquisitions",
+      name: "acquisitions",
+      units: "accounts/month",
+      equation: "customers * acquisition_rate * price_attractiveness",
+      sourceStockId: null,
+      destStockId: "st_customers",
+      description: "Accounts won each month \u2014 helped when the rate undercuts what customers would otherwise pay.",
+      subModelId: "sm_customers"
+    },
+    {
+      id: "fl_churn",
+      name: "churn",
+      units: "accounts/month",
+      equation: "customers * churn_rate",
+      sourceStockId: "st_customers",
+      destStockId: null,
+      description: "Accounts lost each month to switching or moving house.",
+      subModelId: "sm_customers"
+    }
+  ],
+  auxiliaries: [
+    {
+      id: "aux_blended_kwh",
+      name: "blended_kwh",
+      units: "kWh/year",
+      equation: "customers * customer_shape",
+      description: "The electricity the accounts use in a year, before network losses are added.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_fwd_curve_price",
+      name: "fwd_curve_price",
+      units: "\xA3/kWh",
+      equation: "LOOKUP(forward_curve, TIME)",
+      description: "The traded forward price for this month of delivery.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_load_shape_ratio",
+      name: "load_shape_ratio",
+      units: "fraction",
+      equation: "customer_shape / base_shape",
+      description: "How this customer's consumption compares with the base shape the published price assumes.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_energy_cost",
+      name: "energy_cost",
+      units: "\xA3/year",
+      equation: "blended_kwh * fwd_curve_price * load_shape_ratio",
+      description: "What the energy itself costs for the year, before losses and capacity.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_grossed_up_volume",
+      name: "grossed_up_volume",
+      units: "kWh/year",
+      equation: "blended_kwh * (1 - loss_factor)",
+      description: "The electricity that has to be bought to cover what the accounts use, once network losses are added.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_unit_rate",
+      name: "unit_rate",
+      units: "\xA3/kWh",
+      equation: "(energy_cost + capacity_cost) / grossed_up_volume",
+      description: "The price charged per unit of energy: energy and capacity, spread over the volume bought.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_unit_margin",
+      name: "unit_margin",
+      units: "\xA3/kWh",
+      equation: "unit_rate - unit_cost",
+      description: "What the tariff keeps per unit after paying for the energy itself.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_annual_margin",
+      name: "annual_margin",
+      units: "\xA3/year",
+      equation: "unit_margin * blended_kwh",
+      description: "The margin the whole book earns in a year.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "aux_price_attractiveness",
+      name: "price_attractiveness",
+      units: "fraction",
+      equation: "MIN(target_rate / unit_rate, max_price_attractiveness)",
+      description: "How the tariff looks against the market price: 1 is level with it, above 1 is cheaper for the customer.",
+      subModelId: "sm_customers"
+    }
+  ],
+  constants: [
+    {
+      id: "co_initial_customers",
+      name: "initial_customers",
+      units: "accounts",
+      value: 4e4,
+      description: "Accounts on the tariff when the simulation starts.",
+      subModelId: "sm_customers"
+    },
+    {
+      id: "co_customer_shape",
+      name: "customer_shape",
+      units: "kWh/account/year",
+      value: 3500,
+      description: "The average annual consumption of one account on this tariff.",
+      subModelId: "sm_customers"
+    },
+    {
+      id: "co_base_shape",
+      name: "base_shape",
+      units: "kWh/account/year",
+      value: 3200,
+      description: "The consumption per account the published price is quoted against.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "co_capacity_cost",
+      name: "capacity_cost",
+      units: "\xA3/year",
+      value: 42e5,
+      description: "The annual cost of holding capacity, recovered through the unit rate.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "co_loss_factor",
+      name: "loss_factor",
+      units: "fraction",
+      value: 0.06,
+      description: "The share of electricity lost in transmission and distribution.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "co_unit_cost",
+      name: "unit_cost",
+      units: "\xA3/kWh",
+      value: 0.085,
+      description: "The wholesale cost of the energy itself, per unit.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "co_target_rate",
+      name: "target_rate",
+      units: "\xA3/kWh",
+      value: 0.24,
+      description: "The market price customers compare this tariff with.",
+      subModelId: "sm_customers"
+    },
+    {
+      id: "co_max_price_attractiveness",
+      name: "max_price_attractiveness",
+      units: "fraction",
+      value: 1.5,
+      description: "A ceiling on how much a cheap rate can accelerate accounts won, so growth cannot run away.",
+      subModelId: "sm_customers"
+    },
+    {
+      id: "co_acquisition_rate",
+      name: "acquisition_rate",
+      units: "fraction/month",
+      value: 0.02,
+      description: "The share of customers who would join each month at a rate level with the market.",
+      subModelId: "sm_customers"
+    },
+    {
+      id: "co_churn_rate",
+      name: "churn_rate",
+      units: "fraction/month",
+      value: 0.015,
+      description: "The share of customers who leave each month regardless of price.",
+      subModelId: "sm_customers"
+    }
+  ],
+  subscriptRanges: [],
+  tableFunctions: [
+    {
+      id: "tf_forward_curve",
+      name: "forward_curve",
+      inputVariableId: null,
+      outputUnits: "\xA3/kWh",
+      interpolation: "linear",
+      extrapolation: "clamp",
+      description: "The forward price for each month of delivery, as the market saw it at the start of the run.",
+      xyData: [
+        { x: 0, y: 0.09 },
+        { x: 24, y: 0.11 },
+        { x: 48, y: 0.13 },
+        { x: 72, y: 0.12 },
+        { x: 96, y: 0.1 }
+      ]
+    }
+  ],
+  causalLinks: [],
+  goals: [],
+  evidence: [],
+  assumptions: [],
+  backingLinks: [],
+  referenceModes: [],
+  subModels: [
+    { id: "sm_customers", name: "Customers", color: "#3b82f6", headlineVariableId: "st_customers" },
+    { id: "sm_pricing", name: "Pricing", color: "#10b981", headlineVariableId: "aux_unit_rate" }
+  ],
+  outputGroups: [
+    { id: "grp_customers", name: "Customers", variableIds: ["st_customers", "fl_acquisitions", "fl_churn"] },
+    { id: "grp_pricing", name: "Pricing", variableIds: ["aux_unit_rate", "aux_energy_cost", "aux_fwd_curve_price", "aux_load_shape_ratio"] },
+    { id: "grp_margin", name: "Margin", variableIds: ["aux_annual_margin", "aux_unit_margin"] }
+  ],
+  experimentDefaults: {
+    startTime: 0,
+    stopTime: 120,
+    dt: 1,
+    integrationMethod: "rk4",
+    timeUnit: "months",
+    outputVariables: [
+      "st_customers",
+      "aux_unit_rate",
+      "aux_energy_cost",
+      "aux_annual_margin",
+      "aux_fwd_curve_price"
+    ],
+    hiddenSliderParams: []
+  },
+  graph: { nodes: {}, edges: [] }
+};
 
 // ../src/engine/fullLoopAnalysis.js
 var EXP_DELAYS = /* @__PURE__ */ new Set(["DELAY1", "SMOOTH", "DELAY3", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
@@ -33133,7 +33502,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.25";
+var VERSION = "0.8.26";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -33152,7 +33521,7 @@ function noteNewerFormat(model) {
   if (!pendingNotices.includes(note)) pendingNotices.push(note);
   return model;
 }
-var fmt = formatNumber2;
+var fmt = formatNumber3;
 function asJson(data) {
   return JSON.stringify(data, null, 2);
 }
@@ -33271,12 +33640,12 @@ function formatGuide(example = "basic") {
     "",
     'OUTPUT SECTIONS (optional): "outputGroups": [{ "id", "name", "variableIds": [ids] }]. Which variables are outputs is the experimentDefaults.outputVariables list; sections only arrange those outputs, as a named, ordered layout for the financial table, the CSV and the run report. Without sections the layout follows the sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. for a financial model "Profit & loss", "Cash & funding", "Customers". Each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections, which also ticks any variable it names as an output.'
   ];
-  const exampleModel = example === "with-data" ? referenceModels.find((m) => m.id === "ref-fit-to-data-walkthrough") : example === "none" ? null : referenceModels.find((m) => m.id === "ref-bass-diffusion");
+  const exampleModel = example === "with-data" ? referenceModels.find((m) => m.id === "ref-fit-to-data-walkthrough") : example === "none" ? null : promptExampleModel;
   if (exampleModel) {
     const { notes: _n, id: _i, graph: _g, ...ex } = exampleModel;
     const outputIds = ex.experimentDefaults?.outputVariables || [];
     const split = Math.ceil(outputIds.length / 2);
-    const withSections = outputIds.length > 1 ? {
+    const withSections = outputIds.length > 1 && (ex.outputGroups || []).length === 0 ? {
       ...ex,
       outputGroups: [
         { id: "grp_stocks", name: "Adoption", variableIds: outputIds.slice(0, split) },
@@ -34055,7 +34424,7 @@ async function assertSubModel(args, original) {
   for (const o of report.outcomes) {
     const name = o.label || testVariableName(original, o.variableId);
     if (!o.evaluated) lines.push(`- ? ${name}: could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` (${TEST_REASON_LABEL[o.reason]})` : ""}`);
-    else lines.push(`- ${o.passed ? "\u2713" : "\u2717"} ${name}: expected ${formatNumber2(o.expected)}${o.reason === "non-finite" ? ", the model produced NaN or Infinity" : `, got ${formatNumber2(o.actual)}`}`);
+    else lines.push(`- ${o.passed ? "\u2713" : "\u2717"} ${name}: expected ${formatNumber3(o.expected)}${o.reason === "non-finite" ? ", the model produced NaN or Infinity" : `, got ${formatNumber3(o.actual)}`}`);
   }
   const c = report.consistency;
   lines.push("");
@@ -34901,9 +35270,9 @@ function subModelExtremeConditions(args, model) {
   const lines = [
     `Extreme conditions for ${sm.name} on its own: each input port pushed to zero and to an extreme (10\xD7 the value it is held at, else 1) while the others stay at their base values. A sound sub-model behaves sensibly at the edges even where the value is implausible.`,
     "",
-    table(["Input", "Pushed to", "Result"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber2(r.value)})`, r.verdict])),
+    table(["Input", "Pushed to", "Result"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber3(r.value)})`, r.verdict])),
     "",
-    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber2(r.value)} did not run: ${r.error}`),
+    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber3(r.value)} did not run: ${r.error}`),
     ...rows.some((r) => r.error) ? [""] : [],
     ...built.unbound.length ? [`It still reads ${built.unbound.join(", ")} from outside without an input port, so the runs above cannot be trusted until those are ports.`, ""] : [],
     problems.length ? `${problems.length} of ${rows.length} cases need a look. A blow-up usually means a division that can reach zero, or a stock with no limit on its outflow.` : `All ${rows.length} cases ran cleanly.`,
@@ -34943,9 +35312,9 @@ async function extremeConditions(args, folder) {
   const lines = [
     `Extreme conditions for "${model.name || "model"}": each constant pushed to zero and to an extreme (its own max, else 10\xD7 its value). A sound model behaves sensibly at the edges even where the value is implausible; a run that blows up is a finding about the structure.`,
     "",
-    table(["Constant", "Pushed to", "Result", "Goals missed"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber2(r.value)})`, r.verdict, r.missed.length ? r.missed.join("; ") : "\u2014"])),
+    table(["Constant", "Pushed to", "Result", "Goals missed"], rows.map((r) => [r.variableName, `${r.edge} (${formatNumber3(r.value)})`, r.verdict, r.missed.length ? r.missed.join("; ") : "\u2014"])),
     "",
-    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber2(r.value)} did not run: ${r.error}`),
+    ...rows.filter((r) => r.error).map((r) => `- ${r.variableName} = ${formatNumber3(r.value)} did not run: ${r.error}`),
     ...rows.some((r) => r.error) ? [""] : [],
     problems.length ? `${problems.length} of ${rows.length} cases need a look. A blow-up usually means a division that can reach zero, or a stock with no limit on its outflow; a protected stock hitting zero means its outflow doesn\u2019t slow as it empties.` : `All ${rows.length} cases ran cleanly.`
   ];
@@ -34979,10 +35348,10 @@ function paramSpec(model, p, spread) {
   return { id: v.id, name: v.name, distribution };
 }
 function describeDistribution(d) {
-  if (d.kind === "uniform") return `uniform ${formatNumber2(d.min)}\u2013${formatNumber2(d.max)}`;
-  if (d.kind === "normal") return `normal, mean ${formatNumber2(d.mean)}, sd ${formatNumber2(d.stddev)}`;
-  if (d.kind === "triangular") return `triangular ${formatNumber2(d.min)} / ${formatNumber2(d.mode)} / ${formatNumber2(d.max)}`;
-  return `lognormal, \u03BC ${formatNumber2(d.mu)}, \u03C3 ${formatNumber2(d.sigma)}`;
+  if (d.kind === "uniform") return `uniform ${formatNumber3(d.min)}\u2013${formatNumber3(d.max)}`;
+  if (d.kind === "normal") return `normal, mean ${formatNumber3(d.mean)}, sd ${formatNumber3(d.stddev)}`;
+  if (d.kind === "triangular") return `triangular ${formatNumber3(d.min)} / ${formatNumber3(d.mode)} / ${formatNumber3(d.max)}`;
+  return `lognormal, \u03BC ${formatNumber3(d.mu)}, \u03C3 ${formatNumber3(d.sigma)}`;
 }
 function percentile(sorted, p) {
   if (!sorted.length) return null;
@@ -35050,7 +35419,7 @@ async function monteCarlo(args, folder) {
     ...specs.map((s) => `- ${s.name}: ${describeDistribution(s.distribution)}`)
   ];
   for (const o of summary) {
-    lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}: end value ${formatNumber2(o.end.p50)} (90% of runs between ${formatNumber2(o.end.p5)} and ${formatNumber2(o.end.p95)}); peak ${formatNumber2(o.peak.p50)} (${formatNumber2(o.peak.p5)}\u2013${formatNumber2(o.peak.p95)}).`);
+    lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}: end value ${formatNumber3(o.end.p50)} (90% of runs between ${formatNumber3(o.end.p5)} and ${formatNumber3(o.end.p95)}); peak ${formatNumber3(o.peak.p50)} (${formatNumber3(o.peak.p5)}\u2013${formatNumber3(o.peak.p95)}).`);
     if (o.drivers.length) lines.push(`  Most influential on the end value: ${o.drivers.map((d) => `${d.name} (\u03C1 ${d.rho.toFixed(2)})`).join(", ")}.`);
   }
   if (goals.length) lines.push("", "Goals met:", ...goals.map((g) => `- ${g.label}: ${g.met} of ${g.of} runs (${Math.round(100 * g.met / Math.max(1, g.of))}%)`));
@@ -35260,7 +35629,7 @@ server.registerTool("loop_get_guide", {
 server.registerTool("loop_get_format", {
   title: "Loop model format",
   description: "The Loop model JSON format: schema, equation grammar and rules (the same ones Loop's own AI uses), how to attach data, and a complete example model.",
-  inputSchema: { example: external_exports.enum(["basic", "with-data", "none"]).optional().describe('"basic" (default): a Bass diffusion model; "with-data": a model with data attached for fitting; "none": rules only') },
+  inputSchema: { example: external_exports.enum(["basic", "with-data", "none"]).optional().describe('"basic" (default): a complete electricity-tariff model whose unit rate is calculated in named steps; "with-data": a model with data attached for fitting; "none": rules only') },
   annotations: { readOnlyHint: true }
 }, handler(({ example }) => formatGuide(example)));
 server.registerTool("loop_list_models", {

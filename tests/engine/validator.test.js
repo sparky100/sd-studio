@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { validateModel } from '../../src/engine/validator.js';
+import { shapeFindings } from '../../src/engine/formulaShape.js';
 import { detectLoops } from '../../src/engine/loops.js';
 
 function minimal() {
@@ -777,5 +778,67 @@ describe('elementBounds', () => {
     expect(warnings.some(w => w.includes("'rate' [East]: min is greater than max"))).toBe(true);
     expect(warnings.some(w => w.includes("description for 'South'"))).toBe(true);
     expect(warnings.some(w => w.includes("'rate' [East]: description must be text"))).toBe(true);
+  });
+});
+
+// W24/W25 — readability notes from src/engine/formulaShape.js. Advisory by
+// design: a 27-variable formula must still save, and a model that runs must
+// keep running. The text comes from `findingWarning`, so the panel and the
+// validator cannot describe the same finding two ways.
+describe('readability warnings (W24/W25)', () => {
+  const constants = ['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ id: `co_${n}`, name: n, units: 'units', value: 1 }));
+
+  function withAuxiliaries(auxiliaries) {
+    return {
+      stocks: [], flows: [], auxiliaries, constants,
+      tableFunctions: [], causalLinks: [], goals: [],
+      experimentDefaults: { stopTime: 10, dt: 1, integrationMethod: 'rk4', timeUnit: 'year' },
+    };
+  }
+
+  test('a formula nesting past the budget warns, and the model still has no errors', () => {
+    const model = withAuxiliaries([
+      { id: 'a1', name: 'y', units: 'units', equation: '(a + b) * (c + d * (e + f))', description: 'A value.' },
+    ]);
+    const { errors, warnings } = validateModel(model);
+    expect(errors).toEqual([]);
+    expect(warnings.some(w => w.startsWith("Auxiliary 'y': nests 4 levels deep"))).toBe(true);
+  });
+
+  test('a long flat sum is not warned about', () => {
+    const terms = Array.from({ length: 20 }, (_, i) => `k${i}`);
+    const model = {
+      stocks: [], flows: [], goals: [], tableFunctions: [], causalLinks: [],
+      constants: terms.map(n => ({ id: `co_${n}`, name: n, units: 'units', value: 1 })),
+      auxiliaries: [{ id: 'a1', name: 'total', units: 'units', equation: terms.join(' + '), description: 'The total.' }],
+      experimentDefaults: { stopTime: 10, dt: 1, timeUnit: 'year' },
+    };
+    expect(validateModel(model).warnings.some(w => w.includes('nests'))).toBe(false);
+  });
+
+  test('an undescribed pass-through warns; a described one does not', () => {
+    const plain = withAuxiliaries([{ id: 'a1', name: 'alias', units: 'units', equation: 'a' }]);
+    expect(validateModel(plain).warnings.some(w => w.includes("Auxiliary 'alias': only restates 'a'"))).toBe(true);
+
+    const described = withAuxiliaries([
+      { id: 'a1', name: 'alias', units: 'units', equation: 'a', description: 'The price the customer actually pays.' },
+    ]);
+    expect(validateModel(described).warnings.some(w => w.includes('only restates'))).toBe(false);
+  });
+
+  test('flows are checked too, and the warning is the finding worded once', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'stock', units: 'units', initialEquation: '10' }],
+      flows: [{
+        id: 'f1', name: 'flow', units: 'units/year',
+        equation: '(a + b) * (c + d * (e + f))', sourceStockId: 's1', destStockId: null,
+      }],
+      auxiliaries: [], constants, goals: [], tableFunctions: [], causalLinks: [],
+      experimentDefaults: { stopTime: 10, dt: 1, timeUnit: 'year' },
+    };
+    const { warnings } = validateModel(model);
+    const [finding] = shapeFindings(model);
+    expect(finding.scope.kind).toBe('flow');
+    expect(warnings).toContain(`Flow 'flow': ${finding.detail.sentence}`);
   });
 });

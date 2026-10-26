@@ -1,6 +1,6 @@
 # ADR-018: Leverage Points and System Archetypes
 
-**Status:** Accepted
+**Status:** Accepted — amended October 2026 (both Design panels removed; see the amendment at the end)
 **Date:** 2026-07-30
 
 ## Context
@@ -114,3 +114,38 @@ question to check — never an assertion:
   "Patterns" section) add to an already-stacking set of canvas overlays;
   positioning uses the same rough-estimate offset math the existing panels
   already tolerate, not measured layout.
+
+## Amendment (October 2026): both panels removed
+
+**The "Patterns" and "Leverage points" sections were removed from the Design
+Model tab.** Each restated something another surface already said, under
+borrowed vocabulary, and the pair read as noise. Three of the five leverage
+tiers are counts already on screen — the high-centrality-unbacked figure *is*
+W12, and the evidenced/assumed/unbacked tallies *are* `EvidenceCoveragePanel` —
+and the archetype hints listed six questions at once, which is a wall rather
+than an observation. `ModelTab.jsx` records the removal at its original site.
+
+The rule this leaves behind, written down because a model assessor is planned
+and will be tempted to remount them: **a finding must contain information no
+other surface already contains.** If a modeller could derive it by reading two
+existing panels side by side, don't show it.
+
+What remains, and why:
+
+- `src/engine/leveragePoints.js` — unchanged, and still consumed:
+  `analysisGrounding.js` passes its tiers to the AI as grounding, so the
+  analysis informs the narrative without becoming a panel.
+- `src/engine/archetypes.js` — unchanged and still tested, with **no
+  consumer**. The intended home is a single caption on the loop inspector,
+  where the evidence (the two loops and the variable they share) is already
+  on screen: selecting B2 would say *"B2 and B3 are both balancing and share
+  Inventory — this shape often accompanies shifting the burden."* One
+  sentence, in context, instead of six in a list. **Until that caption is
+  built, this module is unreferenced by any surface.**
+- `PatternsSection.jsx` and `LeveragePointsPanel.jsx`, and their tests, were
+  deleted with the panels. A list-of-hints component is not what a caption
+  would use, so keeping it would only invite the same mistake.
+
+**If the caption is not built, delete `archetypes.js` and its test** rather
+than leave them as apparent coverage. The capability register now says
+`◐ Partial` for this row and names the state precisely.

@@ -122,7 +122,7 @@ server.registerTool('loop_get_guide', {
 server.registerTool('loop_get_format', {
   title: 'Loop model format',
   description: 'The Loop model JSON format: schema, equation grammar and rules (the same ones Loop\'s own AI uses), how to attach data, and a complete example model.',
-  inputSchema: { example: z.enum(['basic', 'with-data', 'none']).optional().describe('"basic" (default): a Bass diffusion model; "with-data": a model with data attached for fitting; "none": rules only') },
+  inputSchema: { example: z.enum(['basic', 'with-data', 'none']).optional().describe('"basic" (default): a complete electricity-tariff model whose unit rate is calculated in named steps; "with-data": a model with data attached for fitting; "none": rules only') },
   annotations: { readOnlyHint: true },
 }, handler(({ example }) => formatGuide(example)));
 
