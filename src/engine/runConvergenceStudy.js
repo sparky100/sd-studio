@@ -1,0 +1,53 @@
+// Bounded deterministic convergence study orchestration.
+// Caller supplies the runner so this can be used by a worker, CLI or tests.
+// run(dt) may be synchronous or asynchronous. Cancellation is checked between runs.
+import { evaluateConvergenceStudy } from './convergenceStudy.js';
+
+export async function runConvergenceStudy({
+  model,
+  run,
+  initialDt = model?.experimentDefaults?.dt,
+  maxRuns = 6,
+  maxTotalSteps = 2_000_000,
+  minDt = 1e-9,
+  signal,
+  onProgress,
+  comparisonOptions = {},
+} = {}) {
+  if (typeof run !== 'function') throw new TypeError('A run(dt) function is required.');
+  const start = Number(model?.experimentDefaults?.startTime ?? 0);
+  const stop = Number(model?.experimentDefaults?.stopTime ?? 100);
+  if (!Number.isFinite(start) || !Number.isFinite(stop) || stop <= start ||
+      !Number.isFinite(initialDt) || initialDt <= 0)
+    return { status: 'inconclusive', reason: 'invalid-configuration', runs: [] };
+  const budget = Math.max(0, Math.min(10, Math.floor(maxRuns)));
+  if (budget < 3) return { status: 'inconclusive', reason: 'need-three-runs', runs: [] };
+  const completed = [];
+  let totalSteps = 0;
+  for (let i = 0; i < budget; i++) {
+    if (signal?.aborted) return { status: 'cancelled', runs: completed };
+    const dt = initialDt / (2 ** i);
+    const steps = Math.ceil((stop - start) / dt);
+    if (dt < minDt || !Number.isFinite(steps) || totalSteps + steps > maxTotalSteps) {
+      return { ...evaluateConvergenceStudy(completed, comparisonOptions),
+        status: 'inconclusive', reason: 'step-budget', runs: completed };
+    }
+    let result;
+    try { result = await run(dt); }
+    catch (error) {
+      return { status: 'inconclusive', reason: 'run-failed',
+        error: String(error?.message || error), runs: completed };
+    }
+    totalSteps += steps;
+    completed.push({ dt, result });
+    onProgress?.({ completed: completed.length, maximum: budget, dt, totalSteps });
+    if (completed.length >= 3) {
+      const report = evaluateConvergenceStudy(completed, comparisonOptions);
+      if (report.status === 'converged')
+        return { ...report, runs: completed, totalSteps };
+    }
+  }
+  const report = evaluateConvergenceStudy(completed, comparisonOptions);
+  return { ...report, status: report.status === 'converged' ? 'converged' : 'inconclusive',
+    reason: report.status === 'converged' ? report.reason : 'run-budget', runs: completed, totalSteps };
+}
