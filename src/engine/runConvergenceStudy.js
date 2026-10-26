@@ -7,6 +7,7 @@ export async function runConvergenceStudy({
   model,
   run,
   initialDt = model?.experimentDefaults?.dt,
+  config = {},
   maxRuns = 6,
   maxTotalSteps = 2_000_000,
   minDt = 1e-9,
@@ -15,11 +16,13 @@ export async function runConvergenceStudy({
   comparisonOptions = {},
 } = {}) {
   if (typeof run !== 'function') throw new TypeError('A run(dt) function is required.');
-  const start = Number(model?.experimentDefaults?.startTime ?? 0);
-  const stop = Number(model?.experimentDefaults?.stopTime ?? 100);
+  const start = Number(config.startTime ?? model?.experimentDefaults?.startTime ?? 0);
+  const stop = Number(config.stopTime ?? model?.experimentDefaults?.stopTime ?? 100);
   if (!Number.isFinite(start) || !Number.isFinite(stop) || stop <= start ||
       !Number.isFinite(initialDt) || initialDt <= 0)
     return { status: 'inconclusive', reason: 'invalid-configuration', runs: [] };
+  if (!Number.isFinite(maxRuns) || !Number.isFinite(maxTotalSteps) || maxTotalSteps <= 0)
+    return { status: 'inconclusive', reason: 'invalid-budget', runs: [] };
   const budget = Math.max(0, Math.min(10, Math.floor(maxRuns)));
   if (budget < 3) return { status: 'inconclusive', reason: 'need-three-runs', runs: [] };
   const completed = [];
@@ -33,11 +36,12 @@ export async function runConvergenceStudy({
         status: 'inconclusive', reason: 'step-budget', runs: completed };
     }
     let result;
-    try { result = await run(dt); }
+    try { result = await run(dt, { ...config, dt }); }
     catch (error) {
       return { status: 'inconclusive', reason: 'run-failed',
         error: String(error?.message || error), runs: completed };
     }
+    if (signal?.aborted) return { status: 'cancelled', runs: completed, totalSteps };
     totalSteps += steps;
     completed.push({ dt, result });
     onProgress?.({ completed: completed.length, maximum: budget, dt, totalSteps });
