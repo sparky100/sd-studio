@@ -1,6 +1,6 @@
 # Phase 5 — Loop AI model quality evaluation
 
-Status: **Batch 1: deterministic reference acceptance tests proposed; live AI evaluation not yet performed.**
+Status: **Batch 1 deterministic reference gates extended to workforce dynamics; local execution and live AI evaluation not yet verified.**
 
 Tracker: #257. Test entry point: `tests/engine/phase5ReferenceEvaluation.test.js`.
 
@@ -20,12 +20,14 @@ A passing deterministic suite does not mean the AI can independently invent or f
 |---|---|---|---|
 | Population and disease dynamics | `ref-sir-epidemic` | Three stocks; infections transfer susceptible → infected; recoveries transfer infected → recovered; total population conserved; transmission reduced to zero by beta=0; compatible people and people/week units | Describe a closed SIR system without pre-giving equations; independently inspect stock conservation, unit quality and edge direction |
 | Inventory and order pipeline | `ref-inventory-oscillation` | Stock and supply line; three correctly connected flows; units vs units/week; increasing desired inventory raises initial production; validated full simulation | Describe ordering/replenishment, lead times and inventory; inspect supply-line vs available-stock distinction and delay-driven feedback |
+| Workforce supply and training pipeline | `ref-workforce-supply` | Two stocks, three connected flows; with hiring and retirements disabled the 1,200 initial people are conserved; faster training increases early productive workforce; existing Describe metadata remains intact | Independently prompt the AI for hiring, training pipeline and attrition; inspect whether it avoids treating trainees as instantly productive workers |
 | UK electricity supplier | **User supplied the actual 26 October 2026 GAP3 JSON; needs pinning in the PR fixture path** | Pinned test suite checks its 19 stocks, 45 flows, 138 auxiliaries, 182 constants, 12 scenarios, 32 model tests, baseline validation and simulation. Once fixture is committed, inspect financial/scenario sensitivities and evidence quality independently | Run live AI from an independently written brief, then test changes to tariffs and procurement assumptions against expected directional behaviour; domain expert review essential |
 
 ### Important boundaries
 
 - SIR is a conservation-focused **population case**, not a demographic birth/death model. A later population-growth scenario should exercise endogenous births, deaths and resource limits.
 - The Beer Game reference tests **response to increased desired inventory**, not a numerical proof of a bullwhip oscillation pattern.
+- The workforce reference tests **internal conservation when external hiring and retirement are disabled**, not empirical realism of hiring or training duration; those still require real-world calibration.
 - The user supplied `uk_electricity_supplier_gap3_notes_updated.json` on 26 October 2026 (529,497 bytes). It is the exact synthetic supplier source for this phase. To activate `tests/engine/phase5ElectricitySupplier.test.js`, copy the unchanged JSON to `tests/engine/fixtures/uk-electricity-supplier-gap3.json`, commit that pinned fixture and rerun the test. The suite is **skipped** until it is present; a skipped suite is not a pass. Its Notes contain the scenario and sourcing register. Research-grade realism and empirical calibration require a separate evidence review.
 - Passing validation is necessary but not sufficient to call a model correct; invalid assumptions can run perfectly.
 
