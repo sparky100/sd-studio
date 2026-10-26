@@ -114,7 +114,7 @@ describe('Phase 5: semantic reference baselines', () => {
     expect(fastWorkers.at(-1)).toBeGreaterThanOrEqual(slowWorkers.at(-1));
   });
 
-  test.each(['ref-sir-epidemic', 'ref-inventory-oscillation'])(
+  test.each(['ref-sir-epidemic', 'ref-inventory-oscillation', 'ref-workforce-supply'])(
     '%s: Describe acceptance preserves curated records and detects bad equations',
     id => {
       const source = reference(id);
