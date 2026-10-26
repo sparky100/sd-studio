@@ -57,6 +57,20 @@ describe('Boolean & percent-display constants', () => {
   });
 });
 
+describe('download parity and prototyping-first release', () => {
+  test('generated Prompt Pack matches the committed downloadable text', () => {
+    const committed = readFileSync(new URL('../../PROMPT_PACK.md', import.meta.url), 'utf8');
+    expect(committed).toBe(buildPromptPackText());
+  });
+
+  test('Prompt Pack does not initiate unsolicited research', () => {
+    const prompt = buildPromptPackText();
+    expect(prompt).toContain('Prototype freely using the information supplied');
+    expect(prompt).toContain('Do not independently browse, gather sources, demand proof');
+    expect(prompt).toContain('missing sources are not a reason to refuse a provisional model');
+  });
+});
+
 describe('buildPromptPackText (external LLM round-trip)', () => {
   test('does not instruct the LLM to always return backing data as empty arrays', () => {
     const p = buildPromptPackText();
