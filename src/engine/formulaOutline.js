@@ -37,6 +37,10 @@ import { parseEquation, BARE_IDENT_RE } from './equations.js';
 // block: the supplier model this was built for legitimately needs more than
 // this in one place, and refusing it would refuse to save a model that
 // already exists.
+//
+// Length and shape are different questions. This is length (and `depth` here is
+// AST height, so a flat sum of 20 terms scores 20). "Does this formula nest
+// blocks inside blocks?" is formulaShape.js, measured on the outline tree.
 export const FORMULA_BUDGET = { references: 8, depth: 3 };
 
 // How deep the outline tree is built. Deeper than anything rendered by

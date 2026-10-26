@@ -1,5 +1,5 @@
 {
-  "version": "0.8.25",
-  "notes": "Outputs are ticked in one list, and output sections only arrange them: sub-models are the default layout, and set_output_sections ticks any variable it names. Sections no longer decide which variables are outputs.",
-  "serverSha256": "4aa0b3ed4f7fc33ea89fc2d59f4cf80ce4acb7d8f43df9973b5a64a919f5c2c2"
+  "version": "0.8.26",
+  "notes": "The format guide's worked example is now a complete electricity-tariff model whose unit rate is built from named steps; the validator reports readability warnings (a formula that nests too deeply, an auxiliary that only renames another variable) and never an error; and the generation prompt asks for both a named step instead of a nested formula and a one-line description on every variable.",
+  "serverSha256": "ae42996cce693d6830f57f420d33702e5bcc160b99888ed5c1dfafbc7387b79e"
 }

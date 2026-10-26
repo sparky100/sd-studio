@@ -17,6 +17,7 @@ import { buildStatement } from '../../src/engine/statementTable.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { parseEquation, getHardCodedNumbers } from '../../src/engine/equations.js';
 import { buildPromptPackText } from '../../src/llm/prompts.js';
+import { promptExampleModel } from '../../src/data/promptExampleModel.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
@@ -37,7 +38,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.25';
+export const VERSION = '0.8.26';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -194,14 +195,15 @@ export function formatGuide(example = 'basic') {
   ];
   const exampleModel = example === 'with-data'
     ? referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough')
-    : example === 'none' ? null : referenceModels.find(m => m.id === 'ref-bass-diffusion');
+    : example === 'none' ? null : promptExampleModel;
   if (exampleModel) {
     const { notes: _n, id: _i, graph: _g, ...ex } = exampleModel;
-    // The example carries sections, so a model built from the guide starts
-    // with a readable Results table rather than one flat "Outputs" wall.
+    // An example that carries its own sections keeps them; one that does not
+    // gets them derived, so a model built from the guide starts with a
+    // readable Results table rather than one flat "Outputs" wall.
     const outputIds = ex.experimentDefaults?.outputVariables || [];
     const split = Math.ceil(outputIds.length / 2);
-    const withSections = outputIds.length > 1
+    const withSections = outputIds.length > 1 && (ex.outputGroups || []).length === 0
       ? {
         ...ex,
         outputGroups: [

@@ -1,0 +1,270 @@
+// The complete example model handed to an external AI assistant by the MCP's
+// loop_get_format tool (mcp/src/tools.js), as the "basic" example.
+//
+// It is deliberately NOT one of the app's Templates (src/data/referenceModels.js):
+// it is a teaching model, and its job is to demonstrate the habits the
+// generation prompt asks for rather than to be a canonical reference. Those
+// habits are:
+//
+//   - a formula that would nest is written as named steps instead
+//     (blended_kwh -> energy_cost -> grossed_up_volume -> unit_rate), which is
+//     the shape the CRITICAL RULES section of buildAIDesignerPrompt describes;
+//   - every variable carries a one-line identity description;
+//   - outputs are grouped into named sections a reader can scan.
+//
+// A test (tests/mcp/loopMcpTools.test.js) checks that this model validates,
+// runs, stays inside the formula budget its own prompt sets, and describes
+// every variable — so the example cannot teach a shape it would also warn
+// about.
+//
+// Units use "£" rather than a spelled-out currency symbol on purpose: it is
+// the spelling Loop's own financial table and model documentation display, and
+// an unregistered symbol degrades to the symbolic units check rather than
+// producing a false dimension error.
+
+export const promptExampleModel = {
+  name: 'Electricity tariff',
+  description:
+    'A domestic electricity tariff priced from a forward curve: the unit rate is built from named parts — consumption, forward price, load shape, energy cost and network losses — and the resulting rate decides how attractive the tariff is against the market, which in turn drives accounts won and lost. Demonstrates decomposed formulas, described variables and named output sections.',
+  stocks: [
+    {
+      id: 'st_customers',
+      name: 'customers',
+      units: 'accounts',
+      initialEquation: 'initial_customers',
+      nonNegative: true,
+      description: 'The accounts on the tariff, and the base the unit rate is spread over.',
+      subModelId: 'sm_customers',
+    },
+  ],
+  flows: [
+    {
+      id: 'fl_acquisitions',
+      name: 'acquisitions',
+      units: 'accounts/month',
+      equation: 'customers * acquisition_rate * price_attractiveness',
+      sourceStockId: null,
+      destStockId: 'st_customers',
+      description: 'Accounts won each month — helped when the rate undercuts what customers would otherwise pay.',
+      subModelId: 'sm_customers',
+    },
+    {
+      id: 'fl_churn',
+      name: 'churn',
+      units: 'accounts/month',
+      equation: 'customers * churn_rate',
+      sourceStockId: 'st_customers',
+      destStockId: null,
+      description: 'Accounts lost each month to switching or moving house.',
+      subModelId: 'sm_customers',
+    },
+  ],
+  auxiliaries: [
+    {
+      id: 'aux_blended_kwh',
+      name: 'blended_kwh',
+      units: 'kWh/year',
+      equation: 'customers * customer_shape',
+      description: 'The electricity the accounts use in a year, before network losses are added.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_fwd_curve_price',
+      name: 'fwd_curve_price',
+      units: '£/kWh',
+      equation: 'LOOKUP(forward_curve, TIME)',
+      description: 'The traded forward price for this month of delivery.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_load_shape_ratio',
+      name: 'load_shape_ratio',
+      units: 'fraction',
+      equation: 'customer_shape / base_shape',
+      description: "How this customer's consumption compares with the base shape the published price assumes.",
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_energy_cost',
+      name: 'energy_cost',
+      units: '£/year',
+      equation: 'blended_kwh * fwd_curve_price * load_shape_ratio',
+      description: 'What the energy itself costs for the year, before losses and capacity.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_grossed_up_volume',
+      name: 'grossed_up_volume',
+      units: 'kWh/year',
+      equation: 'blended_kwh * (1 - loss_factor)',
+      description: 'The electricity that has to be bought to cover what the accounts use, once network losses are added.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_unit_rate',
+      name: 'unit_rate',
+      units: '£/kWh',
+      equation: '(energy_cost + capacity_cost) / grossed_up_volume',
+      description: 'The price charged per unit of energy: energy and capacity, spread over the volume bought.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_unit_margin',
+      name: 'unit_margin',
+      units: '£/kWh',
+      equation: 'unit_rate - unit_cost',
+      description: 'What the tariff keeps per unit after paying for the energy itself.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_annual_margin',
+      name: 'annual_margin',
+      units: '£/year',
+      equation: 'unit_margin * blended_kwh',
+      description: 'The margin the whole book earns in a year.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'aux_price_attractiveness',
+      name: 'price_attractiveness',
+      units: 'fraction',
+      equation: 'MIN(target_rate / unit_rate, max_price_attractiveness)',
+      description: 'How the tariff looks against the market price: 1 is level with it, above 1 is cheaper for the customer.',
+      subModelId: 'sm_customers',
+    },
+  ],
+  constants: [
+    {
+      id: 'co_initial_customers',
+      name: 'initial_customers',
+      units: 'accounts',
+      value: 40000,
+      description: 'Accounts on the tariff when the simulation starts.',
+      subModelId: 'sm_customers',
+    },
+    {
+      id: 'co_customer_shape',
+      name: 'customer_shape',
+      units: 'kWh/account/year',
+      value: 3500,
+      description: 'The average annual consumption of one account on this tariff.',
+      subModelId: 'sm_customers',
+    },
+    {
+      id: 'co_base_shape',
+      name: 'base_shape',
+      units: 'kWh/account/year',
+      value: 3200,
+      description: 'The consumption per account the published price is quoted against.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'co_capacity_cost',
+      name: 'capacity_cost',
+      units: '£/year',
+      value: 4200000,
+      description: 'The annual cost of holding capacity, recovered through the unit rate.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'co_loss_factor',
+      name: 'loss_factor',
+      units: 'fraction',
+      value: 0.06,
+      description: 'The share of electricity lost in transmission and distribution.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'co_unit_cost',
+      name: 'unit_cost',
+      units: '£/kWh',
+      value: 0.085,
+      description: 'The wholesale cost of the energy itself, per unit.',
+      subModelId: 'sm_pricing',
+    },
+    {
+      id: 'co_target_rate',
+      name: 'target_rate',
+      units: '£/kWh',
+      value: 0.24,
+      description: 'The market price customers compare this tariff with.',
+      subModelId: 'sm_customers',
+    },
+    {
+      id: 'co_max_price_attractiveness',
+      name: 'max_price_attractiveness',
+      units: 'fraction',
+      value: 1.5,
+      description: 'A ceiling on how much a cheap rate can accelerate accounts won, so growth cannot run away.',
+      subModelId: 'sm_customers',
+    },
+    {
+      id: 'co_acquisition_rate',
+      name: 'acquisition_rate',
+      units: 'fraction/month',
+      value: 0.02,
+      description: 'The share of customers who would join each month at a rate level with the market.',
+      subModelId: 'sm_customers',
+    },
+    {
+      id: 'co_churn_rate',
+      name: 'churn_rate',
+      units: 'fraction/month',
+      value: 0.015,
+      description: 'The share of customers who leave each month regardless of price.',
+      subModelId: 'sm_customers',
+    },
+  ],
+  subscriptRanges: [],
+  tableFunctions: [
+    {
+      id: 'tf_forward_curve',
+      name: 'forward_curve',
+      inputVariableId: null,
+      outputUnits: '£/kWh',
+      interpolation: 'linear',
+      extrapolation: 'clamp',
+      description: 'The forward price for each month of delivery, as the market saw it at the start of the run.',
+      xyData: [
+        { x: 0, y: 0.09 },
+        { x: 24, y: 0.11 },
+        { x: 48, y: 0.13 },
+        { x: 72, y: 0.12 },
+        { x: 96, y: 0.1 },
+      ],
+    },
+  ],
+  causalLinks: [],
+  goals: [],
+  evidence: [],
+  assumptions: [],
+  backingLinks: [],
+  referenceModes: [],
+  subModels: [
+    { id: 'sm_customers', name: 'Customers', color: '#3b82f6', headlineVariableId: 'st_customers' },
+    { id: 'sm_pricing', name: 'Pricing', color: '#10b981', headlineVariableId: 'aux_unit_rate' },
+  ],
+  outputGroups: [
+    { id: 'grp_customers', name: 'Customers', variableIds: ['st_customers', 'fl_acquisitions', 'fl_churn'] },
+    { id: 'grp_pricing', name: 'Pricing', variableIds: ['aux_unit_rate', 'aux_energy_cost', 'aux_fwd_curve_price', 'aux_load_shape_ratio'] },
+    { id: 'grp_margin', name: 'Margin', variableIds: ['aux_annual_margin', 'aux_unit_margin'] },
+  ],
+  experimentDefaults: {
+    startTime: 0,
+    stopTime: 120,
+    dt: 1,
+    integrationMethod: 'rk4',
+    timeUnit: 'months',
+    outputVariables: [
+      'st_customers',
+      'aux_unit_rate',
+      'aux_energy_cost',
+      'aux_annual_margin',
+      'aux_fwd_curve_price',
+    ],
+    hiddenSliderParams: [],
+  },
+  graph: { nodes: {}, edges: [] },
+};
+
+export default promptExampleModel;

@@ -64,6 +64,15 @@ describe('RightPanel — Model tab', () => {
     expect(within(coverageBadgeHost).getByText(/^\d+$/).textContent).not.toBe('0');
   });
 
+  test('Readability sits in the Model tab and opens to the description count', () => {
+    const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    expect(panel.getByText('Readability')).toBeTruthy();
+    // Nothing in modelWithContent() is described, and nothing nests deeply.
+    fireEvent.click(panel.getByRole('button', { name: 'Expand Readability' }));
+    expect(panel.getByText('0 of 4 variables have a description.')).toBeTruthy();
+  });
+
   test('clicking a Coverage row selects that variable and switches the panel to the Variable tab', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);

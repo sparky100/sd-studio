@@ -21,6 +21,353 @@
 
 ---
 
+## Design panels: Leverage points and Patterns removed, and the docs corrected
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+`ModelTab.jsx` had already stopped rendering the **Patterns** (archetype hints)
+and **Leverage points** sections — deliberately, because both restated loops,
+coverage and health under borrowed names and read as noise — but three things
+were left behind:
+
+- The **capability register** still said `✓ Supported — advisory only`, as if
+  a modeller could see them.
+- **`USER_GUIDE.md`** still told people the canvas **Analysis** pill opened
+  "Evidence & assumptions and Leverage points".
+- `PatternsSection.jsx` and `LeveragePointsPanel.jsx` were **orphaned
+  components** with their own passing tests, and `detectArchetypeHints` had no
+  consumer anywhere in the app. Tests that only prove an unreachable function
+  is correct are worse than no tests; they read as coverage.
+
+### Fix
+- **`docs/capability-register.md`** — the row is now `◐ Partial`, and says what
+  is actually true: both analyses exist and are tested, neither is displayed,
+  `leveragePoints.js`'s tiers still reach the AI as grounding, `archetypes.js`
+  has no surface.
+- **ADR-018** — status amended, with an amendment section recording the removal,
+  the reason (tier 3 *is* W12; the information-flow tallies *are* the Coverage
+  panel; six archetype questions at once is a wall), and the rule this leaves
+  for the planned model assessor: **a finding must contain information no other
+  surface already contains.**
+- **`USER_GUIDE.md`** — the Analysis pill now describes only Evidence &
+  assumptions.
+- **Deleted** `PatternsSection.jsx`, `LeveragePointsPanel.jsx` and their two
+  test files. A list-of-hints component is not what a caption would use, so
+  keeping it would only invite the same mistake.
+- **`ModelTab.jsx`**'s removal note and **`archetypes.js`**'s header now point
+  at the amendment instead of at components that no longer exist.
+
+### Decision recorded, not built
+Archetypes' intended home is **one line on the loop inspector**, where the two
+loops and the variable they share are already on screen — "B2 and B3 are both
+balancing and share Inventory; this shape often accompanies shifting the
+burden." One sentence in context, not six in a list. Until that is built,
+`archetypes.js` is unreferenced; **if it is not built, delete the module and
+its test** rather than leave them as apparent coverage.
+
+### Not changed
+- `leveragePoints.js` — still consumed by `analysisGrounding.js`.
+- `archetypes.js` and `tests/engine/archetypes.test.js` — kept for the caption.
+- `docs/reviews/2026-08/*` and `Claude.md`'s sprint notes — dated records of
+  what was decided at the time. The register, the ADR and the user guide are
+  the living documents; the archive is left intact.
+
+### Verification
+`tests/engine/archetypes.test.js` and `tests/engine/leveragePoints.test.js` pass
+unchanged; no reference to either deleted component remains in `src/` or
+`tests/`; UI suite and production build pass.
+
+---
+
+## Design panel: the Readability section
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+W24/W25 reach the Health panel, but Health is a list of warnings: it cannot
+take you to the variable, it cannot show the block worth naming as something
+you can copy, and it says nothing about descriptions. The Readable dimension
+had no model-level home.
+
+### Fix
+`src/ui/visual-designer/panels/ReadabilitySection.jsx`, rendered in the Model
+tab as a collapsible **Readability** section directly after Coverage — collapsed
+by default, badge = finding count.
+
+- **Formulas that nest**: the variable name selects it on the canvas (the
+  Inspector then opens on the formula outline), the depth, the block worth
+  naming in monospace, and **Copy** — the block, not the whole formula. That is
+  the minimum affordance for "name this part": no field selection, no placement
+  rule, and it works on a phone.
+- **Variables that only restate another expression**, with the sentence.
+- **Descriptions** when incomplete ("142 of 200 variables have a description"),
+  a single green line when everything is clean, and an empty state for a model
+  with nothing calculated — the same shape as Coverage's.
+- **Five rows per list**, then "and N more — the full list is under Health", so
+  this never becomes the wall that got Patterns and Leverage points removed.
+
+`readabilityFindings(model)` is computed once in `ModelTab` with `useMemo` and
+passed down, so selecting a node (which re-renders the panel) does not re-parse
+every formula.
+
+### Decisions
+1. **No split button.** Naming a part creates a real variable, and ADR-044
+   makes that the author's decision. The panel never edits the model.
+2. **Copy is the affordance**, not selection-in-the-equation-field: it reuses
+   the flow the author already has (add a variable, paste), and adds no editor.
+3. **Health stays the complete list.** The section shows the first five and
+   points at Health rather than duplicating all of them.
+4. **Clean is allowed to look clean.** A tidy model gets one green line, not an
+   empty box — a panel that can only ever complain gets closed.
+
+### Not changed
+- Editing a description stays in the Inspector and Define; this section only
+  counts them.
+- **The templates score badly on coverage** — Predator-Prey 2 of 10 described,
+  Workforce 2 of 9 — because they predate the rule. The section will say so on
+  a template, which is honest. Describing the reference models is a small
+  separate task, and the right one: a described template is a better example,
+  for the same reason the MCP's example now carries descriptions.
+- No change to the published simulator or the run report; neither has a
+  Readability surface.
+
+### Verification
+`tests/ui/ReadabilitySection.test.jsx` (8): the depth, block and canvas select;
+Copy writes the block (not the formula) and confirms; the five-row cap and its
+pointer to Health; the alias sentence and link; the description count; the clean
+and empty states; and no `onSelect` means the names are not links.
+`tests/ui/RightPanel.test.jsx` (+1): the section is in the Model tab and opens
+to the count. UI 199 files / 2,439 passing, the one failure being the recorded
+`formatValue` ICU case; production build succeeds; MCP `check` still current
+(the new component is not reachable from the server).
+
+---
+
+## Readability warnings: W24/W25, worded once
+**Date:** October 2026 | **Status:** Complete (the Design section that links to the fixes follows)
+
+### Problem
+`formulaShape.js` could measure a model, but nothing told anyone. The prompt
+reaches models the assistant writes; a warning is the only surface that reaches
+a model written by hand, imported from another tool, or built before the rule
+existed.
+
+### Fix
+- **`validator.js`** — after the last existing warning, one loop over
+  `shapeFindings` and `thinVariableFindings`:
+  ```
+  Auxiliary 'unit_rate': nests 4 levels deep — "(energy_cost + capacity_cost) / …" could be its own variable.
+  Auxiliary 'effective_price': only restates 'price' — it adds nothing of its own.
+  ```
+  Warnings, never errors: a 27-variable formula must still save, and a model
+  that runs must keep running.
+- **One wording, two surfaces.** `formulaShape.findingWarning(finding)` renders
+  the validator string from the finding's own sentence, with the kind label from
+  `nodeLabels` (so it reads `Flow 'x':` exactly as W1/W3 do). The Design panel
+  shows `finding.message`; neither can drift into a second description of the
+  same finding.
+- **`ModelHealthPanel`** — a **Readability** bucket. Without it these warnings
+  would fall into "Other checks", which is where a new warning lands until
+  somebody notices.
+
+### Decisions
+1. **A long flat sum is not a warning.** Length and shape are different
+   questions, and the prompt tells authors not to split a sum. Only nesting
+   produces W24.
+2. **An unparseable formula stays the validator's own error** (E2/E3). The shape
+   pass skips it rather than emitting a second, differently worded version.
+3. **No severity, no count, no dismissal.** These are notes for a reader. The
+   panel and the assessor decide how to group and rank them.
+4. **No cache.** `shapeFindings` re-parses every formula, and validation of
+   `tests/fixtures/uk-power.json` measures **8.9 ms** with it — the cost is not
+   worth a WeakMap and its staleness risk.
+
+### Not changed
+- Nothing is split and no name is suggested.
+- `docs/capability-register.md` — the Validation row now says 25 warning codes,
+  and a new **Formula shape and descriptions** row records that the prompt,
+  the measurement and the warnings exist while the automatic fix does not
+  (§ "◐ Partial").
+- **Loop MCP 0.8.19** — the validator ships inside the bundle, so
+  `loop_validate_model` now returns these warnings too. Repacked, `check`
+  passes, e2e 23/23.
+
+### Verification
+`tests/engine/validator.test.js` (+4): a nesting formula warns with no errors;
+a 20-term flat sum does not; an undescribed pass-through warns and a described
+one does not; flows are checked and the warning text is the finding's own
+sentence. Engine 98 files / 1,862 passing; UI suite green apart from the
+recorded `formatValue` ICU case; production build succeeds; MCP e2e 23/23.
+
+---
+
+## Formula shape, measured: depth not length, and a clamp is not complexity
+**Date:** October 2026 | **Status:** Complete (measurement only; the warning and the panel follow)
+
+### Problem
+The prompt now asks for decomposed formulas and described variables, but
+nothing *measured* either — so the rule could only be obeyed by an assistant
+that felt like it, and a model written by hand or imported from elsewhere had
+no way to be told.
+
+### What shipped
+`src/engine/formulaShape.js` (new, pure), built on the AST and outline the
+engine already produces:
+
+- `shapeFindings(model)` — one finding per auxiliary or flow formula nesting
+  deeper than `SHAPE_BUDGET` (3), naming the block worth extracting and how
+  many variables it holds.
+- `thinVariableFindings(model)` — auxiliaries whose equation is a single name.
+  Excludes declared input ports (renames by design) and described aliases (a
+  description is the author saying what the concept is).
+- `descriptionCoverage(model)` — `{ total, described, undescribed }`.
+- `readabilityFindings(model)` — both kinds plus coverage, for the Design panel
+  and the assessor. Neither re-derives any of it.
+
+Findings use the assessor's shared shape — `{ id, dimension: 'readable',
+severity: 'advisory', scope, message, variables, detail, fix }` — with stable
+ids `readable:shape:<variableId>` and `readable:thin:<variableId>`.
+
+### Two decisions that came out of calibration
+1. **Length and shape are different questions.** `formulaOutline`'s
+   `overBudget` measures length, and its `depth` is AST height — a flat 20-term
+   sum scores 20. Since a flat sum must **not** be split, shape is measured on
+   the outline tree instead: a sum, product, power or if/else is one level, and
+   `a + b + …` is a single block however many terms it has.
+2. **A function call is transparent — and that is not a loophole.** The first
+   cut counted `MAX(0, …)` as a level and flagged **two reference models** on
+   the canonical SD clamp, `MAX(0, demand + (target − stock) /
+   adjustment_time)`, which any modeller reads as one line. Counting
+   punctuation as complexity is exactly how a warning becomes noise (ADR-005's
+   units lesson). Calls, unary minus and numbers are transparent; only sums,
+   products, powers, if/else and the either/or idiom count. A deeper operator
+   chain *inside* a clamp still fires, and is tested.
+
+### Not changed
+- `overBudget` still means length and still drives the Inspector's "this is
+  long" nudge; `formulaOutline.js` now carries a one-line cross-reference
+  saying which module answers which question.
+- Nothing is split and no name is invented: the engine reports the block and
+  its size, and naming it stays the author's decision (ADR-044).
+- An unparseable formula is **skipped**, not reported: the validator owns
+  E2/E3, and a second, differently worded copy of the same problem is noise.
+- Stock initial conditions are not checked — in practice they are constants.
+
+### Verification
+`tests/engine/formulaShape.test.js` (19): a 20-term flat sum and an 8-factor
+product pass; a four-block nested formula gives one finding quoting the block
+worth naming (`c + d * (e + f)`, 4 references); exactly at budget passes; the
+either/or idiom passes; subscripted references and `SUM()` are counted without
+crashing; an unparseable formula does not crash; flows are checked while stock
+initials are not; the canonical clamp passes and a deeper chain inside it
+fires; **all nine reference models and the prompt example are silent**; the
+thin-alias rules (undescribed fires; described, port and one-operator forms do
+not; stocks are not aliases); coverage counts, including an empty model.
+Engine 98 files / 1,858 passing. Production build succeeds.
+
+---
+
+## Formula shape and descriptions: the prompt asks, the example shows
+**Date:** October 2026 | **Status:** Complete (prompt and example; measuring them comes next)
+
+### Problem
+A model's readability is mostly settled before anyone reads it. An assistant
+writes one 27-reference formula with the same five-term segment mix twice, or
+writes equations that are individually fine but name nothing, and no later
+documentation repairs either. The prompt had a rule against hard-coded numbers,
+but nothing about the *shape* of a formula — so a model could obey every rule
+and still be unreadable — and nothing about descriptions, so names like
+`rate_2` arrived with no explanation of what they were.
+
+### Fix — `src/llm/prompts.js`
+One file feeds the in-app AI, `PROMPT_PACK.md` and the MCP's `loop_get_format`,
+so one edit reaches every assistant. Two rules added to CRITICAL RULES:
+
+- **Formula shape** — depth is the test, not length. A subexpression with three
+  or more operands, or its own nested block, becomes its own named variable; a
+  long flat sum must **not** be split. Illustrated with four tariff steps.
+- **Descriptions** — every stock, flow, auxiliary and constant gets one short
+  sentence saying what it **is**, not how it is used ("The electricity the unit
+  rate is spread over, after losses", not "Used in unit_rate"), with the one
+  exemption spelled out: a constant whose name already says everything.
+
+### The example does the teaching
+`src/data/promptExampleModel.js` — a complete **electricity tariff** model,
+handed over by `loop_get_format` as its "basic" example in place of Bass
+diffusion. Its unit rate is built from the same named steps the rule uses
+(`blended_kwh` → `energy_cost` → `grossed_up_volume` → `unit_rate`); every
+variable carries an identity description; outputs are grouped into three named
+sections. Bass remains a reference model and a Template — it is simply no
+longer the model an assistant is told to imitate.
+
+Deliberately **not** a ninth reference model: `resultsBaseline.json`,
+`loopsReferenceModels4B`'s expected loop counts and the Templates grid all key
+off `referenceModels`, and a teaching example should not churn them.
+`formatGuide` now derives "Adoption"/"Flows" sections only for an example that
+does not carry its own.
+
+### Guards
+- `tests/mcp/loopMcpTools.test.js` asserts the example **obeys the rules it
+  teaches**: it validates, runs, reports no NaN/Infinity, contains no
+  hard-coded numbers (`getHardCodedNumbers`), stays within 3 levels of nesting
+  and 5 references per formula, and describes every variable.
+- `tests/llm/promptPack.test.js` asserts both rules reach the in-app prompt and
+  the exported pack, and that the steps named in the illustration are the ones
+  the example contains.
+- `mcp/test/e2e.test.mjs` asserts the rule and the example travel together
+  through the bundled server.
+
+### Mechanical
+`PROMPT_PACK.md` regenerated (byte-pinned by a test). MCP **0.8.18** built and
+packed — `mcp/package.json`, `mcp/bundle/manifest.json` and `tools.js`'s
+`VERSION` in step — with `public/downloads/` committed; `check` passes, e2e
+23/23. Engine 97 files / 1,839 passing; UI suite green apart from the recorded
+`formatValue` ICU case on this machine; production build succeeds.
+
+### Not this change
+Nothing yet *measures* either rule: no `formulaShape.js`, no warning, no
+description-coverage count. That is the next slice, and it must reuse
+`formulaOutline`'s budget rather than define a second one.
+
+---
+
+## Run tab: the goal-count badge removed
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+The top tab row carried two badges: Design's validation **error** count, amber,
+and the Run tab's **goal** count, accent-coloured. The second was added under
+UX-16 so goals were discoverable without opening the Run tab's Goals toggle. In
+use it read as a status sitting next to an error count — "there is something
+about Run" — while actually reporting a feature count that says nothing about
+whether the model is sound. It was also the only badge in the row that was not
+a problem.
+
+### Fix
+- `ModelDetail.jsx`: the `execute` tab entry is `{ key: 'execute', label: 'Run' }`
+  again. The UX-16 comment is replaced by a note recording why the badge is
+  gone, so it is not simply re-added.
+- `PillTab`'s comment no longer cites the goal count as the example of the
+  `'neutral'` tone. The prop and both tones are kept: it is a general tab
+  primitive, and a future badge (the assessor's verdicts) may want a
+  non-alarming tone.
+- `ModelDetail.export.test.jsx`: the two UX-16 cases became one asserting the
+  opposite contract — no badge even when the model has goals. The `findRunTab`
+  helper is gone, because without the digit the tab's accessible name is
+  exactly "Run", so `getByRole('tab', { name: 'Run' })` is unambiguous. That is
+  a stronger assertion than the two it replaces.
+
+### Deliberate reversal
+UX-16's concern — goals are invisible from outside the Run tab — is accepted,
+not solved. If it matters again, the review's other suggestion was to list
+goals in the Overview tab, which is also where an assessor summary would land.
+The tab row now carries exactly one badge, Design's, and it always means
+"there is a problem".
+
+### Verification
+`tests/ui/ModelDetail.export.test.jsx`; full UI suite; production build.
+
+---
+
 ## Per-element verification: element tests, goals and conservation checks
 **Date:** October 2026 | **Status:** Complete (first slice of the segments workstream)
 

@@ -2,6 +2,8 @@ import { useMemo, useRef, useState, useEffect } from 'react';
 import { validateModel } from '../../../engine/validator.js';
 import ModelHealthPanel, { summariseHealth } from './ModelHealthPanel.jsx';
 import EvidenceCoveragePanel, { hasCoverageItems, unbackedCount } from './EvidenceCoveragePanel.jsx';
+import ReadabilitySection from './ReadabilitySection.jsx';
+import { readabilityFindings } from '../../../engine/formulaShape.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import LinksSection from './LinksSection.jsx';
 import LoopsSection from './LoopsSection.jsx';
@@ -20,11 +22,12 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // content that used to be its own floating overlay — no pill, no
 // independent open state of its own kind — the containing RightPanel is the
 // single scroll container for all of them.
-// The former "Patterns" (archetype hints) and "Leverage points" sections were
-// removed from this tab: both restated loops/coverage/health under borrowed
-// names and read as noise. Their engines (archetypes.js, leveragePoints.js)
-// and panel components remain in the repo — see PatternsSection.jsx /
-// LeveragePointsPanel.jsx — just unrendered here.
+// The former "Patterns" (archetype hints) and "Leverage points" sections are
+// gone: both restated loops/coverage/health under borrowed names and read as
+// noise (ADR-018's October 2026 amendment). Their panel components were deleted
+// with them. The engines remain — leveragePoints.js still feeds the AI's
+// grounding, and archetypes.js waits on a one-line caption in the loop
+// inspector. Read that amendment before remounting anything here.
 // `focusHealth` (Step 5) is a one-shot signal (a changing counter, not a
 // boolean — see ModelDetail.jsx's own comment on why) from the model-
 // health banner's "review in Model panel" link: forces Health open and
@@ -66,6 +69,9 @@ export default function ModelTab({
 
   const hasCoverage = hasCoverageItems(model);
   const unbacked = hasCoverage ? unbackedCount(model) : 0;
+  // Computed once here and handed to the section: a selection re-render must
+  // not re-parse every formula in the model.
+  const readability = useMemo(() => readabilityFindings(model), [model]);
   const subModels = model.subModels || [];
 
   const emptyStyle = { fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` };
@@ -98,6 +104,17 @@ export default function ModelTab({
         {hasCoverage
           ? <EvidenceCoveragePanel model={model} onSelect={onSelect} />
           : <div style={emptyStyle}>Nothing to back yet — add stocks, flows, or causal links first.</div>}
+      </CollapsibleSection>
+
+      <CollapsibleSection
+        title="Readability"
+        defaultOpen={false}
+        badge={{
+          text: String(readability.findings.length),
+          tone: readability.findings.length > 0 ? 'warning' : 'muted',
+        }}
+      >
+        <ReadabilitySection report={readability} onSelect={onSelect} />
       </CollapsibleSection>
 
       {/* Sub-models: the other half of "how does this work?". A sub-model

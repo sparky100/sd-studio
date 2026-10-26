@@ -114,7 +114,12 @@ test('loop_explain says how a variable is calculated', async () => {
 test('format: the schema and rules, with an example model', async () => {
   const res = await call('loop_get_format');
   assert.match(res.text, /Required schema:/);
-  assert.match(res.text, /EXAMPLE — a complete, valid model \("Bass Diffusion"\)/);
+  assert.match(res.text, /EXAMPLE — a complete, valid model \("Electricity tariff"\)/);
+  // The shape rule and the example that illustrates it travel together: the
+  // assistant meets the rule in the rules block and again in a model whose
+  // unit rate is those named steps.
+  assert.match(res.text, /Depth is the test, not length/);
+  assert.match(res.text, /"name": "grossed_up_volume"/);
   assert.doesNotMatch(res.text, /RESPONSE FORMAT:/);
   assert.match((await call('loop_get_format', { example: 'with-data' })).text, /"dataPoints"/);
 });

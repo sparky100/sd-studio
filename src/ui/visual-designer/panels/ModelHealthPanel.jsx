@@ -12,6 +12,10 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 const WARNING_CATEGORIES = [
   { key: 'units', label: 'Units', patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
   { key: 'structure', label: 'Structure & orphans', patterns: [/not referenced by any other variable/, /has no /, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
+  // W24/W25 (src/engine/formulaShape.js): notes for a reader, not defects.
+  // Grouped rather than left to fall into "Other", which is where a new
+  // warning otherwise lands until someone notices.
+  { key: 'readability', label: 'Readability', patterns: [/nests \d+ levels deep/, /only restates/] },
   { key: 'drift', label: 'Diagram ↔ equation drift', patterns: [/the arrow is stale/, /polarity.*may be out of date/] },
   { key: 'evidence', label: 'Evidence & assumptions', patterns: [/^Evidence /, /^Assumption /, /^Backing link/, /feedback loops/] },
   { key: 'data', label: 'Data & reference modes', patterns: [/^Reference mode/, /dataPoints|sketchData/] },

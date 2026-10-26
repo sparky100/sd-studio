@@ -14,6 +14,8 @@ import {
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { validateModel } from '../../src/engine/validator.js';
+import { parseEquation } from '../../src/engine/equations.js';
+import { formulaSize } from '../../src/engine/formulaOutline.js';
 import { prepareNewModelJson } from '../../src/ui/shared/prepareNewModelJson.js';
 
 const bass = referenceModels.find(m => m.id === 'ref-bass-diffusion');
@@ -70,6 +72,58 @@ describe('format and runs', () => {
       const json = formatGuide(ex).split(/EXAMPLE — [^\n]*\n/)[1];
       expect(validateModel(normaliseModelInput(json)).errors).toEqual([]);
     }
+  });
+  // The example is the teaching device: an assistant imitates it far more
+  // reliably than it follows the prose. So it must obey the two rules the
+  // prompt states — a formula is only too complex when it nests, and every
+  // variable says what it is — or it teaches the opposite of what it says.
+  test('the basic example obeys the shape and description rules it teaches', () => {
+    const json = formatGuide('basic').split(/EXAMPLE — [^\n]*\n/)[1];
+    const example = normaliseModelInput(json);
+    const variables = [
+      ...(example.stocks || []), ...(example.flows || []),
+      ...(example.auxiliaries || []), ...(example.constants || []),
+    ];
+    const names = new Set([
+      ...variables.map(v => v.name),
+      // LOOKUP() names a table function by its name, and the validator's own
+      // name set includes them, so the shape check must too.
+      ...(example.tableFunctions || []).map(t => t.name),
+    ]);
+
+    const tooComplex = [];
+    for (const v of [...(example.auxiliaries || []), ...(example.flows || [])]) {
+      const parsed = parseEquation(v.equation, names);
+      if (!parsed.ok) {
+        tooComplex.push(`${v.name}: unparseable (${parsed.error})`);
+        continue;
+      }
+      const size = formulaSize(parsed.ast);
+      // The prompt's budget is 8 references / 3 levels; the example should sit
+      // comfortably inside it, not on the edge of it.
+      if (size.depth > 3 || size.references > 5) {
+        tooComplex.push(`${v.name}: depth ${size.depth}, ${size.references} references`);
+      }
+    }
+    expect(tooComplex).toEqual([]);
+
+    expect(variables.filter(v => !v.description).map(v => v.name)).toEqual([]);
+
+    // The prompt forbids hard-coded numbers in equations; the example must not
+    // model the habit it forbids.
+    expect(hardCodedNumbers(example)).toEqual([]);
+
+    // The named steps the prompt's illustration uses are the ones in the model,
+    // so the prose and the example cannot drift apart.
+    for (const name of ['blended_kwh', 'energy_cost', 'grossed_up_volume', 'unit_rate']) {
+      expect(names.has(name)).toBe(true);
+    }
+  });
+  test('the basic example runs cleanly', async () => {
+    const json = formatGuide('basic').split(/EXAMPLE — [^\n]*\n/)[1];
+    const text = await run({ model: normaliseModelInput(json) });
+    expect(text).toMatch(/Ran "Electricity tariff"/);
+    expect(text).not.toMatch(/NaN|Infinity|infinite/i);
   });
   test('run settings: overrides apply, and runs over the step limit are refused', () => {
     expect(runConfig(bass, { stopTime: 50 })).toEqual({ stopTime: 50 });

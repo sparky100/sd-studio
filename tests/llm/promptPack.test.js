@@ -254,6 +254,38 @@ describe('Feedback-loop and units rules', () => {
   });
 });
 
+// The formula-shape and description rules. The shape rule states the test
+// (depth, not length) and illustrates it with the tariff steps; the MCP's
+// handed-over example is built from those same steps, so an assistant meets
+// the rule twice — once in prose, once in a model it can copy.
+describe('Formula shape and descriptions', () => {
+  test('in-app prompt says depth, not length, is the test, and not to split a flat sum', () => {
+    const p = buildAIDesignerPrompt('Model a tariff', {}, []);
+    expect(p).toContain('Formula shape: give a nested sub-calculation its own named variable');
+    expect(p).toContain('Depth is the test, not length');
+    expect(p).toContain('Do not split a flat sum just because it is long');
+  });
+
+  test('the rule illustrates the same named steps the handed-over example uses', () => {
+    const p = buildAIDesignerPrompt('Model a tariff', {}, []);
+    for (const name of ['blended_kwh', 'energy_cost', 'grossed_up_volume', 'unit_rate']) {
+      expect(p).toContain(name);
+    }
+  });
+
+  test('in-app prompt requires a one-line identity description, not a restatement', () => {
+    const p = buildAIDesignerPrompt('Model a tariff', {}, []);
+    expect(p).toContain('saying what it IS');
+    expect(p).toContain('Not "Used in unit_rate"');
+  });
+
+  test('the exported prompt pack carries both rules', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('Depth is the test, not length');
+    expect(p).toContain('saying what it IS');
+  });
+});
+
 describe('PROMPT_PACK.md freshness', () => {
   test('the committed PROMPT_PACK.md matches what the in-app download produces (run `npm run prompt-pack` if this fails)', () => {
     const committed = readFileSync(new URL('../../PROMPT_PACK.md', import.meta.url), 'utf8');

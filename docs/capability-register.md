@@ -75,8 +75,9 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | **Loop dominance analysis** | ✓ Supported | ADR-036. Which loop was in charge, and when: phases, per-loop share of the run and at the end, a ranked list, user-named loops. Subscripted models are scored element by element (ADR-041) |
 | Runtime causal tracing | ◐ Partial | `src/engine/causalTracing.js`. One-hop drivers and uses (a causes strip). No recursive causes/uses tree and no exportable causal table, as Vensim 10.4 has |
 | Approach analysis ("Excel or Loop?") | ✓ Supported | `src/engine/approachAnalysis.js`. Dependency graph from the equations, iterative Tarjan SCC, a verdict plus reasons and suggestions. Does not test what happens when a loop is cut |
-| Leverage points and system archetypes | ✓ Supported — advisory only | ADR-018. Five Meadows-inspired tiers; hedged archetype candidates. Never a diagnosis, never blocking |
-| Validation rules | ✓ Supported | 12 error codes (E1–E12) and 23 warning codes (W1–W23), plus the later flow-vs-stock and delay-time-unit checks. Errors block a run; warnings never do |
+| Leverage points and system archetypes | ◐ Partial | ADR-018, amended October 2026. Both analyses exist and are tested, but neither is displayed: the Design panels were removed as noise — they restated loops, coverage and health under borrowed names. `leveragePoints.js`'s tiers still reach the AI as grounding; `archetypes.js` has no surface. Never a diagnosis, never blocking |
+| Validation rules | ✓ Supported | 12 error codes (E1–E12) and 25 warning codes (W1–W25), plus the later flow-vs-stock and delay-time-unit checks. W24/W25 are readability notes — a formula that nests too deep, an auxiliary that only renames another. Errors block a run; warnings never do |
+| Formula shape and descriptions | ◐ Partial | The generation prompt asks for nested sub-calculations to be named steps and for a one-line description on every variable, and the MCP's example model demonstrates both. `src/engine/formulaShape.js` measures nesting depth (on the outline tree, so a long flat sum passes), restating aliases, and description coverage; W24/W25 report them. Nothing is split automatically and no name is suggested |
 
 ## 5. Data attachment
 

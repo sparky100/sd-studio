@@ -19,6 +19,7 @@ import { isCalendarModeEnabled } from './calendarTime.js';
 import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, elementsOfSubscripts } from './subscriptUtils.js';
 import { flattenSubscriptedModel } from './subscriptFlatten.js';
 import { outputsOf } from './outputGroups.js';
+import { shapeFindings, thinVariableFindings, findingWarning } from './formulaShape.js';
 
 // `errorsOnly`: stop after the blocking errors and skip the warnings pass
 // (which includes loop detection). Deciding whether a model can RUN needs
@@ -1061,6 +1062,16 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
         warnings.push(`Reference mode '${rm.id}': evidenceId '${rm.evidenceId}' does not match any evidence record.`);
       }
     }
+  }
+
+  // ── W24/W25: Formula shape and restating aliases (advisory, never blocking) ───
+  // A 27-variable formula must still save: these are notes for a reader, not a
+  // rule about what a model may contain. The measurements live in
+  // src/engine/formulaShape.js so the Design panel and the assessor can show
+  // the same findings, worded once — `findingWarning` is the only place this
+  // text is built.
+  for (const finding of [...shapeFindings(modelJson), ...thinVariableFindings(modelJson)]) {
+    warnings.push(findingWarning(finding));
   }
 
   return { errors, warnings };
