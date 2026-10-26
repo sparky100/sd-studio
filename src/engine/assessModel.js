@@ -17,7 +17,7 @@
 // the same model at half the step), because running is the worker's job.
 
 import { validateModel } from './validator.js';
-import { warningCounts } from './warningDimensions.js';
+import { warningCounts, warningDimension } from './warningDimensions.js';
 import { readabilityFindings } from './formulaShape.js';
 import { nonFiniteSeries, clampWarnings, oscillationArtifacts, dtConvergence } from './behaviourChecks.js';
 import { evaluateGoals } from './goalsEvaluation.js';
@@ -91,6 +91,38 @@ function soundVerdict(model, validation) {
   return verdict('attention', `Runs, but ${parts} warning${relevant === 1 ? '' : 's'} to look at.`, [], detail);
 }
 
+// A verdict's headline is a SUMMARY, never the first finding repeated under it.
+// The panel renders both, and a reader adding up the lines must get the same
+// answer as the count at the bottom of the page.
+function summarise(findings, labelOf) {
+  const labels = [...new Set(findings.map(labelOf).filter(Boolean))];
+  const count = findings.length;
+  return labels.length === 0
+    ? `${count} finding${count === 1 ? '' : 's'} to look at.`
+    : `${count} thing${count === 1 ? '' : 's'} to look at: ${labels.join('; ')}.`;
+}
+
+function robustArea(id) {
+  if (id.startsWith('robust:clamp')) return 'a clamped stock';
+  if (id.startsWith('robust:oscillation')) return 'ringing near the step size';
+  if (id.startsWith('robust:dt-convergence')) return 'a result that moves with the step size';
+  if (id.startsWith('robust:non-finite')) return 'non-finite values';
+  return null;
+}
+
+function substantiatedArea(finding) {
+  if (finding.id === 'substantiated:coverage') {
+    return finding.detail?.backed === 0 ? 'nothing is backed' : 'thin coverage';
+  }
+  if (finding.id === 'substantiated:evidence-warnings') {
+    return `${finding.detail?.warningCount ?? 0} evidence warnings`;
+  }
+  if (finding.id === 'substantiated:goals') return 'a goal this run misses';
+  if (finding.id === 'substantiated:fit') return 'the fit against the data';
+  if (finding.id.startsWith('substantiated:flip')) return 'a conclusion that moves with an unbacked number';
+  return null;
+}
+
 function robustVerdict(model, result, halvedResult) {
   if (!result?.timeSeries) {
     return verdict('unknown', 'Run the model to check its behaviour.', [], {});
@@ -162,7 +194,7 @@ function robustVerdict(model, result, halvedResult) {
       ? 'No non-finite values, no clamped stocks, and halving DT changes nothing material.'
       : 'No non-finite values and no clamped stocks.', [], { convergence });
   }
-  return verdict('attention', findings[0].message, findings, { convergence });
+  return verdict('attention', summarise(findings, f => robustArea(f.id)), findings, { convergence });
 }
 
 function substantiatedVerdict(model, result, comparison, validation, flipVariants) {
@@ -200,7 +232,11 @@ function substantiatedVerdict(model, result, comparison, validation, flipVariant
       dimension: 'substantiated',
       severity: 'attention',
       scope: {},
-      message: `${counts.evidence} evidence warning${counts.evidence === 1 ? '' : 's'} — a contested assumption or an unbacked high-centrality link.`,
+      message: (() => {
+        const first = (validation?.warnings || []).find(w => warningDimension(w) === 'evidence');
+        const example = first ? (first.length > 110 ? `${first.slice(0, 109)}…` : first) : null;
+        return `${counts.evidence} evidence warning${counts.evidence === 1 ? '' : 's'}${example ? `, e.g. "${example}"` : ''}.`;
+      })(),
       variables: [],
       detail: { warningCount: counts.evidence },
     });
@@ -247,7 +283,7 @@ function substantiatedVerdict(model, result, comparison, validation, flipVariant
   if (findings.length === 0) {
     return verdict('good', 'The numbers are backed, and the run holds up against its goals and data.', [], { coverage, flip });
   }
-  return verdict('attention', findings[0].message, findings, { coverage, flip });
+  return verdict('attention', summarise(findings, substantiatedArea), findings, { coverage, flip });
 }
 /**
  * assessModel(model, options) → { verdicts, findings, facts }
@@ -276,7 +312,12 @@ export function assessModel(model, { validation, result, halvedResult, compariso
     readability.findings.length === 0 ? 'good' : 'attention',
     readability.findings.length === 0
       ? 'Every formula reads in blocks, and every variable says what it is.'
-      : `${readability.findings.length} readability note${readability.findings.length === 1 ? '' : 's'} — ${readability.coverage.described} of ${readability.coverage.total} variables have a description.`,
+      : [
+      `${readability.findings.length} readability note${readability.findings.length === 1 ? '' : 's'}`,
+      readability.coverage.described < readability.coverage.total
+        ? `${readability.coverage.described} of ${readability.coverage.total} variables have a description`
+        : null,
+    ].filter(Boolean).join(' - ') + '.',
     readability.findings,
     { coverage: readability.coverage },
   );

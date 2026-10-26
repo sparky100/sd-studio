@@ -95,6 +95,13 @@ describe('AssessPanel', () => {
     expect(screen.getByText(/nests 4 levels deep/)).toBeTruthy();
   });
 
+  test('a finding is never printed twice', () => {
+    // The panel renders the headline and then the findings; a headline that
+    // repeats finding #1 made a reader count six lines for five findings.
+    render(<AssessPanel model={model()} result={null} />);
+    expect(screen.getAllByText(/Nothing in the model is backed/)).toHaveLength(1);
+  });
+
   test('explaining the findings keeps only the paragraphs that cite one', async () => {
     const deep = model({
       constants: [

@@ -152,6 +152,45 @@ describe('readable', () => {
   });
 });
 
+describe('headlines summarise, they do not repeat', () => {
+  test('no verdict headline is its first finding', () => {
+    const substantive = assessModel(base());
+    expect(substantive.verdicts.substantiated.findings.length).toBeGreaterThan(0);
+    expect(substantive.verdicts.substantiated.headline).not.toBe(substantive.verdicts.substantiated.findings[0].message);
+
+    const clamped = assessModel(base(), {
+      result: run([10, 0, 0], { warnings: ['stock stock was held at zero by the non-negative clamp'] }),
+    });
+    expect(clamped.verdicts.robust.headline).toMatch(/a clamped stock/);
+    expect(clamped.verdicts.robust.headline).not.toBe(clamped.verdicts.robust.findings[0].message);
+  });
+
+  test('the readable headline leaves out coverage when everything is described', () => {
+    const model = base({
+      constants: [
+        ...base().constants,
+        ...['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ id: `x${n}`, name: n, units: 'units', value: 1, description: 'A constant.' })),
+      ],
+      auxiliaries: [...base().auxiliaries, {
+        id: 'deep', name: 'deep', units: 'units', equation: '(a + b) * (c + d * (e + f))', description: 'A value.',
+      }],
+    });
+    const { verdicts } = assessModel(model);
+    expect(verdicts.readable.headline).toMatch(/1 readability note\.$/);
+    expect(verdicts.readable.headline).not.toMatch(/have a description/);
+  });
+
+  test('the evidence warning names one, not just a count', () => {
+    const model = base({
+      backingLinks: [{ id: 'b', recordType: 'assumption', recordId: 'missing', targetType: 'stock', targetId: 's' }],
+    });
+    const finding = assessModel(model).verdicts.substantiated.findings
+      .find(f => f.id === 'substantiated:evidence-warnings');
+    expect(finding).toBeTruthy();
+    expect(finding.message).toMatch(/e\.g\. "/);
+  });
+});
+
 describe('shape of the result', () => {
   test('an empty model is not assessed at all', () => {
     const { verdicts, findings } = assessModel({ stocks: [], flows: [], auxiliaries: [], constants: [] });
