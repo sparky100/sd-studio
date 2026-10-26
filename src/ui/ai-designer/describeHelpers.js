@@ -77,9 +77,26 @@ function changedFields(before, after) {
 
 // Build the exact effective proposal once. Acceptance must not repeat any
 // restoration, causal-link or layout transformations.
-export function prepareEffectiveProposal(candidate, source) {
+export function prepareEffectiveProposal(candidate, source, { preserveInterviewLinks = false } = {}) {
   const { parameterGuesses: _guesses, ...modelOnly } = candidate;
   const restored = restorePreservedFields(modelOnly, source);
+  // Interview may promote conceptual links before equations exist. A full
+  // formulation can omit those in its JSON; equation backfill cannot
+  // reconstruct a hypothesised relationship unless it is already referenced.
+  // Restore only links whose endpoints still exist, without duplicating pairs.
+  if (preserveInterviewLinks) {
+    const ids = new Set(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
+      .flatMap(key => (restored[key] || []).map(item => item.id)));
+    const links = [...(restored.causalLinks || [])];
+    const pairs = new Set(links.map(link => `${link.fromId}->${link.toId}`));
+    for (const link of source?.causalLinks || []) {
+      const pair = `${link.fromId}->${link.toId}`;
+      if (!ids.has(link.fromId) || !ids.has(link.toId) || pairs.has(pair)) continue;
+      links.push(link);
+      pairs.add(pair);
+    }
+    restored.causalLinks = links;
+  }
   return ensureImportedModelLayout({ ...restored, causalLinks: backfillCausalLinks(restored) });
 }
 

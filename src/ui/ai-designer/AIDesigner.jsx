@@ -189,7 +189,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
 
       // The proposal is reconciled before validation, preview and testing.
       // Always review the same effective model that Accept will apply.
-      const effective = prepareEffectiveProposal(final, sourceAtRequest);
+      const effective = prepareEffectiveProposal(final, sourceAtRequest, { preserveInterviewLinks: forceFullModel });
       errors = validateModel(effective).errors;
       setCandidate({ ...effective, parameterGuesses: final.parameterGuesses });
       setCandidateSource(sourceAtRequest);
