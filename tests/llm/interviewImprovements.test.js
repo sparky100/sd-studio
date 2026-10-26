@@ -83,7 +83,7 @@ describe('Phase 4.1: prototyping-first Interview prompts', () => {
       expect(prompt).toContain('do not browse or research unless separately requested and authorised');
       expect(prompt).toContain('Never invent sources');
       expect(prompt).toContain('"backingLinks"');
-      expect(prompt).toContain('Ask one useful question per turn');
+      expect(prompt).toContain('one useful question per turn');
     }
   });
 
