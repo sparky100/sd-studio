@@ -218,6 +218,31 @@ describe('quickTestRun', () => {
     expect(run.message).toMatch(/didn't run: Division by zero/);
   });
 
+  test('flags a negative starting stock at the initial time point', () => {
+    const m = base();
+    m.stocks[0].initialEquation = '-5';
+    const run = quickTestRun(m);
+    expect(run.status).toBe('issues');
+    expect(run.issues.some(message => /pop goes negative at t=0/.test(message))).toBe(true);
+  });
+
+  test.each([
+    ['zero dt', { dt: 0 }],
+    ['negative dt', { dt: -1 }],
+    ['non-numeric dt', { dt: 'not-a-number' }],
+    ['infinite dt', { dt: Infinity }],
+    ['reversed horizon', { startTime: 10, stopTime: 5 }],
+    ['equal start and stop', { startTime: 5, stopTime: 5 }],
+    ['non-numeric start', { startTime: 'not-a-number' }],
+    ['non-numeric stop', { stopTime: 'not-a-number' }],
+  ])('rejects invalid quick-test settings: %s', (_name, settings) => {
+    const m = base();
+    m.experimentDefaults = { ...m.experimentDefaults, ...settings };
+    const run = quickTestRun(m);
+    expect(run.status).toBe('failed');
+    expect(run.message).toMatch(/start and stop times must be finite/);
+  });
+
   test('skips models with too many steps', () => {
     const m = base();
     m.experimentDefaults = { startTime: 0, stopTime: 1e6, dt: 0.01 };
