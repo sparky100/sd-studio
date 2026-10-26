@@ -1371,6 +1371,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // preferences, so the saved per-model view prefs pick it up automatically.
   function applyViewPreset(preset, subModelId) {
     const state = viewPresetState(preset, { subModelIds: sectors.map(sm => sm.id), subModelId: subModelId ?? null });
+    // Show all / Only now live under Sub-models: they change that filter,
+    // independently of the Diagram selector and other display preferences.
+    if (preset === 'everything' || preset === 'oneSubModel') {
+      setHiddenSubModelIds(new Set(state.hiddenSubModelIds));
+      return;
+    }
     if (state.structureView) handleSwitchToAmountsFlowsView(); else setStructureView(false);
     setVisibleTypes(new Set(state.visibleTypes));
     setShowCausalLinks(state.showCausalLinks);

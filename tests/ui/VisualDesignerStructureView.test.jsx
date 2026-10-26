@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner, { structurePositionMapKey, seedStructureLayout } from '../../src/ui/visual-designer/VisualDesigner.jsx';
-import { selectDiagram, currentDiagram, viewCheckbox, viewTrigger } from './viewMenuHelpers.js';
+import { selectDiagram, currentDiagram, viewCheckbox, viewTrigger, openViewMenu } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -392,5 +392,27 @@ describe('openOnStocksAndFlows (Design always opens on Stocks & flows)', () => {
     localStorage.setItem('sd.viewPrefs.sfDefault', JSON.stringify({ structureView: false }));
     render(<VisualDesigner model={{ ...seededModel, id: 'sfDefault' }} />);
     expect(currentDiagram()).toBe('Full');
+  });
+});
+
+
+describe('sub-model visibility preserves the selected diagram', () => {
+  test.each(['Full', 'Stocks & flows'])('Only and Show all keep %s selected', diagram => {
+    setMobile(false);
+    const grouped = {
+      ...seededModel,
+      stocks: [{ ...seededModel.stocks[0], subModelId: 'sm1' }, { id: 's2', name: 'reserve', initialEquation: '0', subModelId: 'sm2' }],
+      subModels: [{id:'sm1', name:'Supply', color:'#3498DB'}, {id:'sm2',name:'Demand',color:'#1ABC9C'}],
+    };
+    const onChange = vi.fn();
+    render(<VisualDesigner model={grouped} onChange={onChange} />);
+    selectDiagram(diagram);
+    const menu = openViewMenu();
+    fireEvent.click(menu.getByRole('button', {name:'Show only Supply'}));
+    expect(currentDiagram()).toBe(diagram);
+    expect(menu.getByLabelText('Demand').checked).toBe(false);
+    fireEvent.click(menu.getByRole('button', {name:'Show all',exact:true}));
+    expect(currentDiagram()).toBe(diagram);
+    expect(menu.getByLabelText('Demand').checked).toBe(true);
   });
 });
