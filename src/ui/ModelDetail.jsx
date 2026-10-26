@@ -37,12 +37,11 @@ import ConfirmDialog from './shared/ConfirmDialog.jsx';
 // Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
 // to this app's older underline-tab style, still used for the Table/Define/
 // Draw/Describe authoring sub-tabs one level down).
-// badgeTone: 'warning' (default — validation error count on Design, amber/
-// alarming) or 'neutral' (a plain count that isn't a problem, e.g. UX-16's
-// goal count on Run — reusing the warning tone there would read as "3
-// errors in Run" instead of "3 goals defined").
+// badgeTone: 'warning' (default — a count that needs attention, e.g. the
+// validation error count on Design, amber/alarming) or 'neutral' (a plain
+// count that isn't a problem, in the accent colour).
 // badgeTitle: what the number counts, as a tooltip and for screen readers —
-// a bare "3" on the Run tab did not say it was the number of goals.
+// a bare digit does not say what it counts.
 function PillTab({ label, active, onClick, badge, badgeTone = 'warning', badgeTitle, isMobile }) {
   const { C: d } = useTheme();
   return React.createElement('button', {
@@ -813,11 +812,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   const TABS = [
     { key: 'overview', label: 'Overview' },
     { key: 'model',    label: 'Design',   badge: validationErrors.length, badgeTitle: `${validationErrors.length} validation error${validationErrors.length === 1 ? '' : 's'}` },
-    // UX-16: goals live inside the Run tab behind a toggle (see GoalsPanel/
-    // RunControls) with nothing in Design mentioning them — surfacing the
-    // count here at least makes their existence discoverable without
-    // opening the toggle first.
-    { key: 'execute',  label: 'Run', badge: (model.goals || []).length, badgeTone: 'neutral', badgeTitle: `${(model.goals || []).length} goal${(model.goals || []).length === 1 ? '' : 's'} set for this model` },
+    // No badge on Run. It used to carry the goal count (UX-16), so goals were
+    // discoverable without opening the tab's Goals toggle — but that is a
+    // feature count, not a status, and sitting next to Design's amber error
+    // count it read as one. Goals are reachable inside the tab; the only
+    // badge in this row is Design's, and it always means "there is a problem".
+    { key: 'execute',  label: 'Run' },
     { key: 'history',  label: 'Run History' },
     // Sharing and version history are the owner's; a view-only visitor
     // can't change either.

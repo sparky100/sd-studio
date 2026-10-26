@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 import { MODEL_FORMAT_VERSION } from '../../src/engine/modelFormat.js';
-import { render, screen, fireEvent, cleanup, waitFor, within } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 
 // ModelDetail pulls in every authoring/execute surface — mock the heavy
 // ones out so this stays a focused test of the export button's own logic
@@ -196,30 +196,16 @@ describe('ModelDetail — Export JSON', () => {
   });
 });
 
-// UX-16: goals live behind a toggle inside the Run tab with no mention of
-// them anywhere in Design — surface the count as a badge on the Run pill
-// itself so they're discoverable without opening the toggle first.
-describe('ModelDetail — goal count badge on the Run pill (UX-16)', () => {
-  // PillTab renders the badge digit as a sibling text node right next to
-  // the label with no separator — the button's accessible name ends up
-  // neither "Run" nor a predictable "Run2", so find it by its own
-  // textContent (distinct from "Run History"'s) rather than by role name.
-  async function findRunTab() {
-    await screen.findByRole('tab', { name: 'Overview' }); // wait for the tab bar to exist
-    return screen.getAllByRole('tab').find(el => el.textContent.startsWith('Run') && el.textContent !== 'Run History');
-  }
-
-  test('shows the goal count once goals exist', async () => {
+// UX-16's goal-count badge on the Run pill was removed deliberately: a feature
+// count is not a status, and next to Design's amber error count it read as one.
+// The tab row's only badge is Design's, and it always means "there is a
+// problem". Without the digit the tab's accessible name is exactly "Run", so
+// this needs no textContent workaround — which is what the old helper did.
+describe('ModelDetail — the Run tab carries no count', () => {
+  test('shows no badge even when the model has goals', async () => {
     mockModelJson = { ...baseModelJson(), goals: [{ id: 'g1', label: 'Stay positive' }, { id: 'g2', label: 'Stay low' }] };
     render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
-    const runTab = await findRunTab();
-    expect(within(runTab).getByText('2')).toBeTruthy();
-  });
-
-  test('shows no badge when the model has no goals', async () => {
-    mockModelJson = baseModelJson();
-    render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} onSignOut={() => {}} onBackToLibrary={() => {}} />);
-    const runTab = await findRunTab();
+    const runTab = await screen.findByRole('tab', { name: 'Run' });
     expect(runTab.textContent).toBe('Run');
   });
 });
