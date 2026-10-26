@@ -1,6 +1,10 @@
 import { describe, test, expect, beforeEach } from 'vitest';
 import { normalizeModelVars, diffModels, prepareEffectiveProposal, guessesToAssumptions, quickTestRun, loadChat, saveChat, chatStorageKey } from '../../src/ui/ai-designer/describeHelpers.js';
 
+import { STRATEGY_LIST } from '../../src/llm/interview/controller.js';
+import { emptyExtractedState, remapDraftIds } from '../../src/llm/interview/strategyInterface.js';
+import { buildFillEquationsPrompt } from '../../src/ui/interview-designer/interviewHelpers.js';
+
 const base = () => ({
   name: 'm', stocks: [{ id: 's1', name: 'pop', units: 'people', initialEquation: '100' }],
   flows: [{ id: 'f1', name: 'births', units: 'people/year', equation: 'pop * rate', sourceStockId: null, destStockId: 's1' }],
@@ -86,6 +90,78 @@ describe('prepareEffectiveProposal', () => {
     const effective = prepareEffectiveProposal(candidate, source);
     expect(effective.causalLinks.some(link => link.fromId === 's1' && link.toId === 'f1')).toBe(true);
     expect(diffModels(source, effective).kinds.find(k => k.key === 'causalLinks').added.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Phase 4.4: all Interview strategies to Describe, validate and run', () => {
+  for (const strategy of STRATEGY_LIST) {
+    test(`${strategy.label}: preserves the promoted causal sketch, questions and evidence-free reference mode`, () => {
+      // A real interview promotes a provisional, non-running skeleton.
+      const extractedState = {
+        ...emptyExtractedState(),
+        stocks: [{ id: 'draft-stock', name: 'Population', units: 'people', initialEquation: '0' }],
+        flows: [{ id: 'draft-flow', name: 'births', sourceId: null, destId: 'draft-stock' }],
+        variables: [{ id: 'draft-rate', name: 'growth_rate', type: 'exogenous', value: 0 }],
+        causalLinks: [
+          { id: 'draft-link', fromId: 'draft-stock', toId: 'draft-rate', polarity: '+' },
+        ],
+        referenceModes: [{ id: 'draft-mode', variableId: 'draft-stock', description: 'population grows' }],
+        assumptions: [{ id: 'draft-assumption', text: 'constant birth fraction', confidence: 0.5 }],
+        backingLinks: [{ id: 'draft-backing', recordType: 'assumption', recordId: 'draft-assumption', targetType: 'reference_mode', targetId: 'draft-mode' }],
+        openQuestions: [{ id: 'draft-question', text: 'Does migration matter?' }],
+      };
+      const transcript = [
+        { role: 'user', content: 'A hypothetical population grows through births.' },
+        { role: 'assistant', question: 'What drives growth?', content: 'What drives growth?' },
+        { role: 'user', content: 'Assume birth rate stays fixed for now.' },
+      ];
+      const draft = strategy.extractModel({ transcript, extractedState });
+      const promoted = remapDraftIds(draft);
+      const stockId = promoted.stocks[0].id;
+      const source = {
+        ...base(), name: 'Interview prototype',
+        stocks: promoted.stocks, flows: promoted.flows,
+        auxiliaries: promoted.auxiliaries, constants: promoted.constants,
+        causalLinks: promoted.causalLinks, referenceModes: promoted.referenceModes,
+        assumptions: promoted.assumptions, backingLinks: promoted.backingLinks,
+        evidence: promoted.evidence, openQuestions: promoted.openQuestions,
+      };
+      expect(source.causalLinks).toHaveLength(1);
+      const handoff = buildFillEquationsPrompt(transcript);
+      expect(handoff).toContain('Assume birth rate stays fixed');
+      expect(handoff).toContain('parameterGuesses');
+      // Simulate Describe responding with valid equations but forgetting
+      // the non-equation, conceptual link and other Interview metadata.
+      const candidate = {
+        ...source,
+        stocks: [{ ...source.stocks[0], initialEquation: '100' }],
+        flows: [{ ...source.flows[0], units: 'people/year', equation: 'Population * growth_rate' }],
+        constants: [{ ...source.constants[0], value: 0.05, units: '1/year' }],
+        causalLinks: [], referenceModes: [], assumptions: [],
+        backingLinks: [], openQuestions: [], evidence: [],
+        experimentDefaults: { startTime: 0, stopTime: 5, dt: 0.25, timeUnit: 'year', integrationMethod: 'euler', outputVariables: [stockId] },
+        parameterGuesses: ['birth fraction of five percent per year'],
+      };
+      const effective = prepareEffectiveProposal(candidate, source, { preserveInterviewLinks: true });
+      expect(effective.stocks[0].id).toBe(stockId);
+      expect(effective.flows[0].destStockId).toBe(stockId);
+      expect(effective.causalLinks).toEqual(expect.arrayContaining(source.causalLinks));
+      expect(effective.referenceModes).toEqual(source.referenceModes);
+      expect(effective.assumptions).toEqual(source.assumptions);
+      expect(effective.backingLinks).toEqual(source.backingLinks);
+      expect(effective.openQuestions).toEqual(source.openQuestions);
+      expect(effective.evidence).toEqual([]);
+      expect(effective.parameterGuesses).toBeUndefined();
+      expect(quickTestRun(effective).status).toBe('ok');
+    });
+  }
+
+  test('does not reintroduce orphaned Interview causal links when endpoints were removed', () => {
+    const source = base();
+    source.causalLinks = [{ id: 'hyp1', fromId: 's1', toId: 'a1', polarity: '-' }];
+    const candidate = { ...base(), auxiliaries: [], causalLinks: [] };
+    const effective = prepareEffectiveProposal(candidate, source, { preserveInterviewLinks: true });
+    expect(effective.causalLinks.some(link => link.id === 'hyp1')).toBe(false);
   });
 });
 
