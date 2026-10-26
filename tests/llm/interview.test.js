@@ -56,6 +56,11 @@ describe('mergeExtractedStateDelta', () => {
     });
     expect(repeated.deltaSize).toBe(0);
     expect(repeated.state).toEqual(initial);
+    const reordered = mergeExtractedStateDelta(initial, {
+      stocks: [{ units: 'people', name: 'Population', id: 's1' }],
+      causalLinks: [{ polarity: '+', toId: 'f1', fromId: 's1', id: 'cl1' }],
+    });
+    expect(reordered.deltaSize).toBe(0); // key order is not a model change
   });
 
   test('real corrections count once and retain unrelated extracted records', () => {
