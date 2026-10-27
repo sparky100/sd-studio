@@ -13,6 +13,9 @@ export function studyModelConvergence(model, {
   comparisonOptions = {},
 } = {}) {
   const effective = { ...(model?.experimentDefaults || {}), ...config };
+  // Keep observation times fixed across DT refinements; the normal default
+  // (save every DT) otherwise produces different axes for each run.
+  if (effective.savePer == null) effective.savePer = Number(effective.dt ?? 0.25);
   return runConvergenceStudy({
     model,
     config: effective,
