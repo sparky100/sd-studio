@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import * as explanation from '../../src/engine/modelExplanation.js';
-import { buildFocusedDependencyGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
 
 const model = {
   stocks: [{ id: 's', name: 'Inventory', initialEquation: 'Start', sourceStockId: null }],
@@ -110,6 +110,108 @@ describe('buildFocusedDependencyGraph', () => {
   test('does not mutate the model and returns deterministic output', () => {
     const before = JSON.stringify(model);
     expect(buildFocusedDependencyGraph(model, 's')).toEqual(buildFocusedDependencyGraph(model, 's'));
+    expect(JSON.stringify(model)).toBe(before);
+  });
+});
+
+describe('direct influences', () => {
+  const influences = (input, id, expanded = []) => buildFocusedInfluenceGraph(buildFocusedInfluenceIndex(input), id, expanded);
+
+  test('shows direct equation consumers only, ignoring manual links and graph positions', () => {
+    const input = { ...model, causalLinks: [{ fromId: 'm', toId: 's', polarity: '+' }],
+      graph: { nodes: { s: { x: 0, y: 0 }, m: { x: 0, y: 0 } } } };
+    const result = influences(input, 'm');
+    expect(result.nodes.map(node => node.id).sort()).toEqual(['d', 'm']);
+    expect(result.edges).toEqual([expect.objectContaining({ source: 'm', target: 'd', type: 'equation' })]);
+    expect(result.edges[0]).not.toHaveProperty('contributionSign');
+    expect(result.edges[0]).not.toHaveProperty('polarity');
+    expect(influences(input, 'm', ['d']).nodes.map(node => node.id).sort()).toEqual(['d', 'f', 'm']);
+    expect(influences(input, 'm', ['f']).nodes.map(node => node.id).sort()).toEqual(['d', 'm']);
+  });
+
+  test('a flow contributes to both endpoint stocks with the original signs', () => {
+    const input = { ...model, stocks: [...model.stocks, { id: 'dest', name: 'Delivered', initialEquation: '0' }],
+      flows: [{ ...model.flows[0], destStockId: 'dest' }] };
+    const result = influences(input, 'f');
+    expect(result.nodes.map(node => node.id).sort()).toEqual(['dest', 'f', 's']);
+    expect(result.edges).toEqual(expect.arrayContaining([
+      expect.objectContaining({ source: 'f', target: 's', type: 'outflow', contributionSign: -1 }),
+      expect.objectContaining({ source: 'f', target: 'dest', type: 'inflow', contributionSign: 1 }),
+    ]));
+    expect(influences(input, 's').nodes.map(node => node.id)).toEqual(['s']);
+    expect(influences(input, 'dest').edges).toEqual([]);
+  });
+
+  test('a stock influences a flow only through a real equation reference; feedback remains distinct from its outflow', () => {
+    const input = { ...model, flows: [{ ...model.flows[0], equation: 'Inventory * Demand' }] };
+    const result = influences(input, 's');
+    expect(result.edges).toEqual([expect.objectContaining({ source: 's', target: 'f', type: 'equation', cycle: false })]);
+    expect(result.edges[0]).not.toHaveProperty('contributionSign');
+    const expanded = influences(input, 's', ['f']);
+    expect(expanded.nodes.map(node => node.id).sort()).toEqual(['f', 's']);
+    expect(expanded.edges).toHaveLength(2);
+    expect(expanded.edges.every(edge => edge.cycle)).toBe(true);
+    expect(expanded.edges.find(edge => edge.type === 'outflow').contributionSign).toBe(-1);
+  });
+
+  test('includes initial-condition consumers and deduplicates repeated equation references', () => {
+    const input = { ...model, auxiliaries: [{ id: 'd', name: 'Demand', equation: 'Start + Start' }] };
+    const result = influences(input, 'c');
+    expect(result.nodes.map(node => node.id).sort()).toEqual(['c', 'd', 's']);
+    expect(result.edges.map(edge => [edge.source, edge.target, edge.type]).sort()).toEqual([
+      ['c', 'd', 'equation'], ['c', 's', 'initial-condition'],
+    ]);
+    expect(result.edges.every(edge => edge.contributionSign === undefined)).toBe(true);
+    const index = buildFocusedInfluenceIndex(input);
+    expect(index.nodes.get('c').kind).toBe('constant');
+    expect(result.nodes.find(node => node.id === 'd').expandable).toBe(true);
+  });
+
+  test('keeps shared branches once and drops unreachable expansions on collapse', () => {
+    const input = { ...model, auxiliaries: [
+      { id: 'root', name: 'Root', equation: '1' },
+      { id: 'a', name: 'A', equation: 'Root' }, { id: 'b', name: 'B', equation: 'Root' },
+      { id: 'shared', name: 'Shared', equation: 'A + B' },
+      { id: 'deep', name: 'Deep', equation: 'Shared' },
+    ] };
+    const expanded = influences(input, 'root', ['a', 'b', 'shared']);
+    expect(expanded.nodes.map(node => node.id).sort()).toEqual(['a', 'b', 'deep', 'root', 'shared']);
+    expect(expanded.edges).toHaveLength(5);
+    expect(influences(input, 'root', ['b', 'shared']).nodes.some(node => node.id === 'deep')).toBe(true);
+    expect(influences(input, 'root', ['shared']).nodes.map(node => node.id).sort()).toEqual(['a', 'b', 'root']);
+  });
+
+  test('handles self references, multiple cycles and a table-function reference without duplicate nodes', () => {
+    const input = { ...model, tableFunctions: [{ id: 'curve', name: 'Curve', xyData: [[0, 0], [1, 1]] }],
+      auxiliaries: [{ id: 'a', name: 'A', equation: 'A + B + LOOKUP(Curve, TIME)' }, { id: 'b', name: 'B', equation: 'A' }] };
+    const result = influences(input, 'curve', ['a', 'b']);
+    expect(result.nodes.map(node => node.id).sort()).toEqual(['a', 'b', 'curve']);
+    expect(result.edges.filter(edge => edge.cycle)).toHaveLength(3);
+    expect(result.edges.find(edge => edge.source === 'curve').cycle).toBe(false);
+  });
+
+  test('reports unreadable equations rather than promising a complete set of consumers', () => {
+    const input = { ...model, auxiliaries: [...model.auxiliaries, { id: 'bad', name: 'Broken', equation: 'Start + Missing' }] };
+    const result = influences(input, 'c');
+    expect(result.warnings).toContainEqual(expect.objectContaining({ variableId: 'bad', type: 'parse-error', message: expect.stringContaining('Influences may be incomplete') }));
+    expect(result.edges.some(edge => edge.target === 'bad')).toBe(false);
+  });
+
+  test('retains known structural contributions when a stock initial equation is unreadable', () => {
+    const input = { ...model, stocks: [{ ...model.stocks[0], initialEquation: 'Unknown' }] };
+    const result = influences(input, 'f');
+    expect(result.edges).toEqual([expect.objectContaining({ source: 'f', target: 's', type: 'outflow', contributionSign: -1 })]);
+    expect(result.warnings.some(warning => warning.variableId === 's')).toBe(true);
+    expect(influences(input, 's').edges).toEqual([]);
+  });
+
+  test('is deterministic, read-only, and returns null for an unknown target', () => {
+    const before = JSON.stringify(model);
+    const index = buildFocusedInfluenceIndex(model);
+    expect(buildFocusedInfluenceGraph(index, 'unknown')).toBeNull();
+    const result = buildFocusedInfluenceGraph(index, 'c');
+    buildFocusedInfluenceGraph(index, 'c', ['d', 'f']);
+    expect(buildFocusedInfluenceGraph(index, 'c')).toEqual(result);
     expect(JSON.stringify(model)).toBe(before);
   });
 });

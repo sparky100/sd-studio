@@ -49,13 +49,21 @@ export function layoutFocusedDependencies(graph, options = {}) {
     if (from !== undefined && to !== undefined && from !== to) incoming[to].add(from);
   }
   const targetComponent = componentOf.get(graph.targetId);
-  // Only the selected target's upstream ancestors determine depth. Unrelated
-  // nodes (if supplied) occupy the outermost left column.
+  const influences = graph.direction === 'influences';
+  const neighbours = influences ? components.map(() => new Set()) : incoming;
+  if (influences) {
+    for (const edge of graph.edges || []) {
+      const from = componentOf.get(edge.source), to = componentOf.get(edge.target);
+      if (from !== undefined && to !== undefined && from !== to) neighbours[from].add(to);
+    }
+  }
+  // Traverse upstream for Dependencies and downstream for Influences. The
+  // same SCCs, spacing and row ordering serve both directions.
   const depth = new Map();
   function assign(component, level) {
     if ((depth.get(component) ?? -1) >= level) return;
     depth.set(component, level);
-    for (const parent of incoming[component]) assign(parent, level + 1);
+    for (const neighbour of neighbours[component]) assign(neighbour, level + 1);
   }
   if (targetComponent !== undefined) assign(targetComponent, 0);
   const maxDepth = Math.max(0, ...depth.values());
@@ -72,7 +80,7 @@ export function layoutFocusedDependencies(graph, options = {}) {
     const height = members.length * nodeHeight + Math.max(0, members.length - 1) * rowGap;
     members.forEach((id, row) => {
       positions[id] = {
-        x: (maxDepth + 1 - level) * (nodeWidth + columnGap),
+        x: (influences ? level : maxDepth + 1 - level) * (nodeWidth + columnGap),
         y: row * (nodeHeight + rowGap) - height / 2 + nodeHeight / 2,
       };
     });
