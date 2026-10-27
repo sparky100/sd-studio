@@ -23,6 +23,7 @@ import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
 import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
+import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions } from './subModelCollisions.js';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
@@ -612,9 +613,10 @@ const PERSISTED_POSITION_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constan
 // map has never been saved it starts from the tidied layout the view is
 // showing, so the first drag there doesn't send every other stock/flow back
 // to its Full-diagram position. Exported for direct unit testing.
-export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false } = {}) {
+export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false, pinMovedNodes = true } = {}) {
   const graph = { ...(model.graph || {}) };
-  let ghosts = graph.ghosts || [];
+  const originalGhosts = graph.ghosts || [];
+  let ghosts = originalGhosts;
   const pinnedByKey = {};
   const maps = {};
   const mapFor = key => {
@@ -630,12 +632,12 @@ export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = f
       const entryId = ghostEntryIdFromNodeId(n.id);
       if (!ghosts.some(g => g.id === entryId)) continue;
       ghosts = ghosts.map(g => (g.id === entryId ? { ...g, x: pos.x, y: pos.y } : g));
-      (pinnedByKey[PINS_KEY] = pinnedByKey[PINS_KEY] || []).push(n.id);
+      if (pinMovedNodes) (pinnedByKey[PINS_KEY] = pinnedByKey[PINS_KEY] || []).push(n.id);
       continue;
     }
     if (!PERSISTED_POSITION_KINDS.has(n.type) || n.data?.docked) continue;
     mapFor(structurePositionMapKey(n.type, structureView))[n.id] = pos;
-    if (n.type !== 'annotation') {
+    if (pinMovedNodes && n.type !== 'annotation') {
       const key = pinsKeyFor(n.type, structureView);
       (pinnedByKey[key] = pinnedByKey[key] || []).push(n.id);
     }
@@ -644,7 +646,7 @@ export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = f
   return {
     ...graph,
     ...maps,
-    ...(ghosts !== (graph.ghosts || []) ? { ghosts } : {}),
+    ...(ghosts !== originalGhosts ? { ghosts } : {}),
     ...pins,
   };
 }
@@ -678,6 +680,39 @@ export function containerMemberMoves(liveNodes, startPositions, draggingNodes, {
     moves.push({ ...n, position: { x: start.x + delta.dx, y: start.y + delta.dy } });
   }
   return moves;
+}
+
+// Prepare the fold state and rigid translations before the one onChange.
+// Uses exactly the canvas's build -> satellite docking -> container refit.
+export function applySubModelFoldChanges(model, changes, {
+  structureView = false, measuredSizeByNodeId = null, liveNodes = [], hiddenSubModelIds = null, collapsedSizeById = new Map(),
+} = {}) {
+  const layout = { ...(model.graph?.subModelLayout || {}) };
+  for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
+  const proposed = { ...model, graph: { ...(model.graph || {}), subModelLayout: layout } };
+  const liveById = new Map(liveNodes.map(n => [n.id, n]));
+  const baseNodes = buildGraphForRender(proposed, structureView, measuredSizeByNodeId, false, hiddenSubModelIds).nodes.map(n => {
+    const live = liveById.get(n.id);
+    const measured = n.type === 'subModel'
+      ? (n.data.collapsed ? (collapsedSizeById.get(n.id) || (live?.data.collapsed ? live.measured : undefined)) : undefined)
+      : measuredSizeByNodeId?.get(n.id);
+    return measured ? { ...n, measured } : n;
+  });
+  const drawn = refitSubModelContainers(applySatelliteDocking(baseNodes, classifySatelliteConstants(proposed)), {
+    boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null,
+  });
+  const pins = new Set(model.graph?.[structureView ? STRUCTURE_PINS_KEY : PINS_KEY] || []);
+  const fixed = fixedSubModels(drawn, pins, new Set(model.graph?.pinnedIds || []), { structureView });
+  const { moves } = resolveContainerCollisions(containerRects(drawn), Object.keys(changes), fixed);
+  if (!moves.size) return proposed;
+  // Use the pre-docking positions for persistence so even a satellite's
+  // stored position keeps its relative offset. Docking follows its consumer.
+  const dragging = baseNodes.filter(n => n.type === 'subModel' && moves.has(n.data.id)).map(n => {
+    const { dx, dy } = moves.get(n.data.id);
+    return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } };
+  });
+  const memberMoves = containerMemberMoves(baseNodes, new Map(baseNodes.map(n => [n.id, n.position])), dragging, { structureView });
+  return { ...proposed, graph: buildMovedNodesGraphPatch(proposed, memberMoves, { structureView, pinMovedNodes: false }) };
 }
 
 // React Flow calls onReconnect(oldEdge, newConnection) as two positional
@@ -1700,6 +1735,35 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const docked = applySatelliteDocking(nodes, satelliteByConstantId);
     return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null });
   }, [nodes, satelliteByConstantId, structureView]);
+
+  // Hidden members lose their RF measurements on a fold. Retain dimensions
+  // already observed in this model for the next prospective fold calculation.
+  const foldSizesRef = useRef({ modelId: model.id, members: new Map(), collapsed: new Map() });
+  const [measuringFold, setMeasuringFold] = useState(false);
+  const pendingFoldRef = useRef(null);
+  const foldFrameRef = useRef(null);
+  if (foldSizesRef.current.modelId !== model.id) foldSizesRef.current = { modelId: model.id, members: new Map(), collapsed: new Map() };
+  useEffect(() => {
+    for (const n of nodes) {
+      if (!n.measured) continue;
+      if (n.type !== 'subModel') foldSizesRef.current.members.set(n.id, n.measured);
+      else if (n.data.collapsed && Math.abs(n.measured.width - NODE_SHAPES.subModelCollapsed.width) < 1) {
+        foldSizesRef.current.collapsed.set(n.id, n.measured);
+      }
+    }
+  }, [nodes]);
+  useEffect(() => () => {
+    if (foldFrameRef.current !== null) cancelAnimationFrame(foldFrameRef.current);
+    pendingFoldRef.current = null;
+  }, []);
+  useEffect(() => {
+    const pending = pendingFoldRef.current;
+    if (!pending || (pending.model === model && pending.structureView === structureView && pending.hiddenSubModelIds === hiddenSubModelIds && !flattenSubModels && !readOnly)) return;
+    if (foldFrameRef.current !== null) cancelAnimationFrame(foldFrameRef.current);
+    pendingFoldRef.current = null;
+    setMeasuringFold(false);
+    setNodes(buildGraphForRender(model, structureView, foldSizesRef.current.members, flattenSubModels, hiddenSubModelIds).nodes);
+  }, [model, structureView, flattenSubModels, hiddenSubModelIds, readOnly, setNodes]);
 
   // 2G2 (ADR-031/UX-02): cloud sources/sinks — a pure function of the
   // flows' CURRENT positions in fittedNodes, recomputed every render
@@ -2736,7 +2800,54 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   function toggleSubModelCollapsed(subModelId) {
     const layout = model.graph?.subModelLayout || {};
     const current = !!layout[subModelId]?.collapsed;
-    onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: { ...layout, [subModelId]: { ...layout[subModelId], collapsed: !current } } } });
+    changeSubModelFolds({ [subModelId]: !current });
+  }
+
+  function changeSubModelFolds(changes) {
+    if (readOnly || flattenSubModels) {
+      const layout = { ...(model.graph?.subModelLayout || {}) };
+      for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
+      onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } });
+      return;
+    }
+    const finish = (liveNodes = fittedNodes) => {
+      const measuredSizeByNodeId = new Map(foldSizesRef.current.members);
+      const collapsedSizeById = new Map(foldSizesRef.current.collapsed);
+      for (const n of liveNodes) {
+        if (!n.measured) continue;
+        if (n.type !== 'subModel') measuredSizeByNodeId.set(n.id, n.measured);
+        else if (n.data.collapsed && Math.abs(n.measured.width - NODE_SHAPES.subModelCollapsed.width) < 1) collapsedSizeById.set(n.id, n.measured);
+      }
+      pendingFoldRef.current = null;
+      setMeasuringFold(false);
+      onChange(applySubModelFoldChanges(model, changes, { structureView, measuredSizeByNodeId, liveNodes, hiddenSubModelIds, collapsedSizeById }));
+    };
+    // A mounted, measurable canvas can measure newly revealed labels before
+    // saving anything. Headless/unmounted canvases use the normal shape fallback.
+    if (!rfInstance || !wrapperRef.current?.clientWidth) { finish(); return; }
+    if (foldFrameRef.current !== null) cancelAnimationFrame(foldFrameRef.current);
+    const layout = { ...(model.graph?.subModelLayout || {}) };
+    for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
+    const preview = buildGraphForRender({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } }, structureView, foldSizesRef.current.members, false, hiddenSubModelIds).nodes;
+    const required = preview.filter(n => !n.hidden && (n.type === 'subModel' || effectiveVisibleTypes.has(n.type))).map(n => n.id);
+    const pending = { model, structureView, hiddenSubModelIds };
+    pendingFoldRef.current = pending;
+    setMeasuringFold(true);
+    setNodes(preview);
+    let frames = 0;
+    const measure = () => {
+      if (pendingFoldRef.current !== pending) return;
+      const byId = new Map(nodesRef.current.map(n => [n.id, n]));
+      const ready = required.every(id => {
+        const n = byId.get(id);
+        return n?.measured?.width > 0 && n.measured.height > 0
+          && (n.type !== 'subModel' || !n.data.collapsed || Math.abs(n.measured.width - NODE_SHAPES.subModelCollapsed.width) < 1);
+      });
+      // Bounded fallback for nodes a host cannot measure (e.g. hidden tab).
+      if ((ready && frames >= 2) || ++frames >= 12) { foldFrameRef.current = null; finish(nodesRef.current); }
+      else foldFrameRef.current = requestAnimationFrame(measure);
+    };
+    foldFrameRef.current = requestAnimationFrame(measure);
   }
 
   // Which sub-models the View menu shows as folded. Collapse state lives
@@ -2753,9 +2864,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // readOnly, and Design and Run see each other's change, exactly like
   // folding a single box by hand.
   function setAllSubModelsCollapsed(collapsed) {
-    const layout = { ...(model.graph?.subModelLayout || {}) };
-    for (const sm of (model.subModels || [])) layout[sm.id] = { ...layout[sm.id], collapsed };
-    onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } });
+    changeSubModelFolds(Object.fromEntries((model.subModels || []).map(sm => [sm.id, collapsed])));
   }
 
   function renameSubModel(subModelId, newName) {
@@ -3384,12 +3493,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     return pinnedConflicts(layoutNodes, pinnedIds).map(([a, b]) => [names.get(a) || 'Unnamed variable', names.get(b) || 'Unnamed variable']);
   }, [model, nodes, structureView, satelliteByConstantId]);
 
+  const subModelConflicts = useMemo(() => containerConflicts(containerRects(fittedNodes))
+    .map(([a, b]) => [a.name || 'Unnamed sub-model', b.name || 'Unnamed sub-model']), [fittedNodes]);
+
   return (
     <LoopRankingContext.Provider value={loopRankingValue}>
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
-      <div ref={wrapperRef} data-testid="design-canvas" style={{ flex: 1, position: 'relative' }}>
+      <div ref={wrapperRef} data-testid="design-canvas" aria-busy={measuringFold || undefined} style={{ flex: 1, position: 'relative', pointerEvents: measuringFold ? 'none' : undefined }}>
         {/* Keep the authoring Flow mounted, including its viewport and Focus. */}
         <div style={{ height: '100%', visibility: dependencyTargetId ? 'hidden' : undefined }} aria-hidden={dependencyTargetId ? true : undefined}>
 
@@ -3991,6 +4103,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                   onAskAboutModel={onAskAboutModel}
                   validation={validation}
                   fixedConflicts={fixedConflicts}
+                  subModelConflicts={subModelConflicts}
                   onRequestRename={() => setRenameTriggerId(selectedId)}
                   onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                   focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}

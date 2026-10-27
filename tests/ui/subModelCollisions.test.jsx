@@ -1,0 +1,220 @@
+import { test, expect, beforeAll, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
+import VisualDesigner, { applySubModelFoldChanges, buildGraphFromModel, refitSubModelContainers } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { containerRects, containerConflicts, containerOverlap, SUBMODEL_CLEARANCE } from '../../src/ui/visual-designer/subModelCollisions.js';
+import { applySatelliteDocking, classifySatelliteConstants } from '../../src/ui/visual-designer/satellites.js';
+import { useModelHistory } from '../../src/ui/shared/useModelHistory.js';
+import { ensureImportedModelLayout } from '../../src/ui/visual-designer/layoutPipeline.js';
+
+beforeAll(() => {
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  window.matchMedia = q => ({ matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
+});
+afterEach(() => { cleanup(); localStorage.clear(); });
+
+function model(count = 3) {
+  const subModels = Array.from({ length: count }, (_, i) => ({ id: `g${i}`, name: `Group ${i}` }));
+  const stocks = subModels.flatMap(sm => [0, 1].map(j => ({ id: `${sm.id}s${j}`, name: `${sm.name} stock ${j}`, initialEquation: '0', subModelId: sm.id })));
+  const nodes = Object.fromEntries(stocks.map((s, i) => [s.id, { x: (i < 4 ? Math.floor(i / 2) * 200 : Math.floor(i / 2) * 700) + (i % 2) * 400, y: 0 }]));
+  return { id: 'collision-test', stocks, subModels, flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+    graph: { nodes, subModelLayout: Object.fromEntries(subModels.map(sm => [sm.id, { collapsed: true }])) }, experimentDefaults: {} };
+}
+
+function rects(m, { structureView = false, measuredSizeByNodeId } = {}) {
+  const nodes = buildGraphFromModel(m, { useStructureNodes: structureView, measuredSizeByNodeId }).nodes
+    .map(n => measuredSizeByNodeId?.has(n.id) ? { ...n, measured: measuredSizeByNodeId.get(n.id) } : n);
+  return containerRects(refitSubModelContainers(applySatelliteDocking(nodes, classifySatelliteConstants(m)), { boundingKinds: structureView ? ['stock', 'flow'] : null }));
+}
+function clear(m, opts) {
+  const boxes = rects(m, opts);
+  expect(containerConflicts(boxes, SUBMODEL_CLEARANCE)).toEqual([]);
+  return boxes;
+}
+function offsets(before, after, group, key = 'nodes') {
+  return before.stocks.filter(s => s.subModelId === group).map(s => ({
+    x: after.graph[key][s.id].x - before.graph[key][s.id].x,
+    y: after.graph[key][s.id].y - before.graph[key][s.id].y,
+  }));
+}
+
+test('expansion anchors the selected members and translates only colliding neighbours rigidly', () => {
+  const before = model();
+  const saved = structuredClone(before);
+  const after = applySubModelFoldChanges(before, { g0: false });
+  clear(after);
+  expect(offsets(before, after, 'g0')).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+  const moved = offsets(before, after, 'g1');
+  expect(moved[0]).toEqual(moved[1]);
+  expect(moved[0]).not.toEqual({ x: 0, y: 0 });
+  expect(offsets(before, after, 'g2')).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+  expect(after.stocks).toBe(before.stocks);
+  expect(after.causalLinks).toBe(before.causalLinks);
+  expect(after.graph.pinnedIds).toBeUndefined();
+  expect(after.graph.ghosts).toBeUndefined();
+  expect(before).toEqual(saved);
+});
+
+test('successive expansion and Expand all support mixed fold states deterministically', () => {
+  const before = model();
+  const first = applySubModelFoldChanges(before, { g0: false });
+  clear(first);
+  const second = applySubModelFoldChanges(first, { g1: false });
+  clear(second);
+  expect(second.graph.subModelLayout.g2.collapsed).toBe(true);
+  const all = { g0: false, g1: false, g2: false };
+  expect(applySubModelFoldChanges(before, all)).toEqual(applySubModelFoldChanges(before, all));
+  clear(applySubModelFoldChanges(before, all));
+  expect(applySubModelFoldChanges(second, { g1: false })).toEqual(second);
+});
+
+test('collapse leaves unrelated groups and resolved positions untouched', () => {
+  const expanded = applySubModelFoldChanges(model(), { g0: false });
+  const after = applySubModelFoldChanges(expanded, { g0: true });
+  clear(after);
+  expect(after.graph.nodes).toBe(expanded.graph.nodes);
+});
+
+test('pre-existing movable overlaps elsewhere are repaired without packing other distant groups', () => {
+  const before = model(5);
+  before.graph.nodes.g3s0 = { ...before.graph.nodes.g2s0 };
+  before.graph.nodes.g3s1 = { ...before.graph.nodes.g2s1 };
+  const after = applySubModelFoldChanges(before, { g0: false });
+  clear(after);
+  expect(offsets(before, after, 'g4')).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+  expect(offsets(before, after, 'g3')[0]).not.toEqual({ x: 0, y: 0 });
+});
+
+test('an unpinned target moves around a fixed neighbour when anchoring it is impossible', () => {
+  const before = model();
+  before.graph.pinnedIds = ['g1s0'];
+  const after = applySubModelFoldChanges(before, { g0: false });
+  clear(after);
+  expect(offsets(before, after, 'g1')).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+  expect(offsets(before, after, 'g0')[0]).not.toEqual({ x: 0, y: 0 });
+  expect(after.graph.pinnedIds).toBe(before.graph.pinnedIds);
+});
+
+test('two pinned groups keep their positions and their unresolved overlap is detectable', () => {
+  const before = model();
+  before.graph.pinnedIds = ['g0s0', 'g1s0'];
+  const after = applySubModelFoldChanges(before, { g0: false });
+  expect(after.graph.nodes).toBe(before.graph.nodes);
+  expect(containerConflicts(rects(after)).map(pair => pair.map(r => r.id))).toEqual([['g0', 'g1']]);
+  expect(after.graph.pinnedIds).toBe(before.graph.pinnedIds);
+});
+
+test('measured internal node extents and existing collapsed label dimensions are respected', () => {
+  const before = model();
+  const measuredSizeByNodeId = new Map([['g0s0', { width: 700, height: 270 }]]);
+  const liveNodes = [{ id: 'subModel:g1', type: 'subModel', data: { collapsed: true }, measured: { width: 160, height: 240 } }];
+  const after = applySubModelFoldChanges(before, { g0: false }, { measuredSizeByNodeId, liveNodes });
+  const boxes = rects(after, { measuredSizeByNodeId });
+  boxes.find(b => b.id === 'g1').height = 240;
+  expect(containerConflicts(boxes, SUBMODEL_CLEARANCE)).toEqual([]);
+});
+
+test('eligible ghosts keep identity and metadata and follow their owner by the same translation', () => {
+  const before = model();
+  before.auxiliaries = [{ id: 'aux', name: 'Aux', equation: '1', subModelId: 'g1' }];
+  before.graph.nodes.aux = { x: 200, y: 0 };
+  before.graph.ghosts = [{ id: 'user', variableId: 'aux', x: 800, y: 400, note: 'keep' }];
+  const after = applySubModelFoldChanges(before, { g0: false });
+  clear(after);
+  const delta = offsets(before, after, 'g1')[0];
+  expect(after.graph.ghosts).toEqual([{ id: 'user', variableId: 'aux', x: 800 + delta.x, y: 400 + delta.y, note: 'keep' }]);
+  expect(after.graph.pinnedIds).toBeUndefined();
+  before.graph.pinnedIds = ['ghost:user'];
+  const pinned = applySubModelFoldChanges(before, { g0: false });
+  expect(pinned.graph.ghosts).toBe(before.graph.ghosts);
+  expect(offsets(before, pinned, 'g1')).toEqual([{ x: 0, y: 0 }, { x: 0, y: 0 }]);
+  clear(pinned);
+});
+
+test('Stocks & flows translates only that diagram and respects its independent pins', () => {
+  const before = model();
+  before.graph.structureNodes = structuredClone(before.graph.nodes);
+  before.graph.pinnedIds = ['g1s0']; // Full diagram pin must not lock Structure
+  const after = applySubModelFoldChanges(before, { g0: false }, { structureView: true });
+  clear(after, { structureView: true });
+  expect(after.graph.nodes).toBe(before.graph.nodes);
+  expect(offsets(before, after, 'g1', 'structureNodes')[0]).not.toEqual({ x: 0, y: 0 });
+  expect(after.graph.structurePinnedIds).toBeUndefined();
+});
+
+test('hidden groups are never moved and resolved coordinates survive save/reload', () => {
+  const before = model();
+  const hidden = applySubModelFoldChanges(before, { g0: false }, { hiddenSubModelIds: new Set(['g1']) });
+  expect(hidden.graph.nodes).toBe(before.graph.nodes);
+  const after = applySubModelFoldChanges(before, { g0: false });
+  const reloaded = ensureImportedModelLayout(JSON.parse(JSON.stringify(after)));
+  expect(reloaded).toEqual(after);
+  clear(reloaded);
+});
+
+test('a collapse that grows a compact label box still resolves the actual container collision', () => {
+  const before = { stocks: [], flows: [], auxiliaries: [], tableFunctions: [], causalLinks: [],
+    constants: [{ id: 'a', name: 'A', value: 1, subModelId: 'g0' }, { id: 'b', name: 'B', value: 2, subModelId: 'g1' }],
+    subModels: [{ id: 'g0', name: 'A' }, { id: 'g1', name: 'B' }],
+    graph: { nodes: { a: { x: 0, y: 0 }, b: { x: 155, y: 0 } }, subModelLayout: { g0: { collapsed: false }, g1: { collapsed: true } } } };
+  const after = applySubModelFoldChanges(before, { g0: true });
+  clear(after);
+  expect(after.graph.nodes.a).toEqual(before.graph.nodes.a);
+  expect(after.graph.nodes.b).not.toEqual(before.graph.nodes.b);
+});
+
+test('shared cross-sub-model docking is reported without breaking ownership or internal offsets', () => {
+  const before = model();
+  before.auxiliaries = [{ id: 'consumer', name: 'Consumer', equation: 'Rate', subModelId: 'g0' }];
+  before.constants = [{ id: 'rate', name: 'Rate', value: 1, subModelId: 'g1' }];
+  before.graph.nodes.consumer = { x: 0, y: 100 };
+  before.graph.nodes.rate = { x: 300, y: 100 };
+  const after = applySubModelFoldChanges(before, { g0: false });
+  expect(after.graph.nodes).toBe(before.graph.nodes);
+  expect(after.constants).toBe(before.constants);
+  expect(containerConflicts(rects(after)).length).toBeGreaterThan(0);
+  expect(after.graph.pinnedIds).toBeUndefined();
+});
+
+test('large-model fold resolution is bounded and leaves distant groups unchanged', () => {
+  const before = model(300);
+  const start = performance.now();
+  const after = applySubModelFoldChanges(before, { g0: false });
+  expect(performance.now() - start).toBeLessThan(3000);
+  clear(after);
+  expect(after.graph.nodes.g299s0).toBe(before.graph.nodes.g299s0);
+}, 10000);
+
+function HistoryHarness({ initial, onChange }) {
+  const h = useModelHistory(initial);
+  return <><button onClick={h.undo}>Undo fold</button><button onClick={h.redo}>Redo fold</button>
+    <output data-testid="saved-model">{JSON.stringify(h.model)}</output>
+    <VisualDesigner model={h.model} historyRestoreToken={h.restoreToken} onChange={m => { onChange(m); h.pushChange(m); }} />
+  </>;
+}
+
+test('UI expansion, collision resolution, Undo and Redo form one persisted action', () => {
+  const before = model();
+  const onChange = vi.fn();
+  const { container } = render(<HistoryHarness initial={before} onChange={onChange} />);
+  const group = container.querySelector('.react-flow__node[data-id="subModel:g0"]');
+  fireEvent.click(within(group).getByTitle('Expand sub-model'));
+  expect(onChange).toHaveBeenCalledTimes(1);
+  const resolved = JSON.parse(screen.getByTestId('saved-model').textContent);
+  clear(resolved);
+  fireEvent.click(screen.getByText('Undo fold'));
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(before);
+  fireEvent.click(screen.getByText('Redo fold'));
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(resolved);
+});
+
+test('fixed container conflicts are reported by name without repeated writes', () => {
+  const before = model();
+  before.graph.pinnedIds = ['g0s0', 'g1s0'];
+  const after = applySubModelFoldChanges(before, { g0: false });
+  const onChange = vi.fn();
+  const { rerender } = render(<VisualDesigner model={after} onChange={onChange} />);
+  expect(screen.getByText('1 sub-model overlap unresolved')).toBeTruthy();
+  expect(screen.getByText('Group 0 ↔ Group 1')).toBeTruthy();
+  rerender(<VisualDesigner model={after} onChange={onChange} />);
+  expect(onChange).not.toHaveBeenCalled();
+});

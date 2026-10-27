@@ -42,6 +42,7 @@ export default function ModelTab({
   onAskAboutModel,
   validation,
   fixedConflicts = [],
+  subModelConflicts = [],
 }) {
   const { C: d } = useTheme();
 
@@ -56,7 +57,7 @@ export default function ModelTab({
     [validation, model],
   );
   const { errors, warningCount } = summariseHealth(resolvedValidation);
-  const healthWarningCount = warningCount + legacyGhosts(model).length + fixedConflicts.length;
+  const healthWarningCount = warningCount + legacyGhosts(model).length + fixedConflicts.length + subModelConflicts.length;
 
   // Health is the one section that needs to be forced open + scrolled to
   // on demand (the model-health banner's "review in Model panel" link,
@@ -96,7 +97,7 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} />
+        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts} />
       </CollapsibleSection>
 
       <CollapsibleSection

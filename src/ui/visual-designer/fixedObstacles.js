@@ -37,6 +37,24 @@ function touches(a, b, gap = PIN_CLEARANCE) {
     && a.y < b.y + b.height + gap && a.y + a.height + gap > b.y;
 }
 
+// Shared rigid-rectangle escape used for nodes and sub-model containers.
+export function nearestClearBox(start, blockers, gap = PIN_CLEARANCE) {
+  const candidates = ['right', 'down', 'left', 'up'].map(direction => {
+    const p = { ...start };
+    for (let i = 0; i <= blockers.length; i++) {
+      const hit = blockers.find(b => touches(p, b, gap));
+      if (!hit) break;
+      if (direction === 'right') p.x = hit.x + hit.width + gap;
+      if (direction === 'left') p.x = hit.x - p.width - gap;
+      if (direction === 'down') p.y = hit.y + hit.height + gap;
+      if (direction === 'up') p.y = hit.y - p.height - gap;
+    }
+    return p;
+  });
+  candidates.sort((a, b) => (Math.abs(a.x - start.x) + Math.abs(a.y - start.y)) - (Math.abs(b.x - start.x) + Math.abs(b.y - start.y)));
+  return candidates[0];
+}
+
 export function pinnedConflicts(nodes, pinnedIds) {
   const fixed = nodes.filter(n => pinnedIds.has(n.id) && !n.data?.docked && n.type !== 'subModel')
     .map(n => ({ id: n.id, box: box(n) })).filter(n => n.box);
@@ -61,21 +79,7 @@ export function avoidPinnedObstacles(positions, nodes, pinnedIds) {
     const start = node && box(node, original);
     if (!start || !fixed.some(b => touches(start, b))) continue;
     const blockers = [...placed].filter(([other]) => other !== id).map(([, b]) => b);
-    const candidates = ['right', 'down', 'left', 'up'].map(direction => {
-      const p = { ...start };
-      // Each step passes at least one blocker; monotonic movement terminates.
-      for (let i = 0; i <= blockers.length; i++) {
-        const hit = blockers.find(b => touches(p, b));
-        if (!hit) break;
-        if (direction === 'right') p.x = hit.x + hit.width + PIN_CLEARANCE;
-        if (direction === 'left') p.x = hit.x - p.width - PIN_CLEARANCE;
-        if (direction === 'down') p.y = hit.y + hit.height + PIN_CLEARANCE;
-        if (direction === 'up') p.y = hit.y - p.height - PIN_CLEARANCE;
-      }
-      return p;
-    });
-    candidates.sort((a, b) => (Math.abs(a.x - start.x) + Math.abs(a.y - start.y)) - (Math.abs(b.x - start.x) + Math.abs(b.y - start.y)));
-    const best = candidates[0];
+    const best = nearestClearBox(start, blockers);
     result[id] = { x: original.x + best.x - start.x, y: original.y + best.y - start.y };
     placed.set(id, best);
   }

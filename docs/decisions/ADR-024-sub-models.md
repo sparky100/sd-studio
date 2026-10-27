@@ -3,6 +3,42 @@
 **Status:** Accepted
 **Date:** 2026-08-08
 
+## Batch 12 amendment — collision-aware folding
+
+Design expand/collapse (including Expand all / Collapse all) prepares fold state
+and resolved positions as one model change. A measurable canvas first previews
+the new geometry locally for ResizeObserver; nothing is saved during this
+measurement. Observed member and collapsed-label sizes are cached per model.
+The wait is bounded to twelve animation frames; hosts that cannot measure use
+the existing node-shape fallbacks. Undo/Redo therefore restores fold state and
+all translations together, through the existing history and persistence path.
+
+Collision detection uses the same build, satellite docking and container refit
+as rendering: member extents, measured sizes, headers, padding and collapsed
+boxes. Repair collisions involving changed groups and any existing overlaps,
+without repacking distant, non-overlapping groups. Prefer keeping
+the selected group's members anchored and translate colliding neighbours as
+rigid units, using the nearest clear horizontal/vertical escape and the existing
+48px boundary gap. Every destination is checked against all visible containers;
+the bounded deterministic pass does not create new collisions or oscillate.
+Collapse does not compact the canvas or move unrelated groups to reclaim space.
+
+A group with pinned primary members cannot translate. A pinned ghost also
+blocks translation of its owner where the existing movement rules would carry
+that instance. Automatic movement never creates or clears pins or ghosts.
+Moved ghosts keep IDs, references and metadata. Ownership remains source-based.
+Hidden sub-models are not moved; Stocks & flows writes only its own primary
+position map. Read-only replay keeps its existing fold-only behaviour.
+
+Remaining overlaps are reported non-disruptively by name in Model → Health.
+Two fixed groups stay where they are. Cross-sub-model satellite docking can
+also make rigid separation impossible: a chip belongs to one group while its
+visible position follows a consumer in another. Such coupled groups are kept
+fixed and reported, rather than breaking ownership or changing internal offsets.
+This batch does not redesign docking, initial layout, other diagram layouts or
+hidden-group placement. Later text/geometry edits do not trigger background
+reflow; the next explicit fold uses the latest observed dimensions.
+
 ## Context
 
 `docs/decisions/ADR-007-sectors.md` gave the Visual Designer a flat
