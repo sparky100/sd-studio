@@ -65,7 +65,9 @@ describe('ApproachCard', () => {
 
   test('Overview shows the card for a model with content, not for an empty one', () => {
     render(<OverviewTab model={runningTotal} onChange={vi.fn()} />);
-    expect(screen.getByTestId('approach-card')).toBeTruthy();
+    expect(screen.getByTestId('assessment-card').contains(screen.getByTestId('approach-card'))).toBe(true);
+    expect(screen.queryByText('Excel or Loop?')).toBeNull();
+    expect(screen.queryByText('How this model holds up')).toBeNull();
     cleanup();
     render(<OverviewTab model={{ id: 'e', name: 'Empty' }} onChange={vi.fn()} />);
     expect(screen.queryByTestId('approach-card')).toBeNull();

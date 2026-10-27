@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import t from '../shared/tokens.js';
+import ApproachCard from '../overview/ApproachCard.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { assessModel, stateWords } from '../../engine/assessModel.js';
 import { validateModel } from '../../engine/validator.js';
@@ -30,24 +31,28 @@ const VERDICTS = [
 
 const TONE = { good: 'success', attention: 'warning', problem: 'danger', unknown: 'textMuted' };
 
-export default function AssessPanel({ model, result }) {
+export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   const { C: d } = useTheme();
   const validation = useMemo(() => validateModel(model), [model]);
   const sim = useSimulation();
-  const [halvedRun, setHalvedRun] = useState(null); // { model, result }
+  const [localHalvedRun, setLocalHalvedRun] = useState(null);
+  // ModelDetail owns this same result when the panel is part of the app,
+  // so Overview can read it after navigation without running another check.
+  const halvedRun = onStepRun ? stepRun : localHalvedRun;
+  const setHalvedRun = onStepRun || setLocalHalvedRun;
   const ranFor = useRef(null);
   const [narration, setNarration] = useState(null);
   const [narrationError, setNarrationError] = useState(null);
   const [narrating, setNarrating] = useState(false);
 
-  // The DT/2 result belongs to the model it was made from — an edit drops it
-  // rather than comparing two different models' runs.
+  // The DT/2 result belongs to its model and baseline run. Retain it for
+  // Overview, but exclude it from verdicts after either input changes.
   useEffect(() => {
     if (!sim.result || !ranFor.current) return;
-    setHalvedRun({ model: ranFor.current, result: sim.result });
-  }, [sim.result]);
+    setHalvedRun({ ...ranFor.current, result: sim.result });
+  }, [sim.result, setHalvedRun]);
 
-  const halved = halvedRun && halvedRun.model === model ? halvedRun.result : null;
+  const halved = halvedRun && halvedRun.model === model && halvedRun.baseline === result ? halvedRun.result : null;
   const assessment = useMemo(
     () => assessModel(model, { validation, result, halvedResult: halved }),
     [model, validation, result, halved],
@@ -56,7 +61,7 @@ export default function AssessPanel({ model, result }) {
   function checkStepSize() {
     const dt = model?.experimentDefaults?.dt;
     if (!(dt > 0)) return;
-    ranFor.current = model;
+    ranFor.current = { model, baseline: result };
     setHalvedRun(null);
     sim.run(JSON.parse(JSON.stringify(model)), { ...runConfigFor(model), dt: dt / 2 });
   }
@@ -89,6 +94,8 @@ export default function AssessPanel({ model, result }) {
       <div style={{ ...mutedStyle, marginBottom: t.space.md }}>
         Four separate questions. No score, and nothing here blocks a run or a save.
       </div>
+
+      <ApproachCard model={model} embedded />
 
       {VERDICTS.map(v => {
         const entry = assessment.verdicts?.[v.key];

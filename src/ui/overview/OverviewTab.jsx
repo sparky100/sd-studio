@@ -4,7 +4,6 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
 import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import ApproachCard from './ApproachCard.jsx';
 import AssessmentCard from './AssessmentCard.jsx';
 
 // R12: a freshly created, still-empty model has no guided entry point —
@@ -48,7 +47,7 @@ function StartChecklist({ d }) {
   );
 }
 
-export default function OverviewTab({ model, onChange, onNavigateToTab }) {
+export default function OverviewTab({ model, onChange, onNavigateToTab, validation, result, resultContext, stepRun, onReviewHealth }) {
   const { C: d } = useTheme();
   const readOnly = !!model?.is_locked;
   const [notesEditing, setNotesEditing] = useState(false);
@@ -81,17 +80,18 @@ export default function OverviewTab({ model, onChange, onNavigateToTab }) {
   };
 
   return (
-    <div style={{ flex: 1, overflowY: 'auto', padding: `${t.space.xl} ${t.space.lg}` }}>
+    <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', overflowWrap: 'anywhere', padding: `${t.space.xl} ${t.space.lg}` }}>
       <div style={{ maxWidth: t.page.prose, margin: '0 auto', display: 'flex', flexDirection: 'column', gap: t.space.lg }}>
 
         {!readOnly && isEmptyModel(model) && <StartChecklist d={d} />}
 
         <div>
-          <label style={labelStyle}>Label</label>
+          <label htmlFor="overview-model-name" style={labelStyle}>Name</label>
           {readOnly ? (
             <div style={{ fontSize: t.fontSize.xxl, fontWeight: t.fontWeight.bold, color: d.text }}>{model.name || 'Untitled model'}</div>
           ) : (
             <input
+              id="overview-model-name"
               type="text"
               value={model.name || ''}
               placeholder="Model name"
@@ -116,8 +116,7 @@ export default function OverviewTab({ model, onChange, onNavigateToTab }) {
           )}
         </div>
 
-        {!isEmptyModel(model) && <ApproachCard model={model} />}
-        {!isEmptyModel(model) && <AssessmentCard model={model} onNavigateToTab={onNavigateToTab} />}
+        {!isEmptyModel(model) && <AssessmentCard model={model} validation={validation} result={result} resultContext={resultContext} stepRun={stepRun} onNavigateToTab={onNavigateToTab} onReviewHealth={onReviewHealth} />}
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm }}>
