@@ -44,6 +44,8 @@ export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01,
       acceptable: maxAbsolute <= threshold,
     });
   }
+  // A missing series in either direction invalidates the comparison.
+  for (const key of b.keys()) if (!a.has(key)) missing.push(key);
   if (!variables.length) return { compared: false, reason: 'nothing-comparable' };
   variables.sort((x, y) => y.normalizedError - x.normalizedError);
   return {
