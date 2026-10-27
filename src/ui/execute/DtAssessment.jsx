@@ -1,5 +1,4 @@
-import { useState } from 'react';
-import { studyModelConvergence } from '../../engine/studyModelConvergence.js';
+import { useState, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -16,30 +15,47 @@ const reasonText = {
 export default function DtAssessment({ model, onApply, disabled = false }) {
   const { C: d } = useTheme();
   const [busy, setBusy] = useState(false);
+  const workerRef = useRef(null);
+  useEffect(() => () => { workerRef.current?.terminate(); workerRef.current = null; }, []);
   const [progress, setProgress] = useState(null);
   const [report, setReport] = useState(null);
   const [error, setError] = useState(null);
   const ed = model.experimentDefaults || {};
   const dt = Number(ed.dt ?? 0.25);
-  async function assess() {
+  function cancelAssessment() {
+    workerRef.current?.terminate();
+    workerRef.current = null;
+    setBusy(false);
+    setProgress(null);
+    setReport(null);
+    setError(null);
+    setCancelled(true);
+  }
+  const [cancelled, setCancelled] = useState(false);
+  function assess() {
+    workerRef.current?.terminate();
     setBusy(true);
+    setCancelled(false);
     setReport(null);
     setError(null);
     setProgress(null);
-    // Give React a chance to show the running state before synchronous engine work.
-    await new Promise(resolve => setTimeout(resolve, 0));
-    try {
-      const result = await studyModelConvergence(model, {
-        maxRuns: 5,
-        maxTotalSteps: 200000,
-        onProgress: setProgress,
-      });
-      setReport(result);
-    } catch (e) {
-      setError(String(e?.message || e));
-    } finally {
+    const worker = new Worker(new URL('../../engine/convergenceWorker.js', import.meta.url), { type: 'module' });
+    workerRef.current = worker;
+    const finish = () => {
+      if (workerRef.current !== worker) return;
+      worker.terminate();
+      workerRef.current = null;
       setBusy(false);
-    }
+    };
+    worker.onmessage = ({ data }) => {
+      if (workerRef.current !== worker) return;
+      if (data.type === 'START') setProgress({ ...data.progress, active: true });
+      if (data.type === 'PROGRESS') setProgress({ ...data.progress, active: false });
+      if (data.type === 'RESULT') { setReport(data.report); finish(); }
+      if (data.type === 'ERROR') { setError(data.message); finish(); }
+    };
+    worker.onerror = e => { if (workerRef.current === worker) { setError(e.message || 'Assessment worker failed'); finish(); } };
+    worker.postMessage({ type: 'ASSESS', model });
   }
   const recommended = report?.status === 'converged' && Number.isFinite(report.recommendedDt)
     ? report.recommendedDt : null;
@@ -54,8 +70,10 @@ export default function DtAssessment({ model, onApply, disabled = false }) {
         style={{ padding: '5px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}`, background: d.inputBg, color: d.text, cursor: busy ? 'wait' : 'pointer' }}>
         {busy ? 'Assessing…' : 'Assess DT'}
       </button>
+      {busy && <button type="button" onClick={cancelAssessment} style={{ marginLeft: 8, padding: '5px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text }}>Cancel assessment</button>}
+      {cancelled && !busy && <p role="status" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Assessment cancelled.</p>}
       {busy && <span role="status" style={{ marginLeft: 8, fontSize: t.fontSize.xs, color: d.textMuted }}>
-        {progress ? `${progress.completed} of ${progress.maximum} runs completed` : 'Starting…'}
+        {progress ? (progress.active ? `Running ${progress.current} of ${progress.maximum} (DT ${progress.dt}); ${progress.completed} completed` : `${progress.completed} of ${progress.maximum} runs completed`) : 'Starting…'}
       </span>}
       {error && <p role="alert" style={{ color: d.warning, fontSize: t.fontSize.xs }}>{error}</p>}
       {report && <div role="status" style={{ marginTop: 8, fontSize: t.fontSize.xs, color: d.text }}>
@@ -69,7 +87,7 @@ export default function DtAssessment({ model, onApply, disabled = false }) {
           </>
         ) : <p>No DT recommendation available. {reason || 'Results did not stabilise.'}</p>}
         <p style={{ color: d.textMuted, marginTop: 6 }}>
-          Tested DTs: {(report.runs || []).map(r => r.dt).join(', ') || 'none'}
+          Tested DTs: {(report.testedDts || []).map(dt => dt).join(', ') || 'none'}
         </p>
       </div>}
     </div>
