@@ -3343,7 +3343,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
-      <div ref={wrapperRef} style={{ flex: 1, position: 'relative' }}>
+      <div ref={wrapperRef} data-testid="design-canvas" style={{ flex: 1, position: 'relative' }}>
         {/* Keep the authoring Flow mounted, including its viewport and Focus. */}
         <div style={{ height: '100%', visibility: dependencyTargetId ? 'hidden' : undefined }} aria-hidden={dependencyTargetId ? true : undefined}>
 
