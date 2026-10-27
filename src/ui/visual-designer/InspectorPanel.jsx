@@ -213,7 +213,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -279,6 +279,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, ...patch } : l) });
     }
     function deleteLink() {
+      if (onRequestDeleteLink) { onRequestDeleteLink(link.id); return; }
       onChange({ ...model, causalLinks: (model.causalLinks || []).filter(l => l.id !== selectedId) });
       if (onClose) onClose();
     }
@@ -315,9 +316,14 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           </div>
         </div>
 
-        {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
+        {inDefine ? <>
+          {Field({ label: 'From' }, <div>{nameOf(link.fromId)}</div>)}
+          {Field({ label: 'To' }, <div>{nameOf(link.toId)}</div>)}
+        </> : Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
 
         {Field({ label: 'Basis' }, <CausalLinkBasis model={model} link={link} onOpenFormula={onSwitchToForms} />)}
+
+        {link.description && Field({ label: 'Description' }, <p>{link.description}</p>)}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm }}>
           {/* UX-28: polarity used to be shown here read-only (baked into the
@@ -328,7 +334,8 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               CausalLinkEdge.jsx's own toggle writes, so either control
               stays in sync with the other. */}
           {Field({ label: 'Polarity' },
-            <select value={link.polarity || '+'} onChange={e => updateLink({ polarity: e.target.value })} style={inStyle}>
+            <select value={link.polarity || (inDefine ? '' : '+')} onChange={e => updateLink({ polarity: e.target.value })} style={inStyle}>
+              {inDefine && <option value="" disabled>Unspecified</option>}
               <option value="+">+ (increases)</option>
               <option value="-">− (decreases)</option>
             </select>,

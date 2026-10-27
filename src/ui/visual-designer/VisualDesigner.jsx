@@ -2002,8 +2002,26 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const kind = getNodeType(focusVariableId);
     if (kind) {
       select(focusVariableId, kind);
-      setFocusNodeId(focusVariableId);
-      pendingFocusCenterRef.current = focusVariableId;
+      if (kind === 'causalLink') {
+        setInspectorOpen(true);
+        const link = (model.causalLinks || []).find(l => l.id === focusVariableId);
+        const endpointIds = new Set([link.fromId, link.toId]);
+        const endpoints = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
+          .flatMap(key => model[key] || []).filter(v => endpointIds.has(v.id));
+        setFocusNodeId(null);
+        setStructureView(false);
+        setShowCausalLinks(true);
+        setLoopEdgesOnly(false);
+        setVisibleTypes(prev => new Set([...prev, ...endpoints.map(v => getNodeType(v.id))]));
+        setHiddenElementIds(prev => new Set([...prev].filter(id => !endpointIds.has(id))));
+        const groups = new Set(endpoints.map(v => v.subModelId || null));
+        setHiddenSubModelIds(prev => new Set([...prev].filter(id => !groups.has(id))));
+        if (endpoints.some(v => model.graph?.subModelLayout?.[v.subModelId]?.collapsed)) setFlattenSubModels(true);
+        pendingFocusCenterRef.current = endpoints.map(v => v.id);
+      } else {
+        setFocusNodeId(focusVariableId);
+        pendingFocusCenterRef.current = focusVariableId;
+      }
       // Same trigger as focusOnCanvas — see focusCenterTick above: without
       // it, a focus request landing while the canvas is already mounted
       // (validation "Go to…", Table's Show-on-canvas without a tab switch)
@@ -3152,7 +3170,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         const bundlePoint = bundlePointByEdgeId.get(e.id) || null;
         const loopStyle = !pickedLoopNodes ? null
           : inPickedLoop(e.source) && inPickedLoop(e.target) ? { stroke: d.accent, strokeWidth: 3 } : { opacity: 0.15 };
-        const styled = loopStyle ? { ...e, style: { ...e.style, ...loopStyle } } : e;
+        const styled = { ...e, selected: selectedType === 'causalLink' && selectedId === e.id,
+          ...(loopStyle ? { style: { ...e.style, ...loopStyle } } : {}) };
         return e.type === 'causalLink'
           ? { ...styled, data: { ...e.data, onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
           : styled;
@@ -3337,10 +3356,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   useEffect(() => {
     const id = pendingFocusCenterRef.current;
     if (!id || !rfInstance) return;
-    if (!styledNodes.some(n => n.id === id)) return; // not rendered this frame
+    // Frame the drawn instances when ghost routing substitutes an endpoint.
+    const edge = Array.isArray(id) ? edgesWithH.find(edge => edge.id === selectedId) : null;
+    const ids = edge ? [...new Set([edge.source, edge.target])] : Array.isArray(id) ? id : [id];
+    if (!ids.length || !ids.every(id => styledNodes.some(n => n.id === id))) return; // not rendered this frame
     pendingFocusCenterRef.current = null;
-    rfInstance.fitView({ padding: 0.25, nodes: [{ id }], duration: 300 });
-  }, [nodes, rfInstance, focusCenterTick, styledNodes]);
+    rfInstance.fitView({ padding: 0.25, nodes: ids.map(id => ({ id })), duration: 300 });
+  }, [nodes, rfInstance, focusCenterTick, styledNodes, edgesWithH, selectedId]);
 
   // 12px explorer offset + its current width (44px collapsed / explorerWidth
   // px expanded) + 12px gap — keeps the node palette hugging VariableExplorer's

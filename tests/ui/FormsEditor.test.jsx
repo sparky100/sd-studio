@@ -362,9 +362,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     expect(screen.getByRole('tab', { name: 'Stocks' }).getAttribute('aria-selected')).toBe('true');
   });
 
-  // Causal links/reference modes/feedback loops don't have a Define card —
-  // only the canvas-jump icon applies to them, not the Edit-in-Define one.
-  test('a causal-link target chip gets "Show on canvas" but no "Edit in Define" icon', () => {
+  test('a causal-link target chip opens its details in the Causal Links category', () => {
     const model = {
       ...modelWithBackables(),
       flows: [{ id: 'f1', name: 'outflow', equation: 'reservoir * rate', sourceStockId: 's1', destStockId: null }],
@@ -376,7 +374,9 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
     expandRecords();
     expect(screen.getByLabelText(/^Show .* on canvas$/)).toBeTruthy();
-    expect(screen.queryByLabelText(/^Edit .* in Define$/)).toBeNull();
+    fireEvent.click(screen.getByLabelText(/^Edit .* in Define$/));
+    expect(screen.getByRole('tab', { name: 'Causal Links' }).getAttribute('aria-selected')).toBe('true');
+    expect(screen.getByText('Link Inspector')).toBeTruthy();
   });
 
   test('the "Contested?" checkbox on an assumption patches the record', () => {

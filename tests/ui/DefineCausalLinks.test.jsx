@@ -1,0 +1,181 @@
+import { test, expect, vi, beforeAll, afterEach } from 'vitest';
+import { useState } from 'react';
+import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-library/react';
+import FormsEditor from '../../src/ui/editors/FormsEditor.jsx';
+import { causalLinkRows } from '../../src/ui/editors/CausalLinksTab.jsx';
+
+beforeAll(() => { Element.prototype.scrollIntoView = () => {}; });
+afterEach(cleanup);
+function fixture() {
+  return {
+    stocks: [{ id: 'id__bank', name: 'Bank', initialEquation: '0' }], flows: [], tableFunctions: [],
+    constants: [{ id: 'id__cost', name: 'Cost', value: 2 }, { id: 'id__tax', name: 'Tax', value: 1 }],
+    auxiliaries: [{ id: 'id__total', name: 'Total', equation: 'Cost + Tax' }, { id: 'id__billing', name: 'Billing', equation: '0' }],
+    causalLinks: [
+      { id: 'id__l1', fromId: 'id__cost', toId: 'id__total', polarity: '+', description: 'Unit cost contributes to the total.' },
+      { id: 'id__l2', fromId: 'id__tax', toId: 'id__total', polarity: '-' },
+      { id: 'id__l3', fromId: 'id__cost', toId: 'id__billing', polarity: '+' },
+      { id: 'id__l4', fromId: 'id__total', toId: 'id__bank' },
+      { id: 'id__l5', fromId: 'id__gone', toId: 'id__total' },
+    ],
+    evidence: [{ id: 'id__ev', description: 'Measured costs', type: 'literature', source: 'Annual survey' }],
+    assumptions: [{ id: 'id__as', text: 'Cost stays stable', contested: false }],
+    backingLinks: [
+      { id: 'id__b1', recordType: 'evidence', recordId: 'id__ev', targetType: 'causal_link', targetId: 'id__l1' },
+      { id: 'id__b2', recordType: 'assumption', recordId: 'id__as', targetType: 'causal_link', targetId: 'id__l1' },
+      { id: 'id__b3', recordType: 'evidence', recordId: 'id__ev', targetType: 'causal_link', targetId: 'id__l3' },
+    ],
+  };
+}
+function open(model = fixture(), props = {}) {
+  const result = render(<FormsEditor model={model} onChange={vi.fn()} {...props} />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Causal Links' }));
+  return result;
+}
+function rows() { return within(screen.getByRole('table', { name: 'Causal Links' })).getAllByRole('row').slice(1); }
+
+test('new Define category lists human names, all columns, polarity and separate structural/evidence status', () => {
+  const model = fixture(), onChange = vi.fn();
+  const { container } = open(model, { onChange });
+  for (const column of ['From', 'To', 'Relationship', 'Status', 'Basis', 'Actions']) expect(screen.getByRole('columnheader', { name: column })).toBeTruthy();
+  expect(rows()).toHaveLength(5);
+  expect(rows()[0].textContent).toContain('PositiveSupportedEquation dependency');
+  expect(rows()[1].textContent).toContain('NegativeNeeds evidence');
+  expect(rows()[2].textContent).toContain('Check relationship'); // Evidence cannot justify unsupported structure.
+  expect(rows()[3].textContent).toContain('UnspecifiedNeeds evidence'); // Conceptual stock link is not a proven error.
+  expect(container.textContent).not.toContain('id__');
+  expect(onChange).not.toHaveBeenCalled();
+  expect(screen.queryByText('+ Add Item')).toBeNull();
+});
+
+test('From and To filters are independent, case-insensitive and partial', () => {
+  open();
+  fireEvent.change(screen.getByLabelText('Filter From'), { target: { value: 'cOs' } });
+  expect(rows()).toHaveLength(2);
+  fireEvent.change(screen.getByLabelText('Filter To'), { target: { value: 'BILL' } });
+  expect(rows()).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText('Filter From'), { target: { value: '' } });
+  expect(rows()[0].textContent).toContain('Billing');
+});
+
+test('all four filters combine and Clear filters restores the complete list', () => {
+  open();
+  fireEvent.change(screen.getByLabelText('Filter From'), { target: { value: 'cost' } });
+  fireEvent.change(screen.getByLabelText('Filter To'), { target: { value: 'bill' } });
+  fireEvent.change(screen.getByLabelText('Filter relationship'), { target: { value: 'Positive' } });
+  fireEvent.change(screen.getByLabelText('Filter status'), { target: { value: 'Check relationship' } });
+  expect(rows()).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText('Filter status'), { target: { value: 'Supported' } });
+  expect(screen.getByText('No relationships match these filters.')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Clear filters' }));
+  expect(rows()).toHaveLength(5);
+});
+
+test('Inspect reuses description, evidence, assumptions and exact formula navigation entirely inside Define', async () => {
+  const onChange = vi.fn();
+  open(fixture(), { onChange });
+  fireEvent.click(screen.getByRole('button', { name: 'Inspect Cost to Total' }));
+  expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Causal link details' }));
+  expect(screen.getByText('Link Inspector')).toBeTruthy();
+  expect(screen.getByText('Unit cost contributes to the total.')).toBeTruthy();
+  expect(screen.getByDisplayValue('Measured costs')).toBeTruthy();
+  expect(screen.getByDisplayValue('Cost stays stable')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Open Total: Main equation in Define' }));
+  expect(screen.getByRole('tab', { name: 'Auxiliaries' }).getAttribute('aria-selected')).toBe('true');
+  await waitFor(() => expect(document.activeElement.value?.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)).toBe('Cost'));
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test('Show in Design forwards the existing causal link identity, and missing endpoints cannot be shown', () => {
+  const onFocusVariable = vi.fn();
+  open(fixture(), { onFocusVariable });
+  fireEvent.click(screen.getByRole('button', { name: 'Show Cost to Total in Design' }));
+  expect(onFocusVariable).toHaveBeenCalledWith('id__l1');
+  expect(screen.getByRole('button', { name: 'Show Missing source to Total in Design' }).disabled).toBe(true);
+});
+
+test('deletion requires confirmation, preserves formulas and shared records, and only removes this link’s attachments', () => {
+  const model = fixture(), onChange = vi.fn();
+  open(model, { onChange });
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Cost to Total' }));
+  const dialog = screen.getByRole('dialog', { name: 'Delete causal link?' });
+  expect(dialog.textContent).toContain('Cost to Total');
+  expect(dialog.textContent).not.toContain('id__');
+  expect(dialog.textContent).toContain('may be recreated');
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+  expect(onChange).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Cost to Total' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete', exact: true }));
+  const saved = onChange.mock.calls[0][0];
+  expect(saved.causalLinks.map(l => l.id)).toEqual(['id__l2', 'id__l3', 'id__l4', 'id__l5']);
+  expect(saved.auxiliaries).toBe(model.auxiliaries);
+  expect(saved.constants).toBe(model.constants);
+  expect(saved.evidence).toBe(model.evidence);
+  expect(saved.assumptions).toBe(model.assumptions);
+  expect(saved.backingLinks.map(b => b.id)).toEqual(['id__b3']);
+});
+
+test('inspector Delete uses the same confirmation and existing links can be opened directly', () => {
+  render(<FormsEditor model={fixture()} onChange={vi.fn()} focusVariableId="id__l1" />);
+  expect(screen.getByText('Link Inspector')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Delete', exact: true }));
+  expect(screen.getByRole('dialog')).toBeTruthy();
+});
+
+test('renamed and deleted endpoints never fall back to IDs, including linked evidence chips', () => {
+  const model = fixture();
+  model.constants[0].name = 'Renamed cost';
+  model.constants.splice(1, 1);
+  const { container } = open(model);
+  expect(rows()[0].textContent).toContain('Renamed cost');
+  expect(rows()[1].textContent).toContain('Missing source');
+  fireEvent.click(within(rows()[1]).getByRole('button', { name: 'Inspect Missing source to Total' }));
+  expect(container.textContent).not.toContain('id__');
+  fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expand all' }));
+  expect(container.textContent).not.toContain('id__');
+});
+
+test('a neutral check for conceptual/invalid formulas does not invent equation inconsistency or evidence coverage', () => {
+  const model = fixture();
+  model.backingLinks.push({ id: 'dangling', recordType: 'evidence', recordId: 'missing', targetType: 'causal_link', targetId: 'id__l4' });
+  let row = causalLinkRows(model)[3];
+  expect(row.basis.consistency).toBe('unknown');
+  expect(row.status).toBe('Needs evidence');
+  model.auxiliaries[1].equation = 'Cost +';
+  row = causalLinkRows(model)[2];
+  expect(row.basis.consistency).toBe('unknown');
+  expect(row.status).toBe('Supported'); // Attached evidence is not a claim that the formula parses.
+  expect(row.basis.explanation).toMatch(/cannot be parsed/);
+});
+
+test('mobile uses readable relationship cards with all actions and no table overflow', () => {
+  const original = window.matchMedia;
+  window.matchMedia = query => ({ matches: query.includes('640px'), addEventListener() {}, removeEventListener() {} });
+  try {
+    open(fixture(), { onFocusVariable: vi.fn() });
+    expect(screen.queryByRole('table', { name: 'Causal Links' })).toBeNull();
+    expect(screen.getAllByRole('article')).toHaveLength(5);
+    expect(screen.getByRole('button', { name: 'Inspect Cost to Total' })).toBeTruthy();
+    expect(screen.getByLabelText('Filter From')).toBeTruthy();
+  } finally { window.matchMedia = original; }
+});
+
+test('a confirmed deletion survives a saved JSON round trip and opening the tab does not recreate it', () => {
+  let saved;
+  function Controlled() {
+    const [model, setModel] = useState(fixture());
+    return <FormsEditor model={model} onChange={next => { saved = JSON.parse(JSON.stringify(next)); setModel(saved); }} />;
+  }
+  const first = render(<Controlled />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Causal Links' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Delete Cost to Total' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete', exact: true }));
+  first.unmount();
+  const onChange = vi.fn();
+  open(saved, { onChange });
+  expect(rows()).toHaveLength(4);
+  expect(screen.queryByRole('button', { name: 'Inspect Cost to Total' })).toBeNull();
+  expect(onChange).not.toHaveBeenCalled();
+});

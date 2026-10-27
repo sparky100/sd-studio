@@ -68,9 +68,9 @@ export function buildCoverageItems(model) {
       status: elementStatusByKey.get(`${targetType}:${id}:${element}`) || 'unbacked',
     }));
   };
-  const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])];
   const nameById = new Map(allVars.map(v => [v.id, v.name]));
-  const nameOf = id => nameById.get(id) || id;
+  const nameOf = id => nameById.get(id) || 'Missing variable';
   const { reinforcing, balancing } = detectLoops(model);
   const items = [];
 

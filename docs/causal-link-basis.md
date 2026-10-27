@@ -17,9 +17,37 @@ the same `{ id, fromId, toId, polarity }` shape as equation synchronisation.
 Neither records provenance. Validator W22 already documents this ambiguity.
 
 Consequently, a supported arrow is **Equation dependency** regardless of how it
-was first drawn. An unsupported or uncheckable arrow is **Check relationship**,
-with an explanation that it may be manual or outdated (or have a formula parse
-error). **Manual relationship** cannot be asserted reliably for existing data;
+was first drawn. An unsupported arrow into a parsed flow/auxiliary formula is
+**Check relationship**, following the existing W22 scope, with an explanation
+that it may be manual or outdated. Missing endpoints also need checking.
+Conceptual targets without a direct equation check, empty formulas and parse
+failures are **Unverified relationship** rather than a false inconsistency.
+**Manual relationship** cannot be asserted reliably for existing data;
 there is no ID-prefix heuristic, inferred history or JSON schema change. A future
 provenance feature needs an explicit product/schema decision and an unknown state
 for existing arrows.
+
+## Define → Causal Links
+
+The Define category lists existing arrows; opening it never synchronises or
+regenerates links. From/To searches, relationship polarity and status filters
+combine independently. Mobile uses the same values and actions in cards.
+
+Status keeps structure ahead of evidence: a reliable structural mismatch says
+**Check relationship** even with attached evidence. Otherwise **Supported**
+means a live evidence or assumption record is attached; **Needs evidence**
+means neither is attached. These are coverage labels, not validation verdicts.
+Unknown equation consistency stays neutral and is explained separately in Basis.
+
+Inspect reuses the existing link inspector and backing-record controls. Delete
+uses the shared confirmation dialog and the normal model change/history/save
+path. It removes only the arrow and its backing attachments, preserving formulas,
+shared evidence/assumption records and other links. There is no generated-link
+deletion restriction today. Editing the destination formula or explicitly
+rebuilding/importing links can recreate a deleted equation-derived arrow; the
+confirmation explains this existing behaviour.
+
+Show in Design reuses the canvas focus handoff, selects the relationship and fits
+its visible endpoints. Existing satellite-constant styling remains: a docked
+constant represents its relationship through its attached chip rather than a
+separate curve. Missing endpoints disable this navigation.
