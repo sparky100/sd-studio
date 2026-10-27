@@ -7,11 +7,11 @@ import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendin
 
 // Match the Variable Explorer's SD glyphs, with text so type never depends on colour.
 const NODE_TYPES = {
-  stock: { label: 'Stock', Icon: IconKindStock },
-  flow: { label: 'Flow', Icon: IconKindFlow },
-  auxiliary: { label: 'Auxiliary', Icon: IconKindAux },
-  constant: { label: 'Constant', Icon: IconKindConstant },
-  tableFunction: { label: 'Table Function', Icon: IconTrendingUp },
+  stock: { label: 'Stock', Icon: IconKindStock, colorKey: 'sdStock' },
+  flow: { label: 'Flow', Icon: IconKindFlow, colorKey: 'sdFlow' },
+  auxiliary: { label: 'Auxiliary', Icon: IconKindAux, colorKey: 'sdAux' },
+  constant: { label: 'Constant', Icon: IconKindConstant, colorKey: 'sdConstant' },
+  tableFunction: { label: 'Table Function', Icon: IconTrendingUp, colorKey: 'sdTable' },
 };
 
 // A separate, temporary Flow store keeps layout and viewport changes away from
@@ -35,7 +35,8 @@ export default function FocusedDependencyView({ model, targetId, selectedId, onS
     return () => cancelAnimationFrame(frame);
   }, [flow, layout]);
   const nodes = useMemo(() => (graph?.nodes || []).map(node => {
-    const { label, Icon } = NODE_TYPES[node.kind];
+    const { label, Icon, colorKey } = NODE_TYPES[node.kind];
+    const colors = palette[colorKey];
     return {
     id: node.id,
     position: layout.positions[node.id],
@@ -43,12 +44,14 @@ export default function FocusedDependencyView({ model, targetId, selectedId, onS
     selected: node.id === selectedId,
     data: { label: <span>
       <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</strong>
-      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, fontSize: t.fontSize.xs }}>
+      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: colors.text }}>
         <Icon size={13} />{label}
       </span>
     </span>, kind: node.kind },
     style: { width: layout.nodeWidth, height: layout.nodeHeight,
-      background: palette.surface, color: palette.text, borderColor: palette.border },
+      background: colors.fill, color: palette.text, borderColor: colors.border,
+      // Match Design's selection ring without replacing the variable's colours.
+      '--xy-node-boxshadow-selected': `0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44` },
     };
   }), [graph, layout, selectedId, palette]);
   const edges = useMemo(() => (graph?.edges || []).map(edge => ({

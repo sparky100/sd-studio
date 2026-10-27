@@ -13,6 +13,7 @@ vi.mock('@xyflow/react', async importOriginal => {
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 import { buildFocusedDependencyGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { PALETTES, ThemeProvider } from '../../src/ui/shared/ThemeContext.jsx';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -202,7 +203,9 @@ describe('Design dependency view', () => {
     expect(visibleIds()).toEqual(['left', 'right', 'target']);
   });
 
-  test('every variable type has an SD icon and visible type text, including expanded dependencies', () => {
+  test.each([
+    ['dark', PALETTES.dark], ['light', PALETTES.light], ['high-contrast-dark', PALETTES.highContrastDark],
+  ])('every variable type keeps its icon and Design colours in %s, including expanded dependencies and selection', (themeId, palette) => {
     const typed = { ...model,
       stocks: [{ id: 'stock', name: 'Amount', initialEquation: '0' }],
       flows: [{ id: 'flow', name: 'Rate', equation: '1' }],
@@ -210,20 +213,34 @@ describe('Design dependency view', () => {
         { id: 'input', name: 'Input', equation: 'Base + Curve' }],
       tableFunctions: [{ id: 'curve', name: 'Curve', xyData: [[0, 0], [1, 1]] }],
     };
-    render(<VisualDesigner model={typed} onChange={vi.fn()} />);
+    render(<ThemeProvider themeId={themeId}><VisualDesigner model={typed} onChange={vi.fn()} /></ThemeProvider>);
     enter(); choose('input');
     fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Input' }));
     const region = screen.getByRole('region', { name: 'Dependency view' });
-    for (const [id, name, type] of [
-      ['stock', 'Amount', 'Stock'], ['flow', 'Rate', 'Flow'], ['input', 'Input', 'Auxiliary'],
-      ['base', 'Base', 'Constant'], ['curve', 'Curve', 'Table Function'],
+    for (const [id, name, type, colorKey] of [
+      ['stock', 'Amount', 'Stock', 'sdStock'], ['flow', 'Rate', 'Flow', 'sdFlow'], ['input', 'Input', 'Auxiliary', 'sdAux'],
+      ['base', 'Base', 'Constant', 'sdConstant'], ['curve', 'Curve', 'Table Function', 'sdTable'],
     ]) {
       const node = region.querySelector(`.react-flow__node[data-id="${id}"]`);
       expect(within(node).getByText(type)).toBeTruthy();
       expect(within(node).getByText(name).tagName).toBe('STRONG');
       expect(node.querySelector('svg')).toBeTruthy();
+      const colors = palette[colorKey];
+      const rendered = capture.dependency.nodes.find(node => node.id === id);
+      expect(rendered.style.background).toBe(colors.fill);
+      expect(rendered.style.borderColor).toBe(colors.border);
+      expect(rendered.style.color).toBe(palette.text);
+      expect(rendered.data.label.props.children[1].props.style.color).toBe(colors.text);
+      // Selection keeps the type fill/border and uses Design's visible ring.
+      choose(id);
+      expect(node.classList.contains('selected')).toBe(true);
+      expect(node.style.getPropertyValue('--xy-node-boxshadow-selected')).toBe(`0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44`);
+      expect(capture.dependency.nodes.find(node => node.id === id).style).toEqual(rendered.style);
     }
-    expect(capture.dependency.nodes.find(node => node.id === 'input').selected).toBe(true);
+    choose('target');
+    const target = region.querySelector('.react-flow__node[data-id="target"]');
+    expect(target.classList.contains('selected')).toBe(true);
+    expect(target.style.getPropertyValue('--xy-node-boxshadow-selected')).toContain(palette.sdAux.border);
     expect(screen.getByText('Dependencies of Target')).toBeTruthy();
   });
 
