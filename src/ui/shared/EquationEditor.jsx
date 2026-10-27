@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback, useMemo } from 'react';
 import { parseEquation, FUNCTION_CATALOG, FUNCTION_CATEGORY_LABELS, OPERATOR_CATALOG, BARE_IDENT_RE } from '../../engine/equations.js';
 import t from './tokens.js';
+import { Caption } from './Heading.jsx';
 import { useTheme } from './ThemeContext.jsx';
 import { classifyFormulaSpans, formulaSpanColor } from './formulaHighlight.js';
 import { PatternMenu, PatternSlotForm } from './EquationPatternPicker.jsx';
@@ -430,7 +431,7 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
   const hlSpans = disabled ? null : classifyFormulaSpans(value || '', variableNames, variableTypes);
 
   return React.createElement('div', { style: { marginBottom: t.space.sm } },
-    label && React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, label),
+    label && React.createElement(Caption, { as: 'label' }, label),
     React.createElement('div', { style: { position: 'relative' } },
       React.createElement('div', {
         ref: highlightRef,

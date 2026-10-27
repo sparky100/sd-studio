@@ -78,7 +78,7 @@ function SubSection({ title, tone = 'muted', children, defaultOpen = false, test
   const { C: d } = useTheme();
   const [open, setOpen] = useState(defaultOpen);
   return (
-    <div data-testid={testId}>
+    <div data-testid={testId} style={{ paddingLeft: t.space.md }}>
       <button
         type="button"
         onClick={() => setOpen(o => !o)}
@@ -90,7 +90,7 @@ function SubSection({ title, tone = 'muted', children, defaultOpen = false, test
           marginBottom: open ? t.space.xs : 0,
         }}
       >
-        <span style={{ fontSize: '10px', color: d.textMuted, width: 10, flexShrink: 0 }}>{open ? '▾' : '▸'}</span>
+        <span style={{ fontSize: '9px', color: d.textMuted, width: 10, flexShrink: 0, textAlign: 'center' }}>{open ? '▾' : '▸'}</span>
         <SubHeading tone={tone === 'warning' ? 'warning' : 'text'}>{title}</SubHeading>
       </button>
       {open && children}

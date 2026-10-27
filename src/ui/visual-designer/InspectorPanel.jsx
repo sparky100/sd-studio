@@ -110,7 +110,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   const snippet = text => { const s = (text || '').trim() || '(empty)'; return s.length > 90 ? `${s.slice(0, 89)}…` : s; };
   const attachSelect = (recordType, records, textOf, label) => records.length > 0 && (
     <select value="" aria-label={label} onChange={e => { if (e.target.value) attachExisting(recordType, e.target.value); }}
-      style={{ ...inStyle, fontSize: t.fontSize.xs, padding: '5px 8px', marginTop: t.space.xs }}>
+      style={{ ...inStyle, padding: '5px 8px', marginTop: t.space.xs }}>
       <option value="">{label}…</option>
       {records.map(r => <option key={r.id} value={r.id}>{snippet(textOf(r))}</option>)}
     </select>
@@ -120,13 +120,13 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
     <div>
       {elements.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, marginBottom: t.space.xs }}>
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: t.letterSpacing.label }}>Backing for</span>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: t.letterSpacing.label, whiteSpace: 'nowrap', flexShrink: 0 }}>Backing for</span>
           <select
             value={attachElement}
             onChange={e => setAttachElement(e.target.value)}
             aria-label="Backing element"
             title="Which element this evidence or assumption is about"
-            style={{ ...inStyle, fontSize: t.fontSize.xs, padding: '4px 6px' }}
+            style={{ ...inStyle, padding: '4px 6px' }}
           >
             <option value="">Whole variable</option>
             {elements.map(e => <option key={e} value={e}>{String(e).split('|').join(', ')}</option>)}

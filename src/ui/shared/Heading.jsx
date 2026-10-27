@@ -34,8 +34,9 @@ export function Caption({ children, as: Tag = 'label', style, ...rest }) {
 }
 
 // A small bright heading inside a section ("HOW IT IS CALCULATED"). Bright +
-// bold is the one split from Caption that marks it as a heading rather than a
-// label. `tone="warning"` keeps the validator subsection's existing colour.
+// semibold is the split from Caption: it must read as a heading (bright) but
+// stay subordinate to the 12px bold section header above it.
+// `tone="warning"` keeps the validator subsection's existing colour.
 // Renders a <span> (inline, for a fold header) by default; pass `as="div"`
 // for the block form above a list.
 export function SubHeading({ children, tone = 'text', as: Tag = 'span', style, ...rest }) {
@@ -45,7 +46,7 @@ export function SubHeading({ children, tone = 'text', as: Tag = 'span', style, .
     <Tag
       style={{
         fontSize: t.fontSize.xs,
-        fontWeight: t.fontWeight.bold,
+        fontWeight: t.fontWeight.semibold,
         color,
         textTransform: 'uppercase',
         letterSpacing: t.letterSpacing.label,
