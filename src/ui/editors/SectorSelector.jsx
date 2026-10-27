@@ -1,5 +1,6 @@
 import React from 'react';
 import t from '../shared/tokens.js';
+import { Caption } from '../shared/Heading.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Shared "Sub-model" dropdown for Stocks/Flows/Auxiliaries/Constants/
@@ -13,7 +14,7 @@ export default function SectorSelector({ model, value, onChange }) {
   if (sectors.length === 0) return null;
 
   return React.createElement('div', { style: { marginBottom: t.space.md } },
-    React.createElement('label', { style: { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs, color: d.textMuted } }, 'Sub-model (optional)'),
+    React.createElement(Caption, null, 'Sub-model (optional)'),
     React.createElement('select', {
       value: value || '', onChange: e => onChange(e.target.value || null), style: inStyle,
     },

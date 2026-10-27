@@ -88,6 +88,10 @@ export const fontSize = {
 export const fontWeight = { normal: 400, medium: 500, semibold: 600, bold: 700 };
 export const lineHeight = { tight: 1.2, normal: 1.5, loose: 1.8 };
 
+// One letterspacing for every small UPPERCASE label/heading — the inspectors
+// used to drift between 0.06em / 0.08em / 0.1em for the same kind of text.
+export const letterSpacing = { label: '0.08em' };
+
 // ── Spacing ───────────────────────────────────────────────────────────────────
 export const space = {
   xs:    '4px',
@@ -193,7 +197,7 @@ const tokens = {
   navy, slate, steel, silver, cloud, white,
   danger, warning, success, info, red, green, amber, blue, purple,
   dark,
-  fontFamily, fontFamilyBody, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight,
+  fontFamily, fontFamilyBody, fontMono, googleFontUrl, fontSize, fontWeight, lineHeight, letterSpacing,
   page, space, radius, shadow, zIndex, breakpoints, typo, alpha, lerpColor, surface,
   sdStock, sdFlow, sdAux, sdConstant, sdTable,
   chartColors, chartColorsLight, chartTick,

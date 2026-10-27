@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { explainVariable, explainSubModel } from '../../../engine/modelExplanation.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import t from '../../shared/tokens.js';
+import { SubHeading } from '../../shared/Heading.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 
 // A token whose identity changes only when the model's STRUCTURE changes —
@@ -76,7 +77,6 @@ function Bullets({ items, tone = 'muted' }) {
 function SubSection({ title, tone = 'muted', children, defaultOpen = false, testId }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(defaultOpen);
-  const color = tone === 'warning' ? d.warning : d.textMuted;
   return (
     <div data-testid={testId}>
       <button
@@ -91,7 +91,7 @@ function SubSection({ title, tone = 'muted', children, defaultOpen = false, test
         }}
       >
         <span style={{ fontSize: '10px', color: d.textMuted, width: 10, flexShrink: 0 }}>{open ? '▾' : '▸'}</span>
-        <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{title}</span>
+        <SubHeading tone={tone === 'warning' ? 'warning' : 'text'}>{title}</SubHeading>
       </button>
       {open && children}
     </div>
@@ -344,9 +344,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {stocks.length > 0 && (
         <div data-testid="explain-holds">
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
+          <SubHeading as="div" style={{ marginBottom: 2 }}>
             What it holds
-          </div>
+          </SubHeading>
           {stocks.map(s => (
             <div key={s.id} style={{ fontSize: t.fontSize.xs, color: d.text, marginBottom: 3 }}>
               <button
@@ -364,9 +364,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {internalFlows.length > 0 && (
         <div>
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
+          <SubHeading as="div" style={{ marginBottom: 2 }}>
             How it moves
-          </div>
+          </SubHeading>
           {internalFlows.map(f => (
             <div key={f.id} style={{ fontSize: t.fontSize.xs, color: d.text }}>
               {`${f.from || '—'} → ${f.to || '—'}  (${f.name})`}
@@ -381,9 +381,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
       {/* The boundary is the point of this panel: what the sub-model takes
           in, and what it feeds to the outside. */}
       <div data-testid="explain-boundary-in">
-        <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
+        <SubHeading as="div" style={{ marginBottom: 2 }}>
           Takes in from outside
-        </div>
+        </SubHeading>
         {boundary.inputs.length === 0
           ? <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Nothing — it is self-contained.</div>
           : boundary.inputs.map(i => (
@@ -395,9 +395,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
       </div>
 
       <div data-testid="explain-boundary-out">
-        <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
+        <SubHeading as="div" style={{ marginBottom: 2 }}>
           Feeds to the outside
-        </div>
+        </SubHeading>
         {boundary.outputs.length === 0
           ? <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Nothing — nothing outside uses it.</div>
           : boundary.outputs.map(o => (
@@ -410,9 +410,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {loops.length > 0 && (
         <div>
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
+          <SubHeading as="div" style={{ marginBottom: 2 }}>
             Feedback loops
-          </div>
+          </SubHeading>
           {loops.map(l => (
             <div key={l.stableId} style={{ fontSize: t.fontSize.xs, color: d.text }}>
               <span style={{ fontWeight: t.fontWeight.bold }}>{l.type === 'R' ? 'Reinforcing' : 'Balancing'}</span>
@@ -424,9 +424,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {goals.length > 0 && (
         <div>
-          <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 }}>
+          <SubHeading as="div" style={{ marginBottom: 2 }}>
             Goals
-          </div>
+          </SubHeading>
           <Bullets items={goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`)} />
         </div>
       )}

@@ -8,6 +8,7 @@ import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
+import { Caption } from '../shared/Heading.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconX, IconAlertTriangle, IconLink } from '../shared/Icon.jsx';
@@ -119,7 +120,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
     <div>
       {elements.length > 0 && (
         <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, marginBottom: t.space.xs }}>
-          <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Backing for</span>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: t.letterSpacing.label }}>Backing for</span>
           <select
             value={attachElement}
             onChange={e => setAttachElement(e.target.value)}
@@ -231,7 +232,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   function Field({ label }, children) {
     return (
       <div style={{ marginBottom: t.space.md }}>
-        <label style={{ display: 'block', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, marginBottom: t.space.xs, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em' }}>{label}</label>
+        <Caption>{label}</Caption>
         {children}
       </div>
     );
@@ -257,7 +258,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
   if (!selectedId || !selectedType) {
     return (
       <div style={{ padding: t.space.lg }}>
-        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Inspector</div>
+        <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Inspector</div>
         <div style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Select a node to edit its properties.</div>
       </div>
     );
@@ -302,9 +303,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     return (
       <div style={{ padding: t.space.md }}>
-        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Link Inspector</div>
+        <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Link Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
             <ActionBtn icon={<IconTrash size={14} />} label="Delete" danger onClick={deleteLink} />
             {isMobile && onClose && (
@@ -380,7 +381,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, minWidth: 0 }}>
             <span style={{ width: '10px', height: '10px', borderRadius: '50%', background: subModel.color || d.accent, flexShrink: 0 }} />
             <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{subModel.name || 'Sub-model'}</span>
-            <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, letterSpacing: '0.08em', color: d.textMuted }}>SUB-MODEL</span>
+            <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: d.textMuted }}>SUB-MODEL</span>
           </div>
           {isMobile && onClose && (
             <button onClick={onClose} title="Close inspector" aria-label="Close inspector" style={{ minWidth: '36px', minHeight: '36px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: t.fontSize.md, cursor: 'pointer', lineHeight: 1 }}><IconX size={14} /></button>
@@ -407,9 +408,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     return (
       <div style={{ padding: t.space.md }}>
-        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Loop Inspector</div>
+        <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Loop Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: loopColor, padding: '4px 8px', background: loopColor + '18', borderRadius: t.radius.sm }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: loopColor, padding: '4px 8px', background: loopColor + '18', borderRadius: t.radius.sm }}>
             {loop.label} · {loop.type === 'R' ? 'REINFORCING' : 'BALANCING'}
           </span>
           {isMobile && onClose && (
@@ -439,9 +440,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
     return (
       <div style={{ padding: t.space.md }}>
-        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Reference Mode Inspector</div>
+        <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Reference Mode Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>REFERENCE MODE</span>
           <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
             <ActionBtn icon={<IconTrash size={14} />} label="Delete" danger onClick={deleteRM} />
             {isMobile && onClose && (
@@ -510,12 +511,12 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
   return (
     <div style={{ padding: t.space.md }}>
-      <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>
+      <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>
       {/* Header: type badge + touch-accessible node actions (mirrors the
           desktop right-click context menu, since long-press/right-click isn't
           reliable across all touch browsers) + optional mobile close button. */}
       <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
-        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: '0.1em', color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
+        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
               IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}

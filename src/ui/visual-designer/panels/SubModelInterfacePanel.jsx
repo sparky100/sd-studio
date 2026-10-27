@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import t from '../../shared/tokens.js';
+import { SubHeading } from '../../shared/Heading.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import {
   isInterfaceDeclared,
@@ -44,7 +45,6 @@ export default function SubModelInterfacePanel({ model, subModelId, onChange, on
 
   if (!subModel) return null;
 
-  const label = { fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 };
   const button = primary => ({
     padding: '6px 10px', minHeight: '32px', cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
     borderRadius: t.radius.sm, border: `1px solid ${primary ? d.accent : d.border}`,
@@ -58,7 +58,7 @@ export default function SubModelInterfacePanel({ model, subModelId, onChange, on
   return (
     <div data-testid="submodel-interface" style={{ display: 'flex', flexDirection: 'column', gap: t.space.md }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm }}>
-        <span style={{ ...label, marginBottom: 0 }}>Interface</span>
+        <SubHeading>Interface</SubHeading>
         <span
           data-testid="submodel-interface-status"
           style={{
@@ -87,7 +87,7 @@ export default function SubModelInterfacePanel({ model, subModelId, onChange, on
         const list = ports.filter(p => p.port === group.port);
         return (
           <div key={group.port} data-testid={`submodel-ports-${group.port}`}>
-            <div style={label}>{group.title}</div>
+            <SubHeading as="div" style={{ marginBottom: 2 }}>{group.title}</SubHeading>
             {list.length === 0
               ? <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{group.empty}</div>
               : list.map(p => (
@@ -105,7 +105,7 @@ export default function SubModelInterfacePanel({ model, subModelId, onChange, on
 
       {declared && issues.length > 0 && (
         <div data-testid="submodel-interface-issues">
-          <div style={{ ...label, color: d.warning }}>{`Boundary warnings (${issues.length})`}</div>
+          <SubHeading as="div" tone="warning" style={{ marginBottom: 2 }}>{`Boundary warnings (${issues.length})`}</SubHeading>
           {issues.map((issue, i) => (
             <div key={`${issue.type}-${issue.variableId}-${i}`} style={{ fontSize: t.fontSize.xs, color: d.text, marginBottom: 3 }}>
               {issue.message.replace(/^Sub-model '[^']*': /, '')}

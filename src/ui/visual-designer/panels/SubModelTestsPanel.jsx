@@ -1,5 +1,6 @@
 import { useMemo, useState } from 'react';
 import t from '../../shared/tokens.js';
+import { SubHeading } from '../../shared/Heading.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { IconCheck, IconCircleX } from '../../shared/Icon.jsx';
 import { buildModel } from '../../../engine/index.js';
@@ -73,7 +74,6 @@ export default function SubModelTestsPanel({ model, subModelId, onChange }) {
 
   const current = drivers || defaultDrivers(model, subModelId);
 
-  const label = { fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: 2 };
   const small = { fontSize: t.fontSize.xs, color: d.textMuted };
   const button = primary => ({
     padding: '6px 10px', minHeight: '32px', cursor: onChange ? 'pointer' : 'default', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
@@ -129,7 +129,7 @@ export default function SubModelTestsPanel({ model, subModelId, onChange }) {
   return (
     <div data-testid="submodel-tests" style={{ display: 'flex', flexDirection: 'column', gap: t.space.md }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
-        <span style={{ ...label, marginBottom: 0 }}>Test on its own</span>
+        <SubHeading>Test on its own</SubHeading>
         {status.label && (
           <span
             data-testid="submodel-tests-badge"
@@ -143,7 +143,7 @@ export default function SubModelTestsPanel({ model, subModelId, onChange }) {
       </div>
 
       <div>
-        <div style={label}>Inputs</div>
+        <SubHeading as="div" style={{ marginBottom: 2 }}>Inputs</SubHeading>
         {inputPorts.length === 0 && <div style={small}>No input ports: it reads nothing from outside.</div>}
         {inputPorts.map(port => {
           const dr = current[port.id] || { kind: 'constant', value: 0 };
@@ -180,7 +180,7 @@ export default function SubModelTestsPanel({ model, subModelId, onChange }) {
       </div>
 
       <div>
-        <div style={label}>{`Tests (${tests.length})`}</div>
+        <SubHeading as="div" style={{ marginBottom: 2 }}>{`Tests (${tests.length})`}</SubHeading>
         {tests.length === 0 && <div style={small}>No tests yet. Record what this sub-model gives with the inputs above.</div>}
         {tests.map(test => {
           const o = outcomeOf(test.id);
