@@ -47,8 +47,52 @@ describe('ModelTestsPanel', () => {
   });
 
   test('says so when there is no run to check against', () => {
-    render(<ModelTestsPanel model={model} onChange={() => {}} result={null} />);
+    const { container } = render(<ModelTestsPanel model={model} onChange={() => {}} result={null} />);
     expect(screen.getByText(/Run the model to check its tests/)).toBeTruthy();
+    expect(screen.getByText('Capacity at 2050')).toBeTruthy();
+    expect(screen.getByText('expected 40.00')).toBeTruthy();
+    expect(screen.getByText('final value', { selector: 'span' })).toBeTruthy();
+    expect(screen.getByText('Not run')).toBeTruthy();
+    expect(screen.queryByText(/passed|failed|got |could not be checked/)).toBeNull();
+    expect(container.querySelector('svg')).toBeNull();
+    expect(screen.getByText(/Record this run/).disabled).toBe(true);
+  });
+
+  test('updates unevaluated rows when a run arrives and clears verdicts when it is removed', () => {
+    const { rerender } = render(<ModelTestsPanel model={model} onChange={() => {}} />);
+    expect(screen.getByText('Not run')).toBeTruthy();
+    rerender(<ModelTestsPanel model={model} onChange={() => {}} result={result} />);
+    expect(screen.queryByText('Not run')).toBeNull();
+    expect(screen.getByText('got 40.00')).toBeTruthy();
+    expect(screen.getByText('1 of 1 passed')).toBeTruthy();
+    rerender(<ModelTestsPanel model={model} onChange={() => {}} result={null} />);
+    expect(screen.getByText('Not run')).toBeTruthy();
+    expect(screen.queryByText(/got |passed|failed/)).toBeNull();
+    expect(screen.getByText(/Record this run/).disabled).toBe(true);
+  });
+
+  test('edits expected values and tolerances and deletes without a run, preserving scoped tests', () => {
+    const scoped = { ...model.tests[0], id: 'scoped', label: 'Isolated capacity', subModelId: 'sm1' };
+    const onChange = vi.fn();
+    const withScoped = { ...model, tests: [...model.tests, scoped] };
+    render(<ModelTestsPanel model={withScoped} onChange={onChange} />);
+    expect(screen.getByText('Model tests (1)')).toBeTruthy();
+    expect(screen.queryByText('Isolated capacity')).toBeNull();
+    fireEvent.change(screen.getByTitle('The expected value'), { target: { value: '45' } });
+    expect(onChange.mock.lastCall[0].tests).toEqual([{ ...model.tests[0], expected: 45 }, scoped]);
+    fireEvent.change(screen.getByTitle('How far the value may move and still pass'), { target: { value: '2' } });
+    expect(onChange.mock.lastCall[0].tests).toEqual([{ ...model.tests[0], tolerance: 2 }, scoped]);
+    fireEvent.change(screen.getByTitle('Whether the tolerance is a percentage or an absolute amount'), { target: { value: 'absolute' } });
+    expect(onChange.mock.lastCall[0].tests).toEqual([{ ...model.tests[0], toleranceMode: 'absolute' }, scoped]);
+    fireEvent.click(screen.getByTitle('Remove this test'));
+    expect(onChange.mock.lastCall[0].tests).toEqual([scoped]);
+  });
+
+  test('shows the element name and default metric for an unlabelled test before a run', () => {
+    render(<ModelTestsPanel model={{ ...model, tests: [{ id: 'element', variableId: 's1', element: 'North', expected: 30 }] }} onChange={() => {}} />);
+    expect(screen.getByText('Capacity[North]')).toBeTruthy();
+    expect(screen.getByText('final value', { selector: 'span' })).toBeTruthy();
+    expect(screen.getByText('Not run')).toBeTruthy();
   });
 
   test('records the current run’s value as a new test', async () => {
@@ -188,6 +232,27 @@ describe('ModelTestsPanel — conservation checks', () => {
     },
     warnings: [],
   };
+
+  test('shows and edits conservation definitions before a run, then displays their verdicts', () => {
+    const balance = { id: 'c1', kind: 'balance', label: 'Total equals segments', left: { variableId: 'total' }, right: { sumOf: 'customers' }, tolerance: 0.1, toleranceMode: 'percent' };
+    const stock = { id: 's1', kind: 'stock_balance', label: 'Cash flows balance', variableId: 'cash' };
+    const withChecks = { ...conservationModel, tests: [balance, stock] };
+    const onChange = vi.fn();
+    const { rerender } = render(<ModelTestsPanel model={withChecks} onChange={onChange} />);
+    expect(screen.getByText('Total equals segments')).toBeTruthy();
+    expect(screen.getByText('Cash flows balance')).toBeTruthy();
+    expect(screen.getAllByText('Not run')).toHaveLength(2);
+    expect(screen.queryByText(/balanced|no clamp|gap |passed|failed/)).toBeNull();
+    fireEvent.change(screen.getByTitle('How far the two sides may differ and still pass'), { target: { value: '2' } });
+    expect(onChange.mock.lastCall[0].tests).toEqual([{ ...balance, tolerance: 2 }, stock]);
+    fireEvent.click(screen.getAllByTitle('Remove this check')[0]);
+    expect(onChange.mock.lastCall[0].tests).toEqual([stock]);
+    rerender(<ModelTestsPanel model={withChecks} onChange={onChange} result={conservationResult} />);
+    expect(screen.queryByText('Not run')).toBeNull();
+    expect(screen.getByText('balanced')).toBeTruthy();
+    expect(screen.getByText('no clamp')).toBeTruthy();
+    expect(screen.getByText('2 of 2 passed')).toBeTruthy();
+  });
 
   test('builds a total-equals-segments check', () => {
     const onChange = vi.fn();
