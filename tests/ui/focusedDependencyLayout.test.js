@@ -69,4 +69,27 @@ describe('layoutFocusedDependencies', () => {
     layoutFocusedDependencies(input);
     expect(JSON.stringify(input)).toBe(before);
   });
+
+  test('influences progress rightwards using the same dimensions and spacing', () => {
+    const input = { ...graph(['root', 'a', 'b', 'end'], [
+      ['root', 'a'], ['root', 'b'], ['a', 'end'], ['b', 'end'],
+    ], 'root'), direction: 'influences' };
+    const before = JSON.stringify(input);
+    const result = layoutFocusedDependencies(input);
+    expect(result.positions.root.x).toBe(0);
+    expect(result.positions.a.x).toBe(result.nodeWidth + 90);
+    expect(result.positions.b.x).toBe(result.positions.a.x);
+    expect(result.positions.end.x).toBeGreaterThan(result.positions.a.x);
+    noOverlaps(result);
+    expect(JSON.stringify(input)).toBe(before);
+    expect(layoutFocusedDependencies({ ...input, nodes: [...input.nodes].reverse(), edges: [...input.edges].reverse() })).toEqual(result);
+  });
+
+  test('influences retain finite cycle groups with downstream nodes on the right', () => {
+    const input = { ...graph(['a', 'b', 'end'], [['a', 'b'], ['b', 'a'], ['b', 'end']], 'a'), direction: 'influences' };
+    const result = layoutFocusedDependencies(input);
+    expect(result.positions.a.x).toBe(result.positions.b.x);
+    expect(result.positions.end.x).toBeGreaterThan(result.positions.a.x);
+    noOverlaps(result);
+  });
 });

@@ -1,14 +1,15 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor, within } from '@testing-library/react';
 
-const capture = vi.hoisted(() => ({ author: null, dependency: null, dependencyInstance: null }));
+const capture = vi.hoisted(() => ({ author: null, dependency: null, authorInstance: null, dependencyInstance: null }));
 vi.mock('@xyflow/react', async importOriginal => {
   const actual = await importOriginal();
   const { createElement } = await import('react');
   return { ...actual, ReactFlow: props => {
     capture[props.nodeTypes ? 'author' : 'dependency'] = props;
     return createElement(actual.ReactFlow, { ...props, onInit: instance => {
-      if (!props.nodeTypes) {
+      if (props.nodeTypes) capture.authorInstance = instance;
+      else {
         instance.setViewport = vi.fn(instance.setViewport);
         capture.dependencyInstance = instance;
       }
@@ -18,7 +19,7 @@ vi.mock('@xyflow/react', async importOriginal => {
 });
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
-import { buildFocusedDependencyGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
 import { PALETTES, ThemeProvider } from '../../src/ui/shared/ThemeContext.jsx';
 
 beforeAll(() => {
@@ -26,7 +27,7 @@ beforeAll(() => {
   window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   Element.prototype.scrollIntoView = () => {};
 });
-afterEach(() => { cleanup(); localStorage.clear(); capture.author = null; capture.dependency = null; capture.dependencyInstance = null; });
+afterEach(() => { cleanup(); localStorage.clear(); capture.author = null; capture.dependency = null; capture.authorInstance = null; capture.dependencyInstance = null; });
 
 const model = {
   id: 'dependency-view-test', stocks: [], flows: [], tableFunctions: [], causalLinks: [],
@@ -53,6 +54,12 @@ const branched = { ...model, auxiliaries: [
   { id: 'shared', name: 'Shared', equation: 'Deep' },
   { id: 'deep', name: 'Deep', equation: 'Base' },
 ] };
+const downstream = { ...branched, auxiliaries: branched.auxiliaries.map(node => ({ ...node,
+  equation: node.id === 'target' ? 'Base' : ['left', 'right'].includes(node.id) ? 'Target' : node.id === 'shared' ? 'Left + Right' : 'Shared',
+})) };
+function setDirection(direction) {
+  fireEvent.change(screen.getByRole('combobox', { name: 'Exploration direction' }), { target: { value: direction } });
+}
 
 describe('Design dependency view', () => {
   test('requires an explicit action and shows only immediate upstream nodes using compact layout', () => {
@@ -346,5 +353,105 @@ describe('Design dependency view', () => {
     expect(capture.dependency.edges.some(edge => edge.cycle)).toBe(false);
     fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand A' }));
     choose('b'); expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand B' })).toBeTruthy();
+  });
+
+  test('Influences starts one level downstream and supports inline expansion, shared branches, collapse and Inspector selection', async () => {
+    const onChange = vi.fn(), onSelect = vi.fn();
+    const before = JSON.stringify(downstream);
+    render(<VisualDesigner model={downstream} onChange={onChange} onCanvasNodeSelect={onSelect} />);
+    enter();
+    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('dependencies');
+    expect(visibleIds()).toEqual(['base', 'target']);
+    setDirection('influences');
+    expect(screen.getByText('Influences of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['left', 'right', 'target']);
+    expect(capture.dependency.edges.map(edge => [edge.source, edge.target]).sort()).toEqual([['target', 'left'], ['target', 'right']]);
+    const layout = layoutFocusedDependencies(buildFocusedInfluenceGraph(buildFocusedInfluenceIndex(downstream), 'target'));
+    for (const node of capture.dependency.nodes) expect(node.position).toEqual(layout.positions[node.id]);
+    onSelect.mockClear();
+    fireEvent.click(await screen.findByLabelText('Expand influences of Left'));
+    expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
+    expect(onSelect).not.toHaveBeenCalled();
+    fireEvent.click(await screen.findByLabelText('Expand influences of Right'));
+    fireEvent.click(await screen.findByLabelText('Expand influences of Shared'));
+    expect(visibleIds()).toEqual(['deep', 'left', 'right', 'shared', 'target']);
+    choose('shared');
+    expect(onSelect).toHaveBeenLastCalledWith('shared', 'auxiliary');
+    expect(screen.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
+    choose('left'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Collapse Left' }));
+    expect(visibleIds()).toContain('deep');
+    choose('right'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Collapse Right' }));
+    expect(visibleIds()).toEqual(['left', 'right', 'target']);
+    fireEvent.click(await screen.findByLabelText('Expand influences of Left'));
+    expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
+    choose('shared'); fireEvent.click(screen.getByRole('button', { name: 'Refocus on Shared' }));
+    expect(screen.getByText('Influences of Shared')).toBeTruthy();
+    expect(visibleIds()).toEqual(['deep', 'shared']);
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(screen.getByText('Influences of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
+    expect(capture.dependency.nodes.find(node => node.id === 'shared').selected).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(JSON.stringify(downstream)).toBe(before);
+  });
+
+  test('switching direction resets branches around the same target; Back restores each focus direction and viewport', async () => {
+    const onChange = vi.fn();
+    render(<VisualDesigner model={model} onChange={onChange} />);
+    const authorViewport = { x: 90, y: -60, zoom: 0.5 };
+    await waitFor(() => expect(capture.authorInstance).toBeTruthy());
+    const author = capture.authorInstance;
+    vi.spyOn(author, 'getViewport').mockReturnValue(authorViewport);
+    vi.spyOn(author, 'setViewport');
+    enter(); choose('input');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refocus on Input' }));
+    const oldInstance = capture.dependencyInstance;
+    setDirection('influences');
+    expect(screen.getByText('Influences of Input')).toBeTruthy();
+    expect(visibleIds()).toEqual(['input', 'target']);
+    const viewport = { x: -28, y: 45, zoom: 0.8 };
+    await waitFor(() => expect(capture.dependencyInstance).not.toBe(oldInstance));
+    vi.spyOn(capture.dependencyInstance, 'getViewport').mockReturnValue(viewport);
+    choose('target'); fireEvent.click(screen.getByRole('button', { name: 'Refocus on Target' }));
+    expect(screen.getByText('Influences of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['target']);
+    setDirection('dependencies');
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['input', 'target']);
+    choose('input'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Input' }));
+    setDirection('influences'); setDirection('dependencies');
+    expect(visibleIds()).toEqual(['input', 'target']);
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(screen.getByText('Influences of Input')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('influences');
+    await waitFor(() => expect(capture.dependencyInstance.setViewport).toHaveBeenCalledWith(viewport));
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['base', 'input', 'target']);
+    fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
+    expect(author.setViewport).toHaveBeenCalledWith(authorViewport);
+    enter();
+    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('dependencies');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test('Influences marks feedback and reacts to equation edits without following manual causal links', async () => {
+    const cyclic = { ...model, auxiliaries: [
+      { id: 'target', name: 'Target', equation: 'Input' }, { id: 'input', name: 'Input', equation: 'Target' },
+      { id: 'other', name: 'Other', equation: '1' },
+    ], causalLinks: [{ id: 'manual', fromId: 'target', toId: 'other', polarity: '+' }] };
+    const { rerender } = render(<VisualDesigner model={cyclic} onChange={vi.fn()} />);
+    enter(); setDirection('influences');
+    expect(visibleIds()).toEqual(['input', 'target']);
+    fireEvent.click(await screen.findByLabelText('Expand influences of Input'));
+    expect(capture.dependency.edges).toHaveLength(2);
+    expect(capture.dependency.edges.every(edge => edge.cycle && edge.style.strokeDasharray)).toBe(true);
+    expect(screen.getByText(/Dashed edges show feedback/)).toBeTruthy();
+    const edited = { ...cyclic, auxiliaries: cyclic.auxiliaries.map(node => node.id === 'input' ? { ...node, equation: '1' } : node) };
+    rerender(<VisualDesigner model={edited} onChange={vi.fn()} />);
+    expect(visibleIds()).toEqual(['target']);
+    expect(capture.dependency.edges).toEqual([]);
+    expect(screen.queryByText(/Dashed edges show feedback/)).toBeNull();
   });
 });

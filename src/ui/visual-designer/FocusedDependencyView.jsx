@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType, Position } from '@xyflow/react';
-import { buildFocusedDependencyGraph } from './focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies } from './focusedDependencyLayout.js';
 import t from '../shared/tokens.js';
 import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp } from '../shared/Icon.jsx';
@@ -19,13 +19,22 @@ const NODE_TYPES = {
 export default function FocusedDependencyView({ model, targetId, selectedId, onSelect, onRefocus, onExit, palette }) {
   const [history, setHistory] = useState([]);
   const [restored, setRestored] = useState(null);
+  const [direction, setDirection] = useState('dependencies');
+  const influenceIndex = useMemo(() => direction === 'influences' ? buildFocusedInfluenceIndex(model) : null, [model, direction]);
+  const buildGraph = useCallback((id, expandedIds = [], mode = direction) => mode === 'influences'
+    ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds)
+    : buildFocusedDependencyGraph(model, id, expandedIds), [model, direction, influenceIndex]);
   // Resolve against the live model: a deleted variable is no longer a destination.
   const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(items => items || []);
   const previousIndex = history.findLastIndex(entry => variables.some(variable => variable.id === entry.targetId));
   const previous = history[previousIndex];
   const previousName = variables.find(variable => variable.id === previous?.targetId)?.name;
-  return <DependencyDiagram key={targetId} {...{ model, targetId, selectedId, onSelect, onExit, palette }}
+  return <DependencyDiagram key={`${targetId}:${direction}`} {...{ targetId, selectedId, onSelect, onExit, palette, direction, buildGraph }}
     restored={restored} previousName={previousName}
+    onDirectionChange={mode => {
+      setRestored(null);
+      setDirection(mode);
+    }}
     onRefocus={(id, snapshot) => {
       setHistory(entries => [...entries, snapshot]);
       setRestored(null);
@@ -33,29 +42,30 @@ export default function FocusedDependencyView({ model, targetId, selectedId, onS
     }}
     onBack={() => {
       if (!previous) return;
-      const graph = buildFocusedDependencyGraph(model, previous.targetId, previous.expandedIds);
+      const graph = buildGraph(previous.targetId, previous.expandedIds, previous.direction);
       const selection = graph.nodes.find(node => node.id === previous.selectedId) || graph.nodes.find(node => node.id === previous.targetId);
       setHistory(history.slice(0, previousIndex));
       setRestored(previous);
+      setDirection(previous.direction);
       onRefocus(previous.targetId);
       onSelect(selection.id, selection.kind);
     }} />;
 }
 
-function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, onExit, palette, restored, previousName, onBack }) {
+function DependencyDiagram({ targetId, selectedId, onSelect, onRefocus, onExit, palette, restored, previousName, onBack, direction, onDirectionChange, buildGraph }) {
   const exitButton = useRef(null);
   useEffect(() => { exitButton.current?.focus(); }, []);
   const [expandedIds, setExpandedIds] = useState(() => restored?.expandedIds || []);
   const restoreViewport = useRef(restored?.viewport);
   const [flow, setFlow] = useState(null);
   const toggleExpanded = id => setExpandedIds(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
-  const graph = useMemo(() => buildFocusedDependencyGraph(model, targetId, expandedIds), [model, targetId, expandedIds]);
+  const graph = useMemo(() => buildGraph(targetId, expandedIds), [buildGraph, targetId, expandedIds]);
   // A depth-limited node is only potentially expandable. Check its immediate
   // inputs before offering a control (e.g. a flow with equation "1" is a leaf).
   const expandableIds = useMemo(() => new Set((graph?.nodes || [])
     .filter(node => node.id !== targetId && node.expandable &&
-      buildFocusedDependencyGraph(model, node.id)?.edges.length > 0)
-    .map(node => node.id)), [graph, model, targetId]);
+      buildGraph(node.id)?.edges.length > 0)
+    .map(node => node.id)), [graph, buildGraph, targetId]);
   // Forget branches removed by collapse or edits, including disconnected cycles.
   // Shared nodes remain expanded while any visible branch still reaches them.
   useEffect(() => {
@@ -87,9 +97,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         <Icon size={13} />{label}
       </span>
       {expandableIds.has(node.id) && <button type="button" className="nodrag nopan"
-        aria-label={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} dependencies of ${node.name}`}
+        aria-label={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
         aria-expanded={expandedIds.includes(node.id)}
-        title={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} dependencies of ${node.name}`}
+        title={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
         onClick={event => { event.stopPropagation(); toggleExpanded(node.id); }}
         style={{ position: 'absolute', right: 4, bottom: 4, width: 22, height: 22,
           padding: 0, borderRadius: t.radius.sm, border: `1px solid ${colors.border}`,
@@ -102,7 +112,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       // Match Design's selection ring without replacing the variable's colours.
       '--xy-node-boxshadow-selected': `0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44` },
     };
-  }), [graph, layout, selectedId, palette, expandedIds, expandableIds]);
+  }), [graph, layout, selectedId, palette, expandedIds, expandableIds, direction]);
   const edges = useMemo(() => (graph?.edges || []).map(edge => ({
     ...edge,
     type: 'default',
@@ -122,12 +132,17 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       <div style={{ padding: t.space.md, display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap' }}>
         {previousName && <button type="button" style={buttonStyle} onClick={onBack}
           title={`Back to ${previousName}`}>← Back</button>}
-        <strong>Dependencies of {target?.name || 'variable'}</strong>
-        <span>Upstream dependencies{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>
+        <strong>{direction === 'influences' ? 'Influences' : 'Dependencies'} of {target?.name || 'variable'}</strong>
+        <select aria-label="Exploration direction" value={direction} style={buttonStyle}
+          onChange={event => onDirectionChange(event.target.value)}>
+          <option value="dependencies">Dependencies</option>
+          <option value="influences">Influences</option>
+        </select>
+        <span>{direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>
         {selected && selected.id !== targetId && <>
           {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
           <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, {
-            targetId, selectedId, expandedIds, viewport: flow?.getViewport(),
+            targetId, selectedId, expandedIds, direction, viewport: flow?.getViewport(),
           })}>Refocus on {selected.name}</button>
         </>}
         <button ref={exitButton} type="button" onClick={onExit}

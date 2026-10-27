@@ -3,6 +3,11 @@
 // its one-level trees into unique variables and typed, directed relationships.
 import { buildDerivation } from '../../engine/modelExplanation.js';
 
+function relationshipEdge(source, target, type) {
+  return { id: JSON.stringify([source, target, type]), source, target, type,
+    ...(type === 'inflow' ? { contributionSign: 1 } : type === 'outflow' ? { contributionSign: -1 } : {}) };
+}
+
 export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
   const target = buildDerivation(model, targetId, { maxDepth: 1 });
   if (!target) return null;
@@ -34,12 +39,8 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     if (!source?.id || !target?.id) return;
     addNode(source);
     addNode(target);
-    const key = JSON.stringify([source.id, target.id, type]);
-    if (!edges.has(key)) edges.set(key, {
-      id: key, source: source.id, target: target.id, type,
-      ...(type === 'inflow' ? { contributionSign: 1 } :
-        type === 'outflow' ? { contributionSign: -1 } : {}),
-    });
+    const edge = relationshipEdge(source.id, target.id, type);
+    if (!edges.has(edge.id)) edges.set(edge.id, edge);
   }
 
   while (pending.length) {
@@ -72,6 +73,71 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     });
   }
 
+  return {
+    targetId,
+    nodes: [...nodes.values()],
+    edges: markFeedbackEdges([...edges.values()]),
+    warnings,
+  };
+}
+
+// Invert the existing one-level dependency adapter once per model, rather than
+// scanning equations again for each expanded node. Edges keep their original
+// direction and relationship type: a flow contributes to a stock, not vice versa.
+export function buildFocusedInfluenceIndex(model) {
+  const nodes = new Map(), edges = new Map(), outgoing = new Map(), warnings = [];
+  for (const variable of [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(list => list || [])) {
+    const graph = buildFocusedDependencyGraph(model, variable.id);
+    if (!graph) continue;
+    nodes.set(variable.id, graph.nodes.find(node => node.id === variable.id));
+    for (const edge of graph.edges) edges.set(edge.id, edge);
+    for (const warning of graph.warnings.filter(warning => warning.type !== 'truncated')) {
+      warnings.push({ ...warning, message: `${variable.name}: ${warning.message} Influences may be incomplete.` });
+    }
+  }
+  // Plumbing is still known when a stock's initial equation cannot be parsed.
+  // Keep those direct contributions without inferring a stock -> flow edge.
+  for (const flow of model.flows || []) {
+    for (const [stockId, type] of [[flow.destStockId, 'inflow'], [flow.sourceStockId, 'outflow']]) {
+      if (!nodes.has(flow.id) || nodes.get(stockId)?.kind !== 'stock') continue;
+      const edge = relationshipEdge(flow.id, stockId, type);
+      edges.set(edge.id, edge);
+    }
+  }
+  for (const edge of edges.values()) {
+    if (!outgoing.has(edge.source)) outgoing.set(edge.source, []);
+    outgoing.get(edge.source).push(edge);
+  }
+  return { nodes, outgoing, warnings };
+}
+
+export function buildFocusedInfluenceGraph(index, targetId, expandedIds = []) {
+  if (!index.nodes.has(targetId)) return null;
+  const requested = new Set(expandedIds);
+  const nodes = new Map(), edges = new Map(), visited = new Set(), pending = [targetId];
+  const addNode = id => {
+    const node = index.nodes.get(id);
+    if (node) nodes.set(id, { ...node, expandable: !!index.outgoing.get(id)?.length });
+  };
+  addNode(targetId);
+  while (pending.length) {
+    const id = pending.shift();
+    if (visited.has(id)) continue;
+    visited.add(id);
+    for (const edge of index.outgoing.get(id) || []) {
+      if (!index.nodes.has(edge.target)) continue;
+      addNode(edge.target);
+      edges.set(edge.id, edge);
+    }
+    for (const nodeId of nodes.keys()) {
+      if (requested.has(nodeId) && !visited.has(nodeId) && !pending.includes(nodeId)) pending.push(nodeId);
+    }
+  }
+  return { targetId, direction: 'influences', nodes: [...nodes.values()],
+    edges: markFeedbackEdges([...edges.values()]), warnings: index.warnings };
+}
+
+function markFeedbackEdges(edges) {
   // Mark edges participating in directed feedback cycles, without recursively
   // expanding cycles or introducing duplicate visual instances.
   const adjacency = new Map();
@@ -94,10 +160,5 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
   const resultEdges = [...edges.values()].map(edge => ({
     ...edge, cycle: reaches(edge.target, edge.source),
   }));
-  return {
-    targetId,
-    nodes: [...nodes.values()],
-    edges: resultEdges,
-    warnings,
-  };
+  return resultEdges;
 }
