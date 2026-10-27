@@ -202,6 +202,31 @@ describe('Design dependency view', () => {
     expect(visibleIds()).toEqual(['left', 'right', 'target']);
   });
 
+  test('every variable type has an SD icon and visible type text, including expanded dependencies', () => {
+    const typed = { ...model,
+      stocks: [{ id: 'stock', name: 'Amount', initialEquation: '0' }],
+      flows: [{ id: 'flow', name: 'Rate', equation: '1' }],
+      auxiliaries: [{ id: 'target', name: 'Target', equation: 'Amount + Rate + Input' },
+        { id: 'input', name: 'Input', equation: 'Base + Curve' }],
+      tableFunctions: [{ id: 'curve', name: 'Curve', xyData: [[0, 0], [1, 1]] }],
+    };
+    render(<VisualDesigner model={typed} onChange={vi.fn()} />);
+    enter(); choose('input');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Input' }));
+    const region = screen.getByRole('region', { name: 'Dependency view' });
+    for (const [id, name, type] of [
+      ['stock', 'Amount', 'Stock'], ['flow', 'Rate', 'Flow'], ['input', 'Input', 'Auxiliary'],
+      ['base', 'Base', 'Constant'], ['curve', 'Curve', 'Table Function'],
+    ]) {
+      const node = region.querySelector(`.react-flow__node[data-id="${id}"]`);
+      expect(within(node).getByText(type)).toBeTruthy();
+      expect(within(node).getByText(name).tagName).toBe('STRONG');
+      expect(node.querySelector('svg')).toBeTruthy();
+    }
+    expect(capture.dependency.nodes.find(node => node.id === 'input').selected).toBe(true);
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+  });
+
   test('feedback cycles are marked, finite, and removable by collapse', () => {
     const cyclic = { ...model, auxiliaries: [
       { id: 'target', name: 'Target', equation: 'A' },

@@ -3,6 +3,16 @@ import { ReactFlow, Background, Controls, MarkerType, Position } from '@xyflow/r
 import { buildFocusedDependencyGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies } from './focusedDependencyLayout.js';
 import t from '../shared/tokens.js';
+import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp } from '../shared/Icon.jsx';
+
+// Match the Variable Explorer's SD glyphs, with text so type never depends on colour.
+const NODE_TYPES = {
+  stock: { label: 'Stock', Icon: IconKindStock },
+  flow: { label: 'Flow', Icon: IconKindFlow },
+  auxiliary: { label: 'Auxiliary', Icon: IconKindAux },
+  constant: { label: 'Constant', Icon: IconKindConstant },
+  tableFunction: { label: 'Table Function', Icon: IconTrendingUp },
+};
 
 // A separate, temporary Flow store keeps layout and viewport changes away from
 // the authoring canvas. No change handlers here can write back to the model.
@@ -24,15 +34,23 @@ export default function FocusedDependencyView({ model, targetId, selectedId, onS
     const frame = requestAnimationFrame(() => flow.fitView({ padding: 0.2 }));
     return () => cancelAnimationFrame(frame);
   }, [flow, layout]);
-  const nodes = useMemo(() => (graph?.nodes || []).map(node => ({
+  const nodes = useMemo(() => (graph?.nodes || []).map(node => {
+    const { label, Icon } = NODE_TYPES[node.kind];
+    return {
     id: node.id,
     position: layout.positions[node.id],
     sourcePosition: Position.Right, targetPosition: Position.Left,
     selected: node.id === selectedId,
-    data: { label: node.name, kind: node.kind },
+    data: { label: <span>
+      <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</strong>
+      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, fontSize: t.fontSize.xs }}>
+        <Icon size={13} />{label}
+      </span>
+    </span>, kind: node.kind },
     style: { width: layout.nodeWidth, height: layout.nodeHeight,
       background: palette.surface, color: palette.text, borderColor: palette.border },
-  })), [graph, layout, selectedId, palette]);
+    };
+  }), [graph, layout, selectedId, palette]);
   const edges = useMemo(() => (graph?.edges || []).map(edge => ({
     ...edge,
     type: 'default',
