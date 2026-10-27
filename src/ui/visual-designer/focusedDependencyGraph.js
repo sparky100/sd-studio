@@ -17,12 +17,16 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
   function addNode(node) {
     if (!node?.id) return;
     const existing = nodes.get(node.id);
+    // A later depth-limited occurrence must not erase an expanded diagnostic.
+    if (existing && !existing.truncated && node.truncated) return;
     nodes.set(node.id, {
       id: node.id, kind: node.kind, name: node.name,
       units: node.units, description: node.description,
       parseError: node.parseError || existing?.parseError || null,
-      // A leaf can be expandable even though the one-level derivation stops.
-      expandable: node.kind !== 'constant' && node.kind !== 'tableFunction',
+      truncated: !!node.truncated,
+      note: node.note || '',
+      expandable: !node.parseError && (!!node.truncated ||
+        !!(node.children?.length || node.inflows?.length || node.outflows?.length)),
     });
   }
 
@@ -33,6 +37,8 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     const key = JSON.stringify([source.id, target.id, type]);
     if (!edges.has(key)) edges.set(key, {
       id: key, source: source.id, target: target.id, type,
+      ...(type === 'inflow' ? { contributionSign: 1 } :
+        type === 'outflow' ? { contributionSign: -1 } : {}),
     });
   }
 
@@ -58,6 +64,12 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     for (const nodeId of nodes.keys()) {
       if (requested.has(nodeId) && !visited.has(nodeId) && !pending.includes(nodeId)) pending.push(nodeId);
     }
+  }
+
+  for (const node of nodes.values()) {
+    if (node.truncated) warnings.push({
+      variableId: node.id, type: 'truncated', message: node.note || 'Expansion stopped here.',
+    });
   }
 
   // Mark edges participating in directed feedback cycles, without recursively
