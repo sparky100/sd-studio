@@ -7,6 +7,7 @@ self.onmessage = async ({ data }) => {
     const report = await studyModelConvergence(data.model, {
       maxRuns: 5,
       maxTotalSteps: 200000,
+      onRunStart: progress => self.postMessage({ type: 'START', progress }),
       onProgress: progress => self.postMessage({ type: 'PROGRESS', progress }),
     });
     // Do not send complete simulation trajectories back to the UI.
