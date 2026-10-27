@@ -74,6 +74,37 @@ describe('VariableExplorer width', () => {
 });
 
 describe('VariableExplorer interaction', () => {
+  test.each([
+    ['stock', 'stocks', 's1', null, true],
+    ['flow', 'flows', 'f1', null, true],
+    ['auxiliary', 'auxiliaries', 'a1', 'Auxiliaries', false],
+    ['constant', 'constants', 'c1', 'Constants', false],
+    ['tableFunction', 'tableFunctions', 't1', 'Table Functions', false],
+  ])('Stocks & flows focus availability for %s, restored in Full', (kind, collection, id, section, enabled) => {
+    const onFocusOnCanvas = vi.fn();
+    const props = {
+      ...baseProps,
+      model: { ...baseProps.model, [collection]: [{ id, name: 'example' }] },
+      onSelect: vi.fn(), onFocusOnCanvas,
+    };
+    const { rerender } = render(<VariableExplorer {...props} focusableKinds={['stock', 'flow']} />);
+    if (section) fireEvent.click(screen.getByText(section));
+    fireEvent.mouseEnter(screen.getByRole('button', { name: 'Open example details' }));
+    const button = screen.getByRole('button', { name: 'Focus example on canvas' });
+    expect(button.disabled).toBe(!enabled);
+    fireEvent.click(button);
+    if (enabled) expect(onFocusOnCanvas).toHaveBeenCalledWith(id, kind);
+    else {
+      expect(onFocusOnCanvas).not.toHaveBeenCalled();
+      expect(button.title).toBe('Only stocks and flows can be focused in the Stocks & flows diagram');
+    }
+    onFocusOnCanvas.mockClear();
+    rerender(<VariableExplorer {...props} focusableKinds={null} />);
+    expect(button.disabled).toBe(false);
+    fireEvent.click(button);
+    expect(onFocusOnCanvas).toHaveBeenCalledWith(id, kind);
+  });
+
   test('clicking a variable row calls onSelect with id and kind', () => {
     const onSelect = vi.fn();
     render(<VariableExplorer {...baseProps} onSelect={onSelect} />);

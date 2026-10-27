@@ -323,24 +323,20 @@ describe('readOnly Variable Explorer also lists stocks and flows', () => {
   });
 });
 
-// User report: "if i select a[n] auxiliary in the variable inspector [while]
-// on the stocks and flows view [it does] not adjust the view — as the node
-// isn't on the canvas". Stocks & Flows (structure) view hides every
-// auxiliary/constant entirely, so centering used to silently no-op.
-describe('selecting a hidden-in-this-view node switches back to the Full diagram', () => {
+describe('explorer focus respects the Stocks & flows diagram', () => {
   const modelId = 'structureViewAuxFocusTest';
 
   // Run starts in Stocks & flows via the LEGACY per-model run key (also
   // exercising the upgrade fallback), with Run's own kinds at the default
   // stocks + flows — so the auxiliary is hidden twice over: by the diagram
-  // AND by its kind being unticked. Focusing it must undo both.
+  // AND by its kind being unticked. Explorer navigation must preserve both.
   beforeAll(() => { localStorage.setItem(`sd.runStructureView.${modelId}`, 'true'); });
   afterEach(() => {
     localStorage.removeItem(`sd.runViewPrefs.${modelId}`);
     localStorage.setItem(`sd.runStructureView.${modelId}`, 'true');
   });
 
-  test('selecting an auxiliary while Stocks & flows is active switches to Full and centers it', () => {
+  test('auxiliary focus is disabled and a readOnly row click cannot switch to Full', () => {
     setMobile(false);
     const withId = { ...model, id: modelId };
     const { container, getByText, getByRole } = render(<VisualDesigner model={withId} readOnly />);
@@ -351,16 +347,14 @@ describe('selecting a hidden-in-this-view node switches back to the Full diagram
 
     fireEvent.click(getByText('Auxiliaries'));
     const row = getByRole('button', { name: 'Open rate details' });
+    fireEvent.mouseEnter(row);
+    const focus = getByRole('button', { name: 'Focus rate on canvas' });
+    expect(focus.disabled).toBe(true);
+    fireEvent.click(focus);
     fireEvent.click(row);
 
-    expect(currentDiagram()).toBe('Full');
-    // The node now genuinely exists on canvas (fitView had something to
-    // find, rather than silently no-op'ing) -- React Flow's own .selected
-    // class is driven by an actual canvas-node click, not this row click,
-    // so (as with the plain aux-row test above) the row's own highlight is
-    // the right proxy for "select()/focusOnCanvas ran".
-    expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeTruthy();
-    expect(row.style.background).not.toBe('transparent');
+    expect(currentDiagram()).toBe('Stocks & flows');
+    expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeNull();
   });
 
   test('selecting a stock (already visible in Stocks & Flows view) does not switch views', () => {
