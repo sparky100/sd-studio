@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import DtAssessment from './DtAssessment.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
@@ -173,6 +174,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
           Stochastic terms
         </label>
       </div>
+      <DtAssessment model={model} onApply={dt => update({ dt })} />
       </SettingsGroup>
       <SettingsGroup
         id="outputs" title="Outputs" summary={outputsSummary(tickedCount, allOutputVars.length)}
