@@ -40,7 +40,7 @@ function formatNumber(value) {
 // the worst gap between two sides (and when), or a stock clamp. Keep its
 // row separate so the recorded-test row is not forced to pretend it has
 // an expected value.
-function BalanceRow({ o, d, onUpdate, onDelete }) {
+function BalanceRow({ o, d, noRun, onUpdate, onDelete }) {
   const stockCheck = o.kind === 'stock_balance';
   return (
     <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}`, flexWrap: 'wrap' }}>
@@ -49,7 +49,7 @@ function BalanceRow({ o, d, onUpdate, onDelete }) {
           {o.passed ? <IconCheck size={12} /> : <IconCircleX size={12} />}
         </span>
       )}
-      <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: '140px', flex: '1 1 140px' }}>
+      <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: 0, flex: '1 1 140px', overflowWrap: 'anywhere' }}>
         {o.label || (stockCheck ? 'Stock flows balance' : 'Balance')}
       </span>
       <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
@@ -68,11 +68,11 @@ function BalanceRow({ o, d, onUpdate, onDelete }) {
         </span>
       )}
       {!o.evaluated && (
-        <span style={{ fontSize: t.fontSize.xs, color: d.warning }}>
-          {`could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` — ${TEST_REASON_LABEL[o.reason]}` : ''}`}
+        <span style={{ fontSize: t.fontSize.xs, color: noRun ? d.textMuted : d.warning }}>
+          {noRun ? 'Not run' : `could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` — ${TEST_REASON_LABEL[o.reason]}` : ''}`}
         </span>
       )}
-      <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+      <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexWrap: 'wrap', maxWidth: '100%' }}>
         {!stockCheck && (
           <>
             <input
@@ -133,6 +133,12 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
     [model, result],
   );
   const summary = useMemo(() => testSummary(outcomes), [outcomes]);
+  // Definitions exist before any run. Only the evaluator supplies verdicts;
+  // keep unevaluated rows editable without manufacturing a pass or failure.
+  const rows = useMemo(() => {
+    const byId = new Map(outcomes.map(o => [o.id, o]));
+    return tests.map(test => ({ ...test, metric: test.metric || 'final', ...byId.get(test.id) }));
+  }, [tests, outcomes]);
 
   // The goal assertions — goals whose condition must hold at EVERY
   // step. The goals panel owns the editor for these; here they are a
@@ -255,7 +261,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   const currentSignature = useMemo(() => simulationSignature(model), [model]);
   const sliderRun = !!resultContext?.sliderRun;
   const outOfDate = !!resultContext && resultContext.signature !== currentSignature;
-  const canRecord = !sliderRun && !outOfDate;
+  const canRecord = !noRun && !sliderRun && !outOfDate;
   const totalVerdicts = summary.total + goalAssertions.length;
   const allPassed = summary.failed === 0 && goalAssertions.every(g => g.evaluated ? g.pass : true);
   const passedCount = summary.passed + goalAssertions.filter(g => g.evaluated && g.pass).length;
@@ -264,7 +270,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   const nothingChecked = passedCount === 0 && failedCount === 0;
 
   return (
-    <div style={{ maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+    <div style={{ maxWidth: '100%', minWidth: 0, boxSizing: 'border-box', overflowWrap: 'anywhere', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm, flexWrap: 'wrap', gap: t.space.sm }}>
         <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>
           {`Model tests (${tests.length})`}
@@ -280,20 +286,20 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
         )}
       </div>
 
-      {noRun ? (
-        <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: 0 }}>
+      {noRun && (
+        <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
           Run the model to check its tests.
         </p>
-      ) : (
+      )}
         <>
-          {(sliderRun || outOfDate) && (
+          {!noRun && (sliderRun || outOfDate) && (
             <p role="status" style={{ fontSize: t.fontSize.xs, color: d.warning, margin: '0 0 8px', lineHeight: 1.5 }}>
               {sliderRun
                 ? 'These results are a slider preview, not the model as it is. The tests below are checked against the preview, and recording is off — run the model to check the tests properly.'
                 : 'The model has changed since this run. The tests below are checked against the old run, and recording is off — run the model again to check them.'}
             </p>
           )}
-          {tests.length === 0 && (
+          {tests.length === 0 && !noRun && (
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
               No tests yet. Record what this run gave, and every later run is checked
               against it — so a change that moves the model&rsquo;s behaviour is visible
@@ -303,12 +309,13 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
 
           {tests.length > 0 && (
             <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm, marginBottom: t.space.md }}>
-              {outcomes.map(o => (
+              {rows.map(o => (
                 o.kind === 'balance' || o.kind === 'stock_balance' ? (
                   <BalanceRow
                     key={o.id}
                     o={o}
                     d={d}
+                    noRun={noRun}
                     onUpdate={patch => updateTest(o.id, patch)}
                     onDelete={() => deleteTest(o.id)}
                   />
@@ -319,7 +326,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
                       {o.passed ? <IconCheck size={12} /> : <IconCircleX size={12} />}
                     </span>
                   )}
-                  <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: '140px', flex: '1 1 140px' }}>
+                  <span style={{ fontSize: t.fontSize.xs, color: o.evaluated ? d.text : d.textMuted, minWidth: 0, flex: '1 1 140px', overflowWrap: 'anywhere' }}>
                     {o.label || testVariableName(model, o.variableId, o.element)}
                   </span>
                   <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
@@ -342,11 +349,11 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
                       )}
                     </>
                   ) : (
-                    <span style={{ fontSize: t.fontSize.xs, color: d.warning }}>
-                      {`could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` — ${TEST_REASON_LABEL[o.reason]}` : ''}`}
+                    <span style={{ fontSize: t.fontSize.xs, color: noRun ? d.textMuted : d.warning }}>
+                      {noRun ? 'Not run' : `could not be checked${o.reason && TEST_REASON_LABEL[o.reason] ? ` — ${TEST_REASON_LABEL[o.reason]}` : ''}`}
                     </span>
                   )}
-                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto' }}>
+                  <span style={{ display: 'flex', alignItems: 'center', gap: 4, marginLeft: 'auto', flexWrap: 'wrap', maxWidth: '100%' }}>
                     <input
                       type="number"
                       step="any"
@@ -387,7 +394,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
               value={pickVariable}
               onChange={e => setPickVariable(e.target.value)}
               aria-label="Variable to record a test for"
-              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, minWidth: '150px' }}
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, minWidth: 0, maxWidth: '100%' }}
             >
               <option value="">Select a variable…</option>
               {recordable.map(v => (
@@ -422,7 +429,6 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
             >Record this run&rsquo;s value</button>
           </div>
         </>
-      )}
 
       {/* Conservation checks: a total that must equal the sum of its
           segments, and a stock whose flows must not be clamped. They are
@@ -442,7 +448,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
               value={balanceTotalId}
               onChange={e => setBalanceTotalId(e.target.value)}
               aria-label="Total variable"
-              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, minWidth: 0, maxWidth: '100%' }}
             >
               <option value="">Total…</option>
               {scalarOutputs.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
@@ -452,7 +458,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
               value={balanceSegmentsId}
               onChange={e => setBalanceSegmentsId(e.target.value)}
               aria-label="Segments variable"
-              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, minWidth: 0, maxWidth: '100%' }}
             >
               <option value="">Segments…</option>
               {segmentedOutputs.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
@@ -470,7 +476,7 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
               value={stockBalanceId}
               onChange={e => setStockBalanceId(e.target.value)}
               aria-label="Stock to balance"
-              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+              style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs, minWidth: 0, maxWidth: '100%' }}
             >
               <option value="">Stock…</option>
               {stockVars.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
