@@ -42,7 +42,7 @@ const model = {
 function selectTarget() {
   act(() => capture.author.onNodeClick({}, { id: 'target' }));
 }
-function enter() { selectTarget(); fireEvent.click(screen.getByRole('button', { name: 'Focus dependencies' })); }
+function enter() { selectTarget(); fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true })); }
 function choose(id) {
   act(() => capture.dependency.onNodeClick({}, capture.dependency.nodes.find(node => node.id === id)));
 }
@@ -65,10 +65,12 @@ describe('Design dependency view', () => {
   test('requires an explicit action and shows only immediate upstream nodes using compact layout', () => {
     render(<VisualDesigner model={model} onChange={vi.fn()} />);
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Focus dependencies' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Focus', exact: true })).toBeNull();
     selectTarget();
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Focus dependencies' }));
+    expect(screen.queryByRole('button', { name: 'Focus dependencies', exact: true })).toBeNull();
+    expect(within(screen.getByTestId('design-canvas')).getAllByRole('button', { name: 'Focus', exact: true })).toHaveLength(1);
+    fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true }));
     expect(capture.dependency.nodes.map(n => n.id).sort()).toEqual(['input', 'target']);
     const layout = layoutFocusedDependencies(buildFocusedDependencyGraph(model, 'target'));
     for (const node of capture.dependency.nodes) expect(node.position).toEqual(layout.positions[node.id]);
@@ -86,6 +88,61 @@ describe('Design dependency view', () => {
     expect(capture.dependency.nodes.find(n => n.id === 'input').selected).toBe(true);
     expect(within(region).getByText('Dependencies of Target')).toBeTruthy();
     expect(capture.dependency.nodes.map(n => n.id).sort()).toEqual(['input', 'target']);
+  });
+
+  test.each([
+    ['stock', 'stock', 'Amount'], ['flow', 'flow', 'Rate'], ['target', 'auxiliary', 'Target'],
+    ['base', 'constant', 'Base'], ['curve', 'tableFunction', 'Curve'], ['ghost:alias', 'stock', 'Amount'],
+  ])('context-menu Focus opens the same explorer for %s and restores the canvas', async (nodeId, kind, name) => {
+    const typed = { ...model,
+      stocks: [{ id: 'stock', name: 'Amount', initialEquation: 'Base' }],
+      flows: [{ id: 'flow', name: 'Rate', equation: 'Amount', destStockId: 'stock' }],
+      tableFunctions: [{ id: 'curve', name: 'Curve', xyData: [[0, 0], [1, 1]] }],
+      graph: { ...model.graph, ghosts: [{ id: 'alias', variableId: 'stock', x: 700, y: 250 }] },
+    };
+    const onChange = vi.fn(), onSelect = vi.fn();
+    const before = JSON.stringify(typed);
+    const { container } = render(<VisualDesigner model={typed} onChange={onChange} onCanvasNodeSelect={onSelect} />);
+    await waitFor(() => expect(capture.authorInstance).toBeTruthy());
+    const author = capture.authorInstance;
+    const viewport = { x: 91, y: -37, zoom: 0.64 };
+    vi.spyOn(author, 'getViewport').mockReturnValue(viewport);
+    vi.spyOn(author, 'setViewport');
+    selectTarget();
+    onSelect.mockClear();
+    const positions = capture.author.nodes.map(node => [node.id, node.position]);
+    const node = container.querySelector(`.react-flow__node[data-id="${nodeId}"]`);
+    if (node) fireEvent.contextMenu(node);
+    else act(() => capture.author.onNodeContextMenu({ preventDefault() {}, clientX: 20, clientY: 20 }, { id: nodeId }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getAllByRole('menuitem', { name: 'Focus', exact: true })).toHaveLength(1);
+    expect(within(menu).queryByRole('menuitem', { name: 'Focus full chain' })).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: 'Add causal link…' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: nodeId.startsWith('ghost:') ? 'Delete ghost' : 'Delete', exact: true })).toBeTruthy();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Focus', exact: true }));
+    const targetId = nodeId === 'ghost:alias' ? 'stock' : nodeId;
+    expect(screen.getByText(`Dependencies of ${name}`)).toBeTruthy();
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(capture.dependency.nodes.find(node => node.id === targetId)?.selected).toBe(true);
+    if (targetId !== 'target') expect(onSelect).toHaveBeenLastCalledWith(targetId, kind);
+    expect(capture.dependency.nodes.map(node => node.id).sort()).toEqual(buildFocusedDependencyGraph(typed, targetId).nodes.map(node => node.id).sort());
+    setDirection('influences');
+    expect(screen.getByText(`Influences of ${name}`)).toBeTruthy();
+    expect(capture.dependency.nodes.map(node => node.id).sort()).toEqual(buildFocusedInfluenceGraph(buildFocusedInfluenceIndex(typed), targetId).nodes.map(node => node.id).sort());
+    fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
+    expect(author.setViewport).toHaveBeenCalledWith(viewport);
+    expect(capture.author.nodes.map(node => [node.id, node.position])).toEqual(positions);
+    expect(onChange).not.toHaveBeenCalled();
+    expect(JSON.stringify(typed)).toBe(before);
+  });
+
+  test('non-variable context menus do not offer an unusable Focus action', () => {
+    render(<VisualDesigner model={{ ...model, subModels: [{ id: 'group', name: 'Group' }] }} onChange={vi.fn()} />);
+    act(() => capture.author.onNodeContextMenu({ preventDefault() {}, clientX: 20, clientY: 20 }, { id: 'subModel:group' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).queryByRole('menuitem', { name: /Focus/ })).toBeNull();
+    expect(within(menu).getByRole('menuitem', { name: 'Add causal link…' })).toBeTruthy();
+    expect(within(menu).getByRole('menuitem', { name: 'Ungroup & delete sub-model' })).toBeTruthy();
   });
 
   test('exit restores the authoring canvas and viewport without model or position writes', async () => {
@@ -125,7 +182,7 @@ describe('Design dependency view', () => {
 
   test('read-only Run diagrams do not offer dependency entry', () => {
     render(<VisualDesigner model={model} readOnly focusVariableId="target" />);
-    expect(screen.queryByRole('button', { name: 'Focus dependencies' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Focus', exact: true })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
   });
 
