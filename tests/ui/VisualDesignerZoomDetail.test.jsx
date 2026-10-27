@@ -17,7 +17,7 @@ const model = {
 };
 
 function canvasWrapper(container) {
-  return container.querySelector('.react-flow').parentElement;
+  return container.querySelector('[data-testid="design-canvas"]');
 }
 
 // Large models couldn't be fitted on screen: Fit view never zooms below
