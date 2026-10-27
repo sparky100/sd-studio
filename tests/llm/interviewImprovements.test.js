@@ -184,7 +184,7 @@ describe('model-informed Interview context', () => {
   test('each strategy receives real stock-flow topology, causal influences and parameters', () => {
     for (const strategy of STRATEGY_LIST) {
       const prompt = strategy.buildTurnPrompt({ existingModel: informedModel, transcript: [] }, 'opening');
-      expect(prompt).toContain('Inventory [Inventory -> outside model]: equation=demand');
+      expect(prompt).toContain('Sales [Inventory -> outside model]: equation=demand');
       expect(prompt).toContain('initial=100');
       expect(prompt).toContain('Demand -> Sales (+)');
       expect(prompt).toContain('Base_Demand=12');
