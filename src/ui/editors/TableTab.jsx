@@ -146,7 +146,7 @@ const COLUMNS = [
 // table-layout:fixed + the table's own width being the sum of colWidths
 // (see the comment on that below) means widening this one column doesn't
 // shrink or rebalance any other column, same as a manual drag-resize.
-const DEFAULT_COL_WIDTHS = { name: 320, formula: 300, units: 90, description: 240, flows: 180, influences: 240, dependents: 240 };
+const DEFAULT_COL_WIDTHS = { name: 260, formula: 260, units: 80, description: 220, flows: 160, influences: 200, dependents: 200 };
 const MOBILE_COL_WIDTHS = { name: 170, formula: 260, units: 70, description: 180, flows: 130, influences: 160, dependents: 160 };
 const MIN_COL_WIDTH = 80;
 const MAX_COL_WIDTH = 900;
@@ -465,7 +465,7 @@ function TextCell({ row, field, label, model, onChange, multiline = false, expan
           style={{
             cursor: 'text', minHeight: 18, color: d.textMuted, fontSize: t.fontSize.sm, lineHeight: 1.4,
             display: clampable ? '-webkit-box' : 'block',
-            WebkitLineClamp: clamped ? 2 : undefined,
+            WebkitLineClamp: clamped ? 1 : undefined,
             WebkitBoxOrient: clampable ? 'vertical' : undefined,
             overflow: clamped ? 'hidden' : 'visible',
           }}
@@ -705,6 +705,8 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
   const [addMenuOpen, setAddMenuOpen] = useState(false);
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null
   const [importSummary, setImportSummary] = useState(null); // { ok, text } | null -- result of the last CSV import
+  const [exportMenuOpen, setExportMenuOpen] = useState(false); // Export CSV options menu
+  const exportBtnRef = useRef(null);
   const [copied, setCopied] = useState(false); // brief "Copied!" confirmation after the clipboard button
   // Row action icons (Edit in Define / Delete) only render
   // at full opacity on hover or focus-within, or while the row is being
@@ -752,6 +754,16 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
     document.addEventListener('mousedown', onClick);
     return () => document.removeEventListener('mousedown', onClick);
   }, [addMenuOpen]);
+
+  // Close the Export CSV menu when clicking outside of it.
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    function onClick(e) {
+      if (exportBtnRef.current && !exportBtnRef.current.contains(e.target)) setExportMenuOpen(false);
+    }
+    document.addEventListener('mousedown', onClick);
+    return () => document.removeEventListener('mousedown', onClick);
+  }, [exportMenuOpen]);
 
   const filtered = useMemo(() => {
     const lc = nameFilter.trim().toLowerCase();
@@ -991,8 +1003,11 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
   // autocomplete dropdown isn't clipped. borderBottom is a full-opacity
   // divider (was a near-invisible `${d.border}22`) so rows read as
   // distinct bands; padding matches thStyle's 12px horizontal gutter.
+  // Approximate height of the sticky column-header row, so the group headers
+  // can stick just below it while their rows scroll past.
+  const STICKY_HEADER_PX = 34;
   const tdStyle = {
-    padding: '8px 12px', borderBottom: `1px solid ${d.border}`, color: d.text, fontSize: t.fontSize.sm,
+    padding: '5px 10px', borderBottom: `1px solid ${d.border}`, color: d.text, fontSize: t.fontSize.sm,
     verticalAlign: 'top', overflow: 'hidden', wordBreak: 'break-word',
   };
   // Name is an identifier, not prose — mono, same size as every other data
@@ -1016,9 +1031,8 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
       <div style={{ width: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
           <div style={{ padding: t.space.md, borderBottom: `1px solid ${d.border}22`, flexShrink: 0 }}>
             <div style={{ fontSize: '18px', fontWeight: 700, color: d.text }}>Edit</div>
-            <div style={{ fontSize: '12px', color: d.textMuted, marginTop: '2px' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</div>
             {!isMobile && (
-              <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5, maxWidth: '640px' }}>
+              <p style={{ margin: `${t.space.xs} 0 0`, fontSize: t.fontSize.xs, color: d.textMuted, lineHeight: 1.5 }}>
                 Every Stock, Flow, Auxiliary, and Constant, grouped by type. Click a Name or Formula/Initial cell to edit it — Enter commits, Escape cancels, and Tab moves between Formula/Initial cells.
               </p>
             )}
@@ -1029,7 +1043,7 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
               two. Hidden entirely on a model with no sub-models. */}
           {subModels.length > 0 && (
             <div style={{ padding: `0 ${t.space.sm}px ${t.space.sm}px`, flexShrink: 0 }}>
-              <SubModelFilterPills subModels={subModels} selected={subModelFilter} onChange={setSubModelFilter} />
+              <SubModelFilterPills subModels={subModels} selected={subModelFilter} onChange={setSubModelFilter} singleRow />
             </div>
           )}
 
@@ -1059,6 +1073,7 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
               placeholder="Filter by name…"
               style={{ flex: 1, minWidth: 140, background: 'transparent', border: `1px solid ${d.border}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' }}
             />
+            <span style={{ fontSize: '11px', color: d.textMuted, whiteSpace: 'nowrap' }}>{sorted.length} of {rows.length} variable{rows.length !== 1 ? 's' : ''}</span>
             <select
               value={typeFilter} onChange={e => setTypeFilter(e.target.value)}
               style={{ background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: '11px', padding: '5px 8px' }}
@@ -1074,20 +1089,32 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
               onClick={() => setCollapsed(new Set())}
               style={{ padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' }}
             >Expand all</button>
-            {/* Same icon+label style as the Results table's own "Download
-                CSV" button (ResultsTable.jsx) — a recognizable, already-
-                learned affordance, deliberately distinct from the plain
-                secondary Collapse/Expand buttons above so it doesn't read
-                as another view-state toggle. Exports whatever's currently
-                filtered/sorted (see handleExportCsv). */}
-            <button
-              onClick={handleExportCsv}
-              style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
-            ><IconDownload size={13} />Download CSV</button>
-            <button
-              onClick={handleCopyCsv}
-              style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
-            ><IconClipboard size={13} />{copied ? 'Copied!' : 'Copy CSV'}</button>
+            {/* One Export CSV button that opens its options (Download or
+                Copy), so the toolbar keeps a single export affordance.
+                Exports whatever's currently filtered/sorted (see
+                handleExportCsv). */}
+            <div ref={exportBtnRef} style={{ position: 'relative' }}>
+              <button
+                onClick={() => setExportMenuOpen(o => !o)}
+                aria-haspopup="menu"
+                aria-expanded={exportMenuOpen}
+                style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
+              ><IconDownload size={13} />Export CSV</button>
+              {exportMenuOpen && (
+                <div role="menu" style={{ position: 'absolute', top: '100%', right: 0, marginTop: 4, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, boxShadow: t.shadow.md, zIndex: t.zIndex.dropdown, minWidth: 160 }}>
+                  <button
+                    role="menuitem"
+                    onClick={() => { setExportMenuOpen(false); handleExportCsv(); }}
+                    style={{ width: '100%', textAlign: 'left', padding: '8px 12px', background: 'none', border: 'none', borderBottom: `1px solid ${d.border}22`, color: d.text, fontSize: '12px', cursor: 'pointer' }}
+                  >Download CSV</button>
+                  <button
+                    role="menuitem"
+                    onClick={handleCopyCsv}
+                    style={{ width: '100%', textAlign: 'left', padding: '8px 12px', background: 'none', border: 'none', color: d.text, fontSize: '12px', cursor: 'pointer' }}
+                  >{copied ? 'Copied!' : 'Copy CSV'}</button>
+                </div>
+              )}
+            </div>
             {/* "Import CSV" button: a hidden file input triggered by this
                 button, read via FileReader.
                 See definitionsCsvImport.js for the create/update/skip rules
@@ -1218,7 +1245,7 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine }) {
                       return (
                         <React.Fragment key={group.key}>
                           <tr>
-                            <td colSpan={columns.length} style={{ padding: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}` }}>
+                            <td colSpan={columns.length} style={{ padding: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, borderLeft: `3px solid ${color}`, position: 'sticky', top: STICKY_HEADER_PX, zIndex: 1 }}>
                               <button
                                 onClick={() => toggleGroup(group.key)}
                                 aria-expanded={!isCollapsed}
