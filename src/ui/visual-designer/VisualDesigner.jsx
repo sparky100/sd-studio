@@ -3837,7 +3837,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
 
         </div>
         {!readOnly && dependencyTargetId && (
-          <FocusedDependencyView model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d}
+          <FocusedDependencyView key={dependencyTargetId} model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d}
+            onRefocus={setDependencyTargetId}
             onSelect={selectAndNotify} onExit={() => {
               setDependencyTargetId(null);
               if (dependencyViewport.current) rfInstance?.setViewport(dependencyViewport.current);
