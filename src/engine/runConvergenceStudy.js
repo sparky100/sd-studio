@@ -13,6 +13,7 @@ export async function runConvergenceStudy({
   minDt = 1e-9,
   signal,
   onProgress,
+  onRunStart,
   comparisonOptions = {},
 } = {}) {
   if (typeof run !== 'function') throw new TypeError('A run(dt) function is required.');
@@ -35,6 +36,7 @@ export async function runConvergenceStudy({
       return { ...evaluateConvergenceStudy(completed, comparisonOptions),
         status: 'inconclusive', reason: 'step-budget', runs: completed };
     }
+    onRunStart?.({ current: i + 1, maximum: budget, dt, completed: completed.length });
     let result;
     try { result = await run(dt, { ...config, dt }); }
     catch (error) {
