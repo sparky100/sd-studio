@@ -213,7 +213,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false }) {
+export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -304,7 +304,8 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     }
 
     return (
-      <div style={{ padding: t.space.md }}>
+      <div style={{ padding: embedded ? 0 : t.space.md }}>
+        {!embedded && <>
         <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Link Inspector</div>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: d.accent, padding: '4px 8px', background: d.accent + '18', borderRadius: t.radius.sm }}>CAUSAL LINK</span>
@@ -315,6 +316,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             )}
           </div>
         </div>
+        </>}
 
         {inDefine ? <>
           {Field({ label: 'From' }, <div>{nameOf(link.fromId)}</div>)}
