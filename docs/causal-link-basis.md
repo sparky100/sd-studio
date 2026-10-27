@@ -31,7 +31,10 @@ for existing arrows.
 
 The Define category lists existing arrows; opening it never synchronises or
 regenerates links. From/To searches, relationship polarity and status filters
-combine independently. Mobile uses the same values and actions in cards.
+combine independently. Desktop and mobile use collapsed, expandable form entries,
+with named endpoints, relationship type and status in the header. Only expanded
+entries mount the existing editing controls. Expansion is keyed by link ID and
+survives filtering; ordering follows the saved model.
 
 Status keeps structure ahead of evidence: a reliable structural mismatch says
 **Check relationship** even with attached evidence. Otherwise **Supported**
@@ -39,7 +42,8 @@ means a live evidence or assumption record is attached; **Needs evidence**
 means neither is attached. These are coverage labels, not validation verdicts.
 Unknown equation consistency stays neutral and is explained separately in Basis.
 
-Inspect reuses the existing link inspector and backing-record controls. Delete
+Expanding reuses the existing link inspector fields and backing-record controls;
+Show in Design is a secondary action inside the form. The header's trash icon
 uses the shared confirmation dialog and the normal model change/history/save
 path. It removes only the arrow and its backing attachments, preserving formulas,
 shared evidence/assumption records and other links. There is no generated-link

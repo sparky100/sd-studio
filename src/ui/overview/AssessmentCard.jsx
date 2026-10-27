@@ -45,7 +45,7 @@ export default function AssessmentCard({ model, validation, result, resultContex
     const count = list.reduce((n, g) => n + g.items.length, 0);
     if (!count) return null;
     return (
-      <details style={{ ...small, borderTop: `1px solid ${d.border}`, paddingTop: t.space.sm, marginTop: t.space.sm }}>
+      <details style={{ ...small, borderTop: `1px solid ${d.border}`, padding: `${t.space.sm} 0` }}>
         <summary style={{ color: d[tone], cursor: 'pointer' }}>{title} ({count})</summary>
         <p style={{ margin: `${t.space.xs} 0` }}>These do not block execution.</p>
         {list.map(g => (
@@ -62,8 +62,7 @@ export default function AssessmentCard({ model, validation, result, resultContex
 
   return (
     <section data-testid="assessment-card" aria-label="Model Assessment" style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.page.gutter, background: d.surfaceAlt, minWidth: 0, overflowWrap: 'anywhere' }}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm }}>
-        <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, color: d.text, margin: 0 }}>Model Assessment</h2>
+      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'flex-end', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm }}>
         {onNavigateToTab && <button type="button" onClick={() => onNavigateToTab('execute', 'assess')} style={button}>Open Assessment</button>}
       </div>
       {[
@@ -83,7 +82,7 @@ export default function AssessmentCard({ model, validation, result, resultContex
       })}
       <ApproachCard model={model} embedded readOnly />
       {result && !runCurrent && <p style={small}>{resultContext?.sliderRun ? 'The latest run is a slider preview.' : 'The latest run is out of date.'} Run the model again to assess its current behaviour.</p>}
-      <div style={{ borderTop: `1px solid ${d.border}`, paddingTop: t.space.sm, marginTop: t.space.sm }}>
+      <div style={{ borderTop: `1px solid ${d.border}`, padding: `${t.space.sm} 0` }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
           <SubHeading>Step Check</SubHeading>
           <span data-testid="overview-step-status" style={chip(stepTone)}>{stepState}</span>

@@ -40,8 +40,8 @@ export default function ApproachCard({ model, embedded = false, readOnly = false
   const linkButton = { border: 'none', background: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold };
 
   return (
-    <section data-testid="approach-card" aria-label="Modelling approach" style={embedded ? { borderTop: `1px solid ${d.border}`, paddingTop: t.space.sm } : { padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderLeft: `4px solid ${color}`, borderRadius: t.radius.md }}>
-      <SubHeading as="div" style={{ marginBottom: t.space.xs }}>Modelling approach</SubHeading>
+    <section data-testid="approach-card" aria-label="Modelling approach" style={embedded ? { borderTop: `1px solid ${d.border}`, padding: `${t.space.sm} 0` } : { padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderLeft: `4px solid ${color}`, borderRadius: t.radius.md }}>
+      <SubHeading as="div" style={{ marginBottom: t.space.xs }}>Modelling approach — Loop or Excel?</SubHeading>
       <div data-testid="approach-verdict" style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{analysis.headline}</div>
       <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.xs, lineHeight: t.lineHeight.loose }}>{analysis.summary}</div>
       <div style={{ ...small, marginTop: t.space.xs }}>

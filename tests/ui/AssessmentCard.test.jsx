@@ -28,7 +28,7 @@ describe('AssessmentCard', () => {
     expect(screen.getByTestId('overview-assess-robust').textContent).toBe('not checked');
     expect(screen.getByTestId('overview-step-status').textContent).toBe('Not assessed');
     expect(screen.getByRole('region', { name: 'Model Assessment' })).toBeTruthy();
-    expect(screen.getByText('Modelling approach')).toBeTruthy();
+    expect(screen.getByText('Modelling approach — Loop or Excel?')).toBeTruthy();
   });
 
   test('a model that cannot run says problem', () => {

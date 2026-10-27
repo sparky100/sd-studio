@@ -5,6 +5,7 @@ import { backingStatus } from '../visual-designer/panels/EvidenceCoveragePanel.j
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import t from '../shared/tokens.js';
+import { IconTrash } from '../shared/Icon.jsx';
 
 export function causalLinkRows(model) {
   const variables = new Map(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
@@ -36,31 +37,37 @@ export default function CausalLinksTab({ model, onChange, selectedId, onInspect,
   const [polarity, setPolarity] = useState('');
   const [status, setStatus] = useState('');
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
-  const detailsRef = useRef(null);
-  function revealDetails() {
-    detailsRef.current?.focus({ preventScroll: true });
-    detailsRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' });
-  }
-  useEffect(() => { if (selectedId) revealDetails(); }, [selectedId]);
+  const [expandedIds, setExpandedIds] = useState(() => new Set(selectedId ? [selectedId] : []));
+  const entryRefs = useRef(new Map());
+  // Existing direct navigation (e.g. from an evidence record) opens that
+  // relationship; ordinary browsing starts with every entry collapsed.
+  useEffect(() => {
+    if (!selectedId) return;
+    setExpandedIds(prev => prev.has(selectedId) ? prev : new Set([...prev, selectedId]));
+    const frame = requestAnimationFrame(() => {
+      const entry = entryRefs.current.get(selectedId);
+      entry?.focus({ preventScroll: true });
+      entry?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [selectedId]);
   const rows = useMemo(() => causalLinkRows(model), [model]);
   const shown = rows.filter(row => row.from.toLowerCase().includes(from.toLowerCase())
     && row.to.toLowerCase().includes(to.toLowerCase())
     && (!polarity || row.relationship === polarity) && (!status || row.status === status));
   const pending = rows.find(row => row.link.id === pendingDeleteId);
-  const selected = rows.find(row => row.link.id === selectedId);
   const fieldStyle = { width: '100%', boxSizing: 'border-box', minHeight: 44, padding: '6px 8px', color: d.text, background: d.inputBg, border: `1px solid ${d.border}`, borderRadius: t.radius.sm };
   const buttonStyle = { minHeight: 44, padding: '6px 10px', color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, cursor: 'pointer' };
-  const cellStyle = { padding: t.space.sm, textAlign: 'left', verticalAlign: 'top', borderBottom: `1px solid ${d.border}`, overflowWrap: 'anywhere' };
-  function actions(row) {
-    return <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-      <button style={buttonStyle} onClick={() => { if (selectedId === row.link.id) revealDetails(); else onInspect(row.link.id); }} aria-label={`Inspect ${row.from} to ${row.to}`}>Inspect</button>
-      {onShowInDesign && <button style={buttonStyle} disabled={!row.canShow} title={!row.canShow ? 'An endpoint is missing' : undefined}
-        onClick={() => onShowInDesign(row.link.id)} aria-label={`Show ${row.from} to ${row.to} in Design`}>Show in Design</button>}
-      <button style={{ ...buttonStyle, color: d.danger }} onClick={() => setPendingDeleteId(row.link.id)} aria-label={`Delete ${row.from} to ${row.to}`}>Delete</button>
-    </div>;
+  const badgeStyle = { fontSize: '10px', fontWeight: 600, color: d.textMuted, background: `${d.textMuted}18`, border: `1px solid ${d.textMuted}44`, borderRadius: 3, padding: '2px 7px', letterSpacing: '0.05em' };
+  function toggle(id) {
+    setExpandedIds(prev => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
   }
   return <section aria-label="Causal Links" style={{ minWidth: 0, padding: t.space.sm, color: d.text }}>
-    <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Inspect relationships independently of the diagram. Equation consistency and evidence coverage are checked separately.</p>
+    <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Expand a relationship to view its details. Equation consistency and evidence coverage are checked separately.</p>
     <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'repeat(2, minmax(0, 1fr))' : 'repeat(4, minmax(0, 1fr))', gap: t.space.sm, marginBottom: t.space.sm }}>
       <label>From<input aria-label="Filter From" placeholder="Source name…" value={from} onChange={e => setFrom(e.target.value)} style={fieldStyle} /></label>
       <label>To<input aria-label="Filter To" placeholder="Destination name…" value={to} onChange={e => setTo(e.target.value)} style={fieldStyle} /></label>
@@ -74,24 +81,35 @@ export default function CausalLinksTab({ model, onChange, selectedId, onInspect,
     <button style={buttonStyle} onClick={() => { setFrom(''); setTo(''); setPolarity(''); setStatus(''); }}>Clear filters</button>
     <p role="status">{shown.length} of {rows.length} relationships</p>
     {shown.length === 0 ? <p>{rows.length ? 'No relationships match these filters.' : 'No causal links yet.'}</p>
-      : isMobile ? <div style={{ display: 'grid', gap: t.space.sm }}>
-        {shown.map(row => <article key={row.link.id} aria-label={`${row.from} to ${row.to}`} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.sm, overflowWrap: 'anywhere' }}>
-          <dl style={{ marginTop: 0 }}>{[['From', row.from], ['To', row.to], ['Relationship', row.relationship], ['Status', row.status], ['Basis', row.basis.label]].map(([label, value]) => <div key={label}><dt style={{ color: d.textMuted }}>{label}</dt><dd style={{ marginLeft: 0, marginBottom: 8 }} title={label === 'Status' ? row.statusDetail : undefined}>{value}</dd></div>)}</dl>
-          {actions(row)}
-        </article>)}
-      </div> : <table aria-label="Causal Links" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: t.fontSize.sm }}>
-        <thead><tr>{['From', 'To', 'Relationship', 'Status', 'Basis', 'Actions'].map(label => <th key={label} scope="col" style={{ ...cellStyle, width: label === 'Actions' ? '24%' : undefined }}>{label}</th>)}</tr></thead>
-        <tbody>{shown.map(row => <tr key={row.link.id}>
-          <td style={cellStyle}>{row.from}</td><td style={cellStyle}>{row.to}</td><td style={cellStyle}>{row.relationship}</td>
-          <td style={cellStyle} title={row.statusDetail}>{row.status}</td><td style={cellStyle}>{row.basis.label}</td><td style={cellStyle}>{actions(row)}</td>
-        </tr>)}</tbody>
-      </table>}
-    {selected && <div ref={detailsRef} role="region" aria-label="Causal link details" tabIndex={-1} style={{ marginTop: t.space.lg, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
-      <button style={buttonStyle} onClick={() => onInspect(null)}>Close link details</button>
-      <p style={{ padding: '0 12px', color: d.textMuted }} title={selected.statusDetail}>{selected.status}: {selected.statusDetail}</p>
-      <InspectorPanel selectedId={selected.link.id} selectedType="causalLink" model={model} onChange={onChange}
-        onSwitchToForms={onOpenDefine} onRequestDeleteLink={setPendingDeleteId} inDefine isMobile={isMobile} />
-    </div>}
+      : <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
+        {shown.map(row => {
+          const expanded = expandedIds.has(row.link.id);
+          return <article key={row.link.id} aria-label={`${row.from} to ${row.to}`} tabIndex={-1}
+            ref={entry => { if (entry) entryRefs.current.set(row.link.id, entry); else entryRefs.current.delete(row.link.id); }}
+            style={{ background: d.bg, border: `1px solid ${d.textMuted}33`, borderLeft: `3px solid ${d.textMuted}`, borderRadius: 6, padding: t.space.md, display: 'flex', flexDirection: 'column', gap: t.space.sm, minWidth: 0 }}>
+            <div style={{ display: 'flex', gap: t.space.sm, alignItems: 'center', minWidth: 0 }}>
+              <button type="button" aria-expanded={expanded} aria-label={`${expanded ? 'Collapse' : 'Expand'} ${row.from} to ${row.to}`} onClick={() => toggle(row.link.id)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', padding: '2px 3px', color: d.text, display: 'flex', alignItems: 'center', gap: t.space.sm, flex: 1, minWidth: 0, textAlign: 'left', minHeight: isMobile ? 44 : undefined }}>
+                <span aria-hidden="true" style={{ color: d.textMuted, fontSize: '11px', flexShrink: 0 }}>{expanded ? '▾' : '▸'}</span>
+                <span style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, alignItems: 'center', minWidth: 0, flex: 1 }}>
+                  <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{row.from} → {row.to}</span>
+                  <span style={badgeStyle}>{row.relationship}</span>
+                  <span style={badgeStyle} title={row.statusDetail}>{row.status}</span>
+                </span>
+              </button>
+              <button type="button" title={`Delete ${row.from} to ${row.to}`} aria-label={`Delete ${row.from} to ${row.to}`} onClick={() => setPendingDeleteId(row.link.id)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '2px 4px', lineHeight: 1, flexShrink: 0, minWidth: isMobile ? 44 : undefined, minHeight: isMobile ? 44 : undefined }}><IconTrash size={14} /></button>
+            </div>
+            {expanded && <div role="region" aria-label={`Details ${row.from} to ${row.to}`}>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{row.statusDetail}</p>
+              {onShowInDesign && <button style={{ ...buttonStyle, marginBottom: t.space.sm }} disabled={!row.canShow} title={!row.canShow ? 'An endpoint is missing' : undefined}
+                onClick={() => onShowInDesign(row.link.id)} aria-label={`Show ${row.from} to ${row.to} in Design`}>Show in Design</button>}
+              <InspectorPanel selectedId={row.link.id} selectedType="causalLink" model={model} onChange={onChange}
+                onSwitchToForms={onOpenDefine} onRequestDeleteLink={setPendingDeleteId} inDefine embedded isMobile={isMobile} />
+            </div>}
+          </article>;
+        })}
+      </div>}
     {pending && <ConfirmDialog title="Delete causal link?" confirmLabel="Delete" danger onClose={() => setPendingDeleteId(null)}
       onConfirm={() => {
         onChange({ ...model, causalLinks: (model.causalLinks || []).filter(link => link.id !== pending.link.id),

@@ -376,7 +376,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     expect(screen.getByLabelText(/^Show .* on canvas$/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/^Edit .* in Define$/));
     expect(screen.getByRole('tab', { name: 'Causal Links' }).getAttribute('aria-selected')).toBe('true');
-    expect(screen.getByText('Link Inspector')).toBeTruthy();
+    expect(screen.getByRole('region', { name: 'Details reservoir to outflow' })).toBeTruthy();
   });
 
   test('the "Contested?" checkbox on an assumption patches the record', () => {

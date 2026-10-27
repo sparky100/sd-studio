@@ -116,7 +116,10 @@ export default function OverviewTab({ model, onChange, onNavigateToTab, validati
           )}
         </div>
 
-        {!isEmptyModel(model) && <AssessmentCard model={model} validation={validation} result={result} resultContext={resultContext} stepRun={stepRun} onNavigateToTab={onNavigateToTab} onReviewHealth={onReviewHealth} />}
+        {!isEmptyModel(model) && <div>
+          <h2 style={{ ...labelStyle, marginTop: 0 }}>Model Assessment</h2>
+          <AssessmentCard model={model} validation={validation} result={result} resultContext={resultContext} stepRun={stepRun} onNavigateToTab={onNavigateToTab} onReviewHealth={onReviewHealth} />
+        </div>}
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm }}>

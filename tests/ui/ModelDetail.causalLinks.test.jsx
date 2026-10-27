@@ -48,7 +48,7 @@ test('Define deletion participates in Undo/Redo and persists through the existin
   fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Delete', exact: true }));
   expect(screen.getByText('No causal links yet.')).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /^Undo/ }));
-  expect(screen.getByRole('button', { name: 'Inspect Cost to Total' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Expand Cost to Total' })).toBeTruthy();
   fireEvent.click(screen.getByRole('button', { name: /^Redo/ }));
   expect(screen.getByText('No causal links yet.')).toBeTruthy();
   fireEvent.click(screen.getByText('Save now'));
@@ -62,6 +62,7 @@ test('Define deletion participates in Undo/Redo and persists through the existin
 test('Show in Design switches the existing authoring view to the relationship target', async () => {
   setup();
   await open();
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
   fireEvent.click(screen.getByRole('button', { name: 'Show Cost to Total in Design' }));
   expect(screen.getByTestId('design-target').textContent).toBe('Relationship selected');
 });

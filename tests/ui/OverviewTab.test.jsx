@@ -12,6 +12,24 @@ const baseModel = {
 };
 
 describe('OverviewTab', () => {
+  test('Model Assessment is an external section heading matching Description and Notes', () => {
+    const onNavigateToTab = vi.fn();
+    render(<OverviewTab model={{ ...baseModel, stocks: [{ id: 's', name: 'Stock', initialEquation: '0' }] }} onChange={vi.fn()} onNavigateToTab={onNavigateToTab} />);
+    const heading = screen.getByRole('heading', { name: 'Model Assessment' });
+    const panel = screen.getByTestId('assessment-card');
+    expect(panel.contains(heading)).toBe(false);
+    expect(heading.nextElementSibling).toBe(panel);
+    for (const label of ['Description', 'Notes']) {
+      const sibling = screen.getByText(label, { selector: 'label' });
+      for (const property of ['fontSize', 'fontWeight', 'color', 'letterSpacing', 'textTransform', 'marginBottom']) {
+        expect(heading.style[property]).toBe(sibling.style[property]);
+      }
+    }
+    expect(panel.querySelector('h2')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Assessment' }));
+    expect(onNavigateToTab).toHaveBeenCalledWith('execute', 'assess');
+  });
+
   test('renders name, description and notes', () => {
     render(<OverviewTab model={baseModel} onChange={vi.fn()} />);
     expect(screen.getByLabelText('Name').value).toBe('Test model');
