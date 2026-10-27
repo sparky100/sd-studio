@@ -26,12 +26,16 @@ export function causalLinkBasis(model, link) {
       if (spans.length) locations.push({ ...location, destinationId: destination.id, destinationName: destination.name, spans });
     }
   }
+  const consistency = locations.length ? 'supported'
+    : !source || !destination ? 'check'
+      : !unreadable && ['flows', 'auxiliaries'].includes(config?.[0]) && destination.equation?.trim() ? 'check' : 'unknown';
   return {
-    label: locations.length ? 'Equation dependency' : 'Check relationship',
+    consistency,
+    label: consistency === 'supported' ? 'Equation dependency' : consistency === 'check' ? 'Check relationship' : 'Unverified relationship',
     explanation: locations.length
       ? `${source.name} is referenced by ${destination.name}.`
       : unreadable ? 'A destination formula cannot be parsed. Fix it before checking this relationship.'
-        : 'No supporting formula reference found. This model does not record whether links were drawn manually or generated from equations; this may be a manual relationship or an outdated dependency.',
+        : `${source?.name || 'Missing source'} is connected to ${destination?.name || 'missing destination'}, but no supporting formula reference was found. This model does not record whether links were drawn manually or generated from equations; this may be a manual relationship or an outdated dependency.`,
     locations,
   };
 }

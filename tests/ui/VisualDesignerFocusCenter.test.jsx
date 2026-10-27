@@ -63,6 +63,43 @@ async function installFakeInstance() {
 const centeredOn = id => ({ padding: 0.25, nodes: [{ id }], duration: 300 });
 
 describe('explorer Focus on canvas actually pans/zooms, not just selects', () => {
+  test('relationship navigation frames the actual ghost-routed endpoints', async () => {
+    const linked = { ...model,
+      auxiliaries: [{ id: 'a1', name: 'input', equation: '1' }, { id: 'a2', name: 'output', equation: 'input' }],
+      causalLinks: [{ id: 'cl1', fromId: 'a1', toId: 'a2', polarity: '+' }],
+      graph: { nodes: { a1: { x: 1500, y: 100 }, a2: { x: 300, y: 100 } }, edges: [], ghosts: [{ id: 'g1', variableId: 'a1', x: 100, y: 100 }] },
+    };
+    const { rerender } = render(<VisualDesigner model={linked} onChange={() => {}} />);
+    const fake = await installFakeInstance();
+    rerender(<VisualDesigner model={linked} onChange={() => {}} focusVariableId="cl1" />);
+    await waitFor(() => {
+      const edge = cap.props.edges.find(edge => edge.id === 'cl1');
+      expect(edge).toBeTruthy();
+      expect(edge.source).not.toBe('a1');
+      expect(fake.fitView).toHaveBeenCalledWith({ padding: 0.25, nodes: [{ id: edge.source }, { id: edge.target }], duration: 300 });
+    });
+  });
+
+  test('Show in Design selects a causal link, reveals its endpoints and frames both without editing equations', async () => {
+    const onChange = vi.fn();
+    const linked = { ...model,
+      auxiliaries: [{ id: 'a1', name: 'rate', equation: 'reservoir * 2' }],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'a1', polarity: '+' }],
+    };
+    const { container, rerender } = render(<VisualDesigner model={linked} onChange={onChange} />);
+    await waitFor(() => expect(node(container, 's1')).toBeTruthy());
+    selectDiagram('Stocks & flows');
+    closeViewMenu();
+    const fake = await installFakeInstance();
+    onChange.mockClear();
+    rerender(<VisualDesigner model={linked} onChange={onChange} focusVariableId="cl1" />);
+    await waitFor(() => expect(fake.fitView).toHaveBeenCalledWith({ padding: 0.25, nodes: [{ id: 's1' }, { id: 'a1' }], duration: 300 }));
+    expect(currentDiagram()).toBe('Full');
+    expect(screen.getByText('Link Inspector')).toBeTruthy();
+    expect(cap.props.edges.find(edge => edge.id === 'cl1')?.selected).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test('Design: auxiliary focus respects Stocks & flows, and works again in Full', async () => {
     const onChange = vi.fn();
     const withAux = { ...model, auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }] };

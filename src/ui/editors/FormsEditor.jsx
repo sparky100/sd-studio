@@ -3,6 +3,7 @@ import SubscriptElementsEditor from './SubscriptElementsEditor.jsx';
 import EquationEditor from '../shared/EquationEditor.jsx';
 import TableCurveEditor from './TableCurveEditor.jsx';
 import TableFunctionPreview from './TableFunctionPreview.jsx';
+import CausalLinksTab from './CausalLinksTab.jsx';
 
 import { getVariableNames } from './variableNames.js';
 import { planVariableDelete, isNameTaken } from '../../engine/variableUsage.js';
@@ -40,6 +41,7 @@ const TABS = [
   { key: 'auxiliaries',    label: NODE_LABELS.auxiliary.plural,     icon: IconKindAux,      colorKey: 'sdAux' },
   { key: 'constants',      label: NODE_LABELS.constant.plural,      icon: IconKindConstant, colorKey: 'sdConstant' },
   { key: 'tableFunctions', label: NODE_LABELS.tableFunction.plural, icon: IconTrendingUp,   colorKey: 'sdTable' },
+  { key: 'causalLinks', label: 'Causal Links', icon: IconLink, colorKey: null },
   { key: 'subscripts',     label: NODE_LABELS.subscript.plural,     icon: null, colorKey: null },
   { key: 'sectors',        label: NODE_LABELS.sector.plural,        icon: null, colorKey: null },
   {
@@ -77,7 +79,7 @@ function tabForVariable(model, id) {
   for (const tabKey of VARIABLE_TABS) {
     if ((model[LIST_KEY[tabKey]] || []).some(v => v.id === id)) return tabKey;
   }
-  for (const tabKey of ['evidence', 'assumptions']) {
+  for (const tabKey of ['causalLinks', 'evidence', 'assumptions']) {
     if ((model[tabKey] || []).some(r => r.id === id)) return tabKey;
   }
   return null;
@@ -270,8 +272,12 @@ function TableFunctionCurveEditor({ item, model, onUpdate, d, t, inStyle, select
   );
 }
 
-export default function FormsEditor({ model, onChange, focusVariableId, focusFormula, onClearFocusFormula, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
+export default function FormsEditor({ model, onChange, focusVariableId, focusFormula: externalFocusFormula, onClearFocusFormula: onClearExternalFocusFormula, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
   const { C: d } = useTheme();
+  const [localFocusFormula, setLocalFocusFormula] = useState(null);
+  const focusFormula = externalFocusFormula || localFocusFormula;
+  const onClearFocusFormula = () => { setLocalFocusFormula(null); onClearExternalFocusFormula?.(); };
+  const [selectedLinkId, setSelectedLinkId] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const categoriesRef = useRef(null);
   const [searches, setSearches] = useState({});
@@ -318,15 +324,17 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
   // asking to land on a specific variable, e.g. Draw's "Edit in Define" or
   // Table's "Edit in Define") or directly by ConfirmDeleteDialog's onGoTo
   // (see its wiring further down) when a referencing variable is clicked.
-  function goToVariable(id) {
+  function goToVariable(id, formula = null) {
     const tabKey = tabForVariable(model, id);
     if (!tabKey) return;
+    setLocalFocusFormula(formula);
+    if (tabKey === 'causalLinks') setSelectedLinkId(id);
     setActiveTab(tabKey);
     setSearches(prev => ({ ...prev, [tabKey]: '' }));
     setSubModelFilters(prev => ({ ...prev, [tabKey]: [] }));
     setExpandedIds(prev => new Set([...prev, id]));
     // Formula navigation focuses and scrolls its specific editor instead.
-    if (focusFormula?.destinationId !== id) {
+    if ((formula || focusFormula)?.destinationId !== id) {
       requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
     }
   }
@@ -1136,11 +1144,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
         });
       }
     }
-    // Only these targetTypes have a Define card to jump to — causal_link/
-    // reference_mode/feedback_loop don't (they live only on the Draw
-    // canvas), so the IconLink "Edit in Define" chip icon is omitted for
-    // them (the IconSearch "Show on canvas" one still applies to all six).
-    const hasDefineCard = selectType => selectType === 'stock' || selectType === 'flow' || selectType === 'auxiliary' || selectType === 'constant';
+    const hasDefineCard = selectType => ['stock', 'flow', 'auxiliary', 'constant', 'causalLink'].includes(selectType);
 
     if (items.length === 0) {
       return React.createElement('div', { style: { padding: t.space.md } },
@@ -1312,7 +1316,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
               React.createElement('div', { style: { fontSize: '18px', fontWeight: 700, color: d.text } }, activeTabConfig?.label || activeTab),
               React.createElement('div', { style: { fontSize: '12px', color: d.textMuted, marginTop: '2px' } }, isFiltered ? `${items.length} of ${allItems.length} item${allItems.length !== 1 ? 's' : ''}` : `${items.length} item${items.length !== 1 ? 's' : ''}`),
             ),
-            React.createElement('button', {
+            activeTab !== 'causalLinks' && React.createElement('button', {
               onClick: () => handleAdd(activeTab),
               style: { padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md, cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.sm },
             }, `+ Add ${activeTabConfig?.addLabel || NODE_LABELS[TAB_KIND[activeTab]]?.singular || 'Item'}`),
@@ -1332,7 +1336,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
         // that narrowing the results down to 0 or 1 match hid this whole row —
         // including the filter <input> itself — with no other way to clear
         // `search` and get back to the full list (regression report).
-        (allItems.length > 0 || search || activeSubModelFilter.length > 0) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
+        activeTab !== 'causalLinks' && (allItems.length > 0 || search || activeSubModelFilter.length > 0) && React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center', padding: t.space.sm, flexWrap: 'wrap' } },
           React.createElement('input', {
             type: 'text', value: search, 'aria-label': `Filter ${activeTabConfig?.label || activeTab}`,
             onChange: e => setSearch(e.target.value),
@@ -1352,7 +1356,10 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
             style: { minHeight: 36, padding: '4px 8px', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.textMuted, fontSize: '11px', cursor: 'pointer' },
           }, 'Collapse all'),
         ),
-        isRecordTab ? renderRecordCards() : renderCards(),
+        activeTab === 'causalLinks' ? React.createElement(CausalLinksTab, {
+          model, onChange, selectedId: selectedLinkId, onInspect: setSelectedLinkId,
+          onOpenDefine: goToVariable, onShowInDesign: onFocusVariable, isMobile,
+        }) : isRecordTab ? renderRecordCards() : renderCards(),
       ),
     ),
     pendingDelete && React.createElement(ConfirmDeleteDialog, {

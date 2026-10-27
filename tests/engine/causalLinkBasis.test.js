@@ -35,7 +35,7 @@ describe('causal link basis', () => {
   });
   test('reports unparseable formulas without claiming support or stale provenance', () => {
     const broken = { ...model, auxiliaries: [{ id: 'dest-id', name: 'Demand', equation: 'rate +' }] };
-    expect(causalLinkBasis(broken, link)).toMatchObject({ label: 'Check relationship', locations: [], explanation: expect.stringMatching(/cannot be parsed/) });
+    expect(causalLinkBasis(broken, link)).toMatchObject({ label: 'Unverified relationship', consistency: 'unknown', locations: [], explanation: expect.stringMatching(/cannot be parsed/) });
   });
   test('handles missing endpoints without displaying their IDs', () => {
     const basis = causalLinkBasis(model, { fromId: 'private-source-id', toId: 'private-target-id' });
