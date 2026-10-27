@@ -37,7 +37,6 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
-import { dependencyChain } from './focusChain.js';
 import FocusedDependencyView from './FocusedDependencyView.jsx';
 import { viewPresetState } from './viewPresets.js';
 import { computeAutoLayout } from './autoLayout.js';
@@ -1202,9 +1201,6 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const [focusNodeId, setFocusNodeId] = useState(null);
   const [dependencyTargetId, setDependencyTargetId] = useState(null);
   const dependencyViewport = useRef(null);
-  // C4: 'direct' (the node and its neighbours) or 'chain' (everything that
-  // feeds it or that it feeds, transitively). See focusChain.js.
-  const [focusScope, setFocusScope] = useState('direct');
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
   // rendering all of them at once makes the canvas unreadable. Auxiliaries/
@@ -1814,14 +1810,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // Two passes conceptually: seeds are fixed up front, neighbors go into
     // a separate set — adding while scanning would make the result depend
     // on edge order (transitively pulling in neighbors-of-neighbors).
-    if (focusScope === 'chain') return dependencyChain([...seeds], ghostAwareEdges);
     const ids = new Set(seeds);
     for (const e of ghostAwareEdges) {
       if (seeds.has(e.source)) ids.add(e.target);
       if (seeds.has(e.target)) ids.add(e.source);
     }
     return ids;
-  }, [focusNodeId, focusScope, ghostAwareEdges, ghostInstancesByVariableId, model]);
+  }, [focusNodeId, ghostAwareEdges, ghostInstancesByVariableId, model]);
 
   // Cross-lane edge bundling (Ticket 5, ADR-029) — Map<nodeId, {x,y}> of
   // every currently-rendered node's live center, built off fittedNodes so a
@@ -1922,9 +1917,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     for (const key of Object.values(VARIABLE_LIST_KEY)) for (const v of model[key] || []) if (hiddenElementIds.has(v.id)) count++;
     return count;
   }, [hiddenElementIds, model]);
-  // While a node is focused (via its hidden-deps badge, the right-click
-  // "Focus" menu item, or InspectorPanel's onFocus), narrow
-  // VariableExplorer down to just that node's hidden inputs instead of the
+  // While a node is focused via its hidden-deps badge or InspectorPanel's
+  // onFocus, narrow VariableExplorer to that node's hidden inputs instead of the
   // full auxiliary/constant list — see VariableExplorer's filterIds prop.
   const focusedHiddenDepIds = useMemo(() => {
     if (!focusNodeId) return null;
@@ -1980,8 +1974,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // error-banner "Go to <kind> ..." link, ValidationPanel's onGoTo, and
   // TableTab's per-row "Show on canvas" button (all via ModelDetail.jsx's
   // handleFocusVariable), each passing a real variable id (never a ghost).
-  // Selects it (opens the Inspector) and reuses the existing
-  // node-context-menu "Focus" mode (focusNodeId, above) to dim everything
+  // Selects it (opens the Inspector) and uses direct-neighbour highlighting
+  // (focusNodeId, above) to dim everything
   // except it and its direct neighbors, so the impacted item is easy to
   // spot on a busy canvas. Same one-shot "prop + immediate clear" shape as
   // FormsEditor's focusVariableId.
@@ -2025,6 +2019,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     select(id, kind);
     onCanvasNodeSelect?.(id, kind);
   }, [select, onCanvasNodeSelect]);
+
+  function openFocus(nodeId) {
+    const variableId = resolveVariableId(nodeId, model);
+    const kind = getNodeType(nodeId);
+    if (!VARIABLE_LIST_KEY[kind]) return;
+    dependencyViewport.current = rfInstance?.getViewport();
+    if (selectedId !== variableId || selectedType !== kind) selectAndNotify(variableId, kind);
+    setDependencyTargetId(variableId);
+  }
 
   const onNodeClick    = useCallback((_, node) => {
     // While "Add causal link…" is armed, a node click completes (or, on the
@@ -3475,10 +3478,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           <CanvasToolbar>
             {!readOnly && selectedId && VARIABLE_LIST_KEY[selectedType] && (
               <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
-                border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer' }} onClick={() => {
-                dependencyViewport.current = rfInstance?.getViewport();
-                setDependencyTargetId(selectedId);
-              }}>Focus dependencies</button>
+                border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer' }}
+                onClick={() => openFocus(selectedId)}>Focus</button>
             )}
             <ViewMenu
               structureView={structureView}
@@ -3687,10 +3688,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           const isGhost = isGhostNodeId(nodeMenu.nodeId);
           const variableId = resolveVariableId(nodeMenu.nodeId, model);
           const items = [
-            { label: 'Focus', onClick: () => { setFocusScope('direct'); setFocusNodeId(nodeMenu.nodeId); } },
-            // C4: also keep everything that feeds this node, and everything
-            // it feeds, however far down the chain.
-            { label: 'Focus full chain', onClick: () => { setFocusScope('chain'); setFocusNodeId(nodeMenu.nodeId); } },
+            ...(VARIABLE_LIST_KEY[nodeMenu.nodeType] ? [{ label: 'Focus', onClick: () => openFocus(nodeMenu.nodeId) }] : []),
             // Arms linkingFromId — the next node clicked completes the link
             // (onNodeClick above). The only other way to add a causal link
             // is an undiscoverable drag-from-node-edge gesture; this is the
