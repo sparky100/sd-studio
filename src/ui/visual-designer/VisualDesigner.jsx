@@ -1496,6 +1496,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     setFocusCenterTick(t => t + 1);
   }, [select, structureView]);
 
+  // Explorer navigation must respect the chosen diagram. Other reveal paths
+  // (e.g. Inspector) keep their existing ability to switch to Full.
+  const focusExplorerOnCanvas = (id, kind) => {
+    if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) return;
+    focusOnCanvas(id, kind);
+  };
+
   // Sync with Forms Editor changes. structureKey deliberately excludes node
   // x/y (see its own comment) so ordinary dragging isn't fought by this
   // effect — but that means a position-only change (auto-layout, or undoing/
@@ -3361,7 +3368,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           // What's actually drawn right now (Stocks & flows forces it to the
           // backbone) — the explorer only uses it to dim off-canvas rows.
           visibleTypes={effectiveVisibleTypes}
-          onSelect={readOnly ? focusOnCanvas : (id, kind) => select(id, kind)}
+          onSelect={readOnly ? focusExplorerOnCanvas : (id, kind) => select(id, kind)}
           onAdd={readOnly ? null : addNode}
           scrubValues={scrubValues}
           scrubElementValues={scrubElementValues}
@@ -3380,7 +3387,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           filterIds={focusedHiddenDepIds}
           selectedId={selectedId}
           selectedType={selectedType}
-          onFocusOnCanvas={focusOnCanvas}
+          onFocusOnCanvas={focusExplorerOnCanvas}
+          focusableKinds={structureView ? STRUCTURE_VIEW_KINDS : null}
           hiddenIds={hiddenElementIds}
           onToggleHidden={toggleElementHidden}
         />

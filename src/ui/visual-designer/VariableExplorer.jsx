@@ -72,7 +72,7 @@ export default function VariableExplorer({
   onClearFocus, hasAutoLayout, hasFocus,
   collapsed, onCollapsedChange, isMobile, readOnly, filterIds, width = 220, onResizeStart, onResizeKeyDown,
   selectedId = null, selectedType = null,
-  onFocusOnCanvas,
+  onFocusOnCanvas, focusableKinds = null,
   hiddenIds = null, onToggleHidden = null,
 }) {
   const { C: d } = useTheme();
@@ -258,6 +258,7 @@ export default function VariableExplorer({
                 const isSelected = selectedId === item.id && selectedType === sec.kind;
                 const isHidden = !!hiddenIds?.has(item.id);
                 const isHovered = hoveredId === `${sec.kind}:${item.id}`;
+                const canFocus = !focusableKinds || focusableKinds.includes(sec.kind);
                 return (
                   <div
                     key={item.id}
@@ -316,12 +317,16 @@ export default function VariableExplorer({
                     )}
                     {onFocusOnCanvas && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
                       <button
+                        disabled={!canFocus}
                         onClick={e => { e.stopPropagation(); onFocusOnCanvas(item.id, sec.kind); }}
-                        title="Focus on canvas"
+                        title={!canFocus
+                          ? 'Only stocks and flows can be focused in the Stocks & flows diagram' : 'Focus on canvas'}
                         aria-label={`Focus ${item.name} on canvas`}
                         style={{
                           flexShrink: 0, background: 'none', border: 'none', padding: 0, margin: 0,
-                          display: 'flex', color: d.accent, cursor: 'pointer', lineHeight: 1,
+                          display: 'flex', color: d.accent, lineHeight: 1,
+                          ...(!canFocus
+                            ? { opacity: 0.4, cursor: 'not-allowed' } : { cursor: 'pointer' }),
                         }}
                       ><IconSearch size={12} /></button>
                     )}

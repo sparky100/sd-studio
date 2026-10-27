@@ -1,5 +1,6 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, fireEvent, cleanup, screen, waitFor, act } from '@testing-library/react';
+import { selectDiagram, closeViewMenu, currentDiagram } from './viewMenuHelpers.js';
 
 // The explorer's "Focus on canvas" 🔍 (and a readOnly row click) must PAN/
 // ZOOM the canvas to the element — rfInstance.fitView — not merely select it.
@@ -62,6 +63,32 @@ async function installFakeInstance() {
 const centeredOn = id => ({ padding: 0.25, nodes: [{ id }], duration: 300 });
 
 describe('explorer Focus on canvas actually pans/zooms, not just selects', () => {
+  test('Design: auxiliary focus respects Stocks & flows, and works again in Full', async () => {
+    const onChange = vi.fn();
+    const withAux = { ...model, auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }] };
+    const { container } = render(<VisualDesigner model={withAux} onChange={onChange} />);
+    await waitFor(() => expect(node(container, 's1')).toBeTruthy());
+    selectDiagram('Stocks & flows');
+    closeViewMenu();
+    explorerRow('reservoir');
+    fireEvent.click(screen.getByText('Auxiliaries'));
+    fireEvent.mouseEnter(screen.getByLabelText('Open rate details'));
+    onChange.mockClear(); // Switching diagrams may initialise its saved layout.
+    const focus = screen.getByRole('button', { name: 'Focus rate on canvas' });
+    expect(focus.disabled).toBe(true);
+    fireEvent.click(focus);
+    expect(currentDiagram()).toBe('Stocks & flows');
+    expect(node(container, 'a1')).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+
+    selectDiagram('Full');
+    closeViewMenu();
+    const fake = await installFakeInstance();
+    expect(focus.disabled).toBe(false);
+    fireEvent.click(focus);
+    await waitFor(() => expect(fake.fitView).toHaveBeenCalledWith(centeredOn('a1')));
+  });
+
   test('Design: the 🔍 icon centers the element on an already-mounted canvas', async () => {
     const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
     await waitFor(() => expect(node(container, 's2')).toBeTruthy());
