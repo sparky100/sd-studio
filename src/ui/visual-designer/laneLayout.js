@@ -7,7 +7,7 @@
 // own tidy uses the same lanes over stocks and flows only
 // (computeStructureLaneLayout, at the end of this file).
 //
-// Three stages, matching the ticket's own algorithm spec:
+// Three layout stages, followed by the Batch 11 fixed-obstacle repair:
 //  1. Spine extraction (extractStockFlowSpines) — connected components of
 //     each lane's own stock<->flow pipe graph, each laid out left-to-right
 //     via computeAutoLayout (dagre), multiple components stacked vertically.
@@ -35,18 +35,14 @@
 //     what this ordering choice determines — the standard graph-drawing
 //     substitute for that circularity).
 //
-// Pinned nodes (ADR-026) are invisible to every stage here, the same "hard
-// exclude" treatment VisualDesigner.jsx's handleAutoLayout already gives
-// them: a pinned node contributes to STRUCTURAL connectivity (which spine
-// component a flow belongs to) but is never assigned a new position by
-// this module. The returned positions map simply has no entry for it, so
-// the caller's existing merge-back (`{...existing, ...positions}`)
-// preserves whatever it already had — this module never needs to know or
-// reconcile a pinned node's absolute position at all.
+// Pinned nodes contribute to structural connectivity but never receive new
+// positions. The final wrapper anchors lanes containing pinned primaries
+// and reserves pinned footprints before returning unpinned placements.
 
 import { computeAutoLayout } from './autoLayout.js';
 import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
 import { chipRowExtent, dockedPosition } from './satellites.js';
+import { modelLayoutNodes, avoidPinnedObstacles } from './fixedObstacles.js';
 
 const KIND_LIST_KEY = { stock: 'stocks', flow: 'flows', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 const SPINE_GAP = 60;   // vertical gap between stacked stock-flow chains within one lane
@@ -750,7 +746,7 @@ function layoutOneLane(group, model, pinnedIds, measuredSizeByNodeId, chipCountB
 // the same rule (bounds top-left preserved), so a whole-model tidy
 // re-arranges lanes relative to each other without relocating the
 // diagram on screen.
-export function computeSDAwareLayout(model, {
+function computeUnconstrainedLaneLayout(model, {
   pinnedIds = new Set(),
   measuredSizeByNodeId = null,
   satelliteByConstantId = new Map(),
@@ -859,6 +855,24 @@ export function computeSDAwareLayout(model, {
   const shifted = {};
   for (const [id, p] of Object.entries(stacked)) shifted[id] = { x: p.x + dx, y: p.y + dy };
   return shifted;
+}
+
+// Keep lanes with pinned primaries anchored in place rather than translating
+// them with the whole stack. Internal tidy still operates on unpinned members.
+export function computeSDAwareLayout(model, options = {}) {
+  const { pinnedIds = new Set(model.graph?.pinnedIds || []), existingPositions = pinnedIds.size ? (model.graph?.nodes || {}) : {}, measuredSizeByNodeId, satelliteByConstantId = new Map(), onlySubModelId } = options;
+  const layoutOptions = { ...options, pinnedIds, existingPositions };
+  const positions = computeUnconstrainedLaneLayout(model, layoutOptions);
+  if (!pinnedIds.size) return positions;
+  if (onlySubModelId === undefined) {
+    for (const [laneId, group] of groupBySubModel(model)) {
+      if (laneId === null) continue;
+      const members = [...group.stocks, ...group.flows, ...group.auxiliaries, ...group.constants, ...group.tableFunctions];
+      if (!members.some(v => pinnedIds.has(v.id) && !satelliteByConstantId.has(v.id))) continue;
+      Object.assign(positions, computeUnconstrainedLaneLayout(model, { ...layoutOptions, onlySubModelId: laneId }));
+    }
+  }
+  return avoidPinnedObstacles(positions, modelLayoutNodes(model, { existingPositions, measuredSizeByNodeId, satelliteByConstantId }), pinnedIds);
 }
 
 // A rendered edge crosses a lane boundary when both ends carry a REAL

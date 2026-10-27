@@ -22,14 +22,14 @@ export const summariseHealth = summariseWarnings;
 // own usage) — removed once AnalysisPanel was retired (Step 1,
 // design-panel-consolidation sprint) left it with no callers, same cleanup
 // EvidenceCoveragePanel.jsx's own standalone pill mode already got.
-export default function ModelHealthPanel({ validation, model = {} }) {
+export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [] }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
   const legacy = legacyGhosts(model);
 
   const msgStyle = { fontSize: t.fontSize.xs, color: d.text, padding: '3px 2px', borderTop: `1px solid ${d.border}` };
 
-  if (errors.length === 0 && warningCount === 0 && legacy.length === 0) {
+  if (errors.length === 0 && warningCount === 0 && legacy.length === 0 && fixedConflicts.length === 0) {
     return (
       <div>
         <div style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.semibold }}>
@@ -48,6 +48,16 @@ export default function ModelHealthPanel({ validation, model = {} }) {
           </summary>
           <div style={msgStyle}>New ghosts are allowed only for auxiliaries, constants and table functions. Existing entries have not been changed.</div>
           {legacy.map(g => <div key={g.id} style={msgStyle}>{g.name || 'Unnamed variable'} ({g.kind})</div>)}
+        </details>
+      )}
+      {fixedConflicts.length > 0 && (
+        <details open>
+          <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, color: d.warning }}>
+            {fixedConflicts.length} pinned overlap{fixedConflicts.length === 1 ? '' : 's'} unresolved
+          </summary>
+          <div style={msgStyle}>Fixed objects keep their positions. Move or unpin one to resolve the overlap.</div>
+          {fixedConflicts.slice(0, 10).map(([a, b], i) => <div key={i} style={msgStyle}>{a} ↔ {b}</div>)}
+          {fixedConflicts.length > 10 && <div style={msgStyle}>and {fixedConflicts.length - 10} more pinned overlaps</div>}
         </details>
       )}
       {errors.length > 0 && (

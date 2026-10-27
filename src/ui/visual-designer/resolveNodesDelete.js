@@ -2,7 +2,7 @@
 // so the canvas, the Define and Edit tabs and the Loop MCP server all apply
 // the same cascade. (Moved out of VisualDesigner.jsx, which re-exports it.)
 
-import { isGhostNodeId, ghostEntryIdFromNodeId, removeGhostEntry, cascadeDeleteGhostsForVariable } from './ghosts.js';
+import { isGhostNodeId, ghostEntryIdFromNodeId, removeGhostEntry, cascadeDeleteGhostsForVariable, toGhostNodeId } from './ghosts.js';
 
 // `ids` are the ids being deleted (React Flow's onNodesDelete passes node
 // objects; the component maps them to ids before calling this).
@@ -33,7 +33,9 @@ export function resolveNodesDelete(model, ids) {
     // touch the variable's row in any list, its primary graph.nodes entry,
     // or any causalLinks/flows referencing it.
     if (isGhostNodeId(id)) {
-      u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
+      u = { ...u, graph: { ...(u.graph || {}), ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)),
+        ...(u.graph?.pinnedIds ? { pinnedIds: u.graph.pinnedIds.filter(p => p !== id) } : {}),
+      } };
       continue;
     }
     // A sub-model container is an organizational grouping, not an ownership
@@ -95,6 +97,8 @@ export function resolveNodesDelete(model, ids) {
         // Deleting the primary must never leave a ghost pointing at a
         // variable that no longer exists — strip every ghost entry for it too.
         ghosts: cascadeDeleteGhostsForVariable(u, id),
+        ...(u.graph?.pinnedIds ? { pinnedIds: u.graph.pinnedIds.filter(p => p !== id && !(u.graph.ghosts || []).some(g => g.variableId === id && toGhostNodeId(g.id) === p)) } : {}),
+        ...(u.graph?.structurePinnedIds ? { structurePinnedIds: u.graph.structurePinnedIds.filter(p => p !== id) } : {}),
       },
     };
   }

@@ -2,7 +2,8 @@
 // docs/decisions/ADR-026-satellite-constants-and-pinning.md). Pure module,
 // no React/DOM dependency, same convention as ghosts.js/autoLayout.js.
 //
-// Schema: model.graph.pinnedIds — a plain string[] of variable ids, a new
+// Schema: model.graph.pinnedIds — a plain string[] of primary variable ids
+// and ghost instance node ids (ghost:<entry id>), a
 // sibling to graph.ghosts/graph.subModelLayout, NOT a field mixed into
 // graph.nodes[id] (which every existing reader — computeAutoLayout's
 // merge-back, alignmentGuides, the whole canvas rebuild path — already

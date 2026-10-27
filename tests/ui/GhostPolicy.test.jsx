@@ -104,3 +104,56 @@ test('Health reports legacy names without exposing ids or changing saved entries
   expect(screen.queryByText(/No issues found/)).toBeNull();
   expect(input).toEqual(before);
 });
+
+test.each([false, true])('ghost Pin/Unpin is independent of the source (pinned=%s)', pinned => {
+  const input = model();
+  input.graph.ghosts = [{ id: 'g', variableId: 'a', x: 500, y: 500 }];
+  input.graph.pinnedIds = pinned ? ['a', 'ghost:g'] : ['a'];
+  const onChange = vi.fn();
+  const { container } = render(<VisualDesigner model={input} onChange={onChange} />);
+  fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="ghost:g"]'));
+  fireEvent.click(screen.getByRole('menuitem', { name: pinned ? 'Unpin' : 'Pin', exact: true }));
+  expect(onChange.mock.calls[0][0].graph.pinnedIds).toEqual(pinned ? ['a'] : ['a', 'ghost:g']);
+  expect(onChange.mock.calls[0][0].graph.ghosts).toBe(input.graph.ghosts);
+});
+
+test.each(['Tidy unpinned', 'Reset all (includes pinned…)'])('%s preserves pinned ghost positions and identity', action => {
+  const input = model();
+  input.graph.ghosts = [{ id: 'g', variableId: 'a', x: 500, y: 500, note: 'manual' }];
+  input.graph.pinnedIds = ['s', 'ghost:g'];
+  const onChange = vi.fn();
+  render(<VisualDesigner model={input} onChange={onChange} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+  fireEvent.click(screen.getByText(action));
+  if (action.startsWith('Reset')) fireEvent.click(screen.getByRole('button', { name: 'Reset all', exact: true }));
+  const graph = onChange.mock.calls[0][0].graph;
+  expect(graph.pinnedIds).toEqual(action.startsWith('Reset') ? ['ghost:g'] : ['s', 'ghost:g']);
+  expect(graph.ghosts).toBe(input.graph.ghosts);
+});
+
+test('overlapping fixed nodes are reported by name without moving either', () => {
+  const input = model();
+  input.graph.nodes.a = { x: 500, y: 500 };
+  input.graph.nodes.c = { x: 500, y: 500 };
+  input.graph.pinnedIds = ['a', 'c'];
+  const onChange = vi.fn();
+  render(<VisualDesigner model={input} onChange={onChange} validation={{ errors: [], warnings: [] }} />);
+  expect(screen.getByText('1 pinned overlap unresolved')).toBeTruthy();
+  expect(screen.getByText('Auxiliary ↔ Constant')).toBeTruthy();
+  expect(onChange).not.toHaveBeenCalled();
+});
+
+test('restoring a direct edge removes only the deleted ghost instance pin', () => {
+  const input = model();
+  input.graph.ghosts = [{ id: 'g', variableId: 'a', x: 1200, y: 0 }];
+  input.graph.pinnedIds = ['a', 'ghost:g'];
+  input.causalLinks = [{ id: 'link', fromId: 'a', toId: 't', polarity: '+' }];
+  const onChange = vi.fn();
+  render(<VisualDesigner model={input} onChange={onChange} />);
+  const edge = canvas.props.edges.find(e => e.id === 'link');
+  act(() => edge.data.onOpenEditor('link', 20, 30));
+  fireEvent.click(screen.getByText('Restore direct edge'));
+  const graph = onChange.mock.calls[0][0].graph;
+  expect(graph.pinnedIds).toEqual(['a']);
+  expect(graph.ghosts).toEqual([]);
+});

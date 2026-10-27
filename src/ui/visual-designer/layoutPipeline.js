@@ -24,6 +24,7 @@
 import { classifySatelliteConstants } from './satellites.js';
 import { computeSDAwareLayout } from './laneLayout.js';
 import { backfillGraphPositions } from './autoLayout.js';
+import { avoidPinnedObstacles, modelLayoutNodes } from './fixedObstacles.js';
 
 const VARIABLE_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 
@@ -40,7 +41,7 @@ const VARIABLE_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tabl
 // directly) decides how to apply it; this function never touches React
 // state or fires a callback itself.
 export function runSDAwareLayoutPipeline(model, {
-  pinnedIds = new Set(),
+  pinnedIds = new Set(model.graph?.pinnedIds || []),
   measuredSizeByNodeId = null,
   existingPositions,
   onlySubModelId,
@@ -106,7 +107,14 @@ export function hasMeaningfulLayout(model) {
 // backfillGraphPositions -- a drop-in replacement, not a new shape to
 // thread through.
 export function ensureImportedModelLayout(model) {
-  if (hasMeaningfulLayout(model)) return applyDefaultCollapse(backfillGraphPositions(model));
+  if (hasMeaningfulLayout(model)) {
+    const filled = backfillGraphPositions(model);
+    const pins = new Set(model.graph?.pinnedIds || []);
+    if (filled === model || !pins.size) return applyDefaultCollapse(filled);
+    const missing = Object.fromEntries(Object.entries(filled.graph.nodes).filter(([id]) => !model.graph?.nodes?.[id]));
+    const moved = avoidPinnedObstacles(missing, modelLayoutNodes(filled), pins);
+    return applyDefaultCollapse({ ...filled, graph: { ...filled.graph, nodes: { ...filled.graph.nodes, ...moved } } });
+  }
   const { mergedNodes } = runSDAwareLayoutPipeline(model);
   return applyDefaultCollapse({
     ...model,

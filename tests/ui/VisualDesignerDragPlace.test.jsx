@@ -59,6 +59,7 @@ describe('VisualDesigner drag-to-place (VariableExplorer -> canvas)', () => {
     expect(patched.constants[0].id).toBe('c1');
     expect(patched.constants[0].name).toBe('rate'); // untouched, not reset to a fresh default name
     expect(patched.graph.nodes.c1).toEqual({ x: 100, y: 100 }); // placed at the drop point
+    expect(patched.graph.pinnedIds).toEqual(['c1']);
   });
 
   test('placing a stock/flow while Structure view is active writes into graph.structureNodes, not graph.nodes', () => {
@@ -77,6 +78,8 @@ describe('VisualDesigner drag-to-place (VariableExplorer -> canvas)', () => {
     expect(onChange).toHaveBeenCalled();
     const patched = onChange.mock.calls.at(-1)[0];
     expect(patched.graph.structureNodes.s1).toEqual({ x: 100, y: 100 });
+    expect(patched.graph.structurePinnedIds).toEqual(['s1']);
+    expect(patched.graph.pinnedIds).toBeUndefined();
   });
 
   test('a bare kind-string payload (NodePalette\'s format) still creates a new node exactly as before', () => {
