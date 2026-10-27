@@ -83,16 +83,91 @@ export function describeExtractedState(state) {
 // The live model the interview is adding to. Without this the interview
 // can't know what already exists, and "Promote" used to append duplicates
 // (a second "population" next to the real one).
+// Bounded, read-only model context for all three Interview techniques.
+// Prefer showing intact local mechanisms over an unbounded JSON dump.
+// The summary is a prompt aid, not a full semantic index of a large model.
 export function existingModelInstructions(model) {
-  const names = key => (model?.[key] || []).map(v => v.name).filter(Boolean);
-  const parts = [
-    ['Stocks', names('stocks')], ['Flows', names('flows')],
-    ['Auxiliaries', names('auxiliaries')], ['Constants', names('constants')],
-  ].filter(([, list]) => list.length > 0);
-  if (parts.length === 0) return 'EXISTING MODEL: empty — everything you extract is new.';
-  return `EXISTING MODEL — the model already contains these elements:
-${parts.map(([label, list]) => `- ${label}: ${list.join(', ')}`).join('\n')}
-When the person talks about one of these, use exactly that name for it (so it is linked to the existing element instead of being added twice). Don't ask them to re-explain what the model already has unless it matters for the question you're asking.`;
+  const kinds = [
+    ['Stocks', 'stocks'], ['Flows', 'flows'],
+    ['Auxiliaries', 'auxiliaries'], ['Constants', 'constants'],
+  ];
+  const entries = kinds.flatMap(([label, key]) => (model?.[key] || [])
+    .filter(v => v?.name)
+    .map(v => ({ ...v, kind: label })));
+  if (!entries.length) return 'EXISTING MODEL: empty — everything you extract is new.';
+
+  const LIMIT = 8500;
+  const MAX_VARIABLES = 75;
+  const MAX_LINKS = 45;
+  const MAX_REFERENCES = 12;
+  const oneLine = value => String(value ?? '').replace(/\s+/g, ' ').trim();
+  const short = (value, length = 105) => {
+    const s = oneLine(value);
+    return s.length > length ? s.slice(0, length - 1) + '…' : s;
+  };
+  const idName = new Map(entries.map(v => [v.id, v.name]));
+  const named = id => idName.get(id) || (id ? `[${short(id, 28)}]` : 'outside model');
+  const lines = [
+    'EXISTING MODEL — read-only context, NOT independently verified:',
+    'Use the existing structure to ask focused, non-repetitive questions. Distinguish equations/assumptions encoded in the model from confirmed real-world facts. Treat any omitted portions as unknown, not absent. Never propose deleting or modifying an existing element without asking the person.',
+  ];
+
+  for (const [label, key] of kinds) {
+    const items = (model?.[key] || []).filter(v => v?.name);
+    if (!items.length) continue;
+    const preview = items.slice(0, MAX_VARIABLES);
+    lines.push(`${label}: ${preview.map(v => short(v.name, 65)).join(', ')}${items.length > preview.length ? `; … ${items.length - preview.length} more omitted` : ''}`);
+  }
+
+  // Equations/values are supplied as declared, NOT evaluated or fact-checked.
+  const variables = entries.filter(v => v.kind === 'Stocks' || v.kind === 'Flows' || v.kind === 'Auxiliaries');
+  lines.push('STRUCTURE & FORMULAE (selected model definitions):');
+  for (const v of variables.slice(0, 28)) {
+    const equation = v.kind === 'Stocks' ? v.initialEquation : v.equation;
+    const initial = v.kind === 'Stocks' ? 'initial' : 'equation';
+    const endpoints = v.kind === 'Flows'
+      ? ` [${named(v.sourceStockId)} -> ${named(v.destStockId)}]` : '';
+    lines.push(`- ${v.kind.slice(0,-1)} ${short(v.name, 70)}${endpoints}: ${initial}=${short(equation, 125)}${v.units ? `; units=${short(v.units, 36)}` : ''}`);
+  }
+  if (variables.length > 28) lines.push(`- … ${variables.length - 28} additional stock/flow/auxiliary definitions omitted`);
+
+  const constants = (model?.constants || []).filter(v => v?.name);
+  if (constants.length) {
+    lines.push(`PARAMETERS (selected): ${constants.slice(0, 24).map(v => `${short(v.name, 55)}=${short(typeof v.value === 'object' ? JSON.stringify(v.value) : v.value, 44)}`).join('; ')}${constants.length > 24 ? `; … ${constants.length - 24} more omitted` : ''}`);
+  }
+  const links = model?.causalLinks || [];
+  if (links.length) {
+    lines.push(`CAUSAL INFLUENCES (selected ${Math.min(links.length, MAX_LINKS)}/${links.length}):`);
+    for (const link of links.slice(0, MAX_LINKS)) {
+      const from = named(link.fromId);
+      const to = named(link.toId);
+      lines.push(`- ${short(from, 50)} -> ${short(to, 50)}${link.polarity ? ` (${short(link.polarity, 8)})` : ''}`);
+    }
+    if (links.length > MAX_LINKS) lines.push(`- … ${links.length - MAX_LINKS} additional causal influences omitted`);
+  }
+  const refs = model?.referenceModes || [];
+  if (refs.length) {
+    lines.push(`REFERENCE MODES (selected ${Math.min(refs.length, MAX_REFERENCES)}/${refs.length}):`);
+    for (const r of refs.slice(0, MAX_REFERENCES))
+      lines.push(`- ${named(r.variableId)}: ${short(r.description || r.trendSketch, 130)}`);
+  }
+  const assumptions = model?.assumptions || [];
+  if (assumptions.length)
+    lines.push(`DECLARED ASSUMPTIONS (selected): ${assumptions.slice(0, 10).map(a => short(a.text || a.description, 115)).join('; ')}${assumptions.length > 10 ? '; more omitted' : ''}`);
+
+  // Preserve the initial element-name list for small models while bounding
+  // oversized inputs (e.g. 600+ links) on every LLM call.
+  let result = '';
+  let omittedLines = 0;
+  for (let i = 0; i < lines.length; i++) {
+    if (result.length + lines[i].length + 1 > LIMIT) {
+      omittedLines = lines.length - i;
+      break;
+    }
+    result += (result ? '\n' : '') + lines[i];
+  }
+  if (omittedLines) result += `\n[Context budget reached: ${omittedLines} summary lines omitted. Ask which part of the model to examine rather than inventing missing structure.]`;
+  return result + '\nWhen a person references an existing component, reuse its exact name, not a duplicate. Keep the first question open and exploratory unless the person has requested a specific model review.';
 }
 
 // The structure alone runs as flat lines (every value 0). Once it has

@@ -169,3 +169,47 @@ describe('interview helpers', () => {
     expect(() => parseTurnJson('nope')).toThrow(SyntaxError);
   });
 });
+
+describe('model-informed Interview context', () => {
+  const informedModel = {
+    stocks: [{ id: 'stock', name: 'Inventory', initialEquation: '100', units: 'units' }],
+    flows: [{ id: 'flow', name: 'Sales', sourceStockId: 'stock', destStockId: null, equation: 'demand', units: 'units/week' }],
+    auxiliaries: [{ id: 'aux', name: 'Demand', equation: 'Base_Demand * price_factor' }],
+    constants: [{ id: 'rate', name: 'Base_Demand', value: 12 }],
+    causalLinks: [{ fromId: 'aux', toId: 'flow', polarity: '+' }],
+    referenceModes: [{ variableId: 'stock', description: 'Inventory oscillates' }],
+    assumptions: [{ text: 'Supplier lead times remain stable' }],
+  };
+
+  test('each strategy receives real stock-flow topology, causal influences and parameters', () => {
+    for (const strategy of STRATEGY_LIST) {
+      const prompt = strategy.buildTurnPrompt({ existingModel: informedModel, transcript: [] }, 'opening');
+      expect(prompt).toContain('Sales [Inventory -> outside model]: equation=demand');
+      expect(prompt).toContain('initial=100');
+      expect(prompt).toContain('Demand -> Sales (+)');
+      expect(prompt).toContain('Base_Demand=12');
+      expect(prompt).toContain('Inventory oscillates');
+      expect(prompt).toContain('Supplier lead times remain stable');
+      expect(prompt).toContain('NOT independently verified');
+      expect(prompt).toContain('Keep the first question open and exploratory');
+    }
+  });
+
+  test('large existing model stays bounded and notes what has been omitted', () => {
+    const bigModel = {
+      stocks: Array.from({ length: 25 }, (_, i) => ({ id: 's' + i, name: 'Stock ' + i, initialEquation: '42' })),
+      flows: Array.from({ length: 65 }, (_, i) => ({ id: 'f' + i, name: 'Flow ' + i, equation: '12' })),
+      auxiliaries: Array.from({ length: 160 }, (_, i) => ({ id: 'a' + i, name: 'Aux ' + i, equation: '3' })),
+      constants: Array.from({ length: 140 }, (_, i) => ({ id: 'c' + i, name: 'Constant ' + i, value: i })),
+      causalLinks: Array.from({ length: 650 }, (_, i) => ({ fromId: 'a' + (i % 160), toId: 'f' + (i % 65), polarity: '+' })),
+    };
+    const text = existingModelInstructions(bigModel);
+    expect(text.length).toBeLessThan(9100);
+    expect(text).toContain('650');
+    expect(text).toMatch(/omitted/);
+  });
+
+  test('an existing empty model retains the new-model guidance', () => {
+    expect(existingModelInstructions({ stocks: [], flows: [] })).toContain('everything you extract is new');
+  });
+});
