@@ -35,6 +35,17 @@ function selectTarget() {
   act(() => capture.author.onNodeClick({}, { id: 'target' }));
 }
 function enter() { selectTarget(); fireEvent.click(screen.getByRole('button', { name: 'Focus dependencies' })); }
+function choose(id) {
+  act(() => capture.dependency.onNodeClick({}, capture.dependency.nodes.find(node => node.id === id)));
+}
+const visibleIds = () => capture.dependency.nodes.map(node => node.id).sort();
+const branched = { ...model, auxiliaries: [
+  { id: 'target', name: 'Target', equation: 'Left + Right' },
+  { id: 'left', name: 'Left', equation: 'Shared' },
+  { id: 'right', name: 'Right', equation: 'Shared' },
+  { id: 'shared', name: 'Shared', equation: 'Deep' },
+  { id: 'deep', name: 'Deep', equation: 'Base' },
+] };
 
 describe('Design dependency view', () => {
   test('requires an explicit action and shows only immediate upstream nodes using compact layout', () => {
@@ -74,6 +85,9 @@ describe('Design dependency view', () => {
     const positions = capture.author.nodes.map(n => [n.id, n.position]);
     onChange.mockClear();
     enter();
+    choose('input');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Input' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refocus on Input' }));
     expect(capture.dependency.nodesDraggable).toBe(false);
     expect(capture.dependency.nodesConnectable).toBe(false);
     expect(capture.dependency.deleteKeyCode).toBeNull();
@@ -99,5 +113,137 @@ describe('Design dependency view', () => {
     render(<VisualDesigner model={model} readOnly focusVariableId="target" />);
     expect(screen.queryByRole('button', { name: 'Focus dependencies' })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
+  });
+
+  test('expands only the selected immediate inputs and recalculates compact layout', () => {
+    render(<VisualDesigner model={branched} onChange={vi.fn()} />);
+    enter();
+    choose('left');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Left' }));
+    expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
+    const layout = layoutFocusedDependencies(buildFocusedDependencyGraph(branched, 'target', ['left']));
+    for (const node of capture.dependency.nodes) expect(node.position).toEqual(layout.positions[node.id]);
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+  });
+
+  test('collapse preserves shared expanded dependencies until the last branch is removed', () => {
+    render(<VisualDesigner model={branched} onChange={vi.fn()} />);
+    enter();
+    for (const [id, name] of [['left', 'Left'], ['right', 'Right'], ['shared', 'Shared']]) {
+      choose(id); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: `Expand ${name}` }));
+    }
+    choose('left'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Collapse Left' }));
+    expect(visibleIds()).toContain('deep');
+    choose('right'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Collapse Right' }));
+    expect(visibleIds()).toEqual(['left', 'right', 'target']);
+    choose('left'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Left' }));
+    expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
+  });
+
+  test('explicit refocus resets expansions, while node selection keeps the target', () => {
+    render(<VisualDesigner model={branched} onChange={vi.fn()} />);
+    enter();
+    choose('left'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Left' }));
+    choose('shared'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Shared' }));
+    expect(visibleIds()).toContain('deep');
+    choose('left');
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Refocus on Left' }));
+    expect(screen.getByText('Dependencies of Left')).toBeTruthy();
+    expect(visibleIds()).toEqual(['left', 'shared']);
+    choose('shared');
+    expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Shared' })).toBeTruthy();
+  });
+
+  test('equation refresh retains reachable expanded branches and removes obsolete dependencies', () => {
+    const { rerender } = render(<VisualDesigner model={branched} onChange={vi.fn()} />);
+    enter();
+    choose('left'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Left' }));
+    choose('shared'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Shared' }));
+    const edited = { ...branched, auxiliaries: branched.auxiliaries.map(node =>
+      node.id === 'shared' ? { ...node, equation: 'Base' } : node) };
+    rerender(<VisualDesigner model={edited} onChange={vi.fn()} />);
+    expect(visibleIds()).toEqual(['base', 'left', 'right', 'shared', 'target']);
+    choose('shared');
+    expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Collapse Shared' })).toBeTruthy();
+    const layout = layoutFocusedDependencies(buildFocusedDependencyGraph(edited, 'target', ['left', 'shared']));
+    for (const node of capture.dependency.nodes) expect(node.position).toEqual(layout.positions[node.id]);
+  });
+
+  test('stock-flow relationship refresh removes the old inflow and adds the new inflow', () => {
+    const stockModel = { ...model,
+      auxiliaries: [{ id: 'target', name: 'Target', equation: 'Stock' }],
+      stocks: [{ id: 'stock', name: 'Stock', initialEquation: '0' }],
+      flows: [{ id: 'old', name: 'Old', equation: '1', destStockId: 'stock' },
+        { id: 'new', name: 'New', equation: '1' }],
+    };
+    const { rerender } = render(<VisualDesigner model={stockModel} onChange={vi.fn()} />);
+    enter(); choose('stock'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Stock' }));
+    expect(visibleIds()).toEqual(['old', 'stock', 'target']);
+    const edited = { ...stockModel, flows: stockModel.flows.map(flow => ({ ...flow, destStockId: flow.id === 'new' ? 'stock' : null })) };
+    rerender(<VisualDesigner model={edited} onChange={vi.fn()} />);
+    expect(visibleIds()).toEqual(['new', 'stock', 'target']);
+    expect(capture.dependency.edges.find(edge => edge.source === 'new')).toMatchObject({ target: 'stock', contributionSign: 1 });
+  });
+
+  test('equation refresh forgets unreachable expansions rather than reopening them later', () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<VisualDesigner model={branched} onChange={onChange} />);
+    enter();
+    choose('left'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Left' }));
+    choose('shared'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Shared' }));
+    const edited = { ...branched, auxiliaries: branched.auxiliaries.map(node =>
+      node.id === 'left' ? { ...node, equation: '1' } : node) };
+    rerender(<VisualDesigner model={edited} onChange={onChange} />);
+    expect(visibleIds()).toEqual(['left', 'right', 'target']);
+    rerender(<VisualDesigner model={branched} onChange={onChange} />);
+    choose('left');
+    expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Left' })).toBeTruthy();
+    expect(visibleIds()).toEqual(['left', 'right', 'target']);
+  });
+
+  test('every variable type has an SD icon and visible type text, including expanded dependencies', () => {
+    const typed = { ...model,
+      stocks: [{ id: 'stock', name: 'Amount', initialEquation: '0' }],
+      flows: [{ id: 'flow', name: 'Rate', equation: '1' }],
+      auxiliaries: [{ id: 'target', name: 'Target', equation: 'Amount + Rate + Input' },
+        { id: 'input', name: 'Input', equation: 'Base + Curve' }],
+      tableFunctions: [{ id: 'curve', name: 'Curve', xyData: [[0, 0], [1, 1]] }],
+    };
+    render(<VisualDesigner model={typed} onChange={vi.fn()} />);
+    enter(); choose('input');
+    fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Input' }));
+    const region = screen.getByRole('region', { name: 'Dependency view' });
+    for (const [id, name, type] of [
+      ['stock', 'Amount', 'Stock'], ['flow', 'Rate', 'Flow'], ['input', 'Input', 'Auxiliary'],
+      ['base', 'Base', 'Constant'], ['curve', 'Curve', 'Table Function'],
+    ]) {
+      const node = region.querySelector(`.react-flow__node[data-id="${id}"]`);
+      expect(within(node).getByText(type)).toBeTruthy();
+      expect(within(node).getByText(name).tagName).toBe('STRONG');
+      expect(node.querySelector('svg')).toBeTruthy();
+    }
+    expect(capture.dependency.nodes.find(node => node.id === 'input').selected).toBe(true);
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+  });
+
+  test('feedback cycles are marked, finite, and removable by collapse', () => {
+    const cyclic = { ...model, auxiliaries: [
+      { id: 'target', name: 'Target', equation: 'A' },
+      { id: 'a', name: 'A', equation: 'B' },
+      { id: 'b', name: 'B', equation: 'A' },
+    ] };
+    render(<VisualDesigner model={cyclic} onChange={vi.fn()} />);
+    enter(); choose('a'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand A' }));
+    choose('b'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand B' }));
+    expect(visibleIds()).toEqual(['a', 'b', 'target']);
+    expect(capture.dependency.edges.filter(edge => edge.cycle)).toHaveLength(2);
+    expect(capture.dependency.edges.filter(edge => edge.cycle).every(edge => edge.label.includes('feedback') && edge.style.strokeDasharray)).toBe(true);
+    expect(screen.getByText(/Dashed edges show feedback/)).toBeTruthy();
+    choose('a'); fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Collapse A' }));
+    expect(visibleIds()).toEqual(['a', 'target']);
+    expect(capture.dependency.edges.some(edge => edge.cycle)).toBe(false);
+    fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand A' }));
+    choose('b'); expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand B' })).toBeTruthy();
   });
 });
