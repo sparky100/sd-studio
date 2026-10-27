@@ -50,6 +50,25 @@ For each response, independently score these **six dimensions 0–2**:
 
 Record each run: case, strategy, prompt, provider/model version, raw structured output, effective accepted model, validation errors/warnings, unit-check findings, run configuration, observable behaviour, assessment comments and corrective changes. Review against a human-maintained rubric; avoid grading solely with the same LLM that generated it.
 
+## Batch 2 — Human-reviewed live AI scorecard
+
+Deterministic model tests do **not** establish that the LLM can create sound models from a natural-language prompt. For that, save each *actual* LLM response, accepted model JSON and review observations. The scoring script is a bookkeeping checker, not an automated AI evaluator.
+
+Run:
+
+```powershell
+npx vitest run tests/llm/phase5Scorecard.test.js
+node scripts/phase5-scorecard.mjs path/to/phase5-trials.json
+```
+
+The JSON file is an array of trial records. Each record requires nonblank strings for `id`, `case`, `workflow`, `prompt`, `providerModel`, `appVersion`, `responsePath`, `modelPath` and `reviewer`. The paths must identify the genuine saved artifacts; **the checker does not verify their contents or file existence**.
+
+Each record also has a `scores` object with the dimensions `structure`, `equations`, `behaviour`, `editSafety`, `transparency`, `usability`, manually assigned integers 0–2 (or `null` until checked). Its `gates` object has `validation`, `simulation`, `conservation`, `curatedDataPreserved` and `noInventedSources`: set each to `true` (verified passed), `false` (verified failed) or `null` (not checked). An inapplicable conservation gate needs an explicit reviewer justification outside the scorecard before being marked passed.
+
+The script returns `pass` only if all six dimensions are scored, the total is at least 10/12, none scores zero, and all five gates are `true`. Any failed gate or insufficient score is `fail`; missing scores or unchecked gates yield `pending`; malformed or missing metadata yields `invalid`. A script pass is **not** external/predictive validation and should never substitute for expert inspection.
+
+Required live trials: one fresh Describe run, one Interview → Promote → Describe handoff and one explicit edit request **per reference case**. Exercise **all three** Interview strategies in separate handoff trials. Save unsuccessful/retried attempts as well as successful proposals, rather than selecting only good outcomes. Do not mark unperformed trials as passing.
+
 ## How to run Batch 1
 
 ```powershell
