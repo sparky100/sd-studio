@@ -10,6 +10,7 @@ export function studyModelConvergence(model, {
   minDt = 1e-9,
   signal,
   onProgress,
+  onRunStart,
   comparisonOptions = {},
 } = {}) {
   const effective = { ...(model?.experimentDefaults || {}), ...config };
@@ -25,6 +26,7 @@ export function studyModelConvergence(model, {
     minDt,
     signal,
     onProgress,
+    onRunStart,
     comparisonOptions,
     run: (_dt, runConfig) => buildModel(model, runConfig).run(),
   });
