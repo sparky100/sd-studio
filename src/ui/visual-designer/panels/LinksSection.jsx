@@ -2,6 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { IconTrash } from '../../shared/Icon.jsx';
+import { causalLinkBasis } from '../../../engine/causalLinkBasis.js';
 
 // Every individual causal link, flat (not the discovered loops — see
 // LoopsSection.jsx) — the direct way to find and delete a specific link
@@ -38,7 +39,7 @@ function NameSpan({ name, onClick }) {
   );
 }
 
-export default function LinksSection({ causalLinks, variables, onSelect, onDeleteLink }) {
+export default function LinksSection({ model = {}, causalLinks, variables, onSelect, onDeleteLink }) {
   const { C: d } = useTheme();
   const [filterText, setFilterText] = useState('');
   const [filterVariableId, setFilterVariableId] = useState(null);
@@ -47,6 +48,7 @@ export default function LinksSection({ causalLinks, variables, onSelect, onDelet
   const [hoveredLinkId, setHoveredLinkId] = useState(null);
   const [focusedLinkId, setFocusedLinkId] = useState(null);
   const inputRef = useRef(null);
+  const basisById = useMemo(() => new Map(causalLinks.map(link => [link.id, causalLinkBasis(model, link)])), [model, causalLinks]);
 
   const suggestions = useMemo(() => {
     if (!filterText || filterVariableId) return [];
@@ -150,8 +152,11 @@ export default function LinksSection({ causalLinks, variables, onSelect, onDelet
         </div>
       ) : (
         <div style={{ maxHeight: '30vh', overflowY: 'auto' }}>
+          <table aria-label="Causal links" style={{ width: '100%', tableLayout: 'fixed', borderCollapse: 'collapse', fontSize: t.fontSize.xs, color: d.text }}>
+          <thead><tr><th scope="col" style={{ textAlign: 'left' }}>Relationship</th><th scope="col" style={{ textAlign: 'left' }}>Basis</th>{onDeleteLink && <th scope="col" aria-label="Actions" style={{ width: 28 }} />}</tr></thead>
+          <tbody>
           {sorted.map(link => (
-            <div
+            <tr
               key={link.id}
               title={`${link.fromName} → ${link.toName}${link.unbacked ? ' — no evidence or assumption backs this link yet' : ''}`}
               onMouseEnter={() => setHoveredLinkId(link.id)}
@@ -159,11 +164,11 @@ export default function LinksSection({ causalLinks, variables, onSelect, onDelet
               onFocus={() => setFocusedLinkId(link.id)}
               onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setFocusedLinkId(f => (f === link.id ? null : f)); }}
               style={{
-                display: 'flex', alignItems: 'center', gap: '6px',
                 padding: '3px 4px 3px 8px', borderRadius: t.radius.sm, marginBottom: '2px',
                 border: `1px solid ${d.border}`,
               }}
             >
+              <td style={{ padding: '6px 4px', overflowWrap: 'anywhere' }}>
               {/* UX-24: polarity is model semantics, not status. The
                   explanatory sentence that used to sit above the whole
                   list (a fixed cost even for viewers who already knew what
@@ -171,25 +176,33 @@ export default function LinksSection({ causalLinks, variables, onSelect, onDelet
               <span
                 title="This badge says whether the link increases (+) or decreases (−) the target — click the link's curve on canvas to change it."
                 style={{
-                  fontSize: '11px', fontWeight: 'bold', flexShrink: 0,
+                  fontSize: '11px', fontWeight: 'bold', marginRight: 6,
                   color: link.polarity === '+' ? d.polarityPositive : d.polarityNegative,
                 }}
               >{link.polarity === '+' ? '+' : '−'}</span>
-              <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              <span style={{ fontSize: t.fontSize.xs, color: d.text, overflowWrap: 'anywhere' }}>
                 <NameSpan name={link.fromName} onClick={onSelect && link.fromKind ? () => onSelect(link.fromId, link.fromKind) : null} />
                 {' → '}
                 <NameSpan name={link.toName} onClick={onSelect && link.toKind ? () => onSelect(link.toId, link.toKind) : null} />
               </span>
+              </td>
+              <td title={basisById.get(link.id).explanation} style={{ padding: '6px 4px', overflowWrap: 'anywhere' }}>
+                <NameSpan name={basisById.get(link.id).label}
+                  onClick={onSelect ? () => onSelect(link.id, 'causalLink') : null} />
+              </td>
               {onDeleteLink && (
+                <td>
                 <button
                   onClick={() => onDeleteLink(link.id)}
                   title={`Delete link: ${link.fromName} → ${link.toName}`}
                   aria-label={`Delete causal link from ${link.fromName} to ${link.toName}`}
                   style={actionBtnStyle(rowActive(link))}
                 ><IconTrash size={13} /></button>
+                </td>
               )}
-            </div>
+            </tr>
           ))}
+          </tbody></table>
         </div>
       )}
     </div>

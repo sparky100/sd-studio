@@ -270,7 +270,7 @@ function TableFunctionCurveEditor({ item, model, onUpdate, d, t, inStyle, select
   );
 }
 
-export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
+export default function FormsEditor({ model, onChange, focusVariableId, focusFormula, onClearFocusFormula, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const categoriesRef = useRef(null);
@@ -325,7 +325,10 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     setSearches(prev => ({ ...prev, [tabKey]: '' }));
     setSubModelFilters(prev => ({ ...prev, [tabKey]: [] }));
     setExpandedIds(prev => new Set([...prev, id]));
-    requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    // Formula navigation focuses and scrolls its specific editor instead.
+    if (focusFormula?.destinationId !== id) {
+      requestAnimationFrame(() => cardRefs.current[id]?.scrollIntoView({ behavior: 'smooth', block: 'center' }));
+    }
   }
 
   useEffect(() => {
@@ -485,6 +488,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
       }),
       subscript && hasSubscripts(item) && React.createElement(ExceptClauseEditor, {
         model, item, kind: EQUATION_CONTEXT[key],
+        focusFormula: focusFormula?.destinationId === item.id ? focusFormula : null,
+        onClearFocusFormula,
         onChange: patch => handleUpdate(key, item.id, patch),
       }),
       React.createElement(SectorSelector, { model, value: item.subModelId, onChange: v => handleUpdate(key, item.id, { subModelId: v }) }),
@@ -670,6 +675,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(EquationEditor, {
             label: 'Initial Value', value: item.initialEquation,
+            focusReference: focusFormula?.destinationId === item.id && focusFormula.field === 'initialEquation' ? focusFormula : null,
+            onFocusReferenceHandled: onClearFocusFormula,
             onChange: v => handleUpdate(key, item.id, { initialEquation: v }),
             variableNames: getVariableNames(model, 'stock-initial'),
             model,
@@ -696,6 +703,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
           ),
           React.createElement(EquationEditor, {
             label: 'Equation', value: item.equation,
+            focusReference: focusFormula?.destinationId === item.id && focusFormula.field === 'equation' ? focusFormula : null,
+            onFocusReferenceHandled: onClearFocusFormula,
             onChange: v => handleUpdate(key, item.id, { equation: v }),
             variableNames: getVariableNames(model, 'flow', item.id),
             model,
@@ -729,6 +738,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
           Field({ label: 'Units' }, React.createElement('input', { type: 'text', value: item.units || '', onChange: e => handleUpdate(key, item.id, { units: e.target.value }), style: inStyle })),
           React.createElement(EquationEditor, {
             label: 'Equation', value: item.equation,
+            focusReference: focusFormula?.destinationId === item.id && focusFormula.field === 'equation' ? focusFormula : null,
+            onFocusReferenceHandled: onClearFocusFormula,
             onChange: v => handleUpdate(key, item.id, { equation: v }),
             variableNames: getVariableNames(model, 'auxiliary', item.id),
             model,

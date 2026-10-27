@@ -61,9 +61,9 @@ describe('LinksSection', () => {
       render(<LinksSection causalLinks={causalLinks} variables={variables} onDeleteLink={vi.fn()} />);
       const btn = screen.getByTitle('Delete link: births → Population');
       expect(btn.style.opacity).toBe('0');
-      fireEvent.mouseEnter(btn.closest('div'));
+      fireEvent.mouseEnter(btn.closest('tr'));
       expect(btn.style.opacity).toBe('1');
-      fireEvent.mouseLeave(btn.closest('div'));
+      fireEvent.mouseLeave(btn.closest('tr'));
       expect(btn.style.opacity).toBe('0');
     });
 

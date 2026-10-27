@@ -170,7 +170,7 @@ function FunctionPickerMenu({ onPick }) {
   );
 }
 
-export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', autoFocus = false, disabled = false, model, ownerId, ownerKind }) {
+export default function EquationEditor({ value, onChange, variableNames = new Set(), label, placeholder = 'Enter equation…', autoFocus = false, disabled = false, model, ownerId, ownerKind, focusReference, onFocusReferenceHandled }) {
   const { C: d } = useTheme();
   const [parseState, setParseState] = useState(null); // null | 'ok' | 'error'
   const [parseError, setParseError] = useState('');
@@ -181,6 +181,16 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
   const cursorRef = useRef(null); // last known caret position, for insertion after a picker click steals focus
   const suggestRef = useRef(null); // suggestion dropdown, for click-outside
   const highlightRef = useRef(null); // syntax-highlight overlay, kept scroll-synced with the input
+
+  useEffect(() => {
+    if (!focusReference?.spans?.length || !inputRef.current) return;
+    const el = inputRef.current;
+    const { start, end } = focusReference.spans[0];
+    el.focus();
+    el.setSelectionRange(start, end);
+    el.scrollIntoView({ block: 'center' });
+    onFocusReferenceHandled?.();
+  }, [focusReference]);
 
   // Place the caret at the end on mount when the editor is opened from a cell
   // (the table's inline editor passes autoFocus so Excel's F2 "caret at end"

@@ -3181,14 +3181,16 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // doesn't happen in practice.
   const causalLinksList = useMemo(() => {
     const backedIds = new Set((model.backingLinks || []).filter(bl => bl.targetType === 'causal_link').map(bl => bl.targetId));
+    const variableNames = new Map([...allVariables, ...(model.tableFunctions || [])].map(v => [v.id, v.name]));
     return (model.causalLinks || []).map(l => ({
       id: l.id, polarity: l.polarity || '+', unbacked: !backedIds.has(l.id),
       fromId: l.fromId, toId: l.toId,
-      fromName: nameOf(l.fromId), toName: nameOf(l.toId),
+      fromName: variableNames.get(l.fromId) || 'Missing variable',
+      toName: variableNames.get(l.toId) || 'Missing variable',
       fromKind: getNodeType(l.fromId), toKind: getNodeType(l.toId),
     }));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [model.causalLinks, model.backingLinks, nameOf]);
+  }, [model.causalLinks, model.backingLinks, allVariables, model.tableFunctions]);
   // Built once per evidence change and shared by every node, not rebuilt per
   // node per render (hundreds of nodes × dozens of records on a large model).
   const evidenceById = useMemo(() => Object.fromEntries((model.evidence || []).map(e => [e.id, e])), [model.evidence]);

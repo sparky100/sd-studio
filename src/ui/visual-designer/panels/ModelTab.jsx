@@ -80,7 +80,7 @@ export default function ModelTab({
     <div>
       {showCausalLinks && causalLinks.length > 0 && (
         <CollapsibleSection title="Links" defaultOpen={false} badge={{ text: String(causalLinks.length), tone: 'muted' }}>
-          <LinksSection causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
+          <LinksSection model={model} causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
         </CollapsibleSection>
       )}
       {showCausalLinks && allLoops.length > 0 && (

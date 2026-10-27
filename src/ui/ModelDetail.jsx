@@ -168,6 +168,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // constant/tableFunction) to switch to and scroll to in Define. One-shot:
   // FormsEditor clears it via onClearFocusVariable once handled.
   const [focusDefineId, setFocusDefineId] = useState(null);
+  const [focusDefineFormula, setFocusDefineFormula] = useState(null);
   // Which of FormsEditor's OWN tabs (stocks/flows/.../sectors/evidence/
   // assumptions) to jump straight to — distinct from focusDefineId above,
   // which names a VARIABLE (whose tab is inferred from where it lives).
@@ -437,6 +438,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // Define". No setActiveView needed -- Table only renders when
   // activeView === 'model' already.
   function handleFocusVariableInDefine(variableId) {
+    setFocusDefineFormula(null);
     setFocusDefineId(variableId);
     setAuthoringMode('forms');
   }
@@ -1031,6 +1033,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
         focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),
+        focusFormula: focusDefineFormula,
+        onClearFocusFormula: () => setFocusDefineFormula(null),
         onFocusVariable: handleFocusVariable,
         focusTab: focusFormsTab, onClearFocusTab: () => setFocusFormsTab(null),
         onSubscriptElementRenamed: handleSubscriptElementRenamed,
@@ -1061,7 +1065,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           // so the handoff goes up to here and the tab is switched.
           onAskAboutModel: (handoff) => { setAskHandoff(handoff); setAuthoringMode('ask'); },
           historyRestoreToken: historyHook.restoreToken,
-          onSwitchToForms: (id) => { setFocusDefineId(id); setAuthoringMode('forms'); },
+          onSwitchToForms: (id, formula = null) => { setFocusDefineId(id); setFocusDefineFormula(formula); setAuthoringMode('forms'); },
           focusVariableId, onClearFocusVariable: () => setFocusVariableId(null),
           // Design-panel-consolidation sprint: a general "jump to another
           // top-level tab, optionally a Define authoring mode and/or one of
