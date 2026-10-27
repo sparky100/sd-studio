@@ -596,6 +596,21 @@ export function findIdentifierSpans(expression, name) {
   return tokens.filter(tok => tok.type === TT.IDENT && tok.value === name).map(({ start, end }) => ({ start, end }));
 }
 
+// Source locations for actual variable references: exclude function names
+// and subscript element labels, even when they share a variable's name.
+export function findVariableReferenceSpans(expression, name, variableNames) {
+  const parsed = parseEquation(expression, variableNames);
+  if (!parsed.ok || !getReferencedVariables(parsed.ast).has(name)) return [];
+  const tokens = tokenise(expression);
+  let indexDepth = 0;
+  return tokens.filter((token, i) => {
+    if (token.type === TT.LBRACKET) indexDepth++;
+    if (token.type === TT.RBRACKET) indexDepth--;
+    return indexDepth === 0 && token.type === TT.IDENT && token.value === name
+      && tokens[i + 1]?.type !== TT.LPAREN;
+  }).map(({ start, end }) => ({ start, end }));
+}
+
 // Rewrites every reference to `oldName` in `expression` to `newName`,
 // splicing only the exact identifier spans found above -- every other
 // character (spacing, other identifiers, numbers, the quoting style of

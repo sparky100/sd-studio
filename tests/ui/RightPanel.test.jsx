@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { toggleViewOption, closeViewMenu } from './viewMenuHelpers.js';
 
 // Design-panel-consolidation sprint, Step 1 — the unified right panel
 // (RightPanel.jsx: Model/Variable tabs) that replaced InspectorPanel's bare
@@ -39,6 +40,29 @@ function modelWithContent(overrides = {}) {
 }
 
 describe('RightPanel — Model tab', () => {
+  test('Basis opens the selected link and navigates to its formula, using table-function names', () => {
+    const onSwitchToForms = vi.fn();
+    const base = modelWithContent();
+    const model = modelWithContent({
+      flows: [{ ...base.flows[0], equation: 'LOOKUP("Cost curve", reservoir)' }],
+      tableFunctions: [{ id: 'private-table-id', name: 'Cost curve', xyData: [{ x: 0, y: 0 }, { x: 1, y: 1 }] }],
+      causalLinks: [{ id: 'cl1', fromId: 'private-table-id', toId: 'f1', polarity: '+' }],
+    });
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} onSwitchToForms={onSwitchToForms} />);
+    const panel = rightPanel(container);
+    if (!panel.queryByRole('button', { name: 'Expand Links' })) {
+      toggleViewOption(/^Causal links/);
+      closeViewMenu();
+    }
+    fireEvent.click(panel.getByRole('button', { name: 'Expand Links' }));
+    expect(panel.getByRole('table', { name: 'Causal links' }).textContent).toContain('Cost curve');
+    expect(panel.getByRole('table', { name: 'Causal links' }).textContent).not.toContain('private-table-id');
+    fireEvent.click(panel.getByRole('button', { name: 'Equation dependency' }));
+    expect(panel.getByText('Link Inspector')).toBeTruthy();
+    fireEvent.click(panel.getByRole('button', { name: 'Open outflow: Main equation in Define' }));
+    expect(onSwitchToForms).toHaveBeenCalledWith('f1', expect.objectContaining({ field: 'equation', spans: [{ start: 7, end: 19 }] }));
+  });
+
   test('shows Health and Coverage as stacked sections, each with a badge', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);

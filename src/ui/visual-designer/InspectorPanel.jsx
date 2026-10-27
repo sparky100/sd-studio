@@ -1,4 +1,5 @@
 import EquationEditor from '../shared/EquationEditor.jsx';
+import CausalLinkBasis from '../shared/CausalLinkBasis.jsx';
 import { getVariableNames } from '../editors/variableNames.js';
 import { updateVariableField } from '../editors/variableFieldUpdate.js';
 import { detectLoops } from '../../engine/loops.js';
@@ -271,8 +272,8 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
     const link = (model.causalLinks || []).find(l => l.id === selectedId);
     if (!link) return null;
 
-    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
-    const nameOf = id => allVars.find(v => v.id === id)?.name || id;
+    const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || []), ...(model.tableFunctions || [])];
+    const nameOf = id => allVars.find(v => v.id === id)?.name || 'Missing variable';
 
     function updateLink(patch) {
       onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === selectedId ? { ...l, ...patch } : l) });
@@ -315,6 +316,8 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
 
         {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
+
+        {Field({ label: 'Basis' }, <CausalLinkBasis model={model} link={link} onOpenFormula={onSwitchToForms} />)}
 
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: t.space.sm }}>
           {/* UX-28: polarity used to be shown here read-only (baked into the

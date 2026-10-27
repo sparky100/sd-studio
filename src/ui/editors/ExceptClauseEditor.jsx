@@ -14,7 +14,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 // this component itself assumes that and returns null otherwise, matching
 // the codebase's existing convention of keeping advanced/optional sections
 // invisible for the common case rather than rendering an empty shell.
-export default function ExceptClauseEditor({ model, item, kind, onChange }) {
+export default function ExceptClauseEditor({ model, item, kind, onChange, focusFormula, onClearFocusFormula }) {
   const { C: d } = useTheme();
   const subscripts = getSubscripts(item);
   if (subscripts.length === 0) return null;
@@ -58,6 +58,8 @@ export default function ExceptClauseEditor({ model, item, kind, onChange }) {
       ),
       React.createElement(EquationEditor, {
         value: overrides[key], onChange: v => setOverride(key, v),
+        focusReference: focusFormula?.field === 'exceptEquations' && focusFormula.element === key ? focusFormula : null,
+        onFocusReferenceHandled: onClearFocusFormula,
         variableNames, model, placeholder: item.equation || item.initialEquation || '',
       }),
     )),
