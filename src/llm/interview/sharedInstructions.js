@@ -116,7 +116,7 @@ export function existingModelInstructions(model) {
     const items = (model?.[key] || []).filter(v => v?.name);
     if (!items.length) continue;
     const preview = items.slice(0, MAX_VARIABLES);
-    lines.push(`${label} (${items.length}): ${preview.map(v => short(v.name, 65)).join(', ')}${items.length > preview.length ? `; … ${items.length - preview.length} more omitted` : ''}`);
+    lines.push(`${label}: ${preview.map(v => short(v.name, 65)).join(', ')}${items.length > preview.length ? `; … ${items.length - preview.length} more omitted` : ''}`);
   }
 
   // Equations/values are supplied as declared, NOT evaluated or fact-checked.
