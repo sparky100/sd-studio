@@ -41,7 +41,7 @@ const comparableModel = value => ({
   ...value,
   causalLinks: (value.causalLinks || []).map(link => ({
     ...link,
-    id: /^cl_\\d+_\\d+$/.test(link.id) ? '<generated causal link>' : link.id,
+    id: /^cl_\d+_\d+$/.test(link.id) ? '<generated causal link>' : link.id,
   })),
 });
 
