@@ -383,9 +383,9 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // A variable is hidden from the canvas if its sub-model is either
   // COLLAPSED (folded shut, members tucked behind the container) or fully
   // HIDDEN (toggled off via the View menu's Sub-models section — see
-  // VisualDesigner's own hiddenSubModelIds state) — one whose sub-model has
-  // never been given a container (no members / not grouped) is unaffected
-  // by either. React Flow hides a node's connected edges automatically
+  // VisualDesigner's own hiddenSubModelIds state). Unassigned variables use
+  // the null membership bucket. Only hides that bucket too; ordinary
+  // sub-model toggles leave it alone. React Flow hides connected edges
   // once the node itself carries hidden:true, so pipe/causal-link edges
   // need no separate handling here.
   // flattenSubModels is a pure render-time override (see the view-pref
@@ -398,7 +398,7 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
     ? new Set()
     : new Set((model.subModels || []).filter(sm => subModelLayout[sm.id]?.collapsed).map(sm => sm.id));
   function hiddenIfCollapsed(subModelId) {
-    return subModelId && (collapsedSubModelIds.has(subModelId) || hiddenSubModels.has(subModelId)) ? { hidden: true } : {};
+    return collapsedSubModelIds.has(subModelId) || hiddenSubModels.has(subModelId || null) ? { hidden: true } : {};
   }
 
   // Containers are pushed first so they render BEHIND every member below —
@@ -476,11 +476,12 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
   // stock (value-only, ADR-043)/auxiliary/constant/table-function node,
   // additive over the loops above.
   // See ghosts.js / docs/decisions/ADR-015-ghost-shadow-variables.md.
-  // Ghosts of a member of a COLLAPSED sub-model are hidden (same
+  // Ghosts of a member of a collapsed or hidden sub-model are hidden (same
   // hiddenIfCollapsed treatment as primaries above) so a collapsed container
   // never leaves an orphan ghost floating on the bare canvas — its edges
   // still re-route to the container via buildInstancesByVariableId.
-  nodes.push(...buildGhostNodes(model, { collapsedSubModelIds }));
+  nodes.push(...buildGhostNodes(model, { collapsedSubModelIds })
+    .map(n => ({ ...n, ...hiddenIfCollapsed(n.data.subModelId) })));
 
   return { nodes, edges };
 }
@@ -1370,7 +1371,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // C6: a named view preset (see viewPresets.js). Only sets the existing view
   // preferences, so the saved per-model view prefs pick it up automatically.
   function applyViewPreset(preset, subModelId) {
-    const state = viewPresetState(preset, { subModelIds: sectors.map(sm => sm.id), subModelId: subModelId ?? null });
+    const state = viewPresetState(preset, { subModelIds: [...sectors.map(sm => sm.id), ...subModelIdByVariableId.values()], subModelId: subModelId ?? null });
     // Show all / Only now live under Sub-models: they change that filter,
     // independently of the Diagram selector and other display preferences.
     if (preset === 'everything' || preset === 'oneSubModel') {
@@ -2883,7 +2884,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // Members of a sub-model hidden from the View menu are left exactly
     // where they are: tidying what's on screen must not move what isn't.
     const pinsKey = mapKey === 'structureNodes' ? STRUCTURE_PINS_KEY : PINS_KEY;
-    const inHiddenSubModel = n => !!n.data?.subModelId && hiddenSubModelIds.has(n.data.subModelId);
+    const inHiddenSubModel = n => hiddenSubModelIds.has(n.data?.subModelId || null);
     const positions = computeAutoLayout(
       nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && !satelliteByConstantId.has(n.id) && !inHiddenSubModel(n) && (ignorePins || !isPinned(model, n.id, pinsKey)) && (!onlyKinds || onlyKinds.includes(n.type)))
         // size: a node already rendered taller than its kind's default (a
@@ -3004,7 +3005,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       for (const v of allVariablesForLayout(model)) if (v.subModelId === onlySubModelId) pins.delete(v.id);
     } else if (hiddenSubModelIds.size > 0) {
       const used = new Set(allVariablesForLayout(model).map(v => v.subModelId || null));
-      laneIds = [...used].filter(id => id === null || !hiddenSubModelIds.has(id));
+      laneIds = [...used].filter(id => !hiddenSubModelIds.has(id));
     }
     let working = model;
     const positions = {};
@@ -3050,12 +3051,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     setConfirmingRelayoutAll(true);
   }
 
+  // All canvas nodes, edges and clouds share this visibility gate. Focus
+  // may reveal other object types, but never a hidden sub-model's members.
   const visibleNodeIds = new Set([
     // Sub-model containers, like annotations, always show regardless of the
     // stock/flow/auxiliary/constant visibility toggles — they're
     // organizational chrome, not a variable kind (ADR-024).
     ...fittedNodes
-      .filter(n => effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel')
+      .filter(n => !n.hidden)
+      .filter(n => focusNodeId || effectiveVisibleTypes.has(n.type) || n.type === 'annotation' || n.type === 'subModel')
       // A stock's value-only alias (ADR-043) only carries causal links, so
       // the Stocks & flows view, which is about pipes, leaves it out.
       .filter(n => !(structureView && n.data?.valueOnly))
@@ -3128,7 +3132,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       .filter(e => effectiveShowCausalLinks || e.type !== 'causalLink')
       .filter(e => keepEdgeForLoopFilter(e, { loopOnly: loopEdgesOnly && !showingOneLoop, loopLinkIds }))
       .filter(e => !focusNodeId || focusNeighbors?.has(e.source) && focusNeighbors?.has(e.target))
-      .filter(e => focusNodeId || (visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target)))
+      .filter(e => visibleNodeIds.has(e.source) && visibleNodeIds.has(e.target))
       .map(e => {
         // Cross-lane causal links render visually distinct (Ticket 3,
         // ADR-027) — muted, so the eye separates a lane's own local
@@ -3198,7 +3202,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // object and React Flow skips re-rendering it (see stableRenderItems.js).
   const styledNodes = useStableItems([
     ...fittedNodes
-      .filter(n => focusNodeId || visibleNodeIds.has(n.id))
+      .filter(n => visibleNodeIds.has(n.id))
       .map(n => {
       // A ghost node's replay/scrub data and rename must resolve through
       // its underlying variableId — the simulation's timeSeries and the

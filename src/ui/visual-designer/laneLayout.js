@@ -910,7 +910,7 @@ export function computeStructureLaneLayout(model, {
   const laneIds = new Set([...(model.stocks || []), ...(model.flows || [])].map(v => v.subModelId || null));
   const positions = {};
   for (const laneId of laneIds) {
-    if (laneId !== null && hiddenSubModelIds.has(laneId)) continue;
+    if (hiddenSubModelIds.has(laneId)) continue;
     Object.assign(positions, computeSDAwareLayout(structureOnly, { ...opts, onlySubModelId: laneId }));
   }
   return positions;

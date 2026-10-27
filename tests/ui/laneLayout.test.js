@@ -554,3 +554,17 @@ describe('a whole-model tidy in the Full diagram keeps the drawn top-left too', 
     expect(minAfter.y).toBeCloseTo(Math.min(900, 900, fallbackA1.y), 6);
   });
 });
+
+
+test('Stocks & flows tidy leaves the unassigned lane alone when Only hides it', () => {
+  const m = {
+    stocks: [{ id: 'selected', subModelId: 'A' }, { id: 'other', subModelId: 'B' }, { id: 'unassigned' }],
+    flows: [], auxiliaries: [], constants: [], tableFunctions: [], causalLinks: [],
+    subModels: [{ id: 'A', name: 'A' }, { id: 'B', name: 'B' }],
+    graph: { nodes: { selected: { x: 100, y: 200 }, other: { x: 900, y: 500 }, unassigned: { x: 1300, y: 800 } } },
+  };
+  const before = structuredClone(m);
+  const positions = computeStructureLaneLayout(m, { hiddenSubModelIds: new Set(['B', null]), existingPositions: m.graph.nodes });
+  expect(Object.keys(positions)).toEqual(['selected']);
+  expect(m).toEqual(before);
+});
