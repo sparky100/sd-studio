@@ -38,6 +38,7 @@ import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
 import { dependencyChain } from './focusChain.js';
+import FocusedDependencyView from './FocusedDependencyView.jsx';
 import { viewPresetState } from './viewPresets.js';
 import { computeAutoLayout } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
@@ -1199,6 +1200,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // documented off-by-default.
   const [showCausalLinks, setShowCausalLinks] = useState(() => loadLinkedOverlayPrefs(model.id, readOnly).links);
   const [focusNodeId, setFocusNodeId] = useState(null);
+  const [dependencyTargetId, setDependencyTargetId] = useState(null);
+  const dependencyViewport = useRef(null);
   // C4: 'direct' (the node and its neighbours) or 'chain' (everything that
   // feeds it or that it feeds, transitively). See focusChain.js.
   const [focusScope, setFocusScope] = useState('direct');
@@ -3341,6 +3344,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
       <div ref={wrapperRef} style={{ flex: 1, position: 'relative' }}>
+        {/* Keep the authoring Flow mounted, including its viewport and Focus. */}
+        <div style={{ height: '100%', visibility: dependencyTargetId ? 'hidden' : undefined }} aria-hidden={dependencyTargetId ? true : undefined}>
 
         {/* Variable Explorer — full authoring panel in Design, a read-only
             auxiliaries/constants list (restricted SECTIONS, no add/layout
@@ -3468,6 +3473,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               flows diagram offers only that diagram's own tidy, since it
               has a separate layout. */}
           <CanvasToolbar>
+            {!readOnly && selectedId && VARIABLE_LIST_KEY[selectedType] && (
+              <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
+                border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer' }} onClick={() => {
+                dependencyViewport.current = rfInstance?.getViewport();
+                setDependencyTargetId(selectedId);
+              }}>Focus dependencies</button>
+            )}
             <ViewMenu
               structureView={structureView}
               onSelectFull={() => setStructureView(false)}
@@ -3823,6 +3835,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           >Clear all pinned positions and re-layout the entire model?</ConfirmDialog>
         )}
 
+        </div>
+        {!readOnly && dependencyTargetId && (
+          <FocusedDependencyView model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d}
+            onSelect={selectAndNotify} onExit={() => {
+              setDependencyTargetId(null);
+              if (dependencyViewport.current) rfInstance?.setViewport(dependencyViewport.current);
+            }} />
+        )}
       </div>
 
       {/* ── Inspector (hidden in read-only mode) ───────────────────────────── */}
