@@ -242,6 +242,9 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // Simulation result — produced by Run/Sensitivity/Scenarios sub-tabs.
   // Consumed by Draw (for editor reference) and Run's Diagram view.
   const [simulationResult, setSimulationResult] = useState(null);
+  // The existing Assess half-step result shares the main run's lifetime.
+  const [stepRun, setStepRun] = useState(null);
+  const [executeTab, setExecuteTab] = useState('run');
   // Where simulationResult came from: whether it was a slider preview,
   // and the signature of the model it ran. The Tests tab uses it to say
   // when its verdicts are about a preview or an older version of the
@@ -760,7 +763,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     () => model ? validateModel(model) : { errors: [], warnings: [] },
     [model]
   );
-  const { errors: validationErrors, warnings: validationWarnings } = validationResult;
+  const { errors: validationErrors } = validationResult;
 
   if (loading) return React.createElement('div', {
     style: { display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100dvh', color: d.textMuted, fontFamily: t.fontFamily, background: d.bg },
@@ -957,11 +960,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       }, copyState === 'copying' ? 'Copying\u2026' : 'Make a copy'),
     ),
 
-    (validationErrors.length > 0 || validationWarnings.length > 0) && React.createElement('div', {
+    validationErrors.length > 0 && React.createElement('div', {
       style: { padding: `${t.space.xs} ${t.space.lg}`, flexShrink: 0 },
     },
       React.createElement(ModelHealthBanner, {
-        errors: validationErrors, warnings: validationWarnings, dismissible: true,
+        errors: validationErrors,
         onReviewHealth: handleReviewHealth,
       }),
     ),
@@ -1023,9 +1026,12 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'overview' && React.createElement(OverviewTab, {
         model, onChange: handleModelChange,
-        // The assessment card offers "Open Assess"; the Run sub-tab itself is
-        // ExecuteShell's own state, so this only reaches the Run tab.
-        onNavigateToTab: tab => changeActiveView(tab),
+        validation: validationResult, result: simulationResult, resultContext, stepRun,
+        onReviewHealth: handleReviewHealth,
+        onNavigateToTab: (tab, subTab) => {
+          if (subTab) setExecuteTab(subTab);
+          changeActiveView(tab);
+        },
       }),
       activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariableInDefine: handleFocusVariableInDefine }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
@@ -1089,6 +1095,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,
         simulationResult, onResult: handleSimulationResult, resultContext,
+        activeTab: executeTab, onTabChange: setExecuteTab, stepRun, onStepRun: setStepRun,
         onFocusVariable: handleFocusVariable,
         zenMode, onZenModeChange: setZenMode,
         // PR 2E2 (D4): "a run should never execute against unsaved

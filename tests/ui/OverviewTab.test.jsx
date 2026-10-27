@@ -12,15 +12,16 @@ const baseModel = {
 };
 
 describe('OverviewTab', () => {
-  test('renders label, description and notes', () => {
+  test('renders name, description and notes', () => {
     render(<OverviewTab model={baseModel} onChange={vi.fn()} />);
-    expect(screen.getByDisplayValue('Test model')).toBeTruthy();
+    expect(screen.getByLabelText('Name').value).toBe('Test model');
+    expect(screen.queryByText('Label')).toBeNull();
     expect(screen.getByDisplayValue('A test description')).toBeTruthy();
     expect(screen.getByRole('button', { name: /Edit/i })).toBeTruthy();
     expect(screen.getByText('point one')).toBeTruthy();
   });
 
-  test('editing label calls onChange', () => {
+  test('editing name calls onChange', () => {
     const onChange = vi.fn();
     render(<OverviewTab model={baseModel} onChange={onChange} />);
     fireEvent.change(screen.getByPlaceholderText('Model name'), { target: { value: 'New name' } });
