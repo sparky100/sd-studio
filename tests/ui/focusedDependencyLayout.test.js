@@ -1,10 +1,112 @@
 import { describe, expect, test } from 'vitest';
 import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
+import { defaultFocusArrangement } from '../../src/ui/visual-designer/focusedDependencyOrdering.js';
 
 const graph = (ids, edges, targetId = ids[ids.length - 1]) => ({
   targetId,
   nodes: ids.map(id => ({ id })),
   edges: edges.map(([source, target]) => ({ source, target })),
+});
+
+const orderedRows = (layout, ids) => [...ids].sort((a, b) => layout.positions[a].y - layout.positions[b].y);
+const orderingGraph = {
+  targetId: 'target', nodes: [
+    { id: 'target', kind: 'stock', name: 'Target' },
+    { id: 'init-z', name: 'Zulu' }, { id: 'init-a', name: 'Alpha' },
+    { id: 'in-z', name: 'Zulu' }, { id: 'in-a', name: 'Alpha' },
+    { id: 'out-z', name: 'Zulu' }, { id: 'out-a', name: 'Alpha' },
+    { id: 'eq-z', name: 'Zulu' }, { id: 'eq-a', name: 'Alpha' },
+  ],
+  edges: ['initial-condition', 'inflow', 'outflow', 'equation'].flatMap((type, i) =>
+    ['z', 'a'].map(suffix => ({ source: `${['init', 'in', 'out', 'eq'][i]}-${suffix}`, target: 'target', type }))),
+};
+
+describe('Focus arrangements', () => {
+  test('context defaults distinguish stock dependencies, other dependencies and influences', () => {
+    expect(defaultFocusArrangement(orderingGraph)).toBe('relationship');
+    expect(defaultFocusArrangement({ ...orderingGraph, nodes: [{ id: 'target', kind: 'flow' }] })).toBe('alphabetical');
+    expect(defaultFocusArrangement({ ...orderingGraph, direction: 'influences' })).toBe('sub-model');
+  });
+
+  test.each(['dependencies', 'influences'])('%s groups actual relationships in order, alphabetically within each', direction => {
+    const input = { ...orderingGraph, direction, edges: orderingGraph.edges.map(edge => direction === 'influences'
+      ? { ...edge, source: edge.target, target: edge.source } : edge) };
+    const ids = input.nodes.filter(node => node.id !== 'target').map(node => node.id);
+    const before = JSON.stringify(input);
+    const layout = layoutFocusedDependencies(input, { arrangeBy: 'relationship' });
+    expect(orderedRows(layout, ids)).toEqual(['init-a', 'init-z', 'in-a', 'in-z', 'out-a', 'out-z', 'eq-a', 'eq-z']);
+    expect(layout.positions['init-z'].y - layout.positions['init-a'].y).toBe(92);
+    expect(layout.positions['in-a'].y - layout.positions['init-z'].y).toBe(104);
+    for (const id of ids) expect(Math.sign(layout.positions[id].x)).toBe(direction === 'influences' ? 1 : -1);
+    noOverlaps(layout);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+
+  test('alphabetical uses display names and stable ids for duplicate names without extra group spacing', () => {
+    const input = { ...orderingGraph, nodes: orderingGraph.nodes.map(node => node.id === 'eq-z' ? { ...node, name: 'Beta' } : node) };
+    const layout = layoutFocusedDependencies(input, { arrangeBy: 'alphabetical' });
+    expect(orderedRows(layout, input.nodes.filter(node => node.id !== 'target').map(node => node.id))).toEqual([
+      'eq-a', 'in-a', 'init-a', 'out-a', 'eq-z', 'in-z', 'init-z', 'out-z',
+    ]);
+    expect(layout.positions['in-a'].y - layout.positions['eq-a'].y).toBe(92);
+  });
+
+  test.each(['dependencies', 'influences'])('%s sub-model ordering uses membership, not graph positions, with unassigned last', direction => {
+    const input = { ...orderingGraph, direction, edges: orderingGraph.edges.map(edge => direction === 'influences'
+      ? { ...edge, source: edge.target, target: edge.source } : edge) };
+    const model = { subModels: [{ id: 'z', name: 'Alpha group' }, { id: 'a', name: 'Zulu group' }],
+      auxiliaries: input.nodes.map(node => ({ ...node,
+        subModelId: node.id.startsWith('out-') ? 'z' : node.id.startsWith('in-') ? 'a' : node.id.startsWith('init-') ? 'missing' : undefined,
+      })), graph: { nodes: { 'eq-a': { x: -999, y: -999 }, 'out-a': { x: 900, y: 900 } } } };
+    const layout = layoutFocusedDependencies(input, { arrangeBy: 'sub-model', model });
+    expect(orderedRows(layout, input.nodes.filter(node => node.id !== 'target').map(node => node.id))).toEqual([
+      'out-a', 'out-z', 'in-a', 'in-z', 'eq-a', 'init-a', 'eq-z', 'init-z',
+    ]);
+    expect(layout.positions['out-z'].y - layout.positions['out-a'].y).toBe(92);
+    expect(layout.positions['in-a'].y - layout.positions['out-z'].y).toBe(104);
+    noOverlaps(layout);
+  });
+
+  test('legacy sector membership and duplicate sub-model names have stable group identities', () => {
+    const input = graph(['root', 'a', 'b', 'c'], [['a', 'root'], ['b', 'root'], ['c', 'root']], 'root');
+    const model = { sectors: [{ id: 'z', name: 'Same' }, { id: 'a', name: 'Same' }], auxiliaries: [
+      { id: 'a', sectorId: 'z' }, { id: 'b', sectorId: 'a' }, { id: 'c', sectorId: 'z' },
+    ] };
+    expect(orderedRows(layoutFocusedDependencies(input, { arrangeBy: 'sub-model', model }), ['a', 'b', 'c'])).toEqual(['b', 'a', 'c']);
+  });
+
+  test('shared variables with several relationship types use the first applicable group and appear once', () => {
+    const input = { ...orderingGraph, edges: [...orderingGraph.edges, { source: 'out-z', target: 'target', type: 'initial-condition' }] };
+    const layout = layoutFocusedDependencies(input, { arrangeBy: 'relationship' });
+    expect(orderedRows(layout, ['init-a', 'init-z', 'out-z', 'in-a'])).toEqual(['init-a', 'init-z', 'out-z', 'in-a']);
+    expect(Object.keys(layout.positions)).toHaveLength(input.nodes.length);
+    noOverlaps(layout);
+  });
+
+  test.each(['relationship', 'sub-model', 'alphabetical'])('%s ordering is deterministic across repeated calls and shuffled input', arrangeBy => {
+    const input = orderingGraph;
+    const before = JSON.stringify(input);
+    const first = layoutFocusedDependencies(input, { arrangeBy });
+    expect(layoutFocusedDependencies(input, { arrangeBy })).toEqual(first);
+    expect(layoutFocusedDependencies({ ...input, nodes: [...input.nodes].reverse(), edges: [...input.edges].reverse() }, { arrangeBy })).toEqual(first);
+    expect(JSON.stringify(input)).toBe(before);
+  });
+
+  test.each(['dependencies', 'influences'])('%s expansion of a deeper column preserves existing node coordinates and row order', direction => {
+    const input = { ...graph(['root', 'a', 'b'], [['a', 'root'], ['b', 'root']], 'root'), direction };
+    if (direction === 'influences') input.edges = input.edges.map(edge => ({ source: edge.target, target: edge.source }));
+    const extra = ['x', 'y', 'z'];
+    const expanded = { ...input, nodes: [...input.nodes, ...extra.map(id => ({ id }))],
+      edges: [...input.edges, ...extra.map(id => direction === 'influences' ? { source: 'a', target: id } : { source: id, target: 'a' })] };
+    for (const arrangeBy of ['relationship', 'sub-model', 'alphabetical']) {
+      const before = layoutFocusedDependencies(input, { arrangeBy });
+      const after = layoutFocusedDependencies(expanded, { arrangeBy });
+      for (const id of ['root', 'a', 'b']) expect(after.positions[id]).toEqual(before.positions[id]);
+      expect(orderedRows(after, extra)).toEqual(extra);
+      expect(layoutFocusedDependencies(input, { arrangeBy })).toEqual(before);
+      noOverlaps(after);
+    }
+  });
 });
 
 function noOverlaps(result) {

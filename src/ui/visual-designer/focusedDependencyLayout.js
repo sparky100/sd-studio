@@ -1,11 +1,15 @@
 // Pure, deterministic layout for a temporary focused dependency graph.
 // Coordinates are returned separately; neither the graph nor saved model is changed.
+import { focusOrdering } from './focusedDependencyOrdering.js';
+
 export function layoutFocusedDependencies(graph, options = {}) {
   if (!graph) return null;
   const nodeWidth = options.nodeWidth ?? 180;
   const nodeHeight = options.nodeHeight ?? 64;
   const columnGap = options.columnGap ?? 90;
   const rowGap = options.rowGap ?? 28;
+  const groupGap = options.groupGap ?? 12;
+  const ordering = focusOrdering(graph, options);
   const nodes = [...(graph.nodes || [])].sort((a, b) => String(a.id).localeCompare(String(b.id)));
   const ids = new Set(nodes.map(n => n.id));
   const adjacency = new Map(nodes.map(n => [n.id, []]));
@@ -76,18 +80,23 @@ export function layoutFocusedDependencies(graph, options = {}) {
 
   const positions = {};
   for (const [level, members] of columns) {
-    members.sort();
-    const height = members.length * nodeHeight + Math.max(0, members.length - 1) * rowGap;
+    members.sort(ordering.compare);
+    const offsets = [0];
+    for (let row = 1; row < members.length; row++) {
+      offsets[row] = offsets[row - 1] + nodeHeight + rowGap +
+        (ordering.groupOf(members[row]) !== ordering.groupOf(members[row - 1]) ? groupGap : 0);
+    }
+    const height = offsets[members.length - 1] + nodeHeight;
     members.forEach((id, row) => {
       positions[id] = {
-        x: (influences ? level : maxDepth + 1 - level) * (nodeWidth + columnGap),
-        y: row * (nodeHeight + rowGap) - height / 2 + nodeHeight / 2,
+        x: (influences ? level : -level) * (nodeWidth + columnGap),
+        y: offsets[row] - height / 2 + nodeHeight / 2,
       };
     });
   }
-  // Normalise coordinates to nonnegative values for easy React Flow integration.
+  // Keep the target column anchored: growing a different column must not
+  // translate all existing nodes. React Flow supports negative coordinates.
   const minX = Math.min(0, ...Object.values(positions).map(p => p.x));
   const minY = Math.min(0, ...Object.values(positions).map(p => p.y));
-  for (const p of Object.values(positions)) { p.x -= minX; p.y -= minY; }
-  return { positions, nodeWidth, nodeHeight, width: Math.max(0, ...Object.values(positions).map(p => p.x + nodeWidth)), height: Math.max(0, ...Object.values(positions).map(p => p.y + nodeHeight)) };
+  return { positions, nodeWidth, nodeHeight, width: Math.max(0, ...Object.values(positions).map(p => p.x + nodeWidth)) - minX, height: Math.max(0, ...Object.values(positions).map(p => p.y + nodeHeight)) - minY };
 }
