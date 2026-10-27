@@ -1,0 +1,20 @@
+import { studyModelConvergence } from './studyModelConvergence.js';
+
+// Dedicated worker: termination interrupts even a long synchronous model run.
+self.onmessage = async ({ data }) => {
+  if (data?.type !== 'ASSESS') return;
+  try {
+    const report = await studyModelConvergence(data.model, {
+      maxRuns: 5,
+      maxTotalSteps: 200000,
+      onProgress: progress => self.postMessage({ type: 'PROGRESS', progress }),
+    });
+    // Do not send complete simulation trajectories back to the UI.
+    const { runs, ...summary } = report;
+    self.postMessage({ type: 'RESULT', report: {
+      ...summary, testedDts: (runs || []).map(r => r.dt),
+    } });
+  } catch (error) {
+    self.postMessage({ type: 'ERROR', message: String(error?.message || error) });
+  }
+};
