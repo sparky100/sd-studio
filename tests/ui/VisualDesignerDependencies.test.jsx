@@ -1,13 +1,19 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor, within } from '@testing-library/react';
 
-const capture = vi.hoisted(() => ({ author: null, dependency: null }));
+const capture = vi.hoisted(() => ({ author: null, dependency: null, dependencyInstance: null }));
 vi.mock('@xyflow/react', async importOriginal => {
   const actual = await importOriginal();
   const { createElement } = await import('react');
   return { ...actual, ReactFlow: props => {
     capture[props.nodeTypes ? 'author' : 'dependency'] = props;
-    return createElement(actual.ReactFlow, props);
+    return createElement(actual.ReactFlow, { ...props, onInit: instance => {
+      if (!props.nodeTypes) {
+        instance.setViewport = vi.fn(instance.setViewport);
+        capture.dependencyInstance = instance;
+      }
+      props.onInit?.(instance);
+    } });
   } };
 });
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
@@ -20,7 +26,7 @@ beforeAll(() => {
   window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   Element.prototype.scrollIntoView = () => {};
 });
-afterEach(() => { cleanup(); localStorage.clear(); capture.author = null; capture.dependency = null; });
+afterEach(() => { cleanup(); localStorage.clear(); capture.author = null; capture.dependency = null; capture.dependencyInstance = null; });
 
 const model = {
   id: 'dependency-view-test', stocks: [], flows: [], tableFunctions: [], causalLinks: [],
@@ -156,6 +162,83 @@ describe('Design dependency view', () => {
     expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: 'Expand Shared' })).toBeTruthy();
   });
 
+  test('inline expansion controls reveal and collapse inputs without selecting or refocusing', async () => {
+    const onSelect = vi.fn();
+    render(<VisualDesigner model={model} onChange={vi.fn()} onCanvasNodeSelect={onSelect} />);
+    enter();
+    onSelect.mockClear();
+    const region = screen.getByRole('region', { name: 'Dependency view' });
+    // jsdom cannot measure Flow nodes; their labels remain queryable while hidden.
+    const expand = await within(region).findByLabelText('Expand dependencies of Input');
+    expect(expand.textContent).toBe('+');
+    expect(expand.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(expand);
+    expect(visibleIds()).toEqual(['base', 'input', 'target']);
+    expect(capture.dependency.nodes.find(node => node.id === 'target').selected).toBe(true);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(region.querySelector('[data-id="base"] button')).toBeNull();
+    expect(region.querySelector('[data-id="target"] button')).toBeNull();
+    const collapse = within(region).getByLabelText('Collapse dependencies of Input');
+    expect(collapse.textContent).toBe('−');
+    expect(collapse.getAttribute('aria-expanded')).toBe('true');
+    fireEvent.click(collapse);
+    expect(visibleIds()).toEqual(['input', 'target']);
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+  });
+
+  test('Back restores expansions, selection and viewport through multiple focuses, and Exit clears history', async () => {
+    const onChange = vi.fn();
+    render(<VisualDesigner model={branched} onChange={onChange} />);
+    enter();
+    expect(screen.queryByRole('button', { name: '← Back' })).toBeNull();
+    fireEvent.click(await screen.findByLabelText('Expand dependencies of Left'));
+    fireEvent.click(await screen.findByLabelText('Expand dependencies of Shared'));
+    choose('left');
+    const before = capture.dependency.nodes.map(node => [node.id, node.position]);
+    const viewport = { x: 123, y: -45, zoom: 0.73 };
+    await act(async () => capture.dependency.onInit({ getViewport: () => viewport, fitView: vi.fn(), setViewport: vi.fn() }));
+    fireEvent.click(screen.getByRole('button', { name: 'Refocus on Left' }));
+    expect(visibleIds()).toEqual(['left', 'shared']);
+    fireEvent.click(await screen.findByLabelText('Expand dependencies of Shared'));
+    choose('shared');
+    fireEvent.click(screen.getByRole('button', { name: 'Refocus on Shared' }));
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(screen.getByText('Dependencies of Left')).toBeTruthy();
+    expect(visibleIds()).toEqual(['deep', 'left', 'shared']);
+    expect(capture.dependency.nodes.find(node => node.id === 'shared').selected).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(capture.dependency.nodes.map(node => [node.id, node.position])).toEqual(before);
+    expect(capture.dependency.nodes.find(node => node.id === 'left').selected).toBe(true);
+    expect(capture.dependency.fitView).toBe(false);
+    await waitFor(() => expect(capture.dependencyInstance.setViewport).toHaveBeenCalledWith(viewport));
+    expect(screen.queryByRole('button', { name: '← Back' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Refocus on Left' }));
+    expect(screen.getByRole('button', { name: '← Back' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
+    enter();
+    expect(screen.queryByRole('button', { name: '← Back' })).toBeNull();
+    expect(visibleIds()).toEqual(['left', 'right', 'target']);
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  test('Back skips deleted targets and rebuilds saved expansions against the current model', async () => {
+    const onChange = vi.fn();
+    const { rerender } = render(<VisualDesigner model={branched} onChange={onChange} />);
+    enter();
+    fireEvent.click(await screen.findByLabelText('Expand dependencies of Left'));
+    choose('left'); fireEvent.click(screen.getByRole('button', { name: 'Refocus on Left' }));
+    choose('shared'); fireEvent.click(screen.getByRole('button', { name: 'Refocus on Shared' }));
+    const edited = { ...branched, auxiliaries: branched.auxiliaries.filter(node => node.id !== 'left').map(node =>
+      node.id === 'target' ? { ...node, equation: 'Right + Base' } : node) };
+    rerender(<VisualDesigner model={edited} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: '← Back' }));
+    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['base', 'right', 'target']);
+    expect(capture.dependency.nodes.find(node => node.id === 'target').selected).toBe(true);
+    expect(screen.queryByRole('button', { name: '← Back' })).toBeNull();
+  });
+
   test('equation refresh retains reachable expanded branches and removes obsolete dependencies', () => {
     const { rerender } = render(<VisualDesigner model={branched} onChange={vi.fn()} />);
     enter();
@@ -225,6 +308,7 @@ describe('Design dependency view', () => {
       expect(within(node).getByText(type)).toBeTruthy();
       expect(within(node).getByText(name).tagName).toBe('STRONG');
       expect(node.querySelector('svg')).toBeTruthy();
+      if (id !== 'input') expect(node.querySelector('button')).toBeNull();
       const colors = palette[colorKey];
       const rendered = capture.dependency.nodes.find(node => node.id === id);
       expect(rendered.style.background).toBe(colors.fill);
