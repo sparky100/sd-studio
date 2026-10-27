@@ -3,6 +3,7 @@ import { ReactFlow, Background, Controls, MarkerType, Position } from '@xyflow/r
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies } from './focusedDependencyLayout.js';
 import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
+import FocusViewExport from './panels/FocusViewExport.jsx';
 import t from '../shared/tokens.js';
 import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp } from '../shared/Icon.jsx';
 
@@ -55,6 +56,7 @@ export default function FocusedDependencyView({ model, targetId, selectedId, onS
 
 function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, onExit, palette, restored, previousName, onBack, direction, onDirectionChange, buildGraph }) {
   const exitButton = useRef(null);
+  const diagramRoot = useRef(null);
   useEffect(() => { exitButton.current?.focus(); }, []);
   const [expandedIds, setExpandedIds] = useState(() => restored?.expandedIds || []);
   const restoreViewport = useRef(restored?.viewport);
@@ -98,7 +100,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: colors.text }}>
         <Icon size={13} />{label}
       </span>
-      {expandableIds.has(node.id) && <button type="button" className="nodrag nopan"
+      {expandableIds.has(node.id) && <button type="button" className="nodrag nopan" data-html2canvas-ignore
         aria-label={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
         aria-expanded={expandedIds.includes(node.id)}
         title={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
@@ -156,6 +158,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
             targetId, selectedId, expandedIds, direction, arrangeBy, viewport: flow?.getViewport(),
           })}>Refocus on {selected.name}</button>
         </>}
+        <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={target?.name || 'variable'}
+          direction={direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
         <button ref={exitButton} type="button" onClick={onExit}
           style={buttonStyle}>Exit dependency view</button>
       </div>
@@ -166,7 +170,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
           ))}
         </div>
       )}
-      <div style={{ flex: 1, minHeight: 0 }}>
+      <div ref={diagramRoot} style={{ flex: 1, minHeight: 0 }}>
         <ReactFlow nodes={nodes} edges={edges} fitView={!restored?.viewport} fitViewOptions={{ padding: 0.2 }} onInit={setFlow}
           nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false}
           deleteKeyCode={null} onNodeClick={(_, node) => onSelect(node.id, node.data.kind)}>
