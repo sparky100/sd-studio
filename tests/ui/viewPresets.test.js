@@ -12,7 +12,7 @@ describe('viewPresetState (C6)', () => {
 
   test('one sub-model hides every other sub-model and keeps its own', () => {
     const state = viewPresetState('oneSubModel', { subModelIds: ['a', 'b', 'c'], subModelId: 'b' });
-    expect(state.hiddenSubModelIds).toEqual(['a', 'c']);
+    expect(state.hiddenSubModelIds).toEqual(['a', 'c', null]);
     expect(state.structureView).toBe(false);
   });
 

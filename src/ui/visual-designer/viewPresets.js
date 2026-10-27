@@ -13,7 +13,8 @@ export function viewPresetState(preset, { subModelIds = [], subModelId = null } 
   const base = { structureView: false, visibleTypes: [...ALL_KINDS], showCausalLinks: true, flattenSubModels: false, hiddenSubModelIds: [], hiddenElementIds: [] };
   if (preset === 'stocksFlows') return { ...base, structureView: true, showCausalLinks: false };
   if (preset === 'oneSubModel' && subModelId) {
-    return { ...base, hiddenSubModelIds: subModelIds.filter(id => id !== subModelId) };
+    // null is the existing unassigned membership bucket, not a model id.
+    return { ...base, hiddenSubModelIds: [...new Set([...subModelIds, null])].filter(id => id !== subModelId) };
   }
   return base; // 'everything'
 }
