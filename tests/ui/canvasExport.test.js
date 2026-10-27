@@ -211,6 +211,27 @@ describe('getModelImageDataUrl', () => {
     expect(html2canvas).not.toHaveBeenCalled();
   });
 
+  it('uses the captured canvas own marker definitions and background when another canvas coexists', async () => {
+    const host = canvasMarkup();
+    const root = host.querySelector('.react-flow');
+    withBBox(root.querySelector('g[data-id]'), { x: -300, y: -120, width: 440, height: 140 });
+    root.getBoundingClientRect = () => ({ width: 500, height: 400 });
+    await getModelImageDataUrl({ root, backgroundColor: '#080c10' });
+    const options = html2canvas.mock.calls[0][1];
+    expect(options.backgroundColor).toBe('#080c10');
+    const clone = document.implementation.createHTMLDocument('clone');
+    clone.body.innerHTML = `<div class="react-flow"><svg class="react-flow__background"></svg>
+      <svg class="react-flow__marker"><defs><marker id="wrong-arrow"></marker></defs></svg></div>${root.outerHTML}`;
+    const captured = clone.querySelectorAll('.react-flow')[1];
+    options.onclone(clone, captured);
+    const edge = [...captured.querySelectorAll(EDGE_SVG_SELECTOR)].find(svg => !svg.classList.contains('react-flow__marker'));
+    expect(edge.querySelector('marker').id).toBe('arrow');
+    expect(edge.getAttribute('viewBox')).toBe('-312 -132 464 164');
+    expect(captured.querySelector('.react-flow__background').getAttribute('width')).toBe('500');
+    expect(clone.querySelector('.react-flow__background').hasAttribute('width')).toBe(false);
+    expect(root.querySelector('.react-flow__controls')).toBeTruthy();
+  });
+
   it('returns null when the capture fails, instead of throwing at the caller', async () => {
     canvasMarkup();
     html2canvas.mockRejectedValue(new Error('unsupported color'));

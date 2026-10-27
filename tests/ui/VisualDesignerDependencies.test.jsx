@@ -2,6 +2,8 @@ import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup, act, waitFor, within } from '@testing-library/react';
 
 const capture = vi.hoisted(() => ({ author: null, dependency: null, authorInstance: null, dependencyInstance: null }));
+const exportImage = vi.hoisted(() => vi.fn());
+vi.mock('../../src/ui/visual-designer/canvasExport.js', () => ({ getModelImageDataUrl: (...args) => exportImage(...args) }));
 vi.mock('@xyflow/react', async importOriginal => {
   const actual = await importOriginal();
   const { createElement } = await import('react');
@@ -27,7 +29,7 @@ beforeAll(() => {
   window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {} });
   Element.prototype.scrollIntoView = () => {};
 });
-afterEach(() => { cleanup(); localStorage.clear(); capture.author = null; capture.dependency = null; capture.authorInstance = null; capture.dependencyInstance = null; });
+afterEach(() => { cleanup(); localStorage.clear(); capture.author = null; capture.dependency = null; capture.authorInstance = null; capture.dependencyInstance = null; exportImage.mockReset(); });
 
 const model = {
   id: 'dependency-view-test', stocks: [], flows: [], tableFunctions: [], causalLinks: [],
@@ -569,5 +571,32 @@ describe('Design dependency view', () => {
     expect(onSelect).not.toHaveBeenCalled();
     expect(onChange).not.toHaveBeenCalled();
     expect(JSON.stringify(grouped)).toBe(before);
+  });
+
+  test.each(['dependencies', 'influences'])('%s download captures only the Focus canvas and leaves exploration unchanged', async direction => {
+    exportImage.mockResolvedValue('data:image/png;base64,AAA');
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    try {
+      const onChange = vi.fn();
+      render(<VisualDesigner model={direction === 'influences' ? downstream : branched} onChange={onChange} />);
+      enter();
+      if (direction === 'influences') setDirection(direction);
+      fireEvent.click(await screen.findByLabelText(`Expand ${direction} of Left`));
+      setArrangement('sub-model'); choose('left');
+      const nodes = capture.dependency.nodes, edges = capture.dependency.edges;
+      const region = screen.getByRole('region', { name: 'Dependency view' });
+      fireEvent.click(within(region).getByRole('button', { name: 'Download image' }));
+      await waitFor(() => expect(click).toHaveBeenCalledOnce());
+      const { root, backgroundColor } = exportImage.mock.calls[0][0];
+      expect(root.current.closest('[aria-label="Dependency view"]')).toBe(region);
+      expect(root.current.querySelectorAll('.react-flow')).toHaveLength(1);
+      expect(document.querySelectorAll('.react-flow')).toHaveLength(2);
+      expect(backgroundColor).toBe(PALETTES.dark.bg);
+      expect(capture.dependency.nodes).toBe(nodes);
+      expect(capture.dependency.edges).toBe(edges);
+      expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('sub-model');
+      expect(onChange).not.toHaveBeenCalled();
+      expect(region.querySelector('.react-flow__node[data-id="left"] button').hasAttribute('data-html2canvas-ignore')).toBe(true);
+    } finally { click.mockRestore(); }
   });
 });

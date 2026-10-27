@@ -177,7 +177,7 @@ export function prepareClonedCanvas(clonedDoc, { boxes = new Map(), canvasSize =
   return { edgesFixed, edgesSkipped, chromeRemoved, backgroundFixed };
 }
 
-export async function getModelImageDataUrl({ root = null, scale = 2 } = {}) {
+export async function getModelImageDataUrl({ root = null, scale = 2, backgroundColor = null } = {}) {
   const host = root?.current ?? root ?? null;
   const el = resolveCanvasRoot(host || document);
   if (!el) return null;
@@ -187,11 +187,13 @@ export async function getModelImageDataUrl({ root = null, scale = 2 } = {}) {
   try {
     const { default: html2canvas } = await import('html2canvas');
     const canvas = await html2canvas(el, {
-      backgroundColor: null,
+      backgroundColor,
       scale,
-      onclone: clonedDoc => {
+      onclone: (clonedDoc, clonedElement) => {
         rewriteUnsupportedColors(clonedDoc);
-        prepareClonedCanvas(clonedDoc, { boxes, canvasSize });
+        // Focus and the hidden authoring canvas coexist. Marker definitions
+        // and background sizing must belong to the canvas being captured.
+        prepareClonedCanvas(clonedElement || clonedDoc, { boxes, canvasSize });
       },
     });
     return canvas.toDataURL('image/png');
