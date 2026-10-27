@@ -28,6 +28,7 @@ import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
+import { IconTarget } from '../shared/Icon.jsx';
 import DownloadDiagramButton from './panels/DownloadDiagramButton.jsx';
 import ModelDocumentationButton from './panels/ModelDocumentationButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
@@ -3475,13 +3476,16 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               (viewPrefsKey); Layout is Design-only, and in the Stocks &
               flows diagram offers only that diagram's own tidy, since it
               has a separate layout. */}
-          <CanvasToolbar>
+          <CanvasToolbar compact={isMobile}>
             {!readOnly && selectedId && VARIABLE_LIST_KEY[selectedType] && (
               <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
-                border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer' }}
-                onClick={() => openFocus(selectedId)}>Focus</button>
+                border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
+                ...(isMobile ? { width: 44, minHeight: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' } : null) }}
+                aria-label="Focus" title="Focus relationship explorer" onClick={() => openFocus(selectedId)}>
+                {isMobile ? <IconTarget size={18} /> : 'Focus'}</button>
             )}
             <ViewMenu
+              compact={isMobile}
               structureView={structureView}
               onSelectFull={() => setStructureView(false)}
               onSelectStocksFlows={handleSwitchToAmountsFlowsView}
@@ -3512,6 +3516,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             />
             {!readOnly && nodes.length > 1 && (
               <LayoutMenu
+                compact={isMobile}
                 items={structureView
                   ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange this Stocks & flows diagram (its own layout — the Full diagram is untouched), unpinning everything in it' }]
                   : [
@@ -3535,7 +3540,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 hold more than one React Flow canvas, and the old
                 document-wide query grabbed whichever came first in the
                 DOM rather than the one on screen. */}
-            {!readOnly && <DownloadDiagramButton modelName={model?.name} canvasRoot={wrapperRef} />}
+            {!readOnly && <DownloadDiagramButton compact={isMobile} modelName={model?.name} canvasRoot={wrapperRef} />}
             {/* The document about the MODEL — every variable, with the
                 evidence and assumptions behind it. It lives here, beside
                 the diagram export, because that is the model's own
@@ -3543,7 +3548,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 and two buttons that both open a print window and both
                 look like a report are how a reader ends up holding the
                 wrong one. */}
-            {!readOnly && <ModelDocumentationButton model={model} />}
+            {!readOnly && <ModelDocumentationButton compact={isMobile} model={model} />}
           </CanvasToolbar>
         </div>
 

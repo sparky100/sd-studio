@@ -17,10 +17,11 @@ import DocumentMenu from '../../shared/DocumentMenu.jsx';
 // the right thing for a design document: it documents the model you are
 // working on.
 
-export default function ModelDocumentationButton({ model }) {
+export default function ModelDocumentationButton({ model, compact = false }) {
   return (
     <DocumentMenu
       label="Documentation"
+      compact={compact}
       title="The model documentation — every variable, with the evidence and assumptions behind it. Open it as a web page, save it as a PDF, or download it."
       documentTitle={`${model?.name || 'Model'} — Model Documentation`}
       fileStem={`${safeFileStem(model?.name)}-documentation`}

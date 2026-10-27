@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { usePopover } from '../../shared/usePopover.js';
-import { IconChevronDown } from '../../shared/Icon.jsx';
+import { IconChevronDown, IconEye } from '../../shared/Icon.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 // The canvas "View" menu — the ONE place every display-only setting lives,
@@ -41,6 +41,7 @@ export default function ViewMenu({
   collapsedSubModelIds = null, onToggleSubModelCollapsed, onCollapseAllSubModels, onExpandAllSubModels,
   hiddenElementCount = 0, onShowHiddenElements,
   onApplyViewPreset = null,
+  compact = false,
 }) {
   const { C: d } = useTheme();
   const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
@@ -69,11 +70,12 @@ export default function ViewMenu({
           background: open ? d.surfaceHover : d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           color: d.text, cursor: 'pointer', boxShadow: t.shadow.sm, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
           whiteSpace: 'nowrap',
+          ...(compact ? { width: 44, minHeight: 44, padding: 0, justifyContent: 'center', gap: 0 } : null),
         }}
       >
-        <span>View</span>
+        {compact ? <IconEye size={18} /> : <><span>View</span>
         <span style={{ color: d.accent }}>{diagramLabel}</span>
-        <IconChevronDown size={12} />
+        <IconChevronDown size={12} /></>}
       </button>
 
       {open && createPortal(

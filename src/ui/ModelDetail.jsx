@@ -28,46 +28,12 @@ import ModelHealthBanner from './shared/ModelHealthBanner.jsx';
 import OverviewTab from './overview/OverviewTab.jsx';
 import { useModelHistory } from './shared/useModelHistory.js';
 import TopBarActions from './shared/TopBarActions.jsx';
+import ModelNavigation from './shared/ModelNavigation.jsx';
 import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
 import { IconLock, IconUndo, IconRedo } from './shared/Icon.jsx';
 import DismissibleHint from './shared/DismissibleHint.jsx';
 import ConfirmDialog from './shared/ConfirmDialog.jsx';
-
-// Bordered pill-style tab, matching DES Studio's tab treatment (as opposed
-// to this app's older underline-tab style, still used for the Table/Define/
-// Draw/Describe authoring sub-tabs one level down).
-// badgeTone: 'warning' (default — a count that needs attention, e.g. the
-// validation error count on Design, amber/alarming) or 'neutral' (a plain
-// count that isn't a problem, in the accent colour).
-// badgeTitle: what the number counts, as a tooltip and for screen readers —
-// a bare digit does not say what it counts.
-function PillTab({ label, active, onClick, badge, badgeTone = 'warning', badgeTitle, isMobile }) {
-  const { C: d } = useTheme();
-  return React.createElement('button', {
-    role: 'tab', 'aria-selected': active, onClick,
-    style: {
-      display: 'flex', alignItems: 'center', gap: '6px',
-      padding: isMobile ? '6px 10px' : '7px 16px', minHeight: '36px', boxSizing: 'border-box',
-      border: `1px solid ${active ? d.accent : d.border}`, borderRadius: t.radius.full,
-      background: active ? d.accent + '14' : 'none', cursor: 'pointer',
-      fontSize: t.fontSize.sm, fontWeight: active ? t.fontWeight.semibold : t.fontWeight.normal,
-      color: active ? d.accent : d.textMuted, whiteSpace: 'nowrap', flexShrink: 0,
-    },
-  },
-    label,
-    typeof badge === 'number' && badge > 0 && React.createElement('span', {
-      title: badgeTitle, 'aria-label': badgeTitle,
-      style: {
-        display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-        minWidth: '16px', height: '16px', padding: '0 4px', borderRadius: t.radius.full,
-        background: badgeTone === 'neutral' ? d.accent : d.warning,
-        color: badgeTone === 'neutral' ? d.accentText : '#1a1200',
-        fontSize: '10px', fontWeight: t.fontWeight.bold,
-      },
-    }, badge),
-  );
-}
 
 // Recursively finds every non-finite number (NaN/Infinity) in a model,
 // reporting its path — JSON.stringify silently turns any of these into
@@ -1000,20 +966,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       }),
     ),
 
-    // ── Row 3: pill-style view tabs ──────────────────────────────────────
-    // Wraps rather than horizontally scrolling on a narrow screen — same
-    // flexWrap pattern FormsEditor.jsx's Define sub-tabs already use.
-    !zenMode && React.createElement('div', {
-      style: { display: 'flex', flexWrap: 'wrap', gap: isMobile ? t.space.xs : t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
-    },
-      ...TABS.map(tb => React.createElement(PillTab, {
-        key: tb.key, label: tb.label, badge: tb.badge, badgeTone: tb.badgeTone, badgeTitle: tb.badgeTitle, isMobile,
-        active: activeView === tb.key, onClick: () => changeActiveView(tb.key),
-      })),
-    ),
-
+    // Mobile keeps the three primary destinations visible; owner-only tabs
+    // still come from TABS so the More menu preserves existing permissions.
+    !zenMode && React.createElement(ModelNavigation, { tabs: TABS, activeView, onChange: changeActiveView, isMobile }),
     // ── Authoring-mode sub-tabs (only in Detail view) ──────────────────────
-    // Wraps rather than horizontally scrolling — see Row 3 above.
+    // Authoring sub-tabs retain their existing wrapping behaviour.
     activeView === 'model' && React.createElement('div', {
       style: { display: 'flex', flexWrap: 'wrap', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 },
     },

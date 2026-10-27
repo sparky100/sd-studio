@@ -2,7 +2,7 @@ import { createPortal } from 'react-dom';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { usePopover } from '../../shared/usePopover.js';
-import { IconChevronDown } from '../../shared/Icon.jsx';
+import { IconChevronDown, IconMenu } from '../../shared/Icon.jsx';
 
 // The canvas "Layout" menu — the actions that MOVE nodes (and so edit the
 // model's saved positions; each is undoable). Sits next to the View menu on
@@ -13,7 +13,7 @@ import { IconChevronDown } from '../../shared/Icon.jsx';
 // `items` is [{ label, onClick, danger?, title? }] — the caller decides which
 // actions apply to the diagram currently showing (Stocks & flows has its own
 // layout, so only its own tidy applies there).
-export default function LayoutMenu({ items }) {
+export default function LayoutMenu({ items, compact = false }) {
   const { C: d } = useTheme();
   const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
   if (!items || items.length === 0) return null;
@@ -29,10 +29,10 @@ export default function LayoutMenu({ items }) {
           background: open ? d.surfaceHover : d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md,
           color: d.text, cursor: 'pointer', boxShadow: t.shadow.sm, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold,
           whiteSpace: 'nowrap',
+          ...(compact ? { width: 44, minHeight: 44, padding: 0, justifyContent: 'center', gap: 0 } : null),
         }}
       >
-        <span>Layout</span>
-        <IconChevronDown size={12} />
+        {compact ? <IconMenu size={18} /> : <><span>Layout</span><IconChevronDown size={12} /></>}
       </button>
 
       {open && createPortal(
@@ -52,7 +52,7 @@ export default function LayoutMenu({ items }) {
               key={item.label} role="menuitem" title={item.title}
               onClick={() => { setOpen(false); item.onClick(); }}
               style={{
-                display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', minHeight: '36px',
+                display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', minHeight: compact ? '44px' : '36px',
                 background: 'none', border: 'none', borderRadius: t.radius.sm, cursor: 'pointer',
                 color: item.danger ? d.danger : d.text, fontSize: t.fontSize.sm,
               }}

@@ -273,8 +273,19 @@ function TableFunctionCurveEditor({ item, model, onUpdate, d, t, inStyle, select
 export default function FormsEditor({ model, onChange, focusVariableId, onClearFocusVariable, onFocusVariable, focusTab, onClearFocusTab, onSubscriptElementRenamed }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
+  const categoriesRef = useRef(null);
   const [searches, setSearches] = useState({});
   const [activeTab, setActiveTab] = useState(() => (focusVariableId && tabForVariable(model, focusVariableId)) || 'stocks');
+  useEffect(() => {
+    if (!isMobile) return;
+    const row = categoriesRef.current;
+    const selected = row?.querySelector('[aria-selected="true"]');
+    if (!selected) return;
+    const bounds = row.getBoundingClientRect(), tab = selected.getBoundingClientRect();
+    // Scroll this row only; scrollIntoView can also move the page sideways.
+    if (tab.left < bounds.left) row.scrollLeft -= bounds.left - tab.left;
+    else if (tab.right > bounds.right) row.scrollLeft += tab.right - bounds.right;
+  }, [activeTab, isMobile]);
   const [expandedIds, setExpandedIds] = useState(new Set());
   // Variable cards whose "Evidence & assumptions" section is open.
   const [backingOpenIds, setBackingOpenIds] = useState(new Set());
@@ -1256,14 +1267,19 @@ export default function FormsEditor({ model, onChange, focusVariableId, onClearF
     );
   }
 
-  return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', background: d.bg } },
-    // Sub-tab bar (centred, wraps on mobile) — must be above the section header
-    React.createElement('div', { style: { display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, flexShrink: 0, flexWrap: 'wrap', justifyContent: 'center' } },
+  return React.createElement('div', { style: { display: 'flex', flexDirection: 'column', height: '100%', background: d.bg, ...(isMobile ? { minWidth: 0 } : null) } },
+    // Only the category row scrolls horizontally on phones.
+    React.createElement('div', { ref: categoriesRef, role: 'tablist', 'aria-label': 'Define categories', style: {
+      display: 'flex', gap: t.space.sm, padding: `${t.space.sm} ${t.space.md}`, background: d.surfaceAlt,
+      borderBottom: `1px solid ${d.border}`, flexShrink: 0, flexWrap: isMobile ? 'nowrap' : 'wrap', justifyContent: isMobile ? 'flex-start' : 'center',
+      ...(isMobile ? { overflowX: 'auto', overflowY: 'hidden', maxWidth: '100%', boxSizing: 'border-box', minWidth: 0 } : null),
+    } },
       ...TABS.map(tab => React.createElement('button', {
         key: tab.key, role: 'tab', 'aria-selected': activeTab === tab.key,
         onClick: () => { setActiveTab(tab.key); setExpandedIds(new Set()); setRecentIds([]); },
         style: {
-          padding: '7px 14px', minHeight: '36px', boxSizing: 'border-box',
+          padding: '7px 14px', minHeight: isMobile ? '44px' : '36px', boxSizing: 'border-box',
+          ...(isMobile ? { flexShrink: 0 } : null),
           border: `1px solid ${activeTab === tab.key ? d.accent : d.border}`, borderRadius: t.radius.full,
           background: activeTab === tab.key ? d.accent + '14' : 'none', cursor: 'pointer',
           fontSize: t.fontSize.sm, fontWeight: activeTab === tab.key ? t.fontWeight.semibold : t.fontWeight.normal,

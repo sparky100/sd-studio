@@ -19,7 +19,7 @@ import { IconDownload } from '../../shared/Icon.jsx';
 // the current zoom, hidden elements still hidden. That is deliberate: it
 // is a picture of the diagram as the modeller arranged it.
 
-export default function DownloadDiagramButton({ modelName, canvasRoot = null }) {
+export default function DownloadDiagramButton({ modelName, canvasRoot = null, compact = false }) {
   const { C: d } = useTheme();
   const [status, setStatus] = useState(null); // null | 'working' | 'error'
 
@@ -50,16 +50,18 @@ export default function DownloadDiagramButton({ modelName, canvasRoot = null }) 
     <button
       onClick={handleClick}
       disabled={status === 'working'}
-      title="Save the model diagram as a PNG image"
+      aria-label={compact ? status === 'working' ? 'Capturing diagram' : status === 'error' ? 'Diagram unavailable' : 'Download diagram' : undefined}
+      title={compact && status === 'error' ? 'Diagram unavailable — tap to retry' : 'Save the model diagram as a PNG image'}
       style={{
         display: 'flex', alignItems: 'center', gap: '6px', padding: '0 12px', minHeight: '36px', flexShrink: 0,
         background: status === 'error' ? d.danger + '14' : d.surfaceAlt, border: `1px solid ${status === 'error' ? d.danger : d.border}`,
         borderRadius: t.radius.md, color: status === 'error' ? d.danger : d.text, cursor: status === 'working' ? 'default' : 'pointer',
         boxShadow: t.shadow.sm, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap',
+        ...(compact ? { width: 44, minHeight: 44, padding: 0, justifyContent: 'center', gap: 0 } : null),
       }}
     >
-      <IconDownload size={13} />
-      <span>{status === 'working' ? 'Capturing…' : status === 'error' ? 'Diagram unavailable' : 'Diagram'}</span>
+      <IconDownload size={compact ? 18 : 13} />
+      {!compact && <span>{status === 'working' ? 'Capturing…' : status === 'error' ? 'Diagram unavailable' : 'Diagram'}</span>}
     </button>
   );
 }

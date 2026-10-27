@@ -21,7 +21,7 @@ import { IconFile } from './Icon.jsx';
 // optional: a document without a Markdown form simply does not offer it.
 
 export default function DocumentMenu({
-  label, title, documentTitle, fileStem, buildHtml, buildMarkdown, disabled = false,
+  label, title, documentTitle, fileStem, buildHtml, buildMarkdown, disabled = false, compact = false,
 }) {
   const { C: d } = useTheme();
   const { open, setOpen, triggerRef, popoverRef, pos } = usePopover();
@@ -86,6 +86,7 @@ export default function DocumentMenu({
     background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
     color: d.text, cursor: disabled || working ? 'default' : 'pointer', boxShadow: t.shadow.sm, fontSize: t.fontSize.xs,
     fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap', opacity: disabled || working ? 0.6 : 1,
+    ...(compact ? { width: 44, minHeight: 44, padding: 0, justifyContent: 'center', gap: 0 } : null),
   };
 
   return (
@@ -96,12 +97,12 @@ export default function DocumentMenu({
         disabled={disabled || working}
         aria-haspopup="menu"
         aria-expanded={open}
+        aria-label={compact ? working ? `Preparing ${label}` : label : undefined}
         title={title}
         style={buttonStyle}
       >
-        <IconFile size={13} />
-        <span>{working ? 'Preparing…' : label}</span>
-        <span aria-hidden="true">▾</span>
+        <IconFile size={compact ? 18 : 13} />
+        {!compact && <><span>{working ? 'Preparing…' : label}</span><span aria-hidden="true">▾</span></>}
       </button>
       {open && createPortal(
         <div
@@ -120,7 +121,7 @@ export default function DocumentMenu({
               role="menuitem"
               onClick={() => run(item.action)}
               style={{
-                display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', minHeight: '36px',
+                display: 'block', width: '100%', textAlign: 'left', padding: '8px 10px', minHeight: compact ? '44px' : '36px',
                 background: 'none', border: 'none', borderRadius: t.radius.sm, color: d.text,
                 cursor: 'pointer', fontSize: t.fontSize.sm,
               }}

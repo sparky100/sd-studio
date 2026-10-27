@@ -223,6 +223,25 @@ describe('ModelDetail — opening a model', () => {
 // UX-35: undo/redo used to be gated on activeView === 'model', but every
 // tab except Run History wires edits into the same historyHook.
 describe('ModelDetail — undo/redo visible wherever onChange is live (UX-35)', () => {
+  test('mobile More retains secondary routing and marks its active destination', async () => {
+    const previous = window.matchMedia;
+    window.matchMedia = query => ({ matches: query.includes('max-width'), addEventListener() {}, removeEventListener() {} });
+    try {
+      mockModelJson = baseModelJson();
+      render(<ModelDetail modelId="m1" userId="u1" initialModelView="versions" onSignOut={() => {}} onBackToLibrary={() => {}} />);
+      const more = await screen.findByRole('button', { name: 'More model tabs' });
+      expect(more.title).toBe('More — Versions');
+      expect(screen.queryByRole('tab', { name: 'Versions' })).toBeNull();
+      fireEvent.click(more);
+      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Run History' }));
+      expect(more.title).toBe('More — Run History');
+      expect(screen.queryByTitle('Undo (Ctrl+Z)')).toBeNull();
+      fireEvent.click(screen.getByRole('tab', { name: 'Design' }));
+      expect(screen.getByRole('tab', { name: 'Design' }).getAttribute('aria-selected')).toBe('true');
+      fireEvent.click(screen.getByRole('tab', { name: 'Run', exact: true }));
+      expect(screen.getByRole('tab', { name: 'Run', exact: true }).getAttribute('aria-selected')).toBe('true');
+    } finally { window.matchMedia = previous; }
+  });
   test('undo/redo are visible on Overview, not just Design', async () => {
     mockModelJson = baseModelJson();
     render(<ModelDetail modelId="m1" userId="u1" userEmail="a@b.c" isAdmin={false} initialModelView="overview" onSignOut={() => {}} onBackToLibrary={() => {}} />);
