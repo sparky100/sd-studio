@@ -1,8 +1,23 @@
 # ADR-043: Value-Only Stock Aliases
 
-**Status:** Accepted
+**Status:** Superseded for creation by Batch 10; legacy rendering retained
 **Date:** October 2026
 **Amends:** ADR-015 (stock exclusion), ADR-028 (auto-ghost policy)
+
+## Batch 10 amendment — explicit eligible ghosts only
+
+Automatic layout no longer creates ghosts, including cross-sub-model and dense
+equation references. New placements are limited to explicit user actions for
+auxiliaries, constants and table functions, enforced by `addGhostEntry`.
+Stocks and flows cannot acquire new ghosts. Existing entries retain their IDs,
+source references, positions and metadata, with no migration. Legacy stock
+aliases retain the rendering below; legacy flow entries remain stored without
+being rendered, as before. Design → Model → Health reports both for review.
+
+The old `applyAutoGhostPolicy` export is a no-op for the historical baseline
+capture script. Its former automatic-placement measurements are historical and
+cannot be reproduced by the current policy. No layout or pinning algorithm is
+changed by this amendment.
 
 ## Context
 

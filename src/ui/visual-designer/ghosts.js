@@ -16,7 +16,7 @@
 // data are always derived by looking up `variableId` in
 // model.stocks/auxiliaries/constants/tableFunctions at render time.
 //
-// A ghost of a STOCK is a value-only alias (ADR-043): it shows the stock's
+// A legacy ghost of a STOCK is a value-only alias (ADR-043): it shows the stock's
 // name and value and takes causal links, but pipe edges always stay on the
 // primary stock (see primaryInstancesOnly below).
 
@@ -57,20 +57,23 @@ export function resolveVariableId(nodeId, model) {
 
 const GHOSTABLE_LIST_KEY = { stock: 'stocks', auxiliary: 'auxiliaries', constant: 'constants', tableFunction: 'tableFunctions' };
 
-// The scope enforcement point: auxiliaries, constants, table functions and
-// (since ADR-043) stocks are ghostable. Returns null for flows, annotations,
-// and any id not found in the model at all — causal-link edges are the only
-// thing "floating" (see edgeGeometry.js's getFloatingEdgeParams), so
-// redirecting one end to the nearest physical instance is safe; stock-flow
-// pipes are physical, cardinality-1 and fixed-handle, so a stock's ghost is
-// a value-only alias that pipes never resolve to (primaryInstancesOnly),
-// and a flow is never ghostable at all.
+// Creation eligibility. Legacy stock aliases still render below, but new
+// ghosts are limited to auxiliaries, constants and table functions.
 export function ghostableKind(model, variableId) {
-  if ((model.stocks || []).some(s => s.id === variableId)) return 'stock';
   if ((model.auxiliaries || []).some(a => a.id === variableId)) return 'auxiliary';
   if ((model.constants || []).some(c => c.id === variableId)) return 'constant';
   if ((model.tableFunctions || []).some(tf => tf.id === variableId)) return 'tableFunction';
   return null;
+}
+
+// Read-only compatibility diagnostic: never migrate or remove old entries.
+export function legacyGhosts(model) {
+  const kinds = new Map([
+    ...(model.stocks || []).map(v => [v.id, { kind: 'stock', name: v.name }]),
+    ...(model.flows || []).map(v => [v.id, { kind: 'flow', name: v.name }]),
+  ]);
+  return (model.graph?.ghosts || []).filter(g => kinds.has(g.variableId))
+    .map(g => ({ ...g, ...kinds.get(g.variableId) }));
 }
 
 // Builds the extra React Flow nodes for every model.graph.ghosts entry.
@@ -89,7 +92,10 @@ export function buildGhostNodes(model, { collapsedSubModelIds = null } = {}) {
   const ghosts = model.graph?.ghosts || [];
   const nodes = [];
   for (const entry of ghosts) {
-    const kind = ghostableKind(model, entry.variableId);
+    // Keep the existing stock-alias rendering for imported/legacy models.
+    // Flow ghosts were never rendered; their stored entries remain untouched.
+    const kind = (model.stocks || []).some(s => s.id === entry.variableId)
+      ? 'stock' : ghostableKind(model, entry.variableId);
     if (!kind) continue;
     const listKey = GHOSTABLE_LIST_KEY[kind];
     const row = (model[listKey] || []).find(x => x.id === entry.variableId);
@@ -110,10 +116,12 @@ let _ghostIdCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${_ghostIdCounter++}`; }
 
 // Returns the updated model.graph.ghosts array with a new entry appended.
+// Ineligible sources leave the existing array untouched, including legacy entries.
 // idGen is optional (defaults to this file's own uid-style helper, same
 // convention as VisualDesigner.jsx's uid(prefix)) so callers can inject a
 // deterministic id generator in tests.
 export function addGhostEntry(model, variableId, pos, idGen) {
+  if (!ghostableKind(model, variableId)) return model.graph?.ghosts || [];
   const id = idGen ? idGen() : uid('ghost');
   return [...(model.graph?.ghosts || []), { id, variableId, x: pos.x, y: pos.y }];
 }

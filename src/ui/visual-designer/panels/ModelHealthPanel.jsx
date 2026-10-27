@@ -1,6 +1,7 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { summariseWarnings } from '../../../engine/warningDimensions.js';
+import { legacyGhosts } from '../ghosts.js';
 
 // 3J (FN-18): the "Model health" scorecard — one glance covering what Vensim
 // users get from the "Check Model" ritual. No new computation: it aggregates
@@ -21,13 +22,14 @@ export const summariseHealth = summariseWarnings;
 // own usage) — removed once AnalysisPanel was retired (Step 1,
 // design-panel-consolidation sprint) left it with no callers, same cleanup
 // EvidenceCoveragePanel.jsx's own standalone pill mode already got.
-export default function ModelHealthPanel({ validation }) {
+export default function ModelHealthPanel({ validation, model = {} }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
+  const legacy = legacyGhosts(model);
 
   const msgStyle = { fontSize: t.fontSize.xs, color: d.text, padding: '3px 2px', borderTop: `1px solid ${d.border}` };
 
-  if (errors.length === 0 && warningCount === 0) {
+  if (errors.length === 0 && warningCount === 0 && legacy.length === 0) {
     return (
       <div>
         <div style={{ fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.semibold }}>
@@ -39,6 +41,15 @@ export default function ModelHealthPanel({ validation }) {
 
   return (
     <div>
+      {legacy.length > 0 && (
+        <details open>
+          <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, color: d.warning }}>
+            {legacy.length} legacy stock/flow ghost{legacy.length === 1 ? '' : 's'} preserved
+          </summary>
+          <div style={msgStyle}>New ghosts are allowed only for auxiliaries, constants and table functions. Existing entries have not been changed.</div>
+          {legacy.map(g => <div key={g.id} style={msgStyle}>{g.name || 'Unnamed variable'} ({g.kind})</div>)}
+        </details>
+      )}
       {errors.length > 0 && (
         <details open>
           <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color: d.danger, padding: '2px 0' }}>
