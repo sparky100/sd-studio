@@ -736,6 +736,7 @@ export default function SimulatorPage({ modelId }) {
                   config={config}
                   onBaselineResult={setComparisonBaseline}
                   onResults={setCaseResults}
+                  initialResults={caseResults}
                   download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
                 />
               )}

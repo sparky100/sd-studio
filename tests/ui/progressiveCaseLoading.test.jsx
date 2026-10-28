@@ -102,6 +102,7 @@ vi.mock('../../src/ui/execute/useBatchSimulation.js', async (orig) => {
 const { gridProps } = vi.hoisted(() => ({ gridProps: { current: null } }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
   default: (props) => { gridProps.current = props; return null; },
+  ResultsGridToolbar: () => null,
 }));
 
 describe('PublishedCaseComparison — while the cases run', () => {

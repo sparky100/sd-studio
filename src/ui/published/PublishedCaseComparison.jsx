@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
 import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
-import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
+import ResultsPerVariableGrid, { ResultsGridToolbar } from '../execute/ResultsPerVariableGrid.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { caseComparisonHtml, seriesPointsFromResult } from '../../reports/caseComparisonReport.js';
@@ -80,12 +80,38 @@ export function describeCaseChanges(model, overrides) {
   }).join(', ');
 }
 
-export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null, onResults = null }) {
+// A goal's condition in words — "at the end ≥ 250,000 accounts" — rather
+// than the engine's metric codes ("auxiliary final >= 250000"), which is
+// what the goals table used to print to a client.
+const GOAL_METRIC_WORDS = {
+  final: 'at the end',
+  'stock final value': 'at the end',
+  'auxiliary final': 'at the end',
+  always: 'at all times',
+  never: 'never',
+  'stock mean': 'on average',
+  'flow mean': 'on average',
+  'stock peak': 'at its peak',
+};
+const GOAL_OPERATOR_WORDS = { '>=': '≥', '<=': '≤', '>': '>', '<': '<', '==': '=', '=': '=', '!=': '≠' };
+export function describeGoalCondition(metric, operator, targetText) {
+  const when = GOAL_METRIC_WORDS[metric] ?? metric ?? '';
+  const op = GOAL_OPERATOR_WORDS[operator] ?? operator ?? '';
+  return [when, op, targetText].filter(Boolean).join(' ');
+}
+
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null, onResults = null, initialResults = null }) {
   const { C: d } = useTheme();
   const [downloadNote, setDownloadNote] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const batch = useBatchSimulation();
-  const [started, setStarted] = useState(false);
+  // A finished batch the page kept from an earlier visit to this view. The
+  // view unmounts when the visitor opens the financial table or "Try it", so
+  // without this, coming back ran every case again.
+  const kept = Array.isArray(initialResults) && initialResults.length > 0 ? initialResults : null;
+  const [started, setStarted] = useState(!!kept);
+  // One "Start at zero" switch for every group of charts below, not one each.
+  const [startAtZero, setStartAtZero] = useState(false);
 
   // The runs: the baseline (the model as published) and one per case.
   // Every variant shares ONE config — so one seed, one time horizon —
@@ -120,10 +146,10 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   // that have landed, so the baseline's charts appear as soon as it is
   // done and each case's line joins them as it finishes, instead of the
   // visitor watching a progress line until the slowest case is in.
-  const complete = batch.status === 'complete';
+  const complete = !!kept || batch.status === 'complete';
   const results = useMemo(
-    () => (complete ? batch.results : drawableResults(batch.partial)),
-    [complete, batch.results, batch.partial],
+    () => (kept || (complete ? batch.results : drawableResults(batch.partial))),
+    [kept, complete, batch.results, batch.partial],
   );
   const pendingCount = complete ? 0 : (runs.length - (results?.length || 0));
   const baseResult = results?.[0]?.result || null;
@@ -245,7 +271,11 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     return (
       <div aria-busy="true">
         <p role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm, margin: '0 0 12px' }}>{progressLine}</p>
-        <ChartPlaceholders count={Math.min(Math.max(exposedOutputIds?.size || 0, 2), isMobile ? 2 : 6)} isMobile={isMobile} />
+        <ChartPlaceholders
+          count={Math.min(Math.max(exposedOutputIds?.size || 0, 2), isMobile ? 2 : 6)}
+          isMobile={isMobile}
+          status={p?.total ? `Building the charts: ${p.done || 0} of ${p.total} cases finished` : 'Building the charts'}
+        />
       </div>
     );
   }
@@ -307,25 +337,39 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       )}
 
       {visibleSeries.length > 0 ? (
-        outputGroups ? outputGroups.map(g => (
-          <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+        <>
+          <ResultsGridToolbar
+            comparisonRuns={comparisonRuns}
+            currentRunLabel="Baseline"
+            startAtZero={startAtZero}
+            onToggleStartAtZero={() => setStartAtZero(z => !z)}
+          />
+          {outputGroups ? outputGroups.map(g => (
+            <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
+              <ResultsPerVariableGrid
+                model={model}
+                seriesList={g.items}
+                chartData={visibleChartData}
+                comparisonRuns={comparisonRuns}
+                hiddenKeys={NO_HIDDEN}
+                currentRunLabel="Baseline"
+                showToolbar={false}
+                startAtZero={startAtZero}
+              />
+            </ResultsSubGroup>
+          )) : (
             <ResultsPerVariableGrid
               model={model}
-              seriesList={g.items}
+              seriesList={visibleSeries}
               chartData={visibleChartData}
               comparisonRuns={comparisonRuns}
               hiddenKeys={NO_HIDDEN}
+              currentRunLabel="Baseline"
+              showToolbar={false}
+              startAtZero={startAtZero}
             />
-          </ResultsSubGroup>
-        )) : (
-          <ResultsPerVariableGrid
-            model={model}
-            seriesList={visibleSeries}
-            chartData={visibleChartData}
-            comparisonRuns={comparisonRuns}
-            hiddenKeys={NO_HIDDEN}
-          />
-        )
+          )}
+        </>
       ) : (
         <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
           This model has no outputs to show.
@@ -355,7 +399,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
                     <td style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.text }}>
                       {row.label}
                       <span style={{ color: d.textMuted }}>
-                        {` — ${row.metric} ${row.operator} ${row.targetText}`}
+                        {` — ${describeGoalCondition(row.metric, row.operator, row.targetText)}`}
                       </span>
                     </td>
                     {row.cells.map((cell, i) => {
@@ -393,7 +437,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
             <div key={row.id} style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px', marginBottom: t.space.sm }}>
               <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text }}>{row.label}</div>
               <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 4 }}>
-                {`${row.metric} ${row.operator} ${row.targetText}`}
+                {describeGoalCondition(row.metric, row.operator, row.targetText)}
               </div>
               {row.cells.map((cell, i) => {
                 const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
@@ -420,14 +464,21 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
 }
 
 // Grey blocks in the shape of the chart grid, held while the baseline runs.
-function ChartPlaceholders({ count, isMobile }) {
+// Each frame says what it is waiting for, so a large model reads as
+// "building" rather than as a page that has stalled.
+function ChartPlaceholders({ count, isMobile, status }) {
   const { C: d } = useTheme();
   return (
     <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : 'repeat(auto-fill, minmax(320px, 1fr))', gap: t.space.md }}>
       {Array.from({ length: count }, (_, i) => (
-        <div key={i} data-testid="chart-placeholder" style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md }}>
+        <div key={i} data-testid="chart-placeholder" aria-hidden="true" style={{ background: d.surface, border: `1px dashed ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, position: 'relative' }}>
           <div style={{ height: 12, width: '45%', background: d.border, borderRadius: 4, marginBottom: 12, opacity: 0.6 }} />
           <div style={{ height: 180, background: d.border, borderRadius: 4, opacity: 0.25 }} />
+          {i === 0 && (
+            <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: t.fontSize.xs, color: d.textMuted, textAlign: 'center', padding: t.space.md }}>
+              {status}
+            </div>
+          )}
         </div>
       ))}
     </div>
