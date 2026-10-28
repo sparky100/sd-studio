@@ -198,6 +198,7 @@ test('a collapse that grows a compact label box still resolves the actual contai
 
 test('shared cross-sub-model docking is reported without breaking ownership or internal offsets', () => {
   const before = model();
+  before.graph.subModelLayout.g1.collapsed = false; // the foreign chip must actually be visible
   before.auxiliaries = [{ id: 'consumer', name: 'Consumer', equation: 'Rate', subModelId: 'g0' }];
   before.constants = [{ id: 'rate', name: 'Rate', value: 1, subModelId: 'g1' }];
   before.graph.nodes.consumer = { x: 0, y: 100 };

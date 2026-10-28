@@ -1,6 +1,8 @@
 import { NODE_SHAPES, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
 import { nearestClearBox } from './fixedObstacles.js';
 import { isGhostNodeId } from './ghosts.js';
+import { DEFAULT_SHAPE } from './nodeShapes.js';
+import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from './satellites.js';
 
 export const SUBMODEL_CLEARANCE = SUBMODEL_PADDING * 2;
 const MEMBER_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']);
@@ -11,6 +13,57 @@ export function subModelContainerGeometry({ left, top, right, bottom }, collapse
     ? { position: { x: left, y: top - SUBMODEL_HEADER_HEIGHT }, style: undefined }
     : { position: { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
       style: { width: right - left + SUBMODEL_PADDING * 2, height: bottom - top + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT } };
+}
+
+function memberBounds(nodes, undocked = false) {
+  if (!nodes.length) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const n of nodes) {
+    const p = undocked ? (n.data?.undockedPosition || n.position) : n.position;
+    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) continue;
+    const shape = NODE_SHAPES[n.type] || DEFAULT_SHAPE;
+    // Chips have a fixed CSS footprint; a stale full-constant measurement
+    // must not enlarge the container while the mode changes.
+    const width = n.data?.docked && !undocked ? SATELLITE_CHIP_WIDTH
+      : n.measured?.width ?? (shape.shape === 'circle' ? shape.diameter : shape.width);
+    const height = n.data?.docked && !undocked ? SATELLITE_CHIP_HEIGHT
+      : n.measured?.height ?? (shape.shape === 'circle' ? shape.diameter : shape.height);
+    left = Math.min(left, p.x); top = Math.min(top, p.y);
+    right = Math.max(right, p.x + width); bottom = Math.max(bottom, p.y + height);
+  }
+  return left === Infinity ? null : { left, top, right, bottom };
+}
+
+// One fit implementation for initial planning, fold previews and rendering.
+// Expanded boxes enclose only displayed contents. Collapsed anchors remain
+// independent of invisible docked chips and Full-diagram kind filters.
+export function refitSubModelContainers(liveNodes, { boundingKinds = null, anchorKinds = boundingKinds, hiddenElementIds = new Set() } = {}) {
+  const visibleKinds = boundingKinds && new Set(boundingKinds);
+  const anchoredKinds = anchorKinds && new Set(anchorKinds);
+  const members = new Map();
+  for (const n of liveNodes) {
+    if (!MEMBER_KINDS.has(n.type) || isGhostNodeId(n.id) || !n.data?.subModelId) continue;
+    if (!members.has(n.data.subModelId)) members.set(n.data.subModelId, []);
+    members.get(n.data.subModelId).push(n);
+  }
+  let changed = false;
+  const result = liveNodes.map(n => {
+    if (n.type !== 'subModel') return n;
+    const all = members.get(n.data.id) || [];
+    const anchors = all.filter(m => !anchoredKinds || anchoredKinds.has(m.type));
+    const primaries = anchors.filter(m => !m.data?.docked);
+    const anchor = memberBounds(primaries.length ? primaries : anchors, !primaries.length);
+    if (!anchor) return n;
+    const visible = all.filter(m => !m.hidden && (!visibleKinds || visibleKinds.has(m.type)) && !hiddenElementIds.has(m.id));
+    let bounds = n.data.collapsed ? anchor : memberBounds(visible);
+    if (!bounds) bounds = { ...anchor, right: anchor.left + NODE_SHAPES.subModelCollapsed.width - SUBMODEL_PADDING * 2, bottom: anchor.top };
+    const { position, style } = subModelContainerGeometry(bounds, !!n.data.collapsed);
+    const sameSize = (!style && !n.style) || (style?.width === n.style?.width && style?.height === n.style?.height);
+    if (position.x === n.position.x && position.y === n.position.y && sameSize) return n;
+    changed = true;
+    return { ...n, position, style };
+  });
+  return changed ? result : liveNodes;
 }
 
 export function containerRects(nodes) {
@@ -35,8 +88,9 @@ export function containerConflicts(rects, gap = 0) {
   return result;
 }
 
-export function fixedSubModels(nodes, pins, ghostPins = pins, { structureView = false } = {}) {
+export function fixedSubModels(nodes, pins, ghostPins = pins, { structureView = false, boundingKinds = null, hiddenElementIds = new Set() } = {}) {
   const fixed = new Set();
+  const visibleKinds = boundingKinds && new Set(boundingKinds);
   const byId = new Map(nodes.map(n => [n.id, n]));
   for (const n of nodes) {
     if (!MEMBER_KINDS.has(n.type) || (structureView && !['stock', 'flow'].includes(n.type))) continue;
@@ -44,7 +98,7 @@ export function fixedSubModels(nodes, pins, ghostPins = pins, { structureView = 
     if ((isGhostNodeId(n.id) ? ghostPins : pins).has(n.id)) fixed.add(n.data.subModelId);
     // A chip owned by one group but docked in another prevents either group
     // moving rigidly on its own. Do not change docking or ownership here.
-    if (n.data.docked) {
+    if (n.data.docked && !n.hidden && (!visibleKinds || visibleKinds.has(n.type)) && !hiddenElementIds.has(n.id)) {
       const other = byId.get(n.data.dockedConsumerId)?.data?.subModelId;
       if (other !== n.data.subModelId) {
         fixed.add(n.data.subModelId);

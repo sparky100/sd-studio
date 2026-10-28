@@ -125,10 +125,11 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
     if (consumerId) {
       const consumerNode = nodeById.get(consumerId);
       if (!consumerNode) return n; // dangling reference (shouldn't happen) — leave as an ordinary free node rather than crash
-      if (consumerNode.hidden) return n.hidden ? n : { ...n, hidden: true };
       const siblings = siblingsByConsumer.get(consumerId);
       const position = dockedPosition(consumerNode, siblings.indexOf(n.id), siblings.length);
-      return { ...n, position, draggable: false, data: { ...n.data, docked: true, dockedConsumerId: consumerId } };
+      return { ...n, position, draggable: false, ...(consumerNode.hidden ? { hidden: true } : {}),
+        data: { ...n.data, docked: true, dockedConsumerId: consumerId,
+          undockedPosition: n.data?.undockedPosition || n.position } };
     }
     // Not a satellite constant itself — but it may BE a consumer that one
     // or more satellites dock under. Stamping dockedChipCount here (rather
