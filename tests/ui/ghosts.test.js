@@ -6,6 +6,7 @@ import {
   ghostEntryIdFromNodeId,
   resolveVariableId,
   ghostableKind,
+  legacyGhosts,
   buildGhostNodes,
   addGhostEntry,
   removeGhostEntry,
@@ -27,6 +28,29 @@ const baseModel = {
   causalLinks: [],
   graph: { nodes: { a1: { x: 0, y: 0 }, c1: { x: 100, y: 0 } }, ghosts: [] },
 };
+
+describe('explicit ghost creation policy', () => {
+  test.each(['a1', 'c1', 'tf1'])('allows an explicit eligible ghost: %s', variableId => {
+    const ghosts = addGhostEntry(baseModel, variableId, { x: 7, y: 11 }, () => 'new');
+    expect(ghosts).toEqual([{ id: 'new', variableId, x: 7, y: 11 }]);
+    expect(baseModel.graph.ghosts).toEqual([]);
+  });
+
+  test.each(['s1', 'f1', 'an1', 'missing'])('rejects creation without allocating an id: %s', variableId => {
+    const existing = [{ id: 'old', variableId: 's1', x: 4, y: 8, metadata: { keep: true } }];
+    const model = { ...baseModel, graph: { ghosts: existing } };
+    expect(addGhostEntry(model, variableId, { x: 0, y: 0 }, () => { throw new Error('must not allocate'); })).toBe(existing);
+    expect(model.graph.ghosts).toEqual(existing);
+  });
+
+  test('reports legacy stock and flow ghosts by name without rewriting them', () => {
+    const ghosts = ['s1', 'f1', 'a1'].map(variableId => ({ id: `g-${variableId}`, variableId, x: 1, y: 2, note: 'keep' }));
+    const model = { ...baseModel, graph: { ghosts } };
+    expect(legacyGhosts(model).map(g => [g.name, g.kind])).toEqual([['Population', 'stock'], ['growth', 'flow']]);
+    expect(model.graph.ghosts).toBe(ghosts);
+    expect(ghosts.every(g => g.note === 'keep' && !g.kind)).toBe(true);
+  });
+});
 
 describe('id namespacing', () => {
   test('GHOST_ID_PREFIX is the expected literal', () => {
@@ -86,8 +110,8 @@ describe('ghostableKind', () => {
     expect(ghostableKind(baseModel, 'tf1')).toBe('tableFunction');
   });
 
-  test('returns "stock" for a stock id — a stock ghost is a value-only alias (ADR-043)', () => {
-    expect(ghostableKind(baseModel, 's1')).toBe('stock');
+  test('rejects new stock ghosts while legacy stock aliases remain renderable', () => {
+    expect(ghostableKind(baseModel, 's1')).toBeNull();
   });
 
   test('returns null for a flow id — flows are not ghostable in v1', () => {

@@ -10,6 +10,7 @@ import LoopsSection from './LoopsSection.jsx';
 import { ExplainSubModelSection } from './ExplainPanel.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { legacyGhosts } from '../ghosts.js';
 
 // The Model tab's body — RightPanel.jsx's "model-level diagnostics" side of
 // the unified right panel. Health and Coverage always show, as stacked
@@ -54,6 +55,7 @@ export default function ModelTab({
     [validation, model],
   );
   const { errors, warningCount } = summariseHealth(resolvedValidation);
+  const healthWarningCount = warningCount + legacyGhosts(model).length;
 
   // Health is the one section that needs to be forced open + scrolled to
   // on demand (the model-health banner's "review in Model panel" link,
@@ -91,9 +93,9 @@ export default function ModelTab({
       <CollapsibleSection
         title="Health" sectionRef={healthRef}
         open={healthOpen} onOpenChange={setHealthOpen}
-        badge={{ text: String(warningCount), tone: errors.length > 0 ? 'danger' : warningCount > 0 ? 'warning' : 'muted' }}
+        badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={resolvedValidation} />
+        <ModelHealthPanel validation={resolvedValidation} model={model} />
       </CollapsibleSection>
 
       <CollapsibleSection

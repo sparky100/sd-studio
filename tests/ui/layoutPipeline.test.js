@@ -3,6 +3,7 @@ import { runSDAwareLayoutPipeline, hasMeaningfulLayout, ensureImportedModelLayou
 import { normalizeSubModels } from '../../src/engine/modelNormalize.js';
 import { backfillCausalLinks } from '../../src/ui/shared/equationCausalLinks.js';
 import { classifySatelliteConstants } from '../../src/ui/visual-designer/satellites.js';
+import { computeSDAwareLayout } from '../../src/ui/visual-designer/laneLayout.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from '../../src/ui/visual-designer/layoutMetrics.js';
 import tableFnClinicRaw from '../fixtures/table-fn-clinic.json';
 
@@ -87,11 +88,7 @@ describe('ensureImportedModelLayout', () => {
     expect(new Set(points).size).toBeGreaterThan(1);
   });
 
-  test('full parity includes auto-ghosting — a variable eligible for an auto-ghost gets one on a fresh full-pipeline layout', () => {
-    // c1 referenced from 3+ equations (the "densely-referenced" trigger,
-    // autoGhosting.js) — DENSE_REFERENCE_THRESHOLD is 3. Equations
-    // reference variables by NAME, not id (see satellites.js's own
-    // classifySatelliteConstants tests for the same convention).
+  test('dense equation references never create ghosts on initial layout', () => {
     const model = {
       stocks: [{ id: 's1', name: 'pop' }],
       flows: [{ id: 'f1', name: 'flow', sourceStockId: null, destStockId: 's1' }],
@@ -102,7 +99,7 @@ describe('ensureImportedModelLayout', () => {
       causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'a1' }, { id: 'l2', fromId: 'c1', toId: 'a2' }, { id: 'l3', fromId: 'c1', toId: 'a3' }],
     };
     const result = ensureImportedModelLayout(model);
-    expect((result.graph.ghosts || []).length).toBeGreaterThan(0);
+    expect(result.graph.ghosts || []).toEqual([]);
   });
 
   test('never throws on an empty model', () => {
@@ -111,7 +108,37 @@ describe('ensureImportedModelLayout', () => {
 });
 
 describe('runSDAwareLayoutPipeline', () => {
-  test('returns positions, mergedNodes (positions merged over existing), and an autoGhostResult (possibly null)', () => {
+  test('cross-sub-model references create no ghosts and keep the same primary layout calculation', () => {
+    const model = barModel({
+      auxiliaries: [{ id: 'a1', name: 'Source', equation: '1', subModelId: 'home' },
+        { id: 'a2', name: 'Reader', equation: 'Source', subModelId: 'remote' }],
+      subModels: [{ id: 'home', name: 'Home' }, { id: 'remote', name: 'Remote' }],
+      graph: { nodes: {} },
+    });
+    const result = ensureImportedModelLayout(model);
+    expect(result.graph.ghosts).toBeUndefined();
+    expect(result.graph.nodes).toEqual(computeSDAwareLayout(model, {
+      satelliteByConstantId: classifySatelliteConstants(model), existingPositions: {},
+    }));
+    expect(result.auxiliaries).toBe(model.auxiliaries);
+    expect(result.causalLinks).toBe(model.causalLinks);
+  });
+
+  test.each([{}, { s1: { x: 900, y: 23 } }])('initial layout/backfill preserves every existing ghost and metadata (%j)', nodes => {
+    const ghosts = ['a1', 's1', 'f1'].map((variableId, i) => ({
+      id: `ghost-${i}`, variableId, x: 789 + i, y: -67, metadata: { user: true },
+    }));
+    const model = barModel({ graph: { nodes, ghosts, autoGhostSeen: ['old-marker'], pinnedIds: ['a1'] } });
+    const before = structuredClone(model);
+    const result = ensureImportedModelLayout(model);
+    expect(result.graph.ghosts).toBe(ghosts);
+    expect(JSON.parse(JSON.stringify(result)).graph.ghosts).toEqual(before.graph.ghosts);
+    expect(result.graph.autoGhostSeen).toBe(model.graph.autoGhostSeen);
+    expect(result.graph.pinnedIds).toBe(model.graph.pinnedIds);
+    expect(model).toEqual(before);
+  });
+
+  test('returns positions and mergedNodes (positions merged over existing)', () => {
     const model = barModel({ graph: { nodes: { s1: { x: 999, y: 999 } } } });
     const { positions, mergedNodes } = runSDAwareLayoutPipeline(model);
     // s1 gets recomputed (this function always lays out everything

@@ -14,7 +14,7 @@
 // to a user as "the layout didn't happen."
 //
 // Pure module, no React/DOM dependency — same convention as laneLayout.js/
-// satellites.js/autoGhosting.js. Every real per-node dimension (measured
+// satellites.js. Every real per-node dimension (measured
 // sizes, satellite classification) still only exists once a model has
 // actually mounted in VisualDesigner.jsx, so an import-time call here
 // necessarily falls back to NODE_SHAPES defaults and no measured sizes —
@@ -23,15 +23,14 @@
 
 import { classifySatelliteConstants } from './satellites.js';
 import { computeSDAwareLayout } from './laneLayout.js';
-import { applyAutoGhostPolicy } from './autoGhosting.js';
 import { backfillGraphPositions } from './autoLayout.js';
 
 const VARIABLE_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 
 // Runs the exact sequence handleSDAwareLayout (VisualDesigner.jsx) always
 // has: classify satellites -> compute the lane layout -> merge over
-// whatever positions already existed -> auto-ghost policy off the fresh
-// merged positions. Returns { positions, mergedNodes, autoGhostResult } —
+// whatever positions already existed. Layout never creates ghosts.
+// Returns { positions, mergedNodes } —
 // `positions` is the raw freshly-computed subset (so a caller updating
 // live React Flow node state can tell which nodes actually moved, same
 // as handleSDAwareLayout's own setNodes always has); `mergedNodes` is
@@ -45,7 +44,6 @@ export function runSDAwareLayoutPipeline(model, {
   measuredSizeByNodeId = null,
   existingPositions,
   onlySubModelId,
-  stockAliases = true,
 } = {}) {
   const satelliteByConstantId = classifySatelliteConstants(model);
   const positions = computeSDAwareLayout(model, {
@@ -56,23 +54,7 @@ export function runSDAwareLayoutPipeline(model, {
     onlySubModelId,
   });
   const mergedNodes = { ...(model.graph?.nodes || {}), ...positions };
-  // Same "every explicit relayout is also the moment newly-eligible
-  // variables get their auto-ghost placement" policy handleSDAwareLayout
-  // already documents (ADR-028) — an import/open that runs this full
-  // pipeline (rather than the lighter per-id backfill below) is exactly
-  // that same "give me a complete, sensible layout" moment, so it gets
-  // full parity here too, not a partial imitation of the button.
-  // satelliteByConstantId passed through (ADR-030) so a chip-bearing
-  // consumer's collision box during ghost placement reserves its docked
-  // row too — omitting this was the exact gap that let a fresh auto-ghost
-  // land within a consumer's real (wider) rendered footprint, caught by
-  // layout-baseline.md's own Phase 4 capture regressing UK Power to a
-  // genuine overlap before this fix.
-  // stockAliases (ADR-043, default on) lets stocks join the policy as
-  // value-only aliases; capture-layout-baseline.mjs turns it off for its
-  // historical Phase 4.
-  const autoGhostResult = applyAutoGhostPolicy(model, mergedNodes, undefined, satelliteByConstantId, { stockAliases });
-  return { positions, mergedNodes, autoGhostResult };
+  return { positions, mergedNodes };
 }
 
 // "Does this model already have a layout worth keeping?" — the gate
@@ -125,13 +107,12 @@ export function hasMeaningfulLayout(model) {
 // thread through.
 export function ensureImportedModelLayout(model) {
   if (hasMeaningfulLayout(model)) return applyDefaultCollapse(backfillGraphPositions(model));
-  const { mergedNodes, autoGhostResult } = runSDAwareLayoutPipeline(model);
+  const { mergedNodes } = runSDAwareLayoutPipeline(model);
   return applyDefaultCollapse({
     ...model,
     graph: {
       ...(model.graph || {}),
       nodes: mergedNodes,
-      ...(autoGhostResult ? { ghosts: autoGhostResult.ghosts, autoGhostSeen: autoGhostResult.autoGhostSeen } : {}),
     },
   });
 }

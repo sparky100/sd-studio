@@ -35,7 +35,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Dual-mode authoring (table + canvas) | ✓ Supported | Draw canvas (React Flow) and a spreadsheet-style Edit tab, editing the same model object |
 | Classic SD notation — pipes, valves, clouds | ✓ Supported | ADR-031: heavy straight pipe-and-valve flows, cloud sources/sinks, causal links visually distinct from pipes, delay marks, optional R/B loop labels |
 | Sub-models | ✓ Supported | Collapsible containers with headline variables (ADR-024), colour tags, canvas filter, per-lane layout. Not nested; no template/instance reuse; no scoped names |
-| Ghost / shadow variables | ✓ Supported | ADR-015, ADR-028. Extra canvas placements sharing a primary's equation and value; auto-ghosted when a variable would need two placements |
+| Ghost / shadow variables | ✓ Supported | ADR-015, ADR-043 Batch 10 amendment. Explicit extra placements for auxiliaries, constants and table functions only; layout never creates ghosts. Legacy stock/flow entries are preserved and reported in Design → Model → Health. |
 | Equation pattern templates | ✓ Supported — deterministic | ADR-021. 11 slot-based generic SD forms from the EquationEditor toolbar. No LLM |
 | Comparison / logical operators | ✓ Supported | ADR-016. `<`, `>`, `<=`, `>=`, `=`, `<>`, `AND`, `OR`, `NOT` → 1/0, composing with `IF_THEN_ELSE` |
 | Built-in function library | ✓ Supported | 43 functions: delays, stateful functions (`TREND`, `FORECAST`, `NPV`, `SAMPLE_IF_TRUE`), test inputs (`STEP`, `RAMP`, `PULSE`, `PULSE_TRAIN`), safe division (`XIDZ`, `ZIDZ`), maths, lookups, array aggregation (`SUM`, `MEAN`, `VMAX`, `VMIN`) |

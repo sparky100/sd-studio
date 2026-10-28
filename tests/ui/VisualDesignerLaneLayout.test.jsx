@@ -47,6 +47,32 @@ function laneModel(overrides = {}) {
 }
 
 describe('"Re-layout" uses the SD-aware lane algorithm (ADR-027)', () => {
+  test.each(['Tidy unpinned', 'Re-layout', 'Tidy this sub-model', 'Reset all (includes pinned…)'])('%s preserves all existing ghosts without creating any', action => {
+    const ghosts = ['a1', 's1', 'f1'].map((variableId, i) => ({
+      id: `g${i}`, variableId, x: 700 + i * 300, y: 920, metadata: { keep: true },
+    }));
+    const model = laneModel();
+    model.graph = { ...model.graph, ghosts, autoGhostSeen: ['previous'], pinnedIds: ['s1'] };
+    const before = structuredClone(model);
+    const onChange = vi.fn();
+    const { container } = render(<VisualDesigner model={model} onChange={onChange} />);
+    if (action === 'Tidy this sub-model') {
+      fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="subModel:sm_a"]'));
+    } else if (action === 'Re-layout') {
+      fireEvent.contextMenu(container.querySelector('.react-flow__pane'));
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+    }
+    fireEvent.click(screen.getByText(action));
+    if (action.startsWith('Reset')) fireEvent.click(screen.getByRole('button', { name: 'Reset all', exact: true }));
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect(onChange.mock.calls[0][0].graph.ghosts).toBe(ghosts);
+    expect(onChange.mock.calls[0][0].graph.autoGhostSeen).toBe(model.graph.autoGhostSeen);
+    expect(onChange.mock.calls[0][0].causalLinks).toBe(model.causalLinks);
+    expect(onChange.mock.calls[0][0].flows).toBe(model.flows);
+    expect(model).toEqual(before);
+  });
+
   test('clicking Re-layout produces new positions for both lanes, one onChange call', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={laneModel()} onChange={onChange} />);

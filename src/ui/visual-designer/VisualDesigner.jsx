@@ -2412,6 +2412,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // as duplicateNode below) from origPos, then selects the underlying
   // variable so the Inspector opens on it (same as duplicateNode/addNode).
   function addGhostAtOffset(variableId, kind, origPos) {
+    if (!ghostableKind(model, variableId)) return;
     const newPos = { x: origPos.x + 30, y: origPos.y + 30 };
     const ghosts = addGhostEntry(model, variableId, newPos);
     onChange({ ...model, graph: { ...(model.graph || {}), ghosts } });
@@ -2427,7 +2428,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   }
 
   // "Replace with ghost" (Ticket 4, ADR-028) — the click-the-edge popover's
-  // manual counterpart to the automatic policy in autoGhosting.js: turns
+  // explicit user action: turns
   // ONE specific long causal link into a short one by adding an extra
   // placement of its SOURCE variable near wherever the edge currently
   // terminates (targetNodeId — the already-nearest-resolved instance of the
@@ -2997,8 +2998,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // That lane's pins are cleared too, since a tidy that leaves its members
   // fixed in place would do nothing.
   //
-  // The actual computation (classify satellites -> lane layout -> merge ->
-  // auto-ghost) lives in runSDAwareLayoutPipeline (layoutPipeline.js,
+  // The actual computation (classify satellites -> lane layout -> position
+  // merge) lives in runSDAwareLayoutPipeline (layoutPipeline.js,
   // ADR-030) — this function is now only the React-state wrapper around
   // it. Every import/open call site (prepareNewModelJson.js, AIDesigner.jsx,
   // InterviewDesigner.jsx, ModelDetail.jsx) shares that SAME function, so
@@ -3040,7 +3041,6 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         graph: {
           ...(working.graph || {}),
           nodes: result.mergedNodes,
-          ...(result.autoGhostResult ? { ghosts: result.autoGhostResult.ghosts, autoGhostSeen: result.autoGhostResult.autoGhostSeen } : {}),
         },
       };
     }
@@ -3751,7 +3751,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           if (isGhost) {
             // "Add ghost" anchored at this ghost's own position — same
             // logic duplicateNode already special-cases for a ghost id.
-            items.push({ label: 'Add ghost', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+            if (ghostableKind(model, variableId)) {
+              items.push({ label: 'Add ghost', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
+            }
           } else {
             items.push({
               label: nodeMenu.nodeType === 'subModel' ? 'Duplicate sub-model' : 'Duplicate',
@@ -3780,12 +3782,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 });
               }
             }
-            // Stocks/auxiliaries/constants/table functions are ghostable —
-            // see ghosts.js's ghostableKind, ADR-015 and ADR-043 (a stock's
-            // ghost is a value-only alias, hence its own label).
+            // Creation eligibility is also enforced by addGhostEntry.
             const kindToGhost = ghostableKind(model, variableId);
             if (kindToGhost) {
-              items.push({ label: kindToGhost === 'stock' ? 'Add value alias here' : 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
+              items.push({ label: 'Add ghost here', onClick: () => addGhostHere(variableId, nodeMenu.nodeType) });
             }
             // A docked satellite constant (ADR-026) has no independent
             // position to freeze — applySatelliteDocking overrides it every
