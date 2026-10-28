@@ -169,6 +169,16 @@ function CannotRunNotice({ modelName }) {
 // credibility. The model's own seed still wins.
 const PUBLISHED_SEED = 12345;
 
+// The outputs the page shows: the owner's exposed list, or, when that is
+// empty, the outputs ticked in the model's Run settings. Empty when both are
+// empty, and the page then charts every variable.
+export function exposedOutputsFor(exposedOutputs, model) {
+  const published = new Set(exposedOutputs || []);
+  if (published.size > 0) return published;
+  const ticked = model?.experimentDefaults?.outputVariables;
+  return new Set(Array.isArray(ticked) ? ticked : []);
+}
+
 export default function SimulatorPage({ modelId }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -239,7 +249,11 @@ export default function SimulatorPage({ modelId }) {
   // The owner's choices: which parameters a client may move, which
   // outputs they see.
   const exposedParamIds = useMemo(() => new Set(payload?.exposedParams || []), [payload]);
-  const exposedOutputIds = useMemo(() => new Set(payload?.exposedOutputs || []), [payload]);
+  // An empty exposed list falls back to the outputs ticked in the model's
+  // Run settings — the owner's own shortlist, the same one the app shows.
+  // Only when that is empty too does the page chart every variable.
+  const exposedOutputIds = useMemo(() => exposedOutputsFor(payload?.exposedOutputs, modelJson), [payload, modelJson]);
+  const exposedOutputList = useMemo(() => [...exposedOutputIds], [exposedOutputIds]);
 
   // The published cases — the owner's saved scenarios, as named cases a
   // visitor can select. Selecting one loads its values into the sliders
@@ -707,7 +721,7 @@ export default function SimulatorPage({ modelId }) {
                   model={modelJson}
                   result={result}
                   showScope={false}
-                  exposedIds={payload?.exposedOutputs || []}
+                  exposedIds={exposedOutputList}
                   allowDownload={!!offerDownloads}
                   comparisons={caseComparisons}
                 />
