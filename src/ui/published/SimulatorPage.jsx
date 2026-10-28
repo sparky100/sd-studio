@@ -10,6 +10,7 @@ import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
+import { formatModelValue } from './readableValues.js';
 import { leverGroups } from '../execute/sliderUtils.js';
 import PublishedCaseComparison, { publishedOutputGroups, limitChartGroups, ShowAllCharts, FIRST_CHART_COUNT } from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
@@ -425,6 +426,10 @@ export default function SimulatorPage({ modelId }) {
     [outputGroups, visibleSeries, allCharts],
   );
 
+  // Slider values read as the visitor should see them: percents, and years
+  // as a month and year. Looked up by the constant's own id.
+  const sliderValueText = (p, value) => formatModelValue(value, (modelJson?.constants || []).find(c => c.id === (p.baseId || p.id)));
+
   const goals = useMemo(
     () => (result && modelJson ? evaluateGoals(modelJson.goals || [], result, modelJson) : []),
     [result, modelJson],
@@ -674,6 +679,7 @@ export default function SimulatorPage({ modelId }) {
                   resetTo={caseRowOverrides}
                   highlightIds={caseParamIds}
                   groupOf={leverGroups}
+                  valueText={sliderValueText}
                 />
               </div>
             )}
