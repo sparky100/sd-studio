@@ -91,3 +91,17 @@ describe('leverGroups', () => {
     expect(leverGroups([{ id: 'x', description: 'Lever. Only.' }]).map(g => g.name)).toEqual(['Your levers']);
   });
 });
+
+import { plainName, plainSeriesLabel } from '../../src/ui/published/plainNames.js';
+
+describe('plain names', () => {
+  it('reads a modeller name as a visitor reads it', () => {
+    expect(plainName('free_cash')).toBe('Free cash');
+    expect(plainName('price_shock_start')).toBe('Price shock start');
+    expect(plainName('')).toBe('');
+  });
+  it('keeps a segment in brackets, tidied only before it', () => {
+    expect(plainSeriesLabel('customers_by_segment[Default]')).toBe('Customers by segment[Default]');
+    expect(plainSeriesLabel('Customers[Default, x]')).toBe('Customers[Default, x]');
+  });
+});
