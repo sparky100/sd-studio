@@ -71,6 +71,8 @@ function setMobile(isMobile) {
 }
 afterEach(() => {
   cleanup();
+  // The page writes its view into the address bar; each test starts clean.
+  window.history.replaceState(null, '', '/');
   getPublishedSimulator.mockReset();
   run.mockReset();
   batchRun.mockReset();
@@ -547,6 +549,19 @@ describe('SimulatorPage — review fixes', () => {
     await new Promise(r => setTimeout(r, 50));
     expect(run).not.toHaveBeenCalled();
     expect(await screen.findByText('The model as published.')).toBeTruthy();
+  });
+
+  test('a link to a case opens on that case, with its values applied', async () => {
+    window.history.replaceState(null, '', '/?case=sc1&set=c1%3A7');
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: [{ id: 'sc1', name: 'High demand', overrides: { c1: 4 } }] }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(run).toHaveBeenCalledTimes(1);
+    // The moved slider (7) wins over the case's own value (4).
+    expect(run.mock.calls[0][0].constants.find(c => c.id === 'c1').value).toBe(7);
+    expect(await screen.findByText(/The model under “High demand”/)).toBeTruthy();
+    expect(window.location.search).toBe('?case=sc1&set=c1%3A7');
   });
 
   test('a case that sets a stock\u2019s starting value names it', async () => {

@@ -11,6 +11,7 @@ import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import { formatModelValue } from './readableValues.js';
+import { readShareParams, buildShareSearch, movedValues } from './shareLink.js';
 import { leverGroups } from '../execute/sliderUtils.js';
 import PublishedCaseComparison, { publishedOutputGroups, limitChartGroups, ShowAllCharts, FIRST_CHART_COUNT } from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
@@ -262,7 +263,25 @@ export default function SimulatorPage({ modelId }) {
   // and re-runs the model; the visitor can then keep moving a slider
   // from there, so a case is a starting point rather than a cage.
   const cases = useMemo(() => payload?.exposedScenarios || [], [payload]);
-  const [selectedCaseId, setSelectedCaseId] = useState(null);
+  // The link's own state, read once on load: the case and the slider values
+  // the visitor moved. Written back to the address bar as they change.
+  const [shared] = useState(() => readShareParams(typeof window !== 'undefined' ? window.location.search : ''));
+  const [selectedCaseId, setSelectedCaseId] = useState(shared.caseId);
+  // The slider values the visitor has moved (the link's `set` entries).
+  const [sliderValues, setSliderValues] = useState(shared.values);
+  // Seeds the sliders from the link on load. Cleared once a case is picked,
+  // because a case resets every slider.
+  const [startValues, setStartValues] = useState(shared.values);
+  const [linkCopied, setLinkCopied] = useState(false);
+  async function copyViewLink() {
+    try {
+      await navigator.clipboard.writeText(window.location.href);
+      setLinkCopied(true);
+      setTimeout(() => setLinkCopied(false), 1500);
+    } catch (_) {
+      setLinkCopied(false);
+    }
+  }
   const selectedCase = useMemo(
     () => cases.find(c => c.id === selectedCaseId) || null,
     [cases, selectedCaseId],
@@ -337,6 +356,8 @@ export default function SimulatorPage({ modelId }) {
     if (!modelJson || cannotRun) return;
     const c = cases.find(x => x.id === caseId) || null;
     setSelectedCaseId(c ? c.id : null);
+    setSliderValues({});
+    setStartValues({});
     const { model } = applyOverrides(cloneModel(modelJson), c?.overrides || {});
     setRunRequest({ model, config, isBaseline: !c });
   }
@@ -364,6 +385,16 @@ export default function SimulatorPage({ modelId }) {
   useEffect(() => {
     if (!modelJson || cannotRun || (activeView !== 'try' && activeView !== 'table') || ranInitial.current) return;
     ranInitial.current = true;
+    // A link to a case, or to moved sliders, starts from that view even when
+    // the comparison has already run the baseline: the view shows the linked
+    // state, not the model as published.
+    const startCase = cases.find(c => c.id === shared.caseId) || null;
+    const linked = { ...(startCase?.overrides || {}), ...shared.values };
+    if (Object.keys(linked).length > 0) {
+      const { model } = applyOverrides(cloneModel(modelJson), linked);
+      setRunRequest({ model, config, isBaseline: false });
+      return;
+    }
     if (comparisonBaseline) return;
     setRunRequest({ model: cloneModel(modelJson), config, isBaseline: true });
   }, [modelJson, cannotRun, activeView, config, comparisonBaseline]);
@@ -374,6 +405,7 @@ export default function SimulatorPage({ modelId }) {
     // that sets a parameter the owner did NOT expose still applies — the
     // sliders know nothing about it, so without this it would be silently
     // dropped the moment a visitor touched anything.
+    setSliderValues(movedValues(overrides, modelJson.constants));
     const merged = { ...(caseRowOverrides || {}), ...overrides };
     const { model } = applyOverrides(cloneModel(modelJson), merged);
     setRunRequest({ model, config });
@@ -425,6 +457,13 @@ export default function SimulatorPage({ modelId }) {
     () => limitChartGroups(outputGroups || [{ subModel: null, items: visibleSeries }], allCharts ? Infinity : FIRST_CHART_COUNT),
     [outputGroups, visibleSeries, allCharts],
   );
+
+  // The address bar follows the view, so copying it shares what is on screen.
+  useEffect(() => {
+    if (typeof window === 'undefined' || !window.history?.replaceState) return;
+    const search = buildShareSearch(selectedCaseId, sliderValues);
+    window.history.replaceState(window.history.state, '', `${window.location.pathname}${search}${window.location.hash}`);
+  }, [selectedCaseId, sliderValues]);
 
   // Slider values read as the visitor should see them: percents, and years
   // as a month and year. Looked up by the constant's own id.
@@ -631,6 +670,16 @@ export default function SimulatorPage({ modelId }) {
                     </button>
                   ))}
                 </div>
+                <div style={{ marginTop: t.space.sm, display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    onClick={copyViewLink}
+                    style={{ padding: '4px 10px', minHeight: '32px', background: 'transparent', color: d.accent, border: `1px solid ${d.accent}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+                  >
+                    {linkCopied ? 'Link copied' : 'Copy link to this view'}
+                  </button>
+                  <span style={{ fontSize: '11px', color: d.textMuted }}>The link opens on the case and the slider values you have set.</span>
+                </div>
                 {selectedCase && caseChanges.length > 0 && (
                   <p style={{ margin: '8px 0 0', fontSize: '11px', color: d.textMuted, lineHeight: 1.5 }}>
                     {`This case sets: ${caseChanges.map(c => `${c.name} = ${c.value}`).join(', ')}.`}
@@ -676,7 +725,7 @@ export default function SimulatorPage({ modelId }) {
                   includeIds={exposedParamIds}
                   intro="Move a slider — the model re-runs and the results below update."
                   resetKey={selectedCaseId ?? BASELINE_KEY}
-                  resetTo={caseRowOverrides}
+                  resetTo={startValues && Object.keys(startValues).length > 0 ? { ...(caseRowOverrides || {}), ...startValues } : caseRowOverrides}
                   highlightIds={caseParamIds}
                   groupOf={leverGroups}
                   valueText={sliderValueText}
