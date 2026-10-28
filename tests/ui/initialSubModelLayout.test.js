@@ -1,6 +1,7 @@
 import { test, expect } from 'vitest';
 import { ensureImportedModelLayout, runSDAwareLayoutPipeline, hasMeaningfulLayout } from '../../src/ui/visual-designer/layoutPipeline.js';
-import { balanceInitialSubModels, initialSubModelGeometry } from '../../src/ui/visual-designer/initialSubModelLayout.js';
+import { balanceInitialSubModels, initialSubModelGeometry, balanceStructureSubModels, computeBalancedStructureLayout } from '../../src/ui/visual-designer/initialSubModelLayout.js';
+import { computeStructureLaneLayout } from '../../src/ui/visual-designer/laneLayout.js';
 import { containerConflicts, containerOverlap, SUBMODEL_CLEARANCE } from '../../src/ui/visual-designer/subModelCollisions.js';
 import { nodeDim } from '../../src/ui/visual-designer/autoLayout.js';
 
@@ -30,6 +31,40 @@ function clear(m) {
   expect(containerConflicts(rects, SUBMODEL_CLEARANCE)).toEqual([]);
   return rects;
 }
+
+test.each([2, 8, 24])('structure adapter packs %s groups using only its independent map and rigid stock/flow offsets', count => {
+  const m = model(count, true);
+  const raw = computeStructureLaneLayout(m);
+  const packed = balanceStructureSubModels(m, raw);
+  expect(Object.keys(packed).sort()).toEqual([...m.stocks, ...m.flows].map(v => v.id).sort());
+  for (const sm of m.subModels) {
+    const members = [...m.stocks, ...m.flows].filter(v => v.subModelId === sm.id);
+    const first = members[0].id;
+    for (const v of members) for (const axis of ['x', 'y']) {
+      expect(packed[v.id][axis] - packed[first][axis]).toBeCloseTo(raw[v.id][axis] - raw[first][axis]);
+    }
+  }
+  expect(m.graph.nodes).toEqual({});
+  expect(m.graph.structureNodes).toBeUndefined();
+  expect(computeBalancedStructureLayout(m)).toEqual(computeBalancedStructureLayout(m));
+});
+
+test('structure packing respects structure pins and ignores Full pins, ghosts and auxiliary-only containers', () => {
+  const m = model(6, true);
+  const positions = computeStructureLaneLayout(m);
+  m.subModels.push({ id: 'parameters', name: 'Parameters' });
+  m.auxiliaries.push({ id: 'parameter', name: 'Parameter', equation: '1', subModelId: 'parameters' });
+  m.graph = { ...m.graph, nodes: { parameter: { x: -10000, y: -10000 } }, pinnedIds: ['g1s0'],
+    structureNodes: positions, structurePinnedIds: ['g2s0'],
+    ghosts: [{ id: 'g', variableId: 'g0a0', x: 0, y: 0, note: 'keep' }] };
+  const before = structuredClone(m);
+  const packed = balanceStructureSubModels(m, positions);
+  for (const v of [...m.stocks, ...m.flows].filter(v => v.subModelId === 'g2')) expect(packed[v.id]).toBe(positions[v.id]);
+  expect(packed.g1s0).not.toEqual(positions.g1s0);
+  expect(packed.parameter).toBeUndefined();
+  expect(packed['ghost:g']).toBeUndefined();
+  expect(m).toEqual(before);
+});
 
 test.each([2, 10, 24])('%s sub-models get deterministic non-overlapping initial placement', count => {
   const m = model(count);
