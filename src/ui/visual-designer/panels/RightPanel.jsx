@@ -56,6 +56,7 @@ export default function RightPanel({
   onAskAboutModel,
   validation,
   fixedConflicts,
+  subModelConflicts,
 }) {
   const { C: d } = useTheme();
 
@@ -85,6 +86,7 @@ export default function RightPanel({
             onAskAboutModel={onAskAboutModel}
             validation={validation}
             fixedConflicts={fixedConflicts}
+            subModelConflicts={subModelConflicts}
           />
         ) : (
           <InspectorPanel
