@@ -105,9 +105,10 @@ export function dockedPosition(consumerNode, index, count) {
 // consumer's sub-model is collapsed while the constant's own isn't — a
 // rare cross-sub-model edge case) is hidden too, rather than rendered as a
 // chip floating with nothing visible to dock to.
-export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
+export function applySatelliteDocking(liveNodes, satelliteByConstantId, { visibleTypes = null, hiddenElementIds = new Set() } = {}) {
   if (satelliteByConstantId.size === 0) return liveNodes;
   const nodeById = new Map(liveNodes.map(n => [n.id, n]));
+  const kinds = visibleTypes && new Set(visibleTypes);
 
   // Group by consumer, preserving classifySatelliteConstants' own
   // model.constants iteration order (Map preserves insertion order) for a
@@ -127,7 +128,8 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
       if (!consumerNode) return n; // dangling reference (shouldn't happen) — leave as an ordinary free node rather than crash
       const siblings = siblingsByConsumer.get(consumerId);
       const position = dockedPosition(consumerNode, siblings.indexOf(n.id), siblings.length);
-      return { ...n, position, draggable: false, ...(consumerNode.hidden ? { hidden: true } : {}),
+      const consumerHidden = consumerNode.hidden || (kinds && !kinds.has(consumerNode.type)) || hiddenElementIds.has(consumerId);
+      return { ...n, position, draggable: false, ...(consumerHidden ? { hidden: true } : {}),
         data: { ...n.data, docked: true, dockedConsumerId: consumerId,
           undockedPosition: n.data?.undockedPosition || n.position } };
     }
@@ -144,6 +146,17 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId) {
     if ((n.data?.dockedChipCount || 0) === count) return n;
     return { ...n, data: { ...n.data, dockedChipCount: count } };
   });
+}
+
+// Enclosure only: never replace data.subModelId, which still controls model
+// membership, collapsed ports, hiding and saved independent coordinates.
+// Ghosts keep their own explicit placement and existing logical behaviour.
+export function visualHostId(node, nodeById) {
+  if (node.data?.docked && !node.data?.isGhost) {
+    const consumer = nodeById.get(node.data.dockedConsumerId);
+    if (consumer) return consumer.data?.subModelId || null;
+  }
+  return node.data?.subModelId || null;
 }
 
 // True when an edge is a docked satellite's own absorbed connection to its

@@ -9,7 +9,7 @@ import { refitSubModelContainers, containerRects, containerConflicts, fixedSubMo
 const kinds = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 function drawn(model, visibleTypes = null) {
   return refitSubModelContainers(applySatelliteDocking(buildGraphFromModel(model).nodes,
-    classifySatelliteConstants(model)), { boundingKinds: visibleTypes, anchorKinds: null });
+    classifySatelliteConstants(model), { visibleTypes }), { boundingKinds: visibleTypes, anchorKinds: null });
 }
 const expandAll = Object.fromEntries(topology.subModels.map(sm => [sm.id, false]));
 
@@ -50,8 +50,17 @@ test.each([[null], [['stock', 'flow', 'auxiliary', 'tableFunction']], [['stock',
     const fixed = fixedSubModels(nodes, new Set(), new Set(), { boundingKinds: visibleTypes });
     const conflicts = containerConflicts(containerRects(nodes));
     expect(conflicts.filter(([a, b]) => !fixed.has(a.id) || !fixed.has(b.id))).toEqual([]);
-    if (visibleTypes) expect(conflicts).toEqual([]);
-    else expect(fixed.size).toBeGreaterThan(0); // actual visible cross-owned docking
+    expect(conflicts).toEqual([]);
+    expect(fixed.size).toBe(0);
+    const hosts = new Map(containerRects(nodes).map(r => [r.id, r]));
+    const byId = new Map(nodes.map(n => [n.id, n]));
+    for (const n of nodes.filter(n => n.data?.docked && !n.hidden && (!visibleTypes || visibleTypes.includes(n.type)))) {
+      const host = hosts.get(byId.get(n.data.dockedConsumerId).data.subModelId);
+      expect(n.position.x).toBeGreaterThanOrEqual(host.x);
+      expect(n.position.y).toBeGreaterThanOrEqual(host.y);
+      expect(n.position.x + 64).toBeLessThanOrEqual(host.x + host.width);
+      expect(n.position.y + 22).toBeLessThanOrEqual(host.y + host.height);
+    }
     const collapsed = applySubModelFoldChanges(expanded, Object.fromEntries(topology.subModels.map(sm => [sm.id, true])), { visibleTypes });
     expect(containerConflicts(containerRects(drawn(collapsed, visibleTypes)))).toEqual([]);
     for (const group of topology.subModels) {

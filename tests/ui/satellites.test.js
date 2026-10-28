@@ -63,6 +63,11 @@ describe('classifySatelliteConstants', () => {
   test('empty model produces an empty map, never throws', () => {
     expect(classifySatelliteConstants({}).size).toBe(0);
   });
+
+  test('repeated references and per-element fields on one consumer remain a single satellite', () => {
+    const model = baseModel({ auxiliaries: [], flows: [{ id: 'f1', name: 'inflow', equation: 'rate + rate', exceptEquations: { North: 'rate * 2' } }] });
+    expect(classifySatelliteConstants(model).get('c1')).toBe('f1');
+  });
 });
 
 describe('dockedPosition', () => {
@@ -174,6 +179,18 @@ describe('applySatelliteDocking', () => {
     ];
     const result = applySatelliteDocking(ns, new Map([['c1', 'f1']]));
     expect(result.find(n => n.id === 'c1').hidden).toBe(true);
+  });
+
+  test.each([
+    { visibleTypes: ['stock', 'constant'] },
+    { hiddenElementIds: new Set(['f1']) },
+  ])('consumer filters hide its satellite without changing membership or saved anchors: %j', options => {
+    const ns = nodes();
+    const before = structuredClone(ns);
+    const result = applySatelliteDocking(ns, new Map([['c1', 'f1']]), options);
+    expect(result.find(n => n.id === 'c1')).toMatchObject({ hidden: true, data: { undockedPosition: { x: 900, y: 900 } } });
+    expect(ns).toEqual(before);
+    expect(applySatelliteDocking(ns, new Map([['c1', 'f1']])).find(n => n.id === 'c1').hidden).not.toBe(true);
   });
 
   test('a dangling consumer reference (id not in the node array) leaves the constant untouched rather than crashing', () => {

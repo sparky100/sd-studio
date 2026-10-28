@@ -57,7 +57,7 @@ import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js'
 import { NODE_SHAPES, DEFAULT_SHAPE, autoPosition } from './nodeShapes.js';
 import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
-import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
+import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane, computeStructureLaneLayout } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
@@ -628,7 +628,9 @@ export function applySubModelFoldChanges(model, changes, {
       : measuredSizeByNodeId?.get(n.id);
     return measured ? { ...n, measured } : n;
   });
-  const drawn = refitSubModelContainers(applySatelliteDocking(baseNodes, classifySatelliteConstants(proposed)), {
+  const drawn = refitSubModelContainers(applySatelliteDocking(baseNodes, classifySatelliteConstants(proposed), {
+    visibleTypes: structureView ? STRUCTURE_VIEW_KINDS : visibleTypes, hiddenElementIds,
+  }), {
     boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : visibleTypes, anchorKinds: structureView ? STRUCTURE_VIEW_KINDS : null, hiddenElementIds,
   });
   const pins = new Set(model.graph?.[structureView ? STRUCTURE_PINS_KEY : PINS_KEY] || []);
@@ -637,8 +639,14 @@ export function applySubModelFoldChanges(model, changes, {
   const registered = new Set((model.subModels || []).map(sm => sm.id));
   // The independent unassigned region from initial placement also stays clear
   // when a group expands later. Docked chips follow their existing consumers.
+  const drawnById = new Map(drawn.map(n => [n.id, n]));
+  const visibleKinds = structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes && new Set(visibleTypes);
   const obstacles = drawn.filter(n => VARIABLE_LIST_KEY[n.type] && n.type !== 'annotation'
-    && !registered.has(n.data.subModelId) && !n.data.docked).map(n => {
+    && (n.data.docked
+      ? !structureView && !registered.has(visualHostId(n, drawnById)) && !n.hidden
+        && (!visibleKinds || visibleKinds.has(n.type)) && !hiddenElementIds.has(n.id)
+      : !registered.has(n.data.subModelId))).map(n => {
+    if (n.data.docked) return { ...n.position, width: SATELLITE_CHIP_WIDTH, height: SATELLITE_CHIP_HEIGHT };
     const b = memberBox(n.type, n.position, n.measured);
     return { x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top };
   });
@@ -1671,7 +1679,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // are pure render-time layout, same "derive from live nodes, never
   // persist" rule ADR-015 established for ghosts.
   const fittedNodes = useMemo(() => {
-    const docked = applySatelliteDocking(nodes, satelliteByConstantId);
+    const docked = applySatelliteDocking(nodes, satelliteByConstantId, {
+      visibleTypes: structureView ? STRUCTURE_VIEW_KINDS : focusNodeId ? null : effectiveVisibleTypes, hiddenElementIds,
+    });
     return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : focusNodeId ? null : effectiveVisibleTypes,
       anchorKinds: structureView ? STRUCTURE_VIEW_KINDS : null, hiddenElementIds });
   }, [nodes, satelliteByConstantId, structureView, focusNodeId, effectiveVisibleTypes, hiddenElementIds]);
@@ -2769,7 +2779,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const layout = { ...(model.graph?.subModelLayout || {}) };
     for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
     const preview = buildGraphForRender({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } }, structureView, foldSizesRef.current.members, false, hiddenSubModelIds).nodes;
-    const required = applySatelliteDocking(preview, satelliteByConstantId)
+    const required = applySatelliteDocking(preview, satelliteByConstantId, { visibleTypes: focusNodeId ? null : effectiveVisibleTypes, hiddenElementIds })
       .filter(n => !n.hidden && !hiddenElementIds.has(resolveVariableId(n.id, model)) && (n.type === 'subModel' || effectiveVisibleTypes.has(n.type))).map(n => n.id);
     const pending = { model, structureView, hiddenSubModelIds };
     pendingFoldRef.current = pending;

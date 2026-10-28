@@ -174,6 +174,39 @@ test('unassigned consumer regions reserve the extents of their docked constant r
   }
 });
 
+test('cross-owned unassigned chip rows participate in initial packing without fixing the logical owner', () => {
+  const m = model(3, false);
+  m.constants = [0, 1, 2, 3].map(i => ({ id: `c${i}`, name: `Parameter${i}`, value: 1, subModelId: 'g0' }));
+  m.auxiliaries.push({ id: 'free', name: 'Unassigned consumer', equation: 'Parameter0 + Parameter1 + Parameter2 + Parameter3' });
+  const result = ensureImportedModelLayout(m);
+  const { nodes, rects } = initialSubModelGeometry(result);
+  expect(containerConflicts(rects)).toEqual([]);
+  for (const n of nodes.filter(n => n.id === 'free' || n.data?.docked)) {
+    const size = n.data?.docked ? { width: 64, height: 22 } : nodeDim(n.type);
+    expect(rects.some(r => containerOverlap(r, { ...n.position, ...size }))).toBe(false);
+  }
+  expect(result.constants).toBe(m.constants);
+  expect(ensureImportedModelLayout(JSON.parse(JSON.stringify(result)))).toEqual(result);
+});
+
+test('a pinned unassigned consumer reserves its cross-owned chip row without moving its saved position', () => {
+  const m = { stocks: [{ id: 's0', name: 'S0', initialEquation: '0', subModelId: 'g0' },
+    { id: 's1', name: 'S1', initialEquation: '0', subModelId: 'g1' }], flows: [],
+    auxiliaries: [{ id: 'free', name: 'Free', equation: 'C0 + C1 + C2 + C3' }],
+    constants: Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, name: `C${i}`, value: 1, subModelId: 'g0' })),
+    tableFunctions: [], causalLinks: [], subModels: [{ id: 'g0', name: 'G0' }, { id: 'g1', name: 'G1' }],
+    graph: { nodes: {}, subModelLayout: { g0: { collapsed: false }, g1: { collapsed: false } } } };
+  const before = ensureImportedModelLayout(m);
+  before.graph = { ...before.graph, pinnedIds: ['free'] };
+  const nodes = balanceInitialSubModels(before);
+  expect(nodes.free).toBe(before.graph.nodes.free);
+  const geometry = initialSubModelGeometry({ ...before, graph: { ...before.graph, nodes } });
+  for (const chip of geometry.nodes.filter(n => n.data?.docked)) {
+    expect(geometry.rects.some(r => containerOverlap(r, { ...chip.position, width: 64, height: 22 }))).toBe(false);
+  }
+  expect(before.graph.pinnedIds).toEqual(['free']);
+});
+
 test('saved tall, overlapping and partially populated position maps are protected', () => {
   const m = model(10, true);
   const all = [...m.stocks, ...m.flows, ...m.auxiliaries];

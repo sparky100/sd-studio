@@ -1,6 +1,6 @@
 import { nodeDim } from './autoLayout.js';
 import { NODE_SHAPES, autoPosition } from './nodeShapes.js';
-import { classifySatelliteConstants, applySatelliteDocking, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from './satellites.js';
+import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from './satellites.js';
 import { buildGhostNodes, isGhostNodeId } from './ghosts.js';
 import { buildCrossLaneWeights, computeLaneOrder } from './laneLayout.js';
 import { containerRects, fixedSubModels, resolveContainerCollisions, refitSubModelContainers, SUBMODEL_CLEARANCE } from './subModelCollisions.js';
@@ -17,7 +17,7 @@ function bounds(rects) {
 
 function nodeRect(n) {
   if (!Number.isFinite(n.position?.x) || !Number.isFinite(n.position?.y)) return null;
-  const size = n.measured || (n.data?.docked ? { width: SATELLITE_CHIP_WIDTH, height: SATELLITE_CHIP_HEIGHT } : undefined);
+  const size = n.data?.docked ? { width: SATELLITE_CHIP_WIDTH, height: SATELLITE_CHIP_HEIGHT } : n.measured;
   return { id: n.id, x: n.position.x, y: n.position.y, ...nodeDim(n.type, size) };
 }
 
@@ -45,7 +45,7 @@ export function initialSubModelGeometry(model, { measuredSizeByNodeId, visibleTy
     id: v.id, type, data: v, position: model.graph?.nodes?.[v.id] || autoPosition(type, i), measured: measuredSizeByNodeId?.get(v.id),
     ...(collapsedSubModelIds.has(v.subModelId) ? { hidden: true } : {}),
   })));
-  const drawn = applySatelliteDocking(nodes, classifySatelliteConstants(model));
+  const drawn = applySatelliteDocking(nodes, classifySatelliteConstants(model), { visibleTypes, hiddenElementIds });
   const owners = new Set(nodes.map(n => n.data.subModelId));
   const containers = (model.subModels || []).filter(sm => owners.has(sm.id)).map(sm => {
     const collapsed = collapsedSubModelIds.has(sm.id);
@@ -122,13 +122,21 @@ export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INI
   // User ghosts keep their exact positions, even when unpinned. Primaries
   // without a registered owner get their own region, never a fake sub-model.
   const byId = new Map(nodes.map(n => [n.id, n]));
-  const coupled = new Set(nodes.filter(n => n.data.docked && registered.has(n.data.subModelId)
-    && !registered.has(byId.get(n.data.dockedConsumerId)?.data.subModelId)).map(n => n.data.dockedConsumerId));
+  // Only an actual satellite pin constrains an unassigned consumer. Ordinary
+  // cross-owned rows belong to that consumer's region, not their logical box.
+  const coupled = new Set(nodes.filter(n => n.data.docked && pins.has(n.id)
+    && !registered.has(visualHostId(n, byId))).map(n => n.data.dockedConsumerId));
+  const visibleKinds = visibleTypes && new Set(visibleTypes);
   const obstacles = nodes.filter(n => !n.hidden && !(registered.has(n.data.subModelId) && model.graph?.subModelLayout?.[n.data.subModelId]?.collapsed)
-    && (isGhostNodeId(n.id) || pins.has(n.id) || coupled.has(n.id))).map(nodeRect).filter(Boolean);
+    && (isGhostNodeId(n.id) || pins.has(n.id) || coupled.has(n.id)
+      || (n.data.docked && !registered.has(visualHostId(n, byId))
+        && (pins.has(n.data.dockedConsumerId) || coupled.has(n.data.dockedConsumerId))
+        && (!visibleKinds || visibleKinds.has(n.type)) && !hiddenElementIds.has(n.id)))).map(nodeRect).filter(Boolean);
   const unassigned = nodes.filter(n => !isGhostNodeId(n.id) && !registered.has(n.data.subModelId) && !pins.has(n.id) && !coupled.has(n.id) && !n.data.docked);
   const freeIds = new Set(unassigned.map(n => n.id));
-  const freeBox = bounds(nodes.filter(n => freeIds.has(n.id) || (n.data.docked && freeIds.has(n.data.dockedConsumerId))).map(nodeRect).filter(Boolean));
+  const freeBox = bounds(nodes.filter(n => freeIds.has(n.id) || (n.data.docked && !n.hidden
+    && !registered.has(visualHostId(n, byId)) && freeIds.has(n.data.dockedConsumerId)
+    && (!visibleKinds || visibleKinds.has(n.type)) && !hiddenElementIds.has(n.id))).map(nodeRect).filter(Boolean));
   const anchors = [...fixedRects, ...obstacles];
   const anchorBounds = bounds(anchors) || bounds(rects);
   const origin = { x: anchorBounds?.x ?? 0, y: anchorBounds?.y ?? 0 };

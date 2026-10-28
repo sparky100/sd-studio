@@ -2,7 +2,7 @@ import { NODE_SHAPES, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeSha
 import { nearestClearBox } from './fixedObstacles.js';
 import { isGhostNodeId } from './ghosts.js';
 import { DEFAULT_SHAPE } from './nodeShapes.js';
-import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from './satellites.js';
+import { SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT, visualHostId } from './satellites.js';
 
 export const SUBMODEL_CLEARANCE = SUBMODEL_PADDING * 2;
 const MEMBER_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']);
@@ -41,10 +41,16 @@ export function refitSubModelContainers(liveNodes, { boundingKinds = null, ancho
   const visibleKinds = boundingKinds && new Set(boundingKinds);
   const anchoredKinds = anchorKinds && new Set(anchorKinds);
   const members = new Map();
+  const displayedMembers = new Map();
+  const byId = new Map(liveNodes.map(n => [n.id, n]));
   for (const n of liveNodes) {
-    if (!MEMBER_KINDS.has(n.type) || isGhostNodeId(n.id) || !n.data?.subModelId) continue;
-    if (!members.has(n.data.subModelId)) members.set(n.data.subModelId, []);
-    members.get(n.data.subModelId).push(n);
+    if (!MEMBER_KINDS.has(n.type) || isGhostNodeId(n.id)) continue;
+    const owner = n.data?.subModelId;
+    if (!members.has(owner)) members.set(owner, []);
+    members.get(owner).push(n);
+    const host = visualHostId(n, byId);
+    if (!displayedMembers.has(host)) displayedMembers.set(host, []);
+    displayedMembers.get(host).push(n);
   }
   let changed = false;
   const result = liveNodes.map(n => {
@@ -54,7 +60,7 @@ export function refitSubModelContainers(liveNodes, { boundingKinds = null, ancho
     const primaries = anchors.filter(m => !m.data?.docked);
     const anchor = memberBounds(primaries.length ? primaries : anchors, !primaries.length);
     if (!anchor) return n;
-    const visible = all.filter(m => !m.hidden && (!visibleKinds || visibleKinds.has(m.type)) && !hiddenElementIds.has(m.id));
+    const visible = (displayedMembers.get(n.data.id) || []).filter(m => !m.hidden && (!visibleKinds || visibleKinds.has(m.type)) && !hiddenElementIds.has(m.id));
     let bounds = n.data.collapsed ? anchor : memberBounds(visible);
     if (!bounds) bounds = { ...anchor, right: anchor.left + NODE_SHAPES.subModelCollapsed.width - SUBMODEL_PADDING * 2, bottom: anchor.top };
     const { position, style } = subModelContainerGeometry(bounds, !!n.data.collapsed);
@@ -88,23 +94,18 @@ export function containerConflicts(rects, gap = 0) {
   return result;
 }
 
-export function fixedSubModels(nodes, pins, ghostPins = pins, { structureView = false, boundingKinds = null, hiddenElementIds = new Set() } = {}) {
+export function fixedSubModels(nodes, pins, ghostPins = pins, { structureView = false } = {}) {
   const fixed = new Set();
-  const visibleKinds = boundingKinds && new Set(boundingKinds);
   const byId = new Map(nodes.map(n => [n.id, n]));
   for (const n of nodes) {
     if (!MEMBER_KINDS.has(n.type) || (structureView && !['stock', 'flow'].includes(n.type))) continue;
-    if (!n.data?.subModelId) continue;
-    if ((isGhostNodeId(n.id) ? ghostPins : pins).has(n.id)) fixed.add(n.data.subModelId);
-    // A chip owned by one group but docked in another prevents either group
-    // moving rigidly on its own. Do not change docking or ownership here.
-    if (n.data.docked && !n.hidden && (!visibleKinds || visibleKinds.has(n.type)) && !hiddenElementIds.has(n.id)) {
-      const other = byId.get(n.data.dockedConsumerId)?.data?.subModelId;
-      if (other !== n.data.subModelId) {
-        fixed.add(n.data.subModelId);
-        if (other) fixed.add(other);
-      }
-    }
+    if (!(isGhostNodeId(n.id) ? ghostPins : pins).has(n.id)) continue;
+    if (n.data?.subModelId) fixed.add(n.data.subModelId);
+    // Unpinned chips now fit their consumer's box and do not couple groups.
+    // Existing satellite pins still protect BOTH the independent logical
+    // anchor and the displayed consumer group, even when filtered/hidden.
+    const host = visualHostId(n, byId);
+    if (host) fixed.add(host);
   }
   return fixed;
 }
