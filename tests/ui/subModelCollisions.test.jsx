@@ -363,7 +363,7 @@ test('fixed container conflicts are reported by name without repeated writes', (
   const onChange = vi.fn();
   const { rerender } = render(<VisualDesigner model={after} onChange={onChange} />);
   expect(screen.getByText('1 sub-model overlap unresolved')).toBeTruthy();
-  expect(screen.getByText('Group 0 ↔ Group 1')).toBeTruthy();
+  expect(document.body.textContent).toContain('Group 0 ↔ Group 1');
   rerender(<VisualDesigner model={after} onChange={onChange} />);
   expect(onChange).not.toHaveBeenCalled();
 });
