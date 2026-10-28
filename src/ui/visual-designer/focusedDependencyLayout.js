@@ -112,10 +112,18 @@ export function layoutSubModelBoundary(graph, options = {}) {
   const groupGap = options.groupGap ?? 12;
   const ordering = focusOrdering(graph, options);
   const subModelId = graph.targetId;
-  const upstream = graph.nodes.filter(n => n.id !== subModelId && graph.edges.some(e => e.source === n.id && e.target === subModelId));
-  const downstream = graph.nodes.filter(n => n.id !== subModelId && graph.edges.some(e => e.source === subModelId && e.target === n.id));
+  const feeds = new Set(graph.edges.filter(e => e.target === subModelId).map(e => e.source));
+  const reads = new Set(graph.edges.filter(e => e.source === subModelId).map(e => e.target));
+  // A variable that both feeds the sub-model and reads from it is a feedback
+  // partner. It goes in its own row under the sub-model, not in either side
+  // column, where the later column used to overwrite its position.
+  const outside = graph.nodes.filter(n => n.id !== subModelId);
+  const upstream = outside.filter(n => feeds.has(n.id) && !reads.has(n.id));
+  const downstream = outside.filter(n => reads.has(n.id) && !feeds.has(n.id));
+  const both = outside.filter(n => feeds.has(n.id) && reads.has(n.id));
   upstream.sort(ordering.compare);
   downstream.sort(ordering.compare);
+  both.sort(ordering.compare);
 
   const positions = {};
   function placeColumn(items, xOffset) {
@@ -133,12 +141,22 @@ export function layoutSubModelBoundary(graph, options = {}) {
 
   const upstreamHeight = placeColumn(upstream, -(nodeWidth + columnGap));
   const downstreamHeight = placeColumn(downstream, nodeWidth + columnGap);
-  const totalHeight = Math.max(upstreamHeight, downstreamHeight, nodeHeight);
   positions[subModelId] = { x: 0, y: 0 };
+  // Feedback partners sit in a row centred under the sub-model, below the
+  // taller side column so no edge runs through a side node.
+  const sideHeight = Math.max(upstreamHeight, downstreamHeight, nodeHeight);
+  const rowWidth = both.length * nodeWidth + Math.max(0, both.length - 1) * columnGap / 2;
+  both.forEach((node, i) => {
+    positions[node.id] = {
+      x: -rowWidth / 2 + nodeWidth / 2 + i * (nodeWidth + columnGap / 2),
+      y: sideHeight / 2 + nodeHeight / 2 + rowGap * 2,
+    };
+  });
+  const totalHeight = sideHeight + (both.length ? nodeHeight + rowGap * 2 : 0);
 
   return {
     positions, nodeWidth, nodeHeight,
-    width: (nodeWidth + columnGap) * 2 + nodeWidth,
+    width: Math.max((nodeWidth + columnGap) * 2 + nodeWidth, rowWidth),
     height: totalHeight,
   };
 }

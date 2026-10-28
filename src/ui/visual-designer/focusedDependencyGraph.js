@@ -47,10 +47,25 @@ export function buildSubModelBoundaryGraph(model, subModelId, index = buildFocus
     .filter(node => visibleIds.has(node.id))
     .map(node => ({ ...node, outsideSubModel: true, expandable: false }));
   nodes.push({ id: subModelId, kind: 'subModel', name: subModel.name, expandable: false });
-  const edges = [
-    ...upstreamEdges.map(edge => relationshipEdge(edge.source, subModelId, edge.type, edge.polarity)),
-    ...downstreamEdges.map(edge => relationshipEdge(subModelId, edge.target, edge.type, edge.polarity)),
-  ];
+  // Several members can read the same outside variable (or feed the same
+  // one): that is one boundary relationship, not several edges with the
+  // same id. It keeps a sign only when every member link agrees on it.
+  const merged = new Map();
+  function addBoundaryEdge(source, target, type, polarity) {
+    const edge = relationshipEdge(source, target, type, polarity);
+    const existing = merged.get(edge.id);
+    if (!existing) merged.set(edge.id, { ...edge, memberLinks: 1 });
+    else {
+      existing.memberLinks++;
+      if (existing.polarity !== edge.polarity) {
+        delete existing.polarity;
+        if (type !== 'inflow' && type !== 'outflow') delete existing.contributionSign;
+      }
+    }
+  }
+  for (const edge of upstreamEdges) addBoundaryEdge(edge.source, subModelId, edge.type, edge.polarity);
+  for (const edge of downstreamEdges) addBoundaryEdge(subModelId, edge.target, edge.type, edge.polarity);
+  const edges = [...merged.values()];
   return {
     targetId: subModelId,
     label: `Sub-model · ${subModel.name}`,

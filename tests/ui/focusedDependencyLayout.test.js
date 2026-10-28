@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 import { defaultFocusArrangement } from '../../src/ui/visual-designer/focusedDependencyOrdering.js';
 
 const graph = (ids, edges, targetId = ids[ids.length - 1]) => ({
@@ -193,5 +193,36 @@ describe('layoutFocusedDependencies', () => {
     expect(result.positions.a.x).toBe(result.positions.b.x);
     expect(result.positions.end.x).toBeGreaterThan(result.positions.a.x);
     noOverlaps(result);
+  });
+});
+
+describe('sub-model boundary layout', () => {
+  const boundary = (nodes, edges) => ({
+    targetId: 'sm', direction: 'boundary',
+    nodes: [{ id: 'sm', kind: 'subModel', name: 'Core' }, ...nodes.map(id => ({ id, name: id }))],
+    edges: edges.map(([source, target]) => ({ source, target })),
+  });
+
+  test('inputs sit left, outputs right, the sub-model in the middle', () => {
+    const layout = layoutSubModelBoundary(boundary(['in1', 'in2', 'out'], [['in1', 'sm'], ['in2', 'sm'], ['sm', 'out']]));
+    expect(layout.positions.sm).toEqual({ x: 0, y: 0 });
+    expect(layout.positions.in1.x).toBeLessThan(0);
+    expect(layout.positions.in2.x).toBe(layout.positions.in1.x);
+    expect(layout.positions.out.x).toBeGreaterThan(0);
+    expect(layout.positions.in1.y).not.toBe(layout.positions.in2.y);
+  });
+
+  test('a variable that both feeds and reads the sub-model goes in a row below, not a side column', () => {
+    const layout = layoutSubModelBoundary(boundary(['in', 'loop', 'out'], [['in', 'sm'], ['loop', 'sm'], ['sm', 'loop'], ['sm', 'out']]));
+    const { loop, in: input, out } = layout.positions;
+    expect(loop.x).toBe(0);
+    expect(loop.y).toBeGreaterThan(Math.max(input.y, out.y) + layout.nodeHeight);
+    expect(layout.height).toBeGreaterThan(layout.nodeHeight * 2);
+  });
+
+  test('no two nodes share a position', () => {
+    const layout = layoutSubModelBoundary(boundary(['a', 'b', 'c', 'd'], [['a', 'sm'], ['b', 'sm'], ['sm', 'b'], ['c', 'sm'], ['sm', 'c'], ['sm', 'd']]));
+    const keys = Object.values(layout.positions).map(p => `${p.x},${p.y}`);
+    expect(new Set(keys).size).toBe(keys.length);
   });
 });
