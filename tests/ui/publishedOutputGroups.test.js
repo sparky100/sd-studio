@@ -1,7 +1,7 @@
-import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
 import { describe, it, expect } from 'vitest';
+import { plainName, plainSeriesLabel } from '../../src/ui/published/plainNames.js';
+import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
 import { publishedOutputGroups, limitChartGroups, FIRST_CHART_COUNT } from '../../src/ui/published/PublishedCaseComparison.jsx';
-
 const model = {
   stocks: [{ id: 's1', name: 'Cash', subModelId: 'sm_fin' }],
   auxiliaries: [
@@ -92,6 +92,19 @@ describe('leverGroups', () => {
     expect(leverGroups([{ id: 'x', description: 'Lever. Only.' }]).map(g => g.name)).toEqual(['Your levers']);
   });
 });
+
+describe('plain names', () => {
+  it('reads a modeller name as a visitor reads it', () => {
+    expect(plainName('free_cash')).toBe('Free cash');
+    expect(plainName('price_shock_start')).toBe('Price shock start');
+    expect(plainName('')).toBe('');
+  });
+  it('keeps a segment in brackets, tidied only before it', () => {
+    expect(plainSeriesLabel('customers_by_segment[Default]')).toBe('Customers by segment[Default]');
+    expect(plainSeriesLabel('Customers[Default, x]')).toBe('Customers[Default, x]');
+  });
+});
+
 
 describe('limitChartGroups — the first charts, then Show all', () => {
   const group = (name, n) => ({ subModel: { id: name, name }, items: Array.from({ length: n }, (_, i) => ({ key: `${name}${i}` })) });
