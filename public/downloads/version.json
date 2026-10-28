@@ -1,5 +1,5 @@
 {
-  "version": "0.8.30",
-  "notes": "Assessment verdicts now summarise instead of repeating their first finding, a readability note only mentions description coverage when some variables lack one, and an evidence warning quotes one of the warnings instead of only counting them.",
-  "serverSha256": "16b8acf4661cd5291e1fb4836942fbfbde4e4423458bc3c443c1152f3f0dc548"
+  "version": "0.8.31",
+  "notes": "Brings the bundled server up to date with the current Loop sources, including evidence and assumption name fields and the Focus sub-model fix.",
+  "serverSha256": "20615b86d3e26a9b2fa0e38dbb858ef4a8e178d614117b0576a40aee0e87d12b"
 }
