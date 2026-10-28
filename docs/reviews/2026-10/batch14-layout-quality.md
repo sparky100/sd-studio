@@ -97,4 +97,120 @@ Do not change equations, docking destinations, source ownership, internal stock
 and flow arrangements, Focus, styling or causal-link presentation. Do not
 introduce a new graph engine, hidden pin creation or render-triggered reflow.
 
-Implementation results, after measurements and limitations follow validation.
+## Implemented corrections
+
+- `subModelCollisions.js:refitSubModelContainers` is shared by the planner,
+  canvas and fold previews. Expanded bounds use displayed primary members,
+  fixed chip dimensions and required padding/header space. Ghost instances
+  remain excluded. Filtered-empty containers keep their own anchor and chrome.
+- `satellites.js:applySatelliteDocking` derives docking consistently even when
+  a consumer is collapsed, retaining the chip's hidden state and its original
+  primary anchor in render-only node data. Ownership and docking destinations
+  are unchanged. Collapsed anchors use primary placements, not hidden chips.
+- `subModelCollisions.js:fixedSubModels` retains all real pin constraints but
+  treats cross-owned docking as fixed only when the chip is actually displayed.
+- `initialSubModelLayout.js:balanceInitialSubModels` completes missing primary
+  positions on the first preparation and uses the existing bounds as its packing
+  origin. Group translations preserve internal arrangements; saved partial
+  layouts still follow the existing protected backfill path.
+- `fixedObstacles.js:nearestClearBox` steps 0.000001 canvas units beyond contact.
+  Fractional coordinates could previously round a candidate into the same
+  blocker, exhaust the bounded search and leave movable overlaps. A minimal
+  regression reproduces this with `-131.39 + 83.39 + 48 > 0`.
+- `VisualDesigner.jsx:handleSDAwareLayout` passes the actual container anchor
+  member IDs through `layoutPipeline.js` to `laneLayout.js`. This preserves
+  scoped Tidy's visible top-left after filtering out remote constants; layout
+  generation and Tidy/Reset pin-clearing scopes remain unchanged.
+
+No new collision or graph-layout engine, automatic Tidy on folding, automatic
+pins/ghosts, schema migration or simulation changes were introduced.
+
+## After measurements and visual assessment
+
+Same input, import options and centre-to-centre edge metric as the baseline.
+These rows use unmeasured geometry for an exact comparison; actual wrapped DOM
+labels are checked separately below.
+
+| Scenario | Overlapping pairs | Movable conflicts | Width | Height | Aspect | Cross-group edge length |
+|---|---:|---:|---:|---:|---:|---:|
+| Initial planner | 0 | 0 | 784 | 415 | 1.889 | 63,856 |
+| First render | 0 | 0 | 784 | 367 | 2.136 | 63,771 |
+| Reopened | 0 | 0 | 784 | 367 | 2.136 | 63,771 |
+| Expand Cash, capital & margin only | 0 | 0 | 2,803.5 | 2,020 | 1.388 | 135,477 |
+| Expand all, all kinds displayed | 36 | 0 | 3,735.5 | 3,788 | 0.986 | 185,482 |
+| Expand all, constants disabled | 0 | 0 | 7,851.42 | 6,894 | 1.139 | 575,095 |
+| Expand all, Full filtered to stocks/flows | 0 | 0 | 2,424 | 2,476 | 0.979 | 209,781 |
+
+First preparation now stores **385/385 positions**. Reopening adds/moves **0**;
+all previously saved coordinates are identical. The baseline added 119 missing
+coordinates on reopening; its existing 266 coordinates were not overwritten.
+
+Chromium, actual `VisualDesigner` with the supplied original model at 1280×720:
+
+- Before: 28 overlapping collapsed pairs, visibly stacked boxes.
+- After: 0 collapsed overlaps; 784 × 395.50 measured footprint, aspect 1.982;
+  identical saved coordinates and footprint after a fresh remount/reopen.
+- Expanding Cash, capital & margin: 0 overlaps. Undo restores the graph exactly;
+  Redo restores the expanded graph exactly.
+- Expanding all with constants disabled: 0 measured overlaps; approximately
+  7,851.42 × 6,894 canvas units. All kinds enabled reproduces 36 overlaps.
+- Screenshots were visually inspected for the collapsed overview, individual
+  expansion and expanded filtered view. The latter fits visible contents rather
+  than the hidden constants. Internal variable lanes remain spread out in some
+  groups; this batch does not repack their stock/flow internals.
+
+Evidence is local under `output/playwright/batch14/`: before/after screenshots,
+`measurements-before.json`, `measurements-current.json`, and browser scripts.
+The browser harness mounts the real component with the app's real import/history
+hooks; it does not exercise authenticated server persistence. The baseline
+`before-reopened.png` did not remount and is **not** evidence of true reopening;
+baseline reopening figures above come from a fresh graph build. Transient React
+Flow missing-handle warnings occurred during fold transitions; edge routing was
+not changed or certified by this geometry check.
+
+## Remaining ownership limitation and separate decision
+
+**The all-expanded, all-kinds view is not fully repaired.** Eighteen visible
+cross-owned docking relationships constrain nine groups. A constant owned by A
+is displayed inside B's padding beside its consumer. A's container must still
+enclose that visible member. Moving either group rigidly cannot separate those
+two containers under the existing ownership/docking rules. Some large empty
+regions are therefore legitimate extents of remote visible members.
+
+The compact overview makes these fixed conflicts denser: all-expanded overlap
+pairs rise from 14 to 36, despite lower height and edge length. This is a real
+tradeoff, not evidence that shorter connections alone make the expanded view
+better. Every remaining pair is fixed-to-fixed; movable conflicts are zero.
+The existing Health overlap diagnostic exposes them. Pins are not moved or
+silently removed to claim success.
+
+A separate design decision should specify whether a cross-owned chip belongs
+to its consumer's **visual** container while retaining its model ownership, or
+whether cross-owned constants should cease docking. Both change the current
+docking/ownership contract and are deliberately outside this PR. Until that
+decision, inspect one sub-model at a time or filter constants when expanding
+all. Saved models are not automatically repacked on opening; Reset all remains
+the explicit way to request balanced placement.
+
+## Files and validation
+
+Seven implementation files: `VisualDesigner.jsx`, `subModelCollisions.js`,
+`satellites.js`, `initialSubModelLayout.js`, `fixedObstacles.js`, `laneLayout.js`
+and `layoutPipeline.js`, all under `src/ui/visual-designer/`.
+
+Focused tests: `subModelGeometry.test.js`, `initialSubModelLayout.test.js`,
+`supplierLayoutGeometry.test.jsx`, `fixedObstacles.test.js`,
+`subModelCollisions.test.jsx`, `prepareNewModelJson.test.js` under `tests/ui/`.
+The new `tests/fixtures/supplier-layout-topology.json` retains the supplied
+model's 385-variable/11-group/648-link topology and 119 satellite classifications,
+with generic names, values and formulas; business content is not committed.
+It is a layout fixture, not a valid simulation reference.
+
+Validation: **409 tests passing across 24 relevant files** (core geometry,
+pinning, ghosts, imports, lane layout, commands, separate Full/Stocks & flows
+maps, saved views, interfaces, history and persistence). The existing tests
+cover fixed conflicts, preservation of pins/manual coordinates, ghosts/ports,
+rigid stock-flow offsets and fold cycles. New representative tests check
+determinism, planning/render anchor agreement, first-save stability and movable
+collision resolution with all kinds, constants disabled and stock/flow filters.
+Production build succeeds; Vite reports the existing large-chunk warning.
