@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ReactFlow, Background, Controls, MarkerType, Position } from '@xyflow/react';
+import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal } from '@xyflow/react';
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies, layoutSubModelBoundary } from './focusedDependencyLayout.js';
 import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
@@ -134,6 +134,14 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
   })), [graph, palette]);
+  // Labelled outlines for the boundary view's per-sub-model blocks. They are
+  // drawn in flow coordinates, not as nodes, so they can't be selected or
+  // refocused and the graph's node list stays the model's variables.
+  const groupBlocks = useMemo(() => (layout?.groups || []).map(group => {
+    const name = group.groupId == null ? 'No sub-model'
+      : (model.subModels || model.sectors || []).find(item => item.id === group.groupId)?.name || group.groupId;
+    return { ...group, label: `${name}${group.continued ? ' (cont.)' : ''} · ${group.count}` };
+  }), [layout, model]);
   const target = graph?.nodes.find(node => node.id === targetId);
   const selected = graph?.nodes.find(node => node.id === selectedId);
   const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
@@ -187,6 +195,17 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
           deleteKeyCode={null} onNodeClick={(_, node) => onSelect(node.id, node.data.kind)}>
           <Background />
           <Controls showInteractive={false} />
+          {groupBlocks.length > 0 && <ViewportPortal>
+            {groupBlocks.map(group => (
+              <div key={group.id} data-testid="boundary-group" aria-hidden="true"
+                style={{ position: 'absolute', left: 0, top: 0, transform: `translate(${group.x}px, ${group.y}px)`,
+                  width: group.width, height: group.height, boxSizing: 'border-box', pointerEvents: 'none',
+                  border: `1px dashed ${palette.border}`, borderRadius: t.radius.md }}>
+                <div title={group.label} style={{ padding: `2px ${t.space.sm}`, fontSize: t.fontSize.xs, color: palette.textMuted,
+                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</div>
+              </div>
+            ))}
+          </ViewportPortal>}
         </ReactFlow>
       </div>
     </section>

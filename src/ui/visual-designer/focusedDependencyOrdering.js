@@ -5,7 +5,8 @@ const compareText = (a, b) => String(a).localeCompare(String(b), undefined, { se
 const compareId = (a, b) => String(a).localeCompare(String(b));
 
 export function defaultFocusArrangement(graph) {
-  if (graph?.direction === 'influences') return 'sub-model';
+  // Outside neighbours are read by where they live: their home sub-model.
+  if (graph?.direction === 'influences' || graph?.direction === 'boundary') return 'sub-model';
   return graph?.nodes.find(node => node.id === graph.targetId)?.kind === 'stock' ? 'relationship' : 'alphabetical';
 }
 

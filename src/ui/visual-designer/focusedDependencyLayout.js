@@ -1,6 +1,6 @@
 // Pure, deterministic layout for a temporary focused dependency graph.
 // Coordinates are returned separately; neither the graph nor saved model is changed.
-import { focusOrdering } from './focusedDependencyOrdering.js';
+import { focusOrdering, defaultFocusArrangement } from './focusedDependencyOrdering.js';
 
 export function layoutFocusedDependencies(graph, options = {}) {
   if (!graph) return null;
@@ -101,16 +101,23 @@ export function layoutFocusedDependencies(graph, options = {}) {
   return { positions, nodeWidth, nodeHeight, width: Math.max(0, ...Object.values(positions).map(p => p.x + nodeWidth)) - minX, height: Math.max(0, ...Object.values(positions).map(p => p.y + nodeHeight)) - minY };
 }
 
-// Three-column layout for a sub-model boundary graph: upstream on the left,
-// the sub-model in the centre, downstream on the right.
+// Layout for a sub-model boundary graph: upstream on the left, the sub-model
+// in the centre, downstream on the right. Each side is a run of blocks (one
+// per home sub-model when arranged by sub-model) packed into columns of at
+// most maxRows nodes, so a sub-model with many neighbours grows sideways
+// instead of into one tall column.
 export function layoutSubModelBoundary(graph, options = {}) {
   if (!graph) return null;
   const nodeWidth = options.nodeWidth ?? 180;
   const nodeHeight = options.nodeHeight ?? 64;
   const columnGap = options.columnGap ?? 90;
   const rowGap = options.rowGap ?? 28;
-  const groupGap = options.groupGap ?? 12;
+  const maxRows = Math.max(1, options.maxRows ?? BOUNDARY_MAX_ROWS);
   const ordering = focusOrdering(graph, options);
+  const labelled = (options.arrangeBy ?? defaultFocusArrangement(graph)) === 'sub-model';
+  const headerHeight = labelled ? options.headerHeight ?? 24 : 0;
+  const blockPad = labelled ? options.blockPad ?? 8 : 0;
+  const blockGap = labelled ? rowGap : options.groupGap ?? 12;
   const subModelId = graph.targetId;
   const feeds = new Set(graph.edges.filter(e => e.target === subModelId).map(e => e.source));
   const reads = new Set(graph.edges.filter(e => e.source === subModelId).map(e => e.target));
@@ -121,30 +128,64 @@ export function layoutSubModelBoundary(graph, options = {}) {
   const upstream = outside.filter(n => feeds.has(n.id) && !reads.has(n.id));
   const downstream = outside.filter(n => reads.has(n.id) && !feeds.has(n.id));
   const both = outside.filter(n => feeds.has(n.id) && reads.has(n.id));
-  upstream.sort(ordering.compare);
-  downstream.sort(ordering.compare);
-  both.sort(ordering.compare);
+  // ordering.compare takes ids. Passing nodes left every side unsorted.
+  const byOrdering = (a, b) => ordering.compare(a.id, b.id);
+  upstream.sort(byOrdering);
+  downstream.sort(byOrdering);
+  both.sort(byOrdering);
 
   const positions = {};
-  function placeColumn(items, xOffset) {
-    const offsets = [0];
-    for (let row = 1; row < items.length; row++) {
-      offsets[row] = offsets[row - 1] + nodeHeight + rowGap +
-        (ordering.groupOf(items[row].id) !== ordering.groupOf(items[row - 1].id) ? groupGap : 0);
+  const groups = [];
+  const rowStep = nodeHeight + rowGap;
+  // Consecutive nodes in the same group form a block; a block longer than a
+  // column continues at the top of the next one.
+  function placeSide(items, side) {
+    const columns = [];
+    let column = null;
+    let previousGroup;
+    for (const node of items) {
+      const group = ordering.groupOf(node.id);
+      const newBlock = !column || group !== previousGroup;
+      const blockSize = newBlock ? items.filter(item => ordering.groupOf(item.id) === group).length : 0;
+      // A block that won't fit in what is left starts a fresh column, so it
+      // splits (if at all) only where it is longer than a whole column.
+      if (!column || column.rows >= maxRows || (newBlock && column.rows + blockSize > maxRows)) {
+        column = { rows: 0, blocks: [] };
+        columns.push(column);
+      }
+      const block = column.blocks.at(-1);
+      if (newBlock || !block || block.group !== group) column.blocks.push({ group, ids: [node.id], continued: !newBlock });
+      else block.ids.push(node.id);
+      column.rows++;
+      previousGroup = group;
     }
-    const height = items.length ? offsets[items.length - 1] + nodeHeight : nodeHeight;
-    items.forEach((node, row) => {
-      positions[node.id] = { x: xOffset, y: offsets[row] - height / 2 + nodeHeight / 2 };
+    let tallest = 0;
+    columns.forEach((col, index) => {
+      const x = side * (index + 1) * (nodeWidth + columnGap);
+      const blockHeight = block => headerHeight + blockPad * 2 + block.ids.length * rowStep - rowGap;
+      const height = col.blocks.reduce((sum, block) => sum + blockHeight(block), 0) + (col.blocks.length - 1) * blockGap;
+      tallest = Math.max(tallest, height);
+      let y = -height / 2 + nodeHeight / 2;
+      for (const block of col.blocks) {
+        const top = y;
+        block.ids.forEach((id, row) => {
+          positions[id] = { x, y: top + headerHeight + blockPad + row * rowStep };
+        });
+        if (labelled) groups.push({ id: `${side < 0 ? 'upstream' : 'downstream'}:${index}:${block.group ?? 'none'}`,
+          groupId: block.group, side: side < 0 ? 'upstream' : 'downstream', continued: block.continued, count: block.ids.length,
+          x: x - blockPad, y: top, width: nodeWidth + blockPad * 2, height: blockHeight(block) });
+        y += blockHeight(block) + blockGap;
+      }
     });
-    return height;
+    return { height: tallest, columns: columns.length };
   }
 
-  const upstreamHeight = placeColumn(upstream, -(nodeWidth + columnGap));
-  const downstreamHeight = placeColumn(downstream, nodeWidth + columnGap);
+  const left = placeSide(upstream, -1);
+  const right = placeSide(downstream, 1);
   positions[subModelId] = { x: 0, y: 0 };
   // Feedback partners sit in a row centred under the sub-model, below the
-  // taller side column so no edge runs through a side node.
-  const sideHeight = Math.max(upstreamHeight, downstreamHeight, nodeHeight);
+  // taller side so no edge runs through a side node.
+  const sideHeight = Math.max(left.height, right.height, nodeHeight);
   const rowWidth = both.length * nodeWidth + Math.max(0, both.length - 1) * columnGap / 2;
   both.forEach((node, i) => {
     positions[node.id] = {
@@ -155,8 +196,10 @@ export function layoutSubModelBoundary(graph, options = {}) {
   const totalHeight = sideHeight + (both.length ? nodeHeight + rowGap * 2 : 0);
 
   return {
-    positions, nodeWidth, nodeHeight,
-    width: Math.max((nodeWidth + columnGap) * 2 + nodeWidth, rowWidth),
+    positions, groups, nodeWidth, nodeHeight,
+    width: Math.max((left.columns + right.columns) * (nodeWidth + columnGap) + nodeWidth, rowWidth),
     height: totalHeight,
   };
 }
+
+export const BOUNDARY_MAX_ROWS = 8;
