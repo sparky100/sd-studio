@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
 import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
+import { groupItemsBySections, hasAuthoredSections } from '../../engine/outputGroups.js';
 import ResultsPerVariableGrid, { ResultsGridToolbar } from '../execute/ResultsPerVariableGrid.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
@@ -98,6 +99,37 @@ export function describeGoalCondition(metric, operator, targetText) {
   const when = GOAL_METRIC_WORDS[metric] ?? metric ?? '';
   const op = GOAL_OPERATOR_WORDS[operator] ?? operator ?? '';
   return [when, op, targetText].filter(Boolean).join(' ');
+}
+
+// The charts grouped the way the author arranged the outputs: by the
+// author's output sections when the model has them (the same sections the
+// financial table and the PDF use), otherwise by sub-model. Null renders
+// flat. Each group is shaped like a sub-model so ResultsSubGroup can draw it.
+export function publishedOutputGroups(items, model) {
+  if (!model) return null;
+  if (hasAuthoredSections(model)) {
+    // Authored sections are the arrangement: when they do not separate
+    // anything the charts render flat, rather than falling back to
+    // sub-models and disagreeing with the table.
+    const bySection = groupItemsBySections(items, model);
+    return bySection && bySection.map(g => ({
+      subModel: g.section ? { id: g.section.id ?? g.key, name: g.section.name } : null,
+      items: g.items,
+    }));
+  }
+  return groupBySubModel(items, model);
+}
+
+// The period the runs cover, in a sentence a client reads: "Runs from
+// 1 Oct 2026 for 5 years." Null when the model does not say.
+export function describeRunPeriod(model) {
+  const ed = model?.experimentDefaults || {};
+  if (!ed.startDate || ed.stopTime == null) return null;
+  const start = new Date(`${ed.startDate}T00:00:00Z`);
+  if (Number.isNaN(start.getTime())) return null;
+  const from = start.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+  const unit = ed.timeUnit || 'years';
+  return `Runs from ${from} for ${ed.stopTime} ${unit}.`;
 }
 
 export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null, onResults = null, initialResults = null }) {
@@ -207,21 +239,22 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     () => filterChartDataToSeries(merged, visibleSeries, comparisonRuns),
     [merged, visibleSeries, comparisonRuns],
   );
-  // The outputs by sub-model, each group collapsible — the same grouping
-  // the Run tab uses. Null (render flat) when the model has no sub-models
-  // or everything shown sits in one.
+  // The charts by the author's sections (or sub-models), each group
+  // collapsible. Null (render flat) when there is nothing to separate.
   const outputGroups = useMemo(
-    () => (model ? groupBySubModel(visibleSeries, model) : null),
+    () => publishedOutputGroups(visibleSeries, model),
     [visibleSeries, model],
   );
 
   // The goals table. Every goal, every variant, with the actual value
   // and whether it was met.
   const goalRows = useMemo(() => {
-    if (!results || !model) return [];
+    if (!model) return [];
     const goals = model.goals || [];
     if (goals.length === 0) return [];
-    const perVariant = results.map(r => (r?.result ? evaluateGoals(goals, r.result, model) : []));
+    // One column per run, in run order. A case still running is a pending
+    // cell, so the scorecard is there from the first finished run.
+    const perVariant = runs.map((_, i) => (results?.[i]?.result ? evaluateGoals(goals, results[i].result, model) : null));
     return goals.map((g, gi) => {
       // The goal's variable units drive the number format — "$1.2M"-style
       // money, "45.0%", "1,234 GW" — for both the actual and the target.
@@ -236,6 +269,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
         target: g.target,
         targetText: g.target !== '' && g.target != null && Number.isFinite(targetNum) ? fmt(targetNum) : String(g.target ?? ''),
         cells: perVariant.map(evs => {
+          if (!evs) return { state: 'pending', detail: null };
           const ev = evs[gi];
           if (!ev) return { state: 'error', detail: null };
           if (!ev.evaluated) return { state: 'unknown', detail: null };
@@ -243,11 +277,11 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
         }),
       };
     });
-  }, [results, model]);
+  }, [results, runs, model]);
 
   const variantLabels = useMemo(
-    () => (results || []).map((r, i) => (i === 0 ? 'Baseline' : r.label)),
-    [results],
+    () => runs.map((r, i) => (i === 0 ? 'Baseline' : r.label)),
+    [runs],
   );
 
   if (batch.status === 'error') {
@@ -320,6 +354,9 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
           {`${progressLine} The charts fill in as each case finishes; ${pendingCount} still to come.`}
         </p>
       )}
+      {describeRunPeriod(model) && (
+        <p style={{ color: d.textMuted, fontSize: t.fontSize.xs, margin: '0 0 8px' }}>{describeRunPeriod(model)}</p>
+      )}
       {download && complete && (
         <div style={{ marginBottom: t.space.md }}>
           <button
@@ -334,6 +371,90 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
         <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.xs, margin: '0 0 12px' }}>
           {`${failed.length} case${failed.length === 1 ? '' : 's'} could not be run: ${failed.map(f => f.label).join(', ')}.`}
         </p>
+      )}
+
+      {/* The scorecard: the verdict a client came for, so it comes before
+          the charts. A case still running is a pending cell, which fills in
+          as it lands. On a wide screen it is a matrix; on a phone the cards
+          below replace it (a matrix does not fit). */}
+      {!isMobile && goalRows.length > 0 && (
+        <div style={{ marginTop: t.space.lg }}>
+          <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>How each case meets its goals</h3>
+          <div style={{ overflowX: 'auto' }}>
+            <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
+              <thead>
+                <tr>
+                  <th style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold }}>Goal</th>
+                  {/* Keyed by position: two cases can share a name. */}
+                  {variantLabels.map((label, i) => (
+                    <th key={i} style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{label}</th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {goalRows.map(row => (
+                  <tr key={row.id}>
+                    <td style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.text }}>
+                      {row.label}
+                      <span style={{ color: d.textMuted }}>
+                        {` — ${describeGoalCondition(row.metric, row.operator, row.targetText)}`}
+                      </span>
+                    </td>
+                    {row.cells.map((cell, i) => {
+                      const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
+                      const mark = cell.state === 'met' ? '✓' : cell.state === 'missed' ? '✗' : cell.state === 'pending' ? '…' : '—';
+                      const detail = cell.state === 'pending'
+                        ? 'running'
+                        : cell.state === 'unknown'
+                          ? 'not evaluated'
+                          : cell.state === 'error'
+                            ? 'did not run'
+                            : cell.detailText;
+                      return (
+                        <td key={`${row.id}-${i}`} style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color, whiteSpace: 'nowrap' }}>
+                          <span style={{ fontWeight: t.fontWeight.semibold }}>{mark}</span>
+                          {detail ? <span style={{ color: d.textMuted }}>{` ${detail}`}</span> : null}
+                        </td>
+                      );
+                    })}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
+      {isMobile && goalRows.length > 0 && (
+        <div style={{ marginTop: t.space.lg }}>
+          <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>How each case meets its goals</h3>
+          {goalRows.map(row => (
+            <div key={row.id} style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px', marginBottom: t.space.sm }}>
+              <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text }}>{row.label}</div>
+              <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 4 }}>
+                {describeGoalCondition(row.metric, row.operator, row.targetText)}
+              </div>
+              {row.cells.map((cell, i) => {
+                const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
+                const mark = cell.state === 'met' ? '✓' : cell.state === 'missed' ? '✗' : cell.state === 'pending' ? '…' : '—';
+                const detail = cell.state === 'pending'
+                  ? 'running'
+                  : cell.state === 'unknown'
+                    ? 'not evaluated'
+                    : cell.state === 'error'
+                      ? 'did not run'
+                      : cell.detailText;
+                return (
+                  <div key={`${row.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: t.fontSize.xs }}>
+                    <span style={{ fontWeight: t.fontWeight.semibold, color, minWidth: 12 }}>{mark}</span>
+                    <span style={{ color: d.textMuted, flex: 1, minWidth: 0 }}>{variantLabels[i]}</span>
+                    <span style={{ color }}>{detail}</span>
+                  </div>
+                );
+              })}
+            </div>
+          ))}
+        </div>
       )}
 
       {visibleSeries.length > 0 ? (
@@ -376,89 +497,6 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
         </p>
       )}
 
-      {/* The matrix on a wide screen; on a phone the cards below replace
-          it (both used to render on a phone). Only once every case is in:
-          a table with columns missing reads as a verdict that is not. */}
-      {complete && !isMobile && goalRows.length > 0 && (
-        <div style={{ marginTop: t.space.lg }}>
-          <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
-          <div style={{ overflowX: 'auto' }}>
-            <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
-              <thead>
-                <tr>
-                  <th style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold }}>Goal</th>
-                  {/* Keyed by position: two cases can share a name. */}
-                  {variantLabels.map((label, i) => (
-                    <th key={i} style={{ textAlign: 'left', padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.textMuted, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap' }}>{label}</th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {goalRows.map(row => (
-                  <tr key={row.id}>
-                    <td style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color: d.text }}>
-                      {row.label}
-                      <span style={{ color: d.textMuted }}>
-                        {` — ${describeGoalCondition(row.metric, row.operator, row.targetText)}`}
-                      </span>
-                    </td>
-                    {row.cells.map((cell, i) => {
-                      const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
-                      const mark = cell.state === 'met' ? '✓' : cell.state === 'missed' ? '✗' : '—';
-                      const detail = cell.state === 'unknown'
-                        ? 'not evaluated'
-                        : cell.state === 'error'
-                          ? 'did not run'
-                          : cell.detailText;
-                      return (
-                        <td key={`${row.id}-${i}`} style={{ padding: '6px 10px', borderBottom: `1px solid ${d.border}`, color, whiteSpace: 'nowrap' }}>
-                          <span style={{ fontWeight: t.fontWeight.semibold }}>{mark}</span>
-                          {detail ? <span style={{ color: d.textMuted }}>{` ${detail}`}</span> : null}
-                        </td>
-                      );
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        </div>
-      )}
-
-      {/* On a phone the matrix does not fit: a goal label plus a column
-          per case, with the numbers beside it, is a sideways scroll. So
-          on a phone each goal becomes a card, with the cases listed
-          under it. The same verdicts, read top to bottom instead of
-          across. */}
-      {complete && isMobile && goalRows.length > 0 && (
-        <div style={{ marginTop: t.space.lg }}>
-          <h3 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 6px' }}>Goals</h3>
-          {goalRows.map(row => (
-            <div key={row.id} style={{ background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '8px 10px', marginBottom: t.space.sm }}>
-              <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text }}>{row.label}</div>
-              <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 4 }}>
-                {describeGoalCondition(row.metric, row.operator, row.targetText)}
-              </div>
-              {row.cells.map((cell, i) => {
-                const color = cell.state === 'met' ? d.success : cell.state === 'missed' ? d.danger : d.textMuted;
-                const mark = cell.state === 'met' ? '✓' : cell.state === 'missed' ? '✗' : '—';
-                const detail = cell.state === 'unknown'
-                  ? 'not evaluated'
-                  : cell.state === 'error'
-                    ? 'did not run'
-                    : cell.detailText;
-                return (
-                  <div key={`${row.id}-${i}`} style={{ display: 'flex', alignItems: 'baseline', gap: 6, fontSize: t.fontSize.xs }}>
-                    <span style={{ fontWeight: t.fontWeight.semibold, color, minWidth: 12 }}>{mark}</span>
-                    <span style={{ color: d.textMuted, flex: 1, minWidth: 0 }}>{variantLabels[i]}</span>
-                    <span style={{ color }}>{detail}</span>
-                  </div>
-                );
-              })}
-            </div>
-          ))}
-        </div>
-      )}
     </div>
   );
 }

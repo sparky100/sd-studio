@@ -1,0 +1,57 @@
+import { describe, it, expect } from 'vitest';
+import { publishedOutputGroups } from '../../src/ui/published/PublishedCaseComparison.jsx';
+
+const model = {
+  stocks: [{ id: 's1', name: 'Cash', subModelId: 'sm_fin' }],
+  auxiliaries: [
+    { id: 'a1', name: 'Price', subModelId: 'sm_mkt' },
+    { id: 'a2', name: 'Demand', subModelId: 'sm_use' },
+  ],
+  constants: [],
+  subModels: [
+    { id: 'sm_fin', name: 'Cash, capital & margin' },
+    { id: 'sm_mkt', name: 'Wholesale market' },
+    { id: 'sm_use', name: 'Usage profiles' },
+  ],
+};
+const series = [
+  { key: 's1', id: 's1', label: 'Cash' },
+  { key: 'a1', id: 'a1', label: 'Price' },
+  { key: 'a2', id: 'a2', label: 'Demand' },
+];
+
+describe('publishedOutputGroups', () => {
+  it('groups by sub-model when the model has no authored sections', () => {
+    const groups = publishedOutputGroups(series, model);
+    expect(groups.map(g => g.subModel.name)).toEqual(['Cash, capital & margin', 'Wholesale market', 'Usage profiles']);
+  });
+
+  it('groups by the author\'s sections when there are some, in their order', () => {
+    const authored = {
+      ...model,
+      outputGroups: [
+        { id: 'g_price', name: 'Prices', variableIds: ['a1'] },
+        { id: 'g_cash', name: 'Survival', variableIds: ['s1', 'a2'] },
+      ],
+    };
+    const groups = publishedOutputGroups(series, authored);
+    expect(groups.map(g => g.subModel.name)).toEqual(['Prices', 'Survival']);
+    expect(groups[1].items.map(i => i.id)).toEqual(['s1', 'a2']);
+  });
+
+  it('returns null (flat) for a model with nothing to separate', () => {
+    expect(publishedOutputGroups(series, { ...model, subModels: [] })).toBeNull();
+  });
+});
+
+import { describeRunPeriod } from '../../src/ui/published/PublishedCaseComparison.jsx';
+
+describe('describeRunPeriod', () => {
+  it('says when the runs start and how long they go on', () => {
+    expect(describeRunPeriod({ experimentDefaults: { startDate: '2026-10-01', stopTime: 5, timeUnit: 'years' } }))
+      .toBe('Runs from 1 Oct 2026 for 5 years.');
+  });
+  it('says nothing when the model has no start date', () => {
+    expect(describeRunPeriod({ experimentDefaults: { stopTime: 5 } })).toBeNull();
+  });
+});

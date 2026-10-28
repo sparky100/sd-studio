@@ -3,14 +3,14 @@ import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulator
 import { useSimulation } from '../execute/useSimulation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData, groupBySubModel } from '../execute/resultsSeries.js';
+import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
-import PublishedCaseComparison from './PublishedCaseComparison.jsx';
+import PublishedCaseComparison, { publishedOutputGroups } from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
 import Markdown from '../shared/Markdown.jsx';
@@ -401,7 +401,7 @@ export default function SimulatorPage({ modelId }) {
   );
   // The outputs by sub-model, each group collapsible (null: render flat).
   const outputGroups = useMemo(
-    () => (modelJson ? groupBySubModel(visibleSeries, modelJson) : null),
+    () => publishedOutputGroups(visibleSeries, modelJson),
     [visibleSeries, modelJson],
   );
 
