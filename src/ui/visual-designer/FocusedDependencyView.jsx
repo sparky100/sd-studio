@@ -28,10 +28,10 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
   const [direction, setDirection] = useState('dependencies');
   const influenceIndex = useMemo(() => direction === 'influences' ? buildFocusedInfluenceIndex(model) : null, [model, direction]);
   const subModelIndex = useMemo(() => subModelId ? buildFocusedInfluenceIndex(model) : null, [model, subModelId]);
-  const buildGraph = useCallback((id, expandedIds = [], mode = direction) => id === subModelId
+  const buildGraph = useCallback((id, expandedIds = [], mode = direction, shown = {}) => id === subModelId
     ? buildSubModelBoundaryGraph(model, subModelId, subModelIndex) : mode === 'influences'
-    ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds)
-    : buildFocusedDependencyGraph(model, id, expandedIds), [model, direction, influenceIndex, subModelId, subModelIndex]);
+    ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds, { shown })
+    : buildFocusedDependencyGraph(model, id, expandedIds, { shown }), [model, direction, influenceIndex, subModelId, subModelIndex]);
   // Resolve against the live model: a deleted variable is no longer a destination.
   const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions, model.subModels].flatMap(items => items || []);
   const previousIndex = history.findLastIndex(entry => variables.some(variable => variable.id === entry.targetId));
@@ -65,10 +65,13 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   const diagramRoot = useRef(null);
   useEffect(() => { exitButton.current?.focus(); }, []);
   const [expandedIds, setExpandedIds] = useState(() => restored?.expandedIds || []);
+  // How many inputs or outputs each expanded variable shows; "Show N more" adds to it.
+  const [shownCounts, setShownCounts] = useState(() => restored?.shownCounts || {});
   const restoreViewport = useRef(restored?.viewport);
   const [flow, setFlow] = useState(null);
   const toggleExpanded = id => setExpandedIds(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
-  const graph = useMemo(() => buildGraph(targetId, expandedIds), [buildGraph, targetId, expandedIds]);
+  const graph = useMemo(() => buildGraph(targetId, expandedIds, direction, shownCounts),
+    [buildGraph, targetId, expandedIds, direction, shownCounts]);
   const [arrangeBy, setArrangeBy] = useState(() => restored?.arrangeBy ?? defaultFocusArrangement(graph));
   // Boundary view only: which home sub-model groups are collapsed, and how
   // many members an expanded one shows. Groups only exist arranged by sub-model.
@@ -107,15 +110,16 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     if (node.kind === 'group' || node.kind === 'more') return {
       id: node.id, position: layout.positions[node.id],
       sourcePosition: Position.Right, targetPosition: Position.Left, selectable: false,
-      data: { kind: node.kind, groupKey: node.groupKey, label: <span>
+      data: { kind: node.kind, groupKey: node.groupKey, anchorId: node.anchorId, label: <span>
         <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.shortName ?? node.name}</strong>
-        <button type="button" className="nodrag nopan" data-html2canvas-ignore
+        {/* A dependency "more" node is the whole control; its click is handled on the node. */}
+        {!node.anchorId && <button type="button" className="nodrag nopan" data-html2canvas-ignore
           aria-label={node.kind === 'group' ? `Expand ${node.name}` : `${node.name} of ${node.hidden} hidden`}
           onClick={event => { event.stopPropagation(); openGroupNode(node); }}
           style={{ marginTop: t.space.xs, padding: `0 ${t.space.sm}`, borderRadius: t.radius.sm, border: `1px solid ${colors.border}`,
             background: colors.fill, color: palette.text, cursor: 'pointer', fontSize: t.fontSize.xs }}>
           {node.kind === 'group' ? 'Expand' : 'Show'}
-        </button>
+        </button>}
       </span> },
       style: { width: layout.nodeWidth, height: layout.nodeHeight, background: colors.fill, color: palette.text,
         borderColor: colors.border, borderStyle: 'dashed', cursor: 'pointer' },
@@ -173,7 +177,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     return { ...group, key, collapsible, name, label: `${name}${group.continued ? ' (cont.)' : ''} · ${group.count}` };
   }), [layout, model, shown, groupState]);
   function openGroupNode(node) {
-    if (node.kind === 'group') setGroup(node.groupKey, { expanded: true });
+    if (node.anchorId) {
+      setShownCounts(counts => ({ ...counts, [node.anchorId]: (counts[node.anchorId] ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP }));
+    } else if (node.kind === 'group') setGroup(node.groupKey, { expanded: true });
     else setGroup(node.groupKey, { expanded: true, shown: (groupState[node.groupKey]?.shown ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP });
   }
   const target = graph?.nodes.find(node => node.id === targetId);
@@ -208,7 +214,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         {selected && selected.id !== targetId && <>
           {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
           <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, {
-            targetId, selectedId, expandedIds, direction, arrangeBy, groupState, viewport: flow?.getViewport(),
+            targetId, selectedId, expandedIds, shownCounts, direction, arrangeBy, groupState, viewport: flow?.getViewport(),
           })}>Refocus on {selected.name}</button>
         </>}
         <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={graph?.label || target?.name || 'variable'}
