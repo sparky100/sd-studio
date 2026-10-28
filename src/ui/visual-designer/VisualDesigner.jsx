@@ -23,7 +23,7 @@ import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
 import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
-import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions } from './subModelCollisions.js';
+import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry } from './subModelCollisions.js';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
@@ -54,13 +54,14 @@ import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.
 import { resolveNodesDelete } from './resolveNodesDelete.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair, primaryInstancesOnly } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
-import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, autoPosition } from './nodeShapes.js';
 import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane, computeStructureLaneLayout } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
+import { balanceInitialSubModels } from './initialSubModelLayout.js';
 import { computeBundlePoints } from './edgeBundling.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -204,15 +205,6 @@ function liveNodeCenter(node) {
 // container is a fixed-size box (SubModelNode sizes itself), so it only
 // takes a position — anchored to its members' top-left the same way the
 // expanded box is, minus the padding it isn't drawing.
-function subModelContainerGeometry({ left, top, right, bottom }, collapsed) {
-  return collapsed
-    ? { position: { x: left, y: top - SUBMODEL_HEADER_HEIGHT }, style: undefined }
-    : {
-        position: { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
-        style: { width: (right - left) + SUBMODEL_PADDING * 2, height: (bottom - top) + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT },
-      };
-}
-
 // Sub-model containers — a named, colored visual boundary around a group's
 // member stocks/flows/auxiliaries/constants (ADR-024, "Sectors v2" from
 // docs/roadmap-ideas.md). Bounds are computed live from members' own
@@ -703,7 +695,16 @@ export function applySubModelFoldChanges(model, changes, {
   });
   const pins = new Set(model.graph?.[structureView ? STRUCTURE_PINS_KEY : PINS_KEY] || []);
   const fixed = fixedSubModels(drawn, pins, new Set(model.graph?.pinnedIds || []), { structureView });
-  const { moves } = resolveContainerCollisions(containerRects(drawn), Object.keys(changes), fixed);
+  const rects = containerRects(drawn);
+  const registered = new Set((model.subModels || []).map(sm => sm.id));
+  // The independent unassigned region from initial placement also stays clear
+  // when a group expands later. Docked chips follow their existing consumers.
+  const obstacles = drawn.filter(n => VARIABLE_LIST_KEY[n.type] && n.type !== 'annotation'
+    && !registered.has(n.data.subModelId) && !n.data.docked).map(n => {
+    const b = memberBox(n.type, n.position, n.measured);
+    return { x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top };
+  });
+  const { moves } = resolveContainerCollisions(rects, Object.keys(changes), fixed, { obstacles });
   if (!moves.size) return proposed;
   // Use the pre-docking positions for persistence so even a satellite's
   // stored position keeps its relative offset. Docking follows its consumer.
@@ -3158,7 +3159,18 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const laneSet = laneIds && new Set(laneIds);
     const clearedPins = (!clearPins && onlySubModelId === undefined) ? null
       : unpinIds(model, allVariablesForLayout(model).filter(v => !laneSet || laneSet.has(v.subModelId || null)).map(v => v.id));
-    onChange({ ...working, graph: { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) } });
+    let graph = { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) };
+    // Explicit whole-diagram Reset all is the opt-in path for saved models.
+    // A scoped/hidden-lane reset keeps its existing lane-local behaviour.
+    if (ignorePins && clearPins && !laneIds) {
+      const canvas = wrapperRef.current;
+      graph.nodes = balanceInitialSubModels({ ...working, graph }, {
+        canvasAspectRatio: canvas?.clientWidth && canvas?.clientHeight ? canvas.clientWidth / canvas.clientHeight : undefined,
+        measuredSizeByNodeId,
+      });
+      Object.assign(positions, graph.nodes);
+    }
+    onChange({ ...working, graph });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 

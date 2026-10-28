@@ -151,6 +151,40 @@ test('hidden groups are never moved and resolved coordinates survive save/reload
   clear(reloaded);
 });
 
+test('balanced initial layout remains compatible with expansion and protects its unassigned region', () => {
+  const before = model(12);
+  before.graph.nodes = {};
+  before.stocks.push({ id: 'unassigned', name: 'Unassigned', initialEquation: '0' });
+  const initial = ensureImportedModelLayout(before);
+  initial.graph.pinnedIds = ['g1s0'];
+  const pin = initial.graph.nodes.g1s0;
+  const expanded = applySubModelFoldChanges(initial, { g0: false });
+  const boxes = clear(expanded);
+  const orphan = { ...expanded.graph.nodes.unassigned, width: 140, height: 60 };
+  expect(boxes.some(r => containerOverlap(r, orphan))).toBe(false);
+  expect(expanded.graph.nodes.unassigned).toBe(initial.graph.nodes.unassigned);
+  expect(expanded.graph.nodes.g1s0).toBe(pin);
+  const collapsed = applySubModelFoldChanges(expanded, { g0: true });
+  clear(collapsed);
+  expect(collapsed.graph.nodes).toBe(expanded.graph.nodes);
+});
+
+test('explicit Reset all gives saved models balanced visible placement without rewriting them on open', () => {
+  const saved = model(12);
+  expect(ensureImportedModelLayout(saved)).toBe(saved);
+  const onChange = vi.fn();
+  render(<VisualDesigner model={saved} onChange={onChange} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+  fireEvent.click(screen.getByText('Reset all (includes pinned…)'));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset all', exact: true }));
+  expect(onChange).toHaveBeenCalledTimes(1);
+  const after = onChange.mock.calls[0][0];
+  const boxes = clear(after);
+  expect(new Set(boxes.map(r => r.x)).size).toBeGreaterThan(1);
+  expect(new Set(boxes.map(r => r.y)).size).toBeGreaterThan(1);
+  expect(saved.graph.nodes).not.toEqual(after.graph.nodes);
+});
+
 test('a collapse that grows a compact label box still resolves the actual container collision', () => {
   const before = { stocks: [], flows: [], auxiliaries: [], tableFunctions: [], causalLinks: [],
     constants: [{ id: 'a', name: 'A', value: 1, subModelId: 'g0' }, { id: 'b', name: 'B', value: 2, subModelId: 'g1' }],

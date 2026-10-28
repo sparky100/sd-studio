@@ -4,6 +4,7 @@ import { normalizeSubModels } from '../../src/engine/modelNormalize.js';
 import { backfillCausalLinks } from '../../src/ui/shared/equationCausalLinks.js';
 import { classifySatelliteConstants } from '../../src/ui/visual-designer/satellites.js';
 import { computeSDAwareLayout } from '../../src/ui/visual-designer/laneLayout.js';
+import { balanceInitialSubModels } from '../../src/ui/visual-designer/initialSubModelLayout.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from '../../src/ui/visual-designer/layoutMetrics.js';
 import tableFnClinicRaw from '../fixtures/table-fn-clinic.json';
 
@@ -11,9 +12,8 @@ import tableFnClinicRaw from '../fixtures/table-fn-clinic.json';
 // unpinned" menu item
 // (VisualDesigner.jsx's handleSDAwareLayout, refactored to call
 // runSDAwareLayoutPipeline directly) and every import/open entry point
-// (via ensureImportedModelLayout below). "Import layout == button layout"
-// is a property of this file existing at all, not something re-verified
-// per call site.
+// (via ensureImportedModelLayout below). They share internal SD-aware layout;
+// Batch 13's new-model visible packing is covered in initialSubModelLayout.
 
 function barModel(overrides = {}) {
   return {
@@ -108,7 +108,7 @@ describe('ensureImportedModelLayout', () => {
 });
 
 describe('runSDAwareLayoutPipeline', () => {
-  test('cross-sub-model references create no ghosts and keep the same primary layout calculation', () => {
+  test('cross-sub-model references create no ghosts and reuse the internals before balanced initial placement', () => {
     const model = barModel({
       auxiliaries: [{ id: 'a1', name: 'Source', equation: '1', subModelId: 'home' },
         { id: 'a2', name: 'Reader', equation: 'Source', subModelId: 'remote' }],
@@ -117,9 +117,10 @@ describe('runSDAwareLayoutPipeline', () => {
     });
     const result = ensureImportedModelLayout(model);
     expect(result.graph.ghosts).toBeUndefined();
-    expect(result.graph.nodes).toEqual(computeSDAwareLayout(model, {
+    const internalNodes = computeSDAwareLayout(model, {
       satelliteByConstantId: classifySatelliteConstants(model), existingPositions: {},
-    }));
+    });
+    expect(result.graph.nodes).toEqual(balanceInitialSubModels({ ...model, graph: { nodes: internalNodes } }));
     expect(result.auxiliaries).toBe(model.auxiliaries);
     expect(result.causalLinks).toBe(model.causalLinks);
   });
