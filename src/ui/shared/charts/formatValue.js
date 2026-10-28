@@ -103,10 +103,12 @@ export function formatMetricNumber(v, { exponentialAbove = LARGE_VALUE_EXPONENTI
   return rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
-// Chart tooltip value, with an optional unit suffix. Uses the same
-// magnitude-scaled precision as formatDisplayNumber (metric cards, sliders,
-// stat rows) so a value doesn't read differently depending on whether it's
-// seen in a tooltip or a metric card.
+// Chart tooltip value, in its units. Formatted the way formatGoalValue
+// formats a goal's value — "£20,345,678", "45.0%", "1,234 GW" — so the
+// published page's tooltips and goals table read the same number the same
+// way. Exponential only for magnitudes past a trillion: it used to start at
+// 100,000, so every money tooltip on a supplier model read "2.03e+7 £".
+export const TOOLTIP_EXPONENTIAL_ABOVE = 1e12;
 export function formatTooltipValue(v, unit) {
   // A confidence-band Area's tooltip value is a [low, high] pair (Recharts'
   // "range area" convention — see ResultsChart.jsx's bands prop), not a
@@ -117,8 +119,11 @@ export function formatTooltipValue(v, unit) {
     return `${formatTooltipValue(lo, unit)} – ${formatTooltipValue(hi, unit)}`;
   }
   if (typeof v !== 'number' || !Number.isFinite(v)) return v ?? '—';
-  const formatted = formatDisplayNumber(v, { exponentialAbove: 100000 });
-  return unit ? `${formatted} ${unit}` : formatted;
+  if (Math.abs(v) > TOOLTIP_EXPONENTIAL_ABOVE) {
+    const formatted = v.toExponential(2);
+    return unit ? `${formatted} ${unit}` : formatted;
+  }
+  return formatGoalValue(v, unit);
 }
 
 // Compact display of a constant's value on its canvas node badge. A value

@@ -57,7 +57,7 @@ const NO_RUNS = [];
 // stacking every other caller relies on. Its row-height floor matches this
 // component's own smallest fixed tier (mobile, below) so neither path ever
 // renders a tile so short its curve reads as a flat line.
-function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, fillHeight = false, animate = true }) {
+function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, fillHeight = false, animate = true, currentRunLabel = 'This run', showToolbar = true, startAtZero: startAtZeroProp }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -69,7 +69,11 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
   const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
-  const [startAtZero, setStartAtZero] = useState(false);
+  const [ownStartAtZero, setStartAtZero] = useState(false);
+  // A caller that renders several grids (one per sub-model group) under ONE
+  // toolbar of its own passes `startAtZero` and `showToolbar={false}`, so the
+  // key and the toggle appear once rather than once per group.
+  const startAtZero = startAtZeroProp ?? ownStartAtZero;
   // dateMode comes from the shared ExecutePanel/ResultsSummaryPanel axis
   // toggle; the model-driven default (auto dates) only applies when this
   // grid is used standalone without that toggle threaded down.
@@ -106,47 +110,14 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
 
   return (
     <div style={fillHeight ? { display: 'flex', flexDirection: 'column', height: '100%', minHeight: 0 } : undefined}>
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, marginBottom: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
-        {/* Each tile below is a small-multiple chart with its own legend
-            turned off (repeating "Current" + a comparison run's name on
-            every one of a dozen tiles is more noise than signal) — so
-            without this, a comparison line's dashing/fade is meaningless
-            to anyone who hasn't read the code. One shared key instead,
-            matching each run's actual on-chart style exactly
-            (comparisonLineStyle(runIdx) — same call the tiles below use). */}
-        {comparisonRuns.length > 0 && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted }}>
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-              <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={runColor(-1, chartPalette)} strokeWidth="2" /></svg>
-              This run
-            </span>
-            {comparisonRuns.map((run, runIdx) => {
-              const style = comparisonLineStyle(runIdx);
-              const badge = comparisonRunBadge(runIdx);
-              return (
-                <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
-                  <svg width="20" height="2" aria-hidden="true">
-                    <line x1="0" y1="1" x2="20" y2="1" stroke={runColor(runIdx, chartPalette)} strokeWidth="2" strokeDasharray={style.strokeDasharray} />
-                  </svg>
-                  {/* Matches the "R1"/"R2" label printed at that run's own
-                      line-end in every tile below (ResultsChart's
-                      `endLabel`) — a short on-chart tag is far easier to
-                      read back against a real, curving line than the dash
-                      pattern alone, especially once the run's own label is
-                      a long override summary like the ones here. */}
-                  <span style={{ fontWeight: t.fontWeight.bold, color: d.text }}>{badge}</span>
-                  <span>{run.label}</span>
-                </span>
-              );
-            })}
-          </div>
-        )}
-        <button
-          onClick={() => setStartAtZero(z => !z)}
-          aria-pressed={startAtZero}
-          style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, marginLeft: 'auto' }}
-        >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
-      </div>
+      {showToolbar && (
+        <ResultsGridToolbar
+          comparisonRuns={comparisonRuns}
+          currentRunLabel={currentRunLabel}
+          startAtZero={startAtZero}
+          onToggleStartAtZero={() => setStartAtZero(z => !z)}
+        />
+      )}
       <div
         style={{
           display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg,
@@ -277,6 +248,59 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
           ancestor, sized by whatever's left after the title row
           above takes its own natural height. */}
       {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : chart}
+    </div>
+  );
+}
+
+// The key to the lines and the "Start at zero" toggle above the tiles.
+// Exported so a caller that splits the tiles into several grids (the
+// published page, one grid per sub-model) can show it once above them all.
+// `currentRunLabel` names the solid line: "This run" in the app, "Baseline"
+// on the published comparison, where the solid line is the Baseline.
+export function ResultsGridToolbar({ comparisonRuns = NO_RUNS, currentRunLabel = 'This run', startAtZero, onToggleStartAtZero }) {
+  const { C: d, resolvedThemeId } = useTheme();
+  const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: t.space.md, marginBottom: t.space.sm, flexWrap: 'wrap', flexShrink: 0 }}>
+      {/* Each tile below is a small-multiple chart with its own legend
+          turned off (repeating "Current" + a comparison run's name on
+          every one of a dozen tiles is more noise than signal) — so
+          without this, a comparison line's dashing/fade is meaningless
+          to anyone who hasn't read the code. One shared key instead,
+          matching each run's actual on-chart style exactly
+          (comparisonLineStyle(runIdx) — same call the tiles below use). */}
+      {comparisonRuns.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.md, flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted }}>
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+            <svg width="20" height="2" aria-hidden="true"><line x1="0" y1="1" x2="20" y2="1" stroke={runColor(-1, chartPalette)} strokeWidth="2" /></svg>
+            {currentRunLabel}
+          </span>
+          {comparisonRuns.map((run, runIdx) => {
+            const style = comparisonLineStyle(runIdx);
+            const badge = comparisonRunBadge(runIdx);
+            return (
+              <span key={run.id} style={{ display: 'inline-flex', alignItems: 'center', gap: '5px' }}>
+                <svg width="20" height="2" aria-hidden="true">
+                  <line x1="0" y1="1" x2="20" y2="1" stroke={runColor(runIdx, chartPalette)} strokeWidth="2" strokeDasharray={style.strokeDasharray} />
+                </svg>
+                {/* Matches the "R1"/"R2" label printed at that run's own
+                    line-end in every tile below (ResultsChart's
+                    `endLabel`) — a short on-chart tag is far easier to
+                    read back against a real, curving line than the dash
+                    pattern alone, especially once the run's own label is
+                    a long override summary like the ones here. */}
+                <span style={{ fontWeight: t.fontWeight.bold, color: d.text }}>{badge}</span>
+                <span>{run.label}</span>
+              </span>
+            );
+          })}
+        </div>
+      )}
+      <button
+        onClick={onToggleStartAtZero}
+        aria-pressed={startAtZero}
+        style={{ padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: startAtZero ? d.accent : 'none', color: startAtZero ? d.accentText : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, marginLeft: 'auto' }}
+      >{startAtZero ? 'Fit to data' : 'Start at zero'}</button>
     </div>
   );
 }

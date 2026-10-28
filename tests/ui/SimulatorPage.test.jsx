@@ -14,6 +14,7 @@ vi.mock('../../src/db/publishedSimulators.js', () => ({
 const { gridProps } = vi.hoisted(() => ({ gridProps: { current: null } }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
   default: (props) => { gridProps.current = props; return null; },
+  ResultsGridToolbar: () => null,
 }));
 
 // The engine runs in a Web Worker in the app; jsdom has no Worker, so
