@@ -101,6 +101,43 @@ export function describeGoalCondition(metric, operator, targetText) {
   return [when, op, targetText].filter(Boolean).join(' ');
 }
 
+// How many charts a visitor sees before "Show all". A dozen is what a person
+// reads before they stop comparing; the rest sit behind one button.
+export const FIRST_CHART_COUNT = 12;
+
+// Keeps the first `limit` charts across the groups, in order, dropping the
+// groups that end up empty. `hidden` counts what was left out.
+export function limitChartGroups(groups, limit = FIRST_CHART_COUNT) {
+  let left = limit;
+  let hidden = 0;
+  const shown = [];
+  for (const g of groups) {
+    const take = Math.max(0, Math.min(g.items.length, left));
+    if (take > 0) shown.push({ ...g, items: g.items.slice(0, take) });
+    left -= take;
+    hidden += g.items.length - take;
+  }
+  return { groups: shown, hidden };
+}
+
+// The "Show all" button under a capped set of charts. Nothing when none are
+// hidden.
+export function ShowAllCharts({ hidden, onShow }) {
+  const { C: d } = useTheme();
+  if (hidden <= 0) return null;
+  return (
+    <div style={{ display: 'flex', justifyContent: 'center', margin: '12px 0 4px' }}>
+      <button
+        type="button"
+        onClick={onShow}
+        style={{ padding: '7px 14px', minHeight: '36px', background: 'transparent', color: d.accent, border: `1px solid ${d.accent}`, borderRadius: t.radius.md, cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold }}
+      >
+        {`Show all charts (${hidden} more)`}
+      </button>
+    </div>
+  );
+}
+
 // The charts grouped the way the author arranged the outputs: by the
 // author's output sections when the model has them (the same sections the
 // financial table and the PDF use), otherwise by sub-model. Null renders
@@ -263,6 +300,11 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   const outputGroups = useMemo(
     () => publishedOutputGroups(visibleSeries, model),
     [visibleSeries, model],
+  );
+  const [allCharts, setAllCharts] = useState(false);
+  const chartLimit = useMemo(
+    () => limitChartGroups(outputGroups || [{ subModel: null, items: visibleSeries }], allCharts ? Infinity : FIRST_CHART_COUNT),
+    [outputGroups, visibleSeries, allCharts],
   );
 
   // The goals table. Every goal, every variant, with the actual value
@@ -499,7 +541,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
             startAtZero={startAtZero}
             onToggleStartAtZero={() => setStartAtZero(z => !z)}
           />
-          {outputGroups ? outputGroups.map(g => (
+          {outputGroups ? chartLimit.groups.map(g => (
             <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
               <ResultsPerVariableGrid
                 model={model}
@@ -515,7 +557,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
           )) : (
             <ResultsPerVariableGrid
               model={model}
-              seriesList={visibleSeries}
+              seriesList={chartLimit.groups[0]?.items ?? []}
               chartData={visibleChartData}
               comparisonRuns={comparisonRuns}
               hiddenKeys={NO_HIDDEN}
@@ -524,6 +566,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
               startAtZero={startAtZero}
             />
           )}
+          <ShowAllCharts hidden={chartLimit.hidden} onShow={() => setAllCharts(true)} />
         </>
       ) : (
         <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>

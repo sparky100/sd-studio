@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { publishedOutputGroups } from '../../src/ui/published/PublishedCaseComparison.jsx';
+import { publishedOutputGroups, limitChartGroups, FIRST_CHART_COUNT } from '../../src/ui/published/PublishedCaseComparison.jsx';
 
 const model = {
   stocks: [{ id: 's1', name: 'Cash', subModelId: 'sm_fin' }],
@@ -89,5 +89,31 @@ describe('leverGroups', () => {
   });
   it('omits an empty group', () => {
     expect(leverGroups([{ id: 'x', description: 'Lever. Only.' }]).map(g => g.name)).toEqual(['Your levers']);
+  });
+});
+
+describe('limitChartGroups — the first charts, then Show all', () => {
+  const group = (name, n) => ({ subModel: { id: name, name }, items: Array.from({ length: n }, (_, i) => ({ key: `${name}${i}` })) });
+
+  it('shows a dozen by default', () => {
+    expect(FIRST_CHART_COUNT).toBe(12);
+  });
+
+  it('keeps the first charts across groups in order and counts the rest as hidden', () => {
+    const { groups, hidden } = limitChartGroups([group('A', 8), group('B', 8)], 12);
+    expect(groups.map(g => g.items.length)).toEqual([8, 4]);
+    expect(groups[1].items[3].key).toBe('B3');
+    expect(hidden).toBe(4);
+  });
+
+  it('drops groups that fall entirely behind the limit', () => {
+    const { groups, hidden } = limitChartGroups([group('A', 12), group('B', 3)], 12);
+    expect(groups.map(g => g.subModel.name)).toEqual(['A']);
+    expect(hidden).toBe(3);
+  });
+
+  it('hides nothing when everything fits, or the limit is lifted', () => {
+    expect(limitChartGroups([group('A', 5)], 12).hidden).toBe(0);
+    expect(limitChartGroups([group('A', 30)], Infinity)).toEqual({ groups: [group('A', 30)], hidden: 0 });
   });
 });
