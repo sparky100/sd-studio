@@ -1,5 +1,5 @@
 {
-  "version": "0.8.31",
-  "notes": "Brings the bundled server up to date with the current Loop sources, including evidence and assumption name fields and the Focus sub-model fix.",
-  "serverSha256": "20615b86d3e26a9b2fa0e38dbb858ef4a8e178d614117b0576a40aee0e87d12b"
+  "version": "0.8.32",
+  "notes": "Run output lists the sections by sub-model when the modeller has not arranged them, with outputSectionsFollow saying which.",
+  "serverSha256": "e339afa0522dcf7132d87a4ede6a7ece499286f0f65dbfe2ba5410f0c34e25bf"
 }
