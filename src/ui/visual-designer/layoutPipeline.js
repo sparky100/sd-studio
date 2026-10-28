@@ -1,10 +1,14 @@
 // The SD-aware layout pipeline (ADR-030) — shared by every place a model
-// needs the SAME layout the manual "⇄ Auto" button produces
+// needs the same INTERNAL layout the manual "⇄ Auto" button produces
 // (VisualDesigner.jsx's handleSDAwareLayout, which now delegates its own
 // body here) and every place a model can enter the app with no usable
 // layout of its own (paste/file/XMILE import, templates, the AI/interview
 // designers, opening a legacy model — see ensureImportedModelLayout below
-// and its call sites). Making "import/open layout == button layout" true
+// and its call sites). Batch 13 adds balanced visible-container placement
+// only for genuinely new multi-sub-model layouts. Saved/partial layouts stay
+// protected. Ordinary tidy and scoped resets retain their established behaviour;
+// whole-diagram Reset all also offers balanced packing as an explicit opt-in.
+// Making "import/open internals == button internals" true
 // BY CONSTRUCTION (one function, one caller list) is the fix for the
 // defect this ADR reports: an imported model previously ran a completely
 // different, older engine (autoLayout.js's flat dagre, via
@@ -25,6 +29,7 @@ import { classifySatelliteConstants } from './satellites.js';
 import { computeSDAwareLayout } from './laneLayout.js';
 import { backfillGraphPositions } from './autoLayout.js';
 import { avoidPinnedObstacles, modelLayoutNodes } from './fixedObstacles.js';
+import { balanceInitialSubModels } from './initialSubModelLayout.js';
 
 const VARIABLE_LIST_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
 
@@ -95,6 +100,9 @@ export function hasMeaningfulLayout(model) {
   if (positioned.length === 0) return false; // nothing at all -- full pipeline
   if (positioned.length < vars.length) return true; // partial -- preserve what's there, gently backfill the rest
   if (vars.length === 1) return true; // can't judge "spread" from a single point
+  // Coincidence alone is not permission to overwrite existing pins or ghost
+  // placements. Keep these conservatively, without inferring their provenance.
+  if ((model.graph?.pinnedIds || []).some(id => positioned.includes(id)) || (model.graph?.ghosts || []).length > 0) return true;
   const distinct = new Set(positioned.map(id => `${nodes[id].x},${nodes[id].y}`));
   return distinct.size >= 2; // fully positioned but every entry identical -- degenerate
 }
@@ -106,7 +114,7 @@ export function hasMeaningfulLayout(model) {
 // site can treat this the same way it already treated
 // backfillGraphPositions -- a drop-in replacement, not a new shape to
 // thread through.
-export function ensureImportedModelLayout(model) {
+export function ensureImportedModelLayout(model, layoutOptions = {}) {
   if (hasMeaningfulLayout(model)) {
     const filled = backfillGraphPositions(model);
     const pins = new Set(model.graph?.pinnedIds || []);
@@ -116,13 +124,15 @@ export function ensureImportedModelLayout(model) {
     return applyDefaultCollapse({ ...filled, graph: { ...filled.graph, nodes: { ...filled.graph.nodes, ...moved } } });
   }
   const { mergedNodes } = runSDAwareLayoutPipeline(model);
-  return applyDefaultCollapse({
+  const laidOut = applyDefaultCollapse({
     ...model,
     graph: {
       ...(model.graph || {}),
       nodes: mergedNodes,
     },
   });
+  const nodes = balanceInitialSubModels(laidOut, layoutOptions);
+  return nodes === laidOut.graph.nodes ? laidOut : { ...laidOut, graph: { ...laidOut.graph, nodes } };
 }
 
 // C1 (streams D/C, "default collapse for large models"): a model at or

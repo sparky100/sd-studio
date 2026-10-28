@@ -3,6 +3,42 @@
 **Status:** Accepted
 **Date:** August 2026
 
+## Batch 13 amendment — balanced initial sub-model placement
+
+New multi-sub-model layouts reuse the existing SD-aware internal arrangement,
+then choose the initial fold states before placing whole groups. Candidate
+serpentine shelves try every column count, scoring visible footprint aspect
+ratio, unused area and cross-sub-model relationship distances. Existing lane
+relationship ordering keeps connected groups close without a new graph engine.
+The target aspect ratio comes from the available canvas/viewport on model-open
+and import paths; headless callers use a deterministic 1.5 default or pass one.
+
+Collapsed footprints use the existing 160px box width, minimum height, wrapped
+label allowance and headline row. Observed dimensions override these pre-DOM
+estimates. Expanded footprints use actual member extents, existing docking,
+padding and headers. The container geometry function is shared with rendering.
+Only rigid translations are applied after the internal layout has been made.
+
+The best shelf candidates use Batch 12's collision resolver, extended to accept
+fixed node/ghost obstacles. Groups with pinned members or pinned ghost instances
+remain fixed. Ghost entries themselves are never moved or recreated by initial
+packing. Independent unassigned variables get a distinct region beside or below
+the group pack; pinned unassigned nodes remain fixed obstacles. Docked constants
+retain existing consumer/ownership rules, including coupled cross-group limits.
+
+Saved layouts are never judged invalid by aspect ratio or overlap. Complete
+layouts with distinct coordinates stay untouched; partial maps are backfilled
+without moving saved coordinates. Coincident maps with existing pins or ghosts
+are conservatively retained without inferring provenance. Only absent or truly
+degenerate unestablished maps receive automatic initial packing. Reopening a
+generated layout is a no-op; persistence format is unchanged.
+
+Existing models can opt in through Full diagram → Layout → Reset all with all
+sub-models shown, retaining that command's primary-pin reset semantics. Scoped
+resets and ordinary tidy retain their existing behaviour. Subsequent explicit
+folds use Batch 12 reflow and also reserve the independent unassigned region.
+No automatic pin/ghost creation, equation changes or continuous reflow is added.
+
 ## Context
 
 A user review of the shipped "Loop Canvas Layout" series (Tickets 1-5,

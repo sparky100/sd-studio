@@ -1,9 +1,17 @@
-import { NODE_SHAPES, SUBMODEL_PADDING } from './nodeShapes.js';
+import { NODE_SHAPES, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT } from './nodeShapes.js';
 import { nearestClearBox } from './fixedObstacles.js';
 import { isGhostNodeId } from './ghosts.js';
 
 export const SUBMODEL_CLEARANCE = SUBMODEL_PADDING * 2;
 const MEMBER_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']);
+
+// Shared by rendering, initial placement and fold reflow.
+export function subModelContainerGeometry({ left, top, right, bottom }, collapsed) {
+  return collapsed
+    ? { position: { x: left, y: top - SUBMODEL_HEADER_HEIGHT }, style: undefined }
+    : { position: { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
+      style: { width: right - left + SUBMODEL_PADDING * 2, height: bottom - top + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT } };
+}
 
 export function containerRects(nodes) {
   return nodes.filter(n => n.type === 'subModel' && !n.hidden).map(n => {
@@ -50,7 +58,7 @@ export function fixedSubModels(nodes, pins, ghostPins = pins, { structureView = 
 // Event-driven, bounded repair: a moved box is clear of EVERY other box,
 // so it creates no new collisions and never needs to move again. Only
 // collision participants move. Distant groups with no overlap stay put.
-export function resolveContainerCollisions(rects, changedIds, fixedIds) {
+export function resolveContainerCollisions(rects, changedIds, fixedIds, { obstacles = [] } = {}) {
   const boxes = rects.map(r => ({ ...r }));
   const active = new Set(changedIds);
   const changed = new Set(changedIds);
@@ -69,8 +77,9 @@ export function resolveContainerCollisions(rects, changedIds, fixedIds) {
       active.add(a.id); active.add(b.id);
       break;
     }
+    if (!moving) moving = boxes.find(b => !fixedIds.has(b.id) && obstacles.some(o => containerOverlap(b, o)));
     if (!moving) break;
-    const next = nearestClearBox(moving, boxes.filter(b => b.id !== moving.id), SUBMODEL_CLEARANCE);
+    const next = nearestClearBox(moving, [...boxes.filter(b => b.id !== moving.id), ...obstacles], SUBMODEL_CLEARANCE);
     moves.set(moving.id, { dx: next.x - moving.x, dy: next.y - moving.y });
     Object.assign(moving, next);
   }

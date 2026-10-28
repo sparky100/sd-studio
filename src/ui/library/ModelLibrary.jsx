@@ -343,7 +343,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     // A file exported with saved scenarios carries them as `scenarios`;
     // they become scenario rows, not part of model_json.
     const { modelJson: withoutScenarios, scenarios } = splitImportedScenarios(modelJson);
-    const modelJsonToCreate = prepareNewModelJson(withoutScenarios);
+    const modelJsonToCreate = prepareNewModelJson(withoutScenarios, { canvasAspectRatio: window.innerWidth / window.innerHeight });
     const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
     if (data) {
       for (const s of scenarios) await createScenario(data.id, userId, s.name, s.overrides, s.description);

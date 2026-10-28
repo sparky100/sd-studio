@@ -26,10 +26,9 @@ import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js'
 //    the odd missing position — a model with a complete layout comes back
 //    unchanged. Anything else (no positions at all, or a degenerate map —
 //    every entry at the same point, e.g. raw LLM output pasted verbatim)
-//    gets the SAME SD-aware lane layout the manual "⇄ Auto" button
-//    produces, not the older flat-dagre fallback this used to call
-//    directly — see that module's own header comment for why "import
-//    layout == button layout" matters.
+//    reuses the manual tidy's SD-aware internal layout, then balances the
+//    visible sub-model footprints (Batch 13). layoutOptions can supply the
+//    available canvas aspect ratio; headless callers use a stable default.
 //
 // Why the position step matters: without it, every variable with no
 // graph.nodes entry falls through to buildGraphFromModel's autoPosition()
@@ -38,8 +37,8 @@ import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js'
 // feeds routinely land on top of each other. An imported model would open
 // as an unreadable pile the user has to untangle by hand before they can
 // even read their own diagram.
-export function prepareNewModelJson(modelJson) {
+export function prepareNewModelJson(modelJson, layoutOptions = {}) {
   if (!modelJson) return undefined;
   const normalized = normalizeSubModels(modelJson);
-  return ensureImportedModelLayout({ ...normalized, causalLinks: backfillCausalLinks(normalized) });
+  return ensureImportedModelLayout({ ...normalized, causalLinks: backfillCausalLinks(normalized) }, layoutOptions);
 }
