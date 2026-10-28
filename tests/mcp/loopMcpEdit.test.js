@@ -264,7 +264,7 @@ describe('rename_element', () => {
       .toThrow(/needs a "name"/);
   });
 
-  test('a run\'s JSON carries the sections, and says null when the model has none', () => {
+  test('a run\'s JSON carries the sections, by sub-model when nobody has arranged them', () => {
     const m = {
       name: 'M',
       stocks: [{ id: 's1', name: 'Cash' }], flows: [], auxiliaries: [], constants: [],
@@ -273,8 +273,8 @@ describe('rename_element', () => {
     };
     const r = { timeAxis: [0, 1], timeSeries: { s1: [1, 2] }, warnings: [] };
     expect(runData(m, r).outputSections).toEqual([{ name: 'Cash & funding', variables: ['Cash'] }]);
-    expect(runData({ ...m, outputGroups: [] }, r).outputSections).toBeNull();
-    expect(runData({ ...m, outputGroups: undefined }, r).outputSections).toBeNull();
+    expect(runData({ ...m, outputGroups: [] }, r).outputSectionsFollow).toBe('sub-models');
+    expect(runData({ ...m, outputGroups: undefined }, r).outputSections).toEqual([{ name: 'Outputs', variables: ['Cash'] }]);
   });
 });
 

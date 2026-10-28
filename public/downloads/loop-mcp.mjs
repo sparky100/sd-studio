@@ -41772,7 +41772,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.32";
+var VERSION = "0.8.33";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -42184,9 +42184,10 @@ function runData(model, result, changes = []) {
       timeUnit: model.experimentDefaults?.timeUnit || null
     },
     changes,
-    // The modeller's output sections, when they have arranged any — the same
-    // order the Results table and the report use. Null for a model that has
-    // never been arranged, so the assistant can tell the two apart.
+    // The output sections, in the same order the Results table and the report
+    // use. A model nobody has arranged reads by sub-model, so this is never
+    // empty; outputSectionsFollow says which of the two it is.
+    outputSectionsFollow: hasAuthoredSections(model) ? "arranged" : "sub-models",
     outputSections: outputSectionEntries(model),
     series: seriesEntries(result, model),
     goals: goalEntries(model, result),
@@ -42195,7 +42196,6 @@ function runData(model, result, changes = []) {
   };
 }
 function outputSectionEntries(model) {
-  if (!hasAuthoredSections(model)) return null;
   const byId = new Map(
     [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || []].map((v) => [v.id, v])
   );

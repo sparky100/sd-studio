@@ -1,5 +1,5 @@
 {
-  "version": "0.8.32",
-  "notes": "Brings the bundled server up to date with the current Loop sources, including the AI layout hint for sub-model order (layoutHints) that the Describe prompt now asks for.",
-  "serverSha256": "f547778d95dafc90f5d0f067b5ed8386c1016daf44164751b952170ccfdc71e1"
+  "version": "0.8.33",
+  "notes": "Brings the bundled server up to date with the current Loop sources, including the AI layout hint for sub-model order (layoutHints) that the Describe prompt now asks for. Run output lists the sections by sub-model when the modeller has not arranged them, with outputSectionsFollow saying which.",
+  "serverSha256": "c6f67e48ad53c721b0d1c596ea0d9eeb3a29df00b9b54ea92774f470330a8e60"
 }
