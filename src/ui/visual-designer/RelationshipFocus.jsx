@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import FocusedDependencyView from './FocusedDependencyView.jsx';
 import InspectorPanel from './InspectorPanel.jsx';
@@ -15,6 +15,54 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
   const [selection, setSelection] = useState({ id: subModelId || variableId || linkId, kind: subModelId ? 'subModel' : variableKind || 'causalLink' });
   const [formula, setFormula] = useState(null);
   const [ready, setReady] = useState(false);
+  const mainRef = useRef(null);
+
+  // Horizontally resizable inspector (desktop/tablet only), mirroring the
+  // Design canvas right panel so long equations and dropdowns don't overflow.
+  const INSPECTOR_WIDTH_MIN = 300;
+  const INSPECTOR_WIDTH_DEFAULT = 360;
+  const [inspectorWidth, setInspectorWidth] = useState(() => {
+    try {
+      const saved = Number(localStorage.getItem('sd.focusInspectorWidth'));
+      if (saved >= INSPECTOR_WIDTH_MIN) return saved;
+    } catch { /* ignore */ }
+    return INSPECTOR_WIDTH_DEFAULT;
+  });
+  const [resizing, setResizing] = useState(false);
+  const dragRef = useRef(null);
+  const inspectorWidthMax = useCallback(() => {
+    const width = mainRef.current?.clientWidth || window.innerWidth;
+    return Math.max(INSPECTOR_WIDTH_MIN, Math.round(width * 0.5));
+  }, []);
+  const onResizeMove = useCallback((e) => {
+    const r = dragRef.current;
+    if (!r) return;
+    const next = Math.min(inspectorWidthMax(), Math.max(INSPECTOR_WIDTH_MIN, r.startWidth + (r.startX - e.clientX)));
+    setInspectorWidth(next);
+  }, [inspectorWidthMax]);
+  const onResizeEnd = useCallback(() => {
+    if (!dragRef.current) return;
+    dragRef.current = null;
+    setResizing(false);
+    window.removeEventListener('pointermove', onResizeMove);
+    window.removeEventListener('pointerup', onResizeEnd);
+    window.removeEventListener('pointercancel', onResizeEnd);
+    setInspectorWidth(w => { try { localStorage.setItem('sd.focusInspectorWidth', String(w)); } catch { /* ignore */ } return w; });
+  }, [onResizeMove]);
+  function onResizeStart(e) {
+    e.preventDefault();
+    dragRef.current = { startX: e.clientX, startWidth: inspectorWidth };
+    setResizing(true);
+    window.addEventListener('pointermove', onResizeMove);
+    window.addEventListener('pointerup', onResizeEnd);
+    window.addEventListener('pointercancel', onResizeEnd);
+  }
+  useEffect(() => () => {
+    window.removeEventListener('pointermove', onResizeMove);
+    window.removeEventListener('pointerup', onResizeEnd);
+    window.removeEventListener('pointercancel', onResizeEnd);
+  }, [onResizeMove, onResizeEnd]);
+
   useEffect(() => {
     dialog.current?.showModal?.();
     setReady(true);
@@ -33,17 +81,40 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
           {formula && <button type="button" style={buttonStyle} onClick={() => setFormula(null)}>Back to Focus</button>}
           <button type="button" style={buttonStyle} onClick={onClose}>{returnLabel || 'Close Focus'}</button>
         </div>
-        <div style={{ flex: 1, minHeight: 0, display: formula ? 'none' : 'flex', flexDirection: isMobile ? 'column' : 'row' }}>
+        <div ref={mainRef} style={{ flex: 1, minHeight: 0, display: formula ? 'none' : 'flex', flexDirection: isMobile ? 'column' : 'row' }}>
           <div style={{ flex: 1, minHeight: 0, position: 'relative', display: variableKind === 'referenceMode' ? 'none' : undefined }}>
             {ready && <FocusedDependencyView model={model} targetId={targetId} subModelId={subModelId} selectedId={selection.id} palette={palette}
               onSelect={(id, kind) => setSelection({ id, kind })} onRefocus={setTargetId} onExit={onClose} />}
           </div>
-          <aside aria-label="Focus inspector" style={{ width: isMobile || variableKind === 'referenceMode' ? '100%' : 360, maxHeight: isMobile ? '45%' : undefined, overflowY: 'auto', flexShrink: 0 }}>
-            {linkId && <button type="button" style={buttonStyle} onClick={() => setSelection({ id: linkId, kind: 'causalLink' })}>Show relationship details</button>}
-            {subModelId && <button type="button" style={buttonStyle} onClick={() => { setTargetId(subModelId); setSelection({ id: subModelId, kind: 'subModel' }); }}>Show sub-model</button>}
-            <InspectorPanel model={model} onChange={onChange} selectedId={selection.id} selectedType={selection.kind}
-              onSwitchToForms={(id, location) => setFormula({ id, location })}
-              onSelect={(id, kind) => setSelection({ id, kind })} isMobile={isMobile} embedded />
+          <aside aria-label="Focus inspector" style={{
+            width: isMobile || variableKind === 'referenceMode' ? '100%' : inspectorWidth,
+            maxHeight: isMobile ? '45%' : undefined,
+            height: isMobile || variableKind === 'referenceMode' ? undefined : '100%',
+            overflow: 'hidden',
+            flexShrink: 0,
+            borderLeft: isMobile || variableKind === 'referenceMode' ? 'none' : `1px solid ${palette.border}`,
+            background: palette.surfaceAlt,
+            position: 'relative',
+            transition: resizing ? 'none' : 'width 0.15s',
+          }}>
+            {!isMobile && variableKind !== 'referenceMode' && (
+              <div
+                onPointerDown={onResizeStart}
+                role="separator"
+                aria-orientation="vertical"
+                aria-label="Resize inspector panel"
+                tabIndex={0}
+                title="Drag to resize"
+                style={{ position: 'absolute', left: '-2px', top: 0, bottom: 0, width: '10px', cursor: 'col-resize', zIndex: 5, touchAction: 'none' }}
+              />
+            )}
+            <div style={{ width: '100%', height: '100%', overflowY: 'auto' }}>
+              {linkId && <button type="button" style={buttonStyle} onClick={() => setSelection({ id: linkId, kind: 'causalLink' })}>Show relationship details</button>}
+              {subModelId && <button type="button" style={buttonStyle} onClick={() => { setTargetId(subModelId); setSelection({ id: subModelId, kind: 'subModel' }); }}>Show sub-model</button>}
+              <InspectorPanel model={model} onChange={onChange} selectedId={selection.id} selectedType={selection.kind}
+                onSwitchToForms={(id, location) => setFormula({ id, location })}
+                onSelect={(id, kind) => setSelection({ id, kind })} isMobile={isMobile} embedded />
+            </div>
           </aside>
         </div>
         {formula && <div style={{ flex: 1, minHeight: 0 }}>
