@@ -35,7 +35,7 @@ import { IconInfo } from '../shared/Icon.jsx';
 // the sliders. The key is what triggers the reset, so it must change when
 // the values do; the values themselves are read from a ref, because a
 // fresh object every render would re-seed on every render.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null }) {
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null, groupOf = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
@@ -154,7 +154,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
         {filtered.length === 0 && (
           <p style={{ fontSize: t.fontSize.sm, color: d.textMuted }}>No parameters match "{filter}".</p>
         )}
-        {groupSliderParams(filtered, model).map((g, _, groups) => (
+        {(groupOf ? groupOf(filtered) : groupSliderParams(filtered, model)).map((g, _, groups) => (
           <div key={g.id ?? 'none'}>
             {g.name && groups.length > 1 && (
               <p style={{ fontSize: '10px', fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em', margin: `${t.space.md} 0 ${t.space.sm}` }}>{g.name}</p>

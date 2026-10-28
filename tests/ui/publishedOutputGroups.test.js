@@ -71,3 +71,23 @@ describe('exposedOutputsFor', () => {
     expect(exposedOutputsFor([], { experimentDefaults: {} }).size).toBe(0);
   });
 });
+
+import { leverGroups } from '../../src/ui/execute/sliderUtils.js';
+
+describe('leverGroups', () => {
+  it('splits levers from scenario conditions by the description, keeping the author order', () => {
+    const params = [
+      { id: 'a', description: 'Lever. Marketing effort.' },
+      { id: 'b', description: 'Scenario. A cold snap.' },
+      { id: 'c', description: 'Lever. Hedge share.' },
+      { id: 'd', description: '' },
+    ];
+    const groups = leverGroups(params);
+    expect(groups.map(g => g.name)).toEqual(['Your levers', 'Scenario conditions']);
+    expect(groups[0].items.map(p => p.id)).toEqual(['a', 'c', 'd']);
+    expect(groups[1].items.map(p => p.id)).toEqual(['b']);
+  });
+  it('omits an empty group', () => {
+    expect(leverGroups([{ id: 'x', description: 'Lever. Only.' }]).map(g => g.name)).toEqual(['Your levers']);
+  });
+});

@@ -10,6 +10,7 @@ import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
+import { leverGroups } from '../execute/sliderUtils.js';
 import PublishedCaseComparison, { publishedOutputGroups } from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
@@ -666,6 +667,7 @@ export default function SimulatorPage({ modelId }) {
                   resetKey={selectedCaseId ?? BASELINE_KEY}
                   resetTo={caseRowOverrides}
                   highlightIds={caseParamIds}
+                  groupOf={leverGroups}
                 />
               </div>
             )}

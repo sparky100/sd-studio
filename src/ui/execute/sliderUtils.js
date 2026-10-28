@@ -32,3 +32,16 @@ export function groupSliderParams(params, model) {
   const subModelOf = Object.fromEntries((model.constants || []).map(c => [c.id, c.subModelId || null]));
   return groupBySubModel(params, model, p => subModelOf[p.baseId || p.id]);
 }
+
+// The published page's split: the model's own levers the visitor can move,
+// and the scenario conditions (a shock, a cold snap, an intake). The model
+// marks each one in its description ("Lever." or "Scenario."), so the split
+// follows the author's words. Within each group the author's order holds.
+export function leverGroups(params) {
+  const isScenario = p => /^Scenario\./.test(p.description || '');
+  const groups = [
+    { id: 'levers', name: 'Your levers', items: params.filter(p => !isScenario(p)) },
+    { id: 'scenarios', name: 'Scenario conditions', items: params.filter(isScenario) },
+  ];
+  return groups.filter(g => g.items.length > 0);
+}
