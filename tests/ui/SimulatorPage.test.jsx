@@ -320,7 +320,7 @@ describe('SimulatorPage — the case comparison', () => {
   test('shows a goals table: every goal, every case, met or missed', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    expect(await screen.findByText('Goals')).toBeTruthy();
+    expect(await screen.findByText('How each case meets its goals')).toBeTruthy();
     // The header row names each variant.
     expect(screen.getAllByText('Baseline').length).toBeGreaterThan(0);
     expect(screen.getAllByText('High demand').length).toBeGreaterThan(0);
@@ -506,7 +506,7 @@ describe('SimulatorPage — review fixes', () => {
     const { container } = render(<SimulatorPage modelId="m1" />);
     expect(await screen.findByText('Capacity above 40')).toBeTruthy();
     expect(container.querySelector('table')).toBeNull();
-    expect(screen.getAllByText('Goals')).toHaveLength(1);
+    expect(screen.getAllByText('How each case meets its goals')).toHaveLength(1);
   });
 
   // Seeding the sliders (on mount, or by a case) is not a visitor's
