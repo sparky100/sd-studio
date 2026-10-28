@@ -1,5 +1,5 @@
 {
-  "version": "0.8.31",
-  "notes": "Brings the bundled server up to date with the current Loop sources, including evidence and assumption name fields and the Focus sub-model fix.",
-  "serverSha256": "20615b86d3e26a9b2fa0e38dbb858ef4a8e178d614117b0576a40aee0e87d12b"
+  "version": "0.8.32",
+  "notes": "Brings the bundled server up to date with the current Loop sources, including the AI layout hint for sub-model order (layoutHints) that the Describe prompt now asks for.",
+  "serverSha256": "f547778d95dafc90f5d0f067b5ed8386c1016daf44164751b952170ccfdc71e1"
 }
