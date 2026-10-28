@@ -1,10 +1,20 @@
 import { test, expect } from 'vitest';
-import { avoidPinnedObstacles, pinnedConflicts, modelLayoutNodes, PIN_CLEARANCE } from '../../src/ui/visual-designer/fixedObstacles.js';
+import { avoidPinnedObstacles, pinnedConflicts, modelLayoutNodes, nearestClearBox, PIN_CLEARANCE } from '../../src/ui/visual-designer/fixedObstacles.js';
 import { computeSDAwareLayout } from '../../src/ui/visual-designer/laneLayout.js';
 import { ensureImportedModelLayout } from '../../src/ui/visual-designer/layoutPipeline.js';
 import { nodeDim } from '../../src/ui/visual-designer/autoLayout.js';
 
 const node = (id, x, y, width = 100, height = 60) => ({ id, type: 'auxiliary', position: { x, y }, measured: { width, height } });
+
+test('fractional contact advances beyond a blocker instead of returning an overlapping candidate', () => {
+  const start = { x: 1, y: 500, width: 83.39, height: 60 };
+  const obstacle = { x: 0, y: 0, width: 1000, height: 1000 };
+  const result = nearestClearBox(start, [obstacle], 48);
+  expect(result.x).toBeLessThan(0);
+  // Exact subtraction/addition rounds -131.39 + 83.39 + 48 above zero.
+  expect(result.x + result.width + 48).toBeLessThanOrEqual(obstacle.x);
+  expect(nearestClearBox(start, [obstacle], 48)).toEqual(result);
+});
 function overlap(a, b, margin = 0) {
   return a.position.x < b.position.x + b.measured.width + margin && a.position.x + a.measured.width + margin > b.position.x
     && a.position.y < b.position.y + b.measured.height + margin && a.position.y + a.measured.height + margin > b.position.y;

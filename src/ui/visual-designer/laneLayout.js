@@ -125,9 +125,10 @@ function drawnMemberBox(kind, id, measuredSizeByNodeId) {
 // the freshly-laid-out side can run the SAME member set through different
 // position sources (the only way the two boxes are guaranteed to differ by
 // a pure translation; see computeSDAwareLayout's onlySubModelId branch).
-function drawnBoundsOf(members, resolve, measuredSizeByNodeId) {
+function drawnBoundsOf(members, resolve, measuredSizeByNodeId, anchorIds = null) {
   let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
   for (const m of members) {
+    if (anchorIds && !anchorIds.has(m.id)) continue;
     const p = resolve(m);
     if (!p) continue;
     const { width, height } = drawnMemberBox(m.kind, m.id, measuredSizeByNodeId);
@@ -752,6 +753,7 @@ function computeUnconstrainedLaneLayout(model, {
   satelliteByConstantId = new Map(),
   existingPositions = {},
   onlySubModelId,
+  anchorIds = null,
 } = {}) {
   const excluded = new Set([...pinnedIds, ...satelliteByConstantId.keys()]);
   // ADR-030: how many satellite constants dock under each consumer id —
@@ -791,8 +793,8 @@ function computeUnconstrainedLaneLayout(model, {
     const { existing: existingOf, layout: layoutOf } = lanePositionResolvers(model, {
       positions, existingPositions, satelliteByConstantId, measuredSizeByNodeId,
     });
-    const anchorBounds = drawnBoundsOf(anchorMembers, existingOf, measuredSizeByNodeId);
-    const localBounds = drawnBoundsOf(anchorMembers, layoutOf, measuredSizeByNodeId);
+    const anchorBounds = drawnBoundsOf(anchorMembers, existingOf, measuredSizeByNodeId, anchorIds);
+    const localBounds = drawnBoundsOf(anchorMembers, layoutOf, measuredSizeByNodeId, anchorIds);
     if (!anchorBounds || !localBounds) return positions;
     const dx = anchorBounds.left - localBounds.left;
     const dy = anchorBounds.top - localBounds.top;
@@ -846,8 +848,8 @@ function computeUnconstrainedLaneLayout(model, {
   const { existing: existingOf, layout: layoutOf } = lanePositionResolvers(model, {
     positions: stacked, existingPositions, satelliteByConstantId, measuredSizeByNodeId,
   });
-  const anchorBounds = drawnBoundsOf(anchorMembers, existingOf, measuredSizeByNodeId);
-  const stackedBounds = drawnBoundsOf(anchorMembers, layoutOf, measuredSizeByNodeId);
+  const anchorBounds = drawnBoundsOf(anchorMembers, existingOf, measuredSizeByNodeId, anchorIds);
+  const stackedBounds = drawnBoundsOf(anchorMembers, layoutOf, measuredSizeByNodeId, anchorIds);
   if (!anchorBounds || !stackedBounds) return stacked;
   const dx = anchorBounds.left - stackedBounds.left;
   const dy = anchorBounds.top - stackedBounds.top;

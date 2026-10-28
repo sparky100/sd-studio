@@ -23,7 +23,7 @@ import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
 import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
-import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry } from './subModelCollisions.js';
+import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry, refitSubModelContainers } from './subModelCollisions.js';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
@@ -291,70 +291,8 @@ function buildSubModelContainers(model, gn, measuredSizeByNodeId = null, { useSt
   return containerNodes;
 }
 
-// Geometry equality, so the re-fit below can return its input array
-// untouched when nothing actually moved. sameStyleSize compares only the
-// dimensions subModelContainerGeometry sets — a collapsed container's
-// undefined style and an expanded one's {width,height} are the only two
-// shapes either producer emits.
-function samePosition(a, b) {
-  return !!a && a.x === b.x && a.y === b.y;
-}
-
-function sameStyleSize(a, b) {
-  if (!b) return !a || (a.width === undefined && a.height === undefined);
-  return !!a && a.width === b.width && a.height === b.height;
-}
-
-// Live re-fit of every sub-model container already present in a React Flow
-// node array, from those nodes' CURRENT positions/measured sizes rather than
-// from model.graph (which is only as fresh as the last drag-stop, and whose
-// position-only changes deliberately don't retrigger the rebuild effect —
-// see structureKey's comment). Without this, a container drawn by
-// buildSubModelContainers above stays frozen at the bounds its members had
-// when the graph was last rebuilt: dragging a member out of its group leaves
-// the boundary behind, and dropping it doesn't bring the boundary along
-// either. Same "derive from live `nodes`, never from model.graph" pattern
-// buildInstancesByVariableId (ghosts.js) already uses so ghost edges track an
-// in-progress drag — ADR-024's auto-fit "Group" semantics only actually hold
-// if the fit is recomputed as the content moves.
-//
-// Pure, and identity-stable: returns the SAME array reference when no
-// container's geometry changed, so it's safe to run on every render (and
-// every frame of a drag) without churning downstream memos.
-//
-// boundingKinds (optional array of node types) restricts which member kinds
-// pull on the box — Amounts+Flows/structure view passes STRUCTURE_VIEW_KINDS,
-// mirroring buildSubModelContainers' own useStructureNodes filter, so the box
-// fits what that view actually renders. Ghost placements never count (a
-// container bounds its members' PRIMARY placements only, exactly as
-// buildSubModelContainers does by iterating the model's own lists).
-export function refitSubModelContainers(liveNodes, { boundingKinds = null } = {}) {
-  if (!liveNodes.some(n => n.type === 'subModel')) return liveNodes;
-  const boxesBySubModelId = new Map();
-  for (const n of liveNodes) {
-    const subModelId = n.data?.subModelId;
-    if (!subModelId || n.type === 'subModel' || n.type === 'annotation') continue;
-    if (isGhostNodeId(n.id)) continue;
-    if (boundingKinds && !boundingKinds.includes(n.type)) continue;
-    const list = boxesBySubModelId.get(subModelId) || [];
-    list.push(memberBox(n.type, n.position, n.measured));
-    boxesBySubModelId.set(subModelId, list);
-  }
-  let changed = false;
-  const refitted = liveNodes.map(n => {
-    if (n.type !== 'subModel') return n;
-    const boxes = boxesBySubModelId.get(n.data?.id);
-    // No member of this container renders in the current view — leave it
-    // exactly as built (buildSubModelContainers skips such a container
-    // entirely, so this only guards a transiently stale node array).
-    if (!boxes || boxes.length === 0) return n;
-    const { position, style } = subModelContainerGeometry(unionBounds(boxes), !!n.data.collapsed);
-    if (samePosition(n.position, position) && sameStyleSize(n.style, style)) return n;
-    changed = true;
-    return { ...n, position, style };
-  });
-  return changed ? refitted : liveNodes;
-}
+// Kept as a public export for existing geometry consumers and tests.
+export { refitSubModelContainers };
 
 export function buildGraphFromModel(model, { useStructureNodes = false, measuredSizeByNodeId = null, flattenSubModels = false, hiddenSubModelIds = null } = {}) {
   const gn = model.graph?.nodes || {};
@@ -677,7 +615,7 @@ export function containerMemberMoves(liveNodes, startPositions, draggingNodes, {
 // Prepare the fold state and rigid translations before the one onChange.
 // Uses exactly the canvas's build -> satellite docking -> container refit.
 export function applySubModelFoldChanges(model, changes, {
-  structureView = false, measuredSizeByNodeId = null, liveNodes = [], hiddenSubModelIds = null, collapsedSizeById = new Map(),
+  structureView = false, measuredSizeByNodeId = null, liveNodes = [], hiddenSubModelIds = null, collapsedSizeById = new Map(), visibleTypes = null, hiddenElementIds = new Set(),
 } = {}) {
   const layout = { ...(model.graph?.subModelLayout || {}) };
   for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
@@ -691,10 +629,10 @@ export function applySubModelFoldChanges(model, changes, {
     return measured ? { ...n, measured } : n;
   });
   const drawn = refitSubModelContainers(applySatelliteDocking(baseNodes, classifySatelliteConstants(proposed)), {
-    boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null,
+    boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : visibleTypes, anchorKinds: structureView ? STRUCTURE_VIEW_KINDS : null, hiddenElementIds,
   });
   const pins = new Set(model.graph?.[structureView ? STRUCTURE_PINS_KEY : PINS_KEY] || []);
-  const fixed = fixedSubModels(drawn, pins, new Set(model.graph?.pinnedIds || []), { structureView });
+  const fixed = fixedSubModels(drawn, pins, new Set(model.graph?.pinnedIds || []), { structureView, boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : visibleTypes, hiddenElementIds });
   const rects = containerRects(drawn);
   const registered = new Set((model.subModels || []).map(sm => sm.id));
   // The independent unassigned region from initial placement also stays clear
@@ -1734,8 +1672,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // persist" rule ADR-015 established for ghosts.
   const fittedNodes = useMemo(() => {
     const docked = applySatelliteDocking(nodes, satelliteByConstantId);
-    return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null });
-  }, [nodes, satelliteByConstantId, structureView]);
+    return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : focusNodeId ? null : effectiveVisibleTypes,
+      anchorKinds: structureView ? STRUCTURE_VIEW_KINDS : null, hiddenElementIds });
+  }, [nodes, satelliteByConstantId, structureView, focusNodeId, effectiveVisibleTypes, hiddenElementIds]);
 
   // Hidden members lose their RF measurements on a fold. Retain dimensions
   // already observed in this model for the next prospective fold calculation.
@@ -2821,7 +2760,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       }
       pendingFoldRef.current = null;
       setMeasuringFold(false);
-      onChange(applySubModelFoldChanges(model, changes, { structureView, measuredSizeByNodeId, liveNodes, hiddenSubModelIds, collapsedSizeById }));
+      onChange(applySubModelFoldChanges(model, changes, { structureView, measuredSizeByNodeId, liveNodes, hiddenSubModelIds, collapsedSizeById, visibleTypes: focusNodeId ? null : effectiveVisibleTypes, hiddenElementIds }));
     };
     // A mounted, measurable canvas can measure newly revealed labels before
     // saving anything. Headless/unmounted canvases use the normal shape fallback.
@@ -2830,7 +2769,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const layout = { ...(model.graph?.subModelLayout || {}) };
     for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
     const preview = buildGraphForRender({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } }, structureView, foldSizesRef.current.members, false, hiddenSubModelIds).nodes;
-    const required = preview.filter(n => !n.hidden && (n.type === 'subModel' || effectiveVisibleTypes.has(n.type))).map(n => n.id);
+    const required = applySatelliteDocking(preview, satelliteByConstantId)
+      .filter(n => !n.hidden && !hiddenElementIds.has(resolveVariableId(n.id, model)) && (n.type === 'subModel' || effectiveVisibleTypes.has(n.type))).map(n => n.id);
     const pending = { model, structureView, hiddenSubModelIds };
     pendingFoldRef.current = pending;
     setMeasuringFold(true);
@@ -3110,6 +3050,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // true by construction, not by two implementations happening to agree.
   function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    // Aim the existing rigid tidy translation at the same contents that fit
+    // the visible box. A filtered constant's fallback must not shift it.
+    const collapsedGroups = new Set((model.subModels || []).filter(sm => model.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => sm.id));
+    const anchorIds = new Set(fittedNodes.filter(n => !isGhostNodeId(n.id) && VARIABLE_LIST_KEY[n.type]
+      && (collapsedGroups.has(n.data.subModelId) ? !n.data.docked
+        : !n.hidden && (focusNodeId || effectiveVisibleTypes.has(n.type)) && !hiddenElementIds.has(n.id))).map(n => n.id));
     const pins = new Set(model.graph?.pinnedIds || []);
     // Which lanes to tidy, each in place:
     //  - one sub-model (its context menu / the Layout menu with it
@@ -3142,6 +3088,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         measuredSizeByNodeId,
         existingPositions: working.graph?.nodes || {},
         onlySubModelId: laneId,
+        anchorIds,
       });
       Object.assign(positions, result.positions);
       working = {
@@ -3166,7 +3113,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       const canvas = wrapperRef.current;
       graph.nodes = balanceInitialSubModels({ ...working, graph }, {
         canvasAspectRatio: canvas?.clientWidth && canvas?.clientHeight ? canvas.clientWidth / canvas.clientHeight : undefined,
-        measuredSizeByNodeId,
+        measuredSizeByNodeId, visibleTypes: focusNodeId ? null : effectiveVisibleTypes, hiddenElementIds,
       });
       Object.assign(positions, graph.nodes);
     }
