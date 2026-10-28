@@ -77,7 +77,7 @@ export default function RightPanel({
       <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
         {scope === 'model' ? (
           <ModelTab
-            model={model} onSelect={onSelect}
+            model={model} onChange={onChange} onSelect={onSelect}
             showCausalLinks={showCausalLinks} allLoops={allLoops} causalLinks={causalLinks}
             variables={variables}
             onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}

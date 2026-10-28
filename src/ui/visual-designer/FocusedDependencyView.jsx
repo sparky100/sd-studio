@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType, Position } from '@xyflow/react';
-import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from './focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies } from './focusedDependencyLayout.js';
 import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
 import FocusViewExport from './panels/FocusViewExport.jsx';
@@ -18,16 +18,18 @@ const NODE_TYPES = {
 
 // A separate, temporary Flow store keeps layout and viewport changes away from
 // the authoring canvas. No change handlers here can write back to the model.
-export default function FocusedDependencyView({ model, targetId, selectedId, onSelect, onRefocus, onExit, palette }) {
+export default function FocusedDependencyView({ model, targetId, subModelId, selectedId, onSelect, onRefocus, onExit, palette }) {
   const [history, setHistory] = useState([]);
   const [restored, setRestored] = useState(null);
   const [direction, setDirection] = useState('dependencies');
   const influenceIndex = useMemo(() => direction === 'influences' ? buildFocusedInfluenceIndex(model) : null, [model, direction]);
-  const buildGraph = useCallback((id, expandedIds = [], mode = direction) => mode === 'influences'
+  const subModelIndex = useMemo(() => subModelId ? buildFocusedInfluenceIndex(model) : null, [model, subModelId]);
+  const buildGraph = useCallback((id, expandedIds = [], mode = direction) => id === subModelId
+    ? buildFocusedSubModelGraph(model, subModelId, expandedIds, subModelIndex) : mode === 'influences'
     ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds)
-    : buildFocusedDependencyGraph(model, id, expandedIds), [model, direction, influenceIndex]);
+    : buildFocusedDependencyGraph(model, id, expandedIds), [model, direction, influenceIndex, subModelId, subModelIndex]);
   // Resolve against the live model: a deleted variable is no longer a destination.
-  const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(items => items || []);
+  const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions, model.subModels].flatMap(items => items || []);
   const previousIndex = history.findLastIndex(entry => variables.some(variable => variable.id === entry.targetId));
   const previous = history[previousIndex];
   const previousName = variables.find(variable => variable.id === previous?.targetId)?.name;
@@ -50,7 +52,7 @@ export default function FocusedDependencyView({ model, targetId, selectedId, onS
       setRestored(previous);
       setDirection(previous.direction);
       onRefocus(previous.targetId);
-      onSelect(selection.id, selection.kind);
+      if (selection) onSelect(selection.id, selection.kind);
     }} />;
 }
 
@@ -97,6 +99,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     selected: node.id === selectedId,
     data: { label: <span>
       <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</strong>
+      {node.outsideSubModel && <small>Outside sub-model</small>}
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: colors.text }}>
         <Icon size={13} />{label}
       </span>
@@ -136,8 +139,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       <div style={{ padding: t.space.md, display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap' }}>
         {previousName && <button type="button" style={buttonStyle} onClick={onBack}
           title={`Back to ${previousName}`}>← Back</button>}
-        <strong>{direction === 'influences' ? 'Influences' : 'Dependencies'} of {target?.name || 'variable'}</strong>
-        <select aria-label="Exploration direction" value={direction} style={buttonStyle}
+        <strong>{graph?.label || `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${target?.name || 'variable'}`}</strong>
+        <select aria-label="Exploration direction" value={direction} style={buttonStyle} disabled={!!graph?.label}
           onChange={event => onDirectionChange(event.target.value)}>
           <option value="dependencies">Dependencies</option>
           <option value="influences">Influences</option>
@@ -151,14 +154,14 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
             <option value="alphabetical">Alphabetical</option>
           </select>
         </label>
-        <span>{direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>
+        <span>{graph?.label ? 'Members and boundary relationships' : direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>
         {selected && selected.id !== targetId && <>
           {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
           <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, {
             targetId, selectedId, expandedIds, direction, arrangeBy, viewport: flow?.getViewport(),
           })}>Refocus on {selected.name}</button>
         </>}
-        <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={target?.name || 'variable'}
+        <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={graph?.label || target?.name || 'variable'}
           direction={direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
         <button ref={exitButton} type="button" onClick={onExit}
           style={buttonStyle}>Exit dependency view</button>

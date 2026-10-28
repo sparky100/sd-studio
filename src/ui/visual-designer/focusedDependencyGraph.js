@@ -3,6 +3,20 @@
 // its one-level trees into unique variables and typed, directed relationships.
 import { buildDerivation } from '../../engine/modelExplanation.js';
 
+export function buildFocusedSubModelGraph(model, subModelId, expandedIds = [], index = buildFocusedInfluenceIndex(model)) {
+  const subModel = (model.subModels || []).find(item => item.id === subModelId);
+  if (!subModel) return null;
+  const memberIds = new Set([model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]
+    .flatMap(list => list || []).filter(variable => (variable.subModelId ?? variable.sectorId) === subModelId).map(variable => variable.id));
+  const expanded = new Set([...memberIds, ...expandedIds]);
+  const edges = [...index.outgoing.values()].flat().filter(edge => expanded.has(edge.source) || expanded.has(edge.target));
+  const visibleIds = new Set([...memberIds, ...edges.flatMap(edge => [edge.source, edge.target])]);
+  return { targetId: subModel.headlineVariableId && memberIds.has(subModel.headlineVariableId) ? subModel.headlineVariableId : [...memberIds][0],
+    label: `Sub-model · ${subModel.name}`, nodes: [...index.nodes.values()].filter(node => visibleIds.has(node.id))
+      .map(node => ({ ...node, outsideSubModel: !memberIds.has(node.id) })),
+    edges: markFeedbackEdges(edges), warnings: index.warnings.filter(warning => visibleIds.has(warning.variableId)) };
+}
+
 function relationshipEdge(source, target, type) {
   return { id: JSON.stringify([source, target, type]), source, target, type,
     ...(type === 'inflow' ? { contributionSign: 1 } : type === 'outflow' ? { contributionSign: -1 } : {}) };

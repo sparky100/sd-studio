@@ -16,6 +16,39 @@ beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
   window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
   Element.prototype.scrollIntoView = () => {};
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+});
+
+test('Model panel Focus keeps authoring filters, viewport, selection and saved geometry unchanged', () => {
+  const model = {
+    id: 'panel-focus-return', stocks: [], flows: [], tableFunctions: [],
+    constants: [{ id: 'cost', name: 'Cost', value: 2 }],
+    auxiliaries: [{ id: 'total', name: 'Total', equation: 'Cost * 2', subModelId: 'billing' }],
+    subModels: [{ id: 'billing', name: 'Billing' }],
+    graph: { nodes: { cost: { x: 50, y: 50 }, total: { x: 400, y: 50, pinned: true } }, structureNodes: {} },
+  };
+  const preferences = JSON.stringify({ visibleTypes: ['stock', 'flow'], hiddenSubModelIds: [] });
+  localStorage.setItem('sd.viewPrefs.panel-focus-return', preferences);
+  const onChange = vi.fn();
+  render(<VisualDesigner model={model} onChange={onChange} validation={{ errors: [], warnings: [] }} />);
+  const viewport = { x: 150, y: -90, zoom: 0.4 };
+  const instance = { getViewport: () => viewport, getZoom: () => 0.4, setViewport: vi.fn(), fitView: vi.fn() };
+  act(() => canvas.authoring.onInit(instance));
+  const authoringNodes = canvas.authoring.nodes;
+  const savedPreferences = localStorage.getItem('sd.viewPrefs.panel-focus-return');
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Coverage' }));
+  const trigger = screen.getByText('Total').closest('[role="button"]');
+  trigger.focus();
+  fireEvent.click(trigger);
+  expect(screen.getByRole('dialog', { name: 'Model panel Focus' })).toBeTruthy();
+  act(() => canvas.focus.onNodeClick({}, { id: 'cost', data: { kind: 'constant' } }));
+  fireEvent.click(screen.getByRole('button', { name: 'Return to Coverage' }));
+  expect(canvas.authoring.nodes).toEqual(authoringNodes);
+  expect(instance.setViewport).not.toHaveBeenCalled();
+  expect(localStorage.getItem('sd.viewPrefs.panel-focus-return')).toBe(savedPreferences);
+  expect(document.activeElement).toBe(trigger);
+  expect(screen.getByRole('tab', { name: 'Model' }).getAttribute('aria-selected')).toBe('true');
+  expect(onChange).not.toHaveBeenCalled();
 });
 afterEach(() => { cleanup(); localStorage.clear(); });
 
