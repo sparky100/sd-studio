@@ -28,6 +28,8 @@ afterEach(() => { cleanup(); vi.clearAllMocks(); });
 
 function setup() {
   Element.prototype.scrollIntoView = () => {};
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   saved = {
     stocks: [], flows: [], tableFunctions: [],
     constants: [{ id: 'cost-id', name: 'Cost', value: 2 }],
@@ -59,10 +61,17 @@ test('Define deletion participates in Undo/Redo and persists through the existin
   await open();
   expect(screen.getByText('No causal links yet.')).toBeTruthy();
 });
-test('Show in Design switches the existing authoring view to the relationship target', async () => {
+test('Explore in Focus returns to the same Define page and expanded relationship', async () => {
   setup();
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Show Cost to Total in Design' }));
-  expect(screen.getByTestId('design-target').textContent).toBe('Relationship selected');
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('dialog', { name: 'Relationship Focus' })).toBeTruthy();
+  expect(screen.queryByTestId('design-target')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Close Focus' }));
+  expect(screen.getByRole('region', { name: 'Details Cost to Total' })).toBeTruthy();
+  expect(screen.getByRole('tab', { name: 'Causal Links' }).getAttribute('aria-selected')).toBe('true');
+  expect(document.activeElement).toBe(trigger);
+  expect(updateModel).not.toHaveBeenCalled();
 });

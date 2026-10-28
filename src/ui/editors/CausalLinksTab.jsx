@@ -6,6 +6,7 @@ import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import t from '../shared/tokens.js';
 import { IconTrash } from '../shared/Icon.jsx';
+import RelationshipFocus from '../visual-designer/RelationshipFocus.jsx';
 
 export function causalLinkRows(model) {
   const variables = new Map(['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']
@@ -30,13 +31,14 @@ export function causalLinkRows(model) {
   });
 }
 
-export default function CausalLinksTab({ model, onChange, selectedId, onInspect, onOpenDefine, onShowInDesign, isMobile }) {
+export default function CausalLinksTab({ model, onChange, selectedId, onOpenDefine, renderFormulaEditor, isMobile }) {
   const { C: d } = useTheme();
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
   const [polarity, setPolarity] = useState('');
   const [status, setStatus] = useState('');
   const [pendingDeleteId, setPendingDeleteId] = useState(null);
+  const [focus, setFocus] = useState(null);
   const [expandedIds, setExpandedIds] = useState(() => new Set(selectedId ? [selectedId] : []));
   const entryRefs = useRef(new Map());
   // Existing direct navigation (e.g. from an evidence record) opens that
@@ -102,14 +104,17 @@ export default function CausalLinksTab({ model, onChange, selectedId, onInspect,
             </div>
             {expanded && <div role="region" aria-label={`Details ${row.from} to ${row.to}`}>
               <p style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{row.statusDetail}</p>
-              {onShowInDesign && <button style={{ ...buttonStyle, marginBottom: t.space.sm }} disabled={!row.canShow} title={!row.canShow ? 'An endpoint is missing' : undefined}
-                onClick={() => onShowInDesign(row.link.id)} aria-label={`Show ${row.from} to ${row.to} in Design`}>Show in Design</button>}
+              <button style={{ ...buttonStyle, marginBottom: t.space.sm }} disabled={!row.canShow} title={!row.canShow ? 'An endpoint is missing' : undefined}
+                onClick={event => setFocus({ id: row.link.id, trigger: event.currentTarget })}
+                aria-label={`Explore ${row.from} to ${row.to} in Focus`}>Explore in Focus</button>
               <InspectorPanel selectedId={row.link.id} selectedType="causalLink" model={model} onChange={onChange}
                 onSwitchToForms={onOpenDefine} onRequestDeleteLink={setPendingDeleteId} inDefine embedded isMobile={isMobile} />
             </div>}
           </article>;
         })}
       </div>}
+    {focus && <RelationshipFocus model={model} onChange={onChange} linkId={focus.id}
+      returnFocus={focus.trigger} onClose={() => setFocus(null)} renderFormulaEditor={renderFormulaEditor} />}
     {pending && <ConfirmDialog title="Delete causal link?" confirmLabel="Delete" danger onClose={() => setPendingDeleteId(null)}
       onConfirm={() => {
         onChange({ ...model, causalLinks: (model.causalLinks || []).filter(link => link.id !== pending.link.id),
