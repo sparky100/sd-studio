@@ -229,11 +229,30 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
 
   // Only the outputs the owner exposed are charted — the same rule the
   // interactive view follows.
-  const visibleSeries = useMemo(
+  const exposedSeries = useMemo(
     () => (exposedOutputIds && exposedOutputIds.size > 0
       ? seriesList.filter(s => exposedOutputIds.has(s.id))
       : seriesList),
     [seriesList, exposedOutputIds],
+  );
+  // A subscripted output has one chart per segment, each with a line per
+  // case. Four segments and four cases is sixteen lines on one chart, so the
+  // comparison shows one segment at a time, picked here. The segments are
+  // the elements of the exposed subscripted outputs, in the model's order.
+  const segmentChoices = useMemo(() => {
+    const seen = new Map();
+    for (const s of exposedSeries) {
+      if (s.element != null && !seen.has(s.element)) seen.set(s.element, s.element.split('|').join(', '));
+    }
+    return [...seen].map(([element, label]) => ({ element, label }));
+  }, [exposedSeries]);
+  const [segment, setSegment] = useState(null);
+  const chosenSegment = segment ?? segmentChoices[0]?.element ?? null;
+  const visibleSeries = useMemo(
+    () => (chosenSegment == null
+      ? exposedSeries
+      : exposedSeries.filter(s => s.element == null || s.element === chosenSegment)),
+    [exposedSeries, chosenSegment],
   );
   const visibleChartData = useMemo(
     () => filterChartDataToSeries(merged, visibleSeries, comparisonRuns),
@@ -454,6 +473,21 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
               })}
             </div>
           ))}
+        </div>
+      )}
+
+      {segmentChoices.length > 0 && (
+        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap', marginBottom: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
+          <label htmlFor="published-segment">Segment</label>
+          <select
+            id="published-segment"
+            value={chosenSegment ?? ''}
+            onChange={e => setSegment(e.target.value)}
+            style={{ padding: '4px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: d.surface, color: d.text, fontSize: t.fontSize.xs }}
+          >
+            {segmentChoices.map(c => <option key={c.element} value={c.element}>{c.label}</option>)}
+          </select>
+          <span>Each segment is charted on its own, so the case lines stay readable.</span>
         </div>
       )}
 

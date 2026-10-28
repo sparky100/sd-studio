@@ -55,3 +55,39 @@ describe('describeRunPeriod', () => {
     expect(describeRunPeriod({ experimentDefaults: { stopTime: 5 } })).toBeNull();
   });
 });
+
+import { exposedOutputsFor } from '../../src/ui/published/SimulatorPage.jsx';
+
+describe('exposedOutputsFor', () => {
+  const withTicks = { experimentDefaults: { outputVariables: ['a1', 'a2'] } };
+  it('uses the exposed list when the owner chose one', () => {
+    expect([...exposedOutputsFor(['s1'], withTicks)]).toEqual(['s1']);
+  });
+  it('falls back to the ticked Run settings outputs when the exposed list is empty', () => {
+    expect([...exposedOutputsFor([], withTicks)]).toEqual(['a1', 'a2']);
+    expect([...exposedOutputsFor(null, withTicks)]).toEqual(['a1', 'a2']);
+  });
+  it('is empty when neither is set, so every variable shows', () => {
+    expect(exposedOutputsFor([], { experimentDefaults: {} }).size).toBe(0);
+  });
+});
+
+import { leverGroups } from '../../src/ui/execute/sliderUtils.js';
+
+describe('leverGroups', () => {
+  it('splits levers from scenario conditions by the description, keeping the author order', () => {
+    const params = [
+      { id: 'a', description: 'Lever. Marketing effort.' },
+      { id: 'b', description: 'Scenario. A cold snap.' },
+      { id: 'c', description: 'Lever. Hedge share.' },
+      { id: 'd', description: '' },
+    ];
+    const groups = leverGroups(params);
+    expect(groups.map(g => g.name)).toEqual(['Your levers', 'Scenario conditions']);
+    expect(groups[0].items.map(p => p.id)).toEqual(['a', 'c', 'd']);
+    expect(groups[1].items.map(p => p.id)).toEqual(['b']);
+  });
+  it('omits an empty group', () => {
+    expect(leverGroups([{ id: 'x', description: 'Lever. Only.' }]).map(g => g.name)).toEqual(['Your levers']);
+  });
+});
