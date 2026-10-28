@@ -44,6 +44,7 @@ export default function ModelTab({
   validation,
   fixedConflicts = [],
   subModelConflicts = [],
+  onSwitchToForms,
 }) {
   const { C: d } = useTheme();
   const [focus, setFocus] = useState(null);
@@ -123,7 +124,13 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts} onSelect={(id, kind) => explore(id, kind, 'Health')} />
+        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts}
+          onSelect={(id, kind) => {
+            // Evidence and assumption records aren't canvas elements, so they
+            // open on their own card in Define rather than in Focus.
+            if ((kind === 'evidence' || kind === 'assumption') && onSwitchToForms) onSwitchToForms(id);
+            else explore(id, kind, 'Health');
+          }} />
       </CollapsibleSection>
 
       <CollapsibleSection

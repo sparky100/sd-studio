@@ -4158,6 +4158,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                   onCollapse={() => setInspectorOpen(false)}
                   model={model} onChange={onChange}
                   onSelect={(id, kind) => select(id, kind)}
+                  onSwitchToForms={onSwitchToForms}
                   showCausalLinks={effectiveShowCausalLinks}
                   allLoops={allLoops} causalLinks={causalLinksList}
                   variables={allVariables}

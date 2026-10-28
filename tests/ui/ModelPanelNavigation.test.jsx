@@ -156,3 +156,14 @@ test('Model panel excludes feedback-loop grading without removing shared coverag
   expect(screen.queryByRole('option', { name: 'Feedback loops' })).toBeNull();
   expect(screen.queryByText(/R1 \(reinforcing\)/)).toBeNull();
 });
+
+test('Health warnings about a named assumption open it in Define', () => {
+  const onSwitchToForms = vi.fn();
+  const model = { ...fixture(), assumptions: [{ id: 'as_facility', name: 'Working-capital facility terms', text: '', contested: true }] };
+  const message = "Assumption 'Working-capital facility terms' is contested and affects 7741 different feedback loops — disagreement here has outsized downstream effect.";
+  expect(warningTarget(model, message)).toEqual({ id: 'as_facility', kind: 'assumption' });
+  render(<ModelTab model={model} onChange={vi.fn()} onSwitchToForms={onSwitchToForms} validation={{ errors: [], warnings: [message] }} />);
+  screen.getByText('Evidence & assumptions: 1 warning').closest('details').open = true;
+  fireEvent.click(screen.getByRole('button', { name: message }));
+  expect(onSwitchToForms).toHaveBeenCalledWith('as_facility');
+});
