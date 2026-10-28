@@ -12,6 +12,7 @@ import { toggleViewOption, closeViewMenu } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
   Element.prototype.scrollIntoView = () => {};
 });
 afterEach(() => {
@@ -97,16 +98,18 @@ describe('RightPanel — Model tab', () => {
     expect(panel.getByText('0 of 4 variables have a description.')).toBeTruthy();
   });
 
-  test('clicking a Coverage row selects that variable and switches the panel to the Variable tab', () => {
+  test('Coverage explores the variable and returns to the originating Model section', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);
     // Model sections start collapsed (#228), so open Coverage first.
     fireEvent.click(panel.getByRole('button', { name: 'Expand Coverage' }));
     fireEvent.click(panel.getByText('reservoir'));
-    expect(panel.getByRole('tab', { name: 'Variable' }).getAttribute('aria-selected')).toBe('true');
-    // InspectorPanel's own Variable Inspector header, proving it's really showing.
-    expect(panel.getByText('Variable Inspector')).toBeTruthy();
-    expect(panel.getByDisplayValue('reservoir')).toBeTruthy();
+    const focus = within(screen.getByRole('dialog', { name: 'Model panel Focus' }));
+    expect(focus.getByText('Variable Inspector')).toBeTruthy();
+    expect(focus.getByDisplayValue('reservoir')).toBeTruthy();
+    fireEvent.click(focus.getByRole('button', { name: 'Return to Coverage' }));
+    expect(panel.getByRole('tab', { name: 'Model' }).getAttribute('aria-selected')).toBe('true');
+    expect(panel.getByRole('button', { name: 'Collapse Coverage' })).toBeTruthy();
   });
 });
 

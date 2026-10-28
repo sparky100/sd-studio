@@ -7,7 +7,8 @@ import { readabilityFindings } from '../../../engine/formulaShape.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import LinksSection from './LinksSection.jsx';
 import LoopsSection from './LoopsSection.jsx';
-import { ExplainSubModelSection } from './ExplainPanel.jsx';
+import RelationshipFocus from '../RelationshipFocus.jsx';
+import FormsEditor from '../../editors/FormsEditor.jsx';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { legacyGhosts } from '../ghosts.js';
@@ -35,7 +36,7 @@ import { legacyGhosts } from '../ghosts.js';
 // scrolls it into view. Every other section here keeps its plain
 // uncontrolled CollapsibleSection default.
 export default function ModelTab({
-  model, onSelect,
+  model, onChange, onSelect,
   showCausalLinks, allLoops = [], causalLinks = [], variables = [],
   onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   focusHealth,
@@ -45,6 +46,22 @@ export default function ModelTab({
   subModelConflicts = [],
 }) {
   const { C: d } = useTheme();
+  const [focus, setFocus] = useState(null);
+  const panelRef = useRef(null);
+  function explore(id, kind, section) {
+    const scroll = [];
+    for (let element = panelRef.current; element; element = element.parentElement) {
+      scroll.push([element, element.scrollTop, element.scrollLeft]);
+    }
+    setFocus({ id, kind, section, trigger: document.activeElement, scroll });
+  }
+  function returnToPanel() {
+    setFocus(null);
+    for (const [element, top, left] of focus.scroll) {
+      element.scrollTop = top;
+      element.scrollLeft = left;
+    }
+  }
 
   // ModelDetail.jsx already validates the model (its own validationResult,
   // also used by the warnings banner), and VisualDesigner forwards it here.
@@ -71,17 +88,26 @@ export default function ModelTab({
     healthRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [focusHealth]);
 
-  const hasCoverage = hasCoverageItems(model);
-  const unbacked = hasCoverage ? unbackedCount(model) : 0;
+  const hasCoverage = hasCoverageItems(model, false);
+  const unbacked = hasCoverage ? unbackedCount(model, false) : 0;
   // Computed once here and handed to the section: a selection re-render must
   // not re-parse every formula in the model.
   const readability = useMemo(() => readabilityFindings(model), [model]);
   const subModels = model.subModels || [];
+  const subModelMembers = useMemo(() => {
+    const members = new Map();
+    for (const variable of [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(list => list || [])) {
+      const id = variable.subModelId ?? variable.sectorId;
+      if (!members.has(id)) members.set(id, []);
+      members.get(id).push(variable);
+    }
+    return members;
+  }, [model]);
 
   const emptyStyle = { fontSize: t.fontSize.sm, color: d.textMuted, padding: `${t.space.xs} 0` };
 
   return (
-    <div>
+    <div ref={panelRef}>
       {showCausalLinks && causalLinks.length > 0 && (
         <CollapsibleSection title="Links" defaultOpen={false} badge={{ text: String(causalLinks.length), tone: 'muted' }}>
           <LinksSection model={model} causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
@@ -97,7 +123,7 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts} />
+        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts} onSelect={(id, kind) => explore(id, kind, 'Health')} />
       </CollapsibleSection>
 
       <CollapsibleSection
@@ -106,7 +132,7 @@ export default function ModelTab({
         badge={{ text: String(unbacked), tone: unbacked > 0 ? 'danger' : 'muted' }}
       >
         {hasCoverage
-          ? <EvidenceCoveragePanel model={model} onSelect={onSelect} />
+          ? <EvidenceCoveragePanel model={model} includeLoops={false} onSelect={(id, kind) => explore(id, kind, 'Coverage')} />
           : <div style={emptyStyle}>Nothing to back yet — add stocks, flows, or causal links first.</div>}
       </CollapsibleSection>
 
@@ -118,24 +144,35 @@ export default function ModelTab({
           tone: readability.findings.length > 0 ? 'warning' : 'muted',
         }}
       >
-        <ReadabilitySection report={readability} onSelect={onSelect} />
+        <ReadabilitySection report={readability} onSelect={(id, kind) => explore(id, kind, 'Readability')} />
       </CollapsibleSection>
 
-      {/* Sub-models: the other half of "how does this work?". A sub-model
-          has no single node on the canvas to select, so its explanation
-          lives here — the boundary (what it takes in, what it feeds out),
-          the stocks it holds and what moves them, and the loops it sits
-          in. */}
       {subModels.length > 0 && (
         <CollapsibleSection title="Sub-models" defaultOpen={false} badge={{ text: String(subModels.length), tone: 'muted' }}>
           <div style={emptyStyle}>
-            {`${subModels.length} sub-model${subModels.length === 1 ? '' : 's'}. Open one to see its boundary and what it holds.`}
+            {`${subModels.length} sub-model${subModels.length === 1 ? '' : 's'}. Explore one in Focus.`}
           </div>
-          {subModels.map(sm => (
-            <ExplainSubModelSection key={sm.id} model={model} subModelId={sm.id} onSelect={onSelect} onAskAbout={onAskAboutModel} validation={resolvedValidation} />
-          ))}
+          {subModels.map(sm => {
+            const members = subModelMembers.get(sm.id) || [];
+            const ports = members.filter(variable => variable.port).length;
+            return (
+            <div key={sm.id} style={{ padding: `${t.space.sm} 0`, borderTop: `1px solid ${d.border}`, fontSize: t.fontSize.xs }}>
+              <strong>{sm.name}</strong>
+              <div>{members.length} {members.length === 1 ? 'member' : 'members'}</div>
+              <div>{sm.interface === 'declared' ? `Declared interface · ${ports} ${ports === 1 ? 'port' : 'ports'}` : 'Open — grouping only'}</div>
+              <button type="button" aria-label={`Explore ${sm.name} in Focus`} onClick={() => explore(sm.id, 'subModel', 'Sub-models')}
+                style={{ marginTop: t.space.xs, padding: '6px 10px', cursor: 'pointer', color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm }}>Explore in Focus</button>
+            </div>
+          ); })}
         </CollapsibleSection>
       )}
+      {focus && <RelationshipFocus model={model} onChange={onChange}
+        linkId={focus.kind === 'causalLink' ? focus.id : undefined}
+        subModelId={focus.kind === 'subModel' ? focus.id : undefined}
+        variableId={focus.kind !== 'causalLink' && focus.kind !== 'subModel' ? focus.id : undefined}
+        variableKind={focus.kind} returnFocus={focus.trigger} onClose={returnToPanel}
+        returnLabel={`Return to ${focus.section}`}
+        renderFormulaEditor={(id, formula) => <FormsEditor model={model} onChange={onChange} focusVariableId={id} focusFormula={formula} />} />}
     </div>
   );
 }

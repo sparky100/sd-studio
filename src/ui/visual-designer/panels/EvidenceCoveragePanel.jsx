@@ -95,18 +95,18 @@ export function buildCoverageItems(model) {
 // for AnalysisPanel's `embedded` toggle, now retired along with
 // AnalysisPanel itself), so that pill-button branch is gone; this always
 // renders just the filters+list content now.
-export function hasCoverageItems(model) { return buildCoverageItems(model).length > 0; }
-export function unbackedCount(model) { return buildCoverageItems(model).filter(i => i.status === 'unbacked').length; }
+export function hasCoverageItems(model, includeLoops = true) { return buildCoverageItems(model).some(item => includeLoops || item.targetType !== 'feedback_loop'); }
+export function unbackedCount(model, includeLoops = true) { return buildCoverageItems(model).filter(i => i.status === 'unbacked' && (includeLoops || i.targetType !== 'feedback_loop')).length; }
 export function unbackedElementCount(model) {
   return buildCoverageItems(model).reduce((n, i) => n + (i.elementCoverage || []).filter(e => e.status === 'unbacked').length, 0);
 }
 
-export default function EvidenceCoveragePanel({ model, onSelect }) {
+export default function EvidenceCoveragePanel({ model, onSelect, includeLoops = true }) {
   const { C: d } = useTheme();
   const [targetTypeFilter, setTargetTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
 
-  const items = buildCoverageItems(model);
+  const items = buildCoverageItems(model).filter(item => includeLoops || item.targetType !== 'feedback_loop');
   if (items.length === 0) return null;
 
   const filtered = items.filter(i =>
@@ -122,7 +122,7 @@ export default function EvidenceCoveragePanel({ model, onSelect }) {
       <div style={{ display: 'flex', gap: t.space.xs, marginBottom: t.space.xs }}>
         <select value={targetTypeFilter} onChange={e => setTargetTypeFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
           <option value="all">All types</option>
-          {Object.entries(TARGET_TYPE_LABELS).map(([v, label]) => <option key={v} value={v}>{label}</option>)}
+          {Object.entries(TARGET_TYPE_LABELS).filter(([value]) => includeLoops || value !== 'feedback_loop').map(([v, label]) => <option key={v} value={v}>{label}</option>)}
         </select>
         <select value={statusFilter} onChange={e => setStatusFilter(e.target.value)} style={{ ...selStyle, flex: 1 }}>
           <option value="all">All statuses</option>
