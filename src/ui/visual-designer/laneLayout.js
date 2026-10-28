@@ -547,16 +547,36 @@ export function laneOrderCost(order, crossLaneWeights) {
   return total;
 }
 
-export function computeLaneOrder(lanes, crossLaneWeights) {
+// preferredOrder (layout stream A1, from model.layoutHints.subModelOrder): the
+// order the modeller or the AI wants. It never overrides cost. It only decides
+// between orders that cost the same (the smallest total displacement from the
+// preferred positions wins), and it is the starting order for the heuristic
+// above MAX_PERMUTE_LANES. Lanes not in preferredOrder keep their input order
+// at the end.
+export function rankLanes(lanes, preferredOrder) {
+  const rank = new Map((preferredOrder || []).map((id, i) => [id, i]));
+  return lanes.map((id, i) => ({ id, i })).sort((a, b) => (rank.has(a.id) ? rank.get(a.id) : Infinity) - (rank.has(b.id) ? rank.get(b.id) : Infinity) || a.i - b.i).map(x => x.id);
+}
+
+export function computeLaneOrder(lanes, crossLaneWeights, preferredOrder = null) {
   if (lanes.length <= 1) return lanes;
-  if (lanes.length > MAX_PERMUTE_LANES) return heuristicLaneOrder(lanes, crossLaneWeights);
-  let best = lanes.slice();
+  const start = preferredOrder ? rankLanes(lanes, preferredOrder) : lanes;
+  if (lanes.length > MAX_PERMUTE_LANES) return heuristicLaneOrder(start, crossLaneWeights);
+  const rank = new Map(start.map((id, i) => [id, i]));
+  const displacement = order => order.reduce((sum, id, i) => sum + Math.abs(i - rank.get(id)), 0);
+  let best = start.slice();
   let bestCost = laneOrderCost(best, crossLaneWeights);
-  const working = lanes.slice();
+  let bestDisplacement = displacement(best);
+  const working = start.slice();
   function permute(k) {
     if (k === working.length) {
       const c = laneOrderCost(working, crossLaneWeights);
-      if (c < bestCost) { bestCost = c; best = working.slice(); }
+      if (c < bestCost) {
+        bestCost = c; best = working.slice(); bestDisplacement = displacement(best);
+      } else if (c === bestCost && preferredOrder) {
+        const d = displacement(working);
+        if (d < bestDisplacement) { best = working.slice(); bestDisplacement = d; }
+      }
       return;
     }
     for (let i = k; i < working.length; i++) {
@@ -820,7 +840,7 @@ function computeUnconstrainedLaneLayout(model, {
     for (const v of [...group.stocks, ...group.flows, ...group.auxiliaries, ...group.constants, ...group.tableFunctions]) laneOf.set(v.id, laneId);
   }
   const crossLaneWeights = buildCrossLaneWeights(model, laneOf);
-  const order = [...computeLaneOrder(realLaneIds, crossLaneWeights), ...(nonEmptyLaneIds.includes(null) ? [null] : [])];
+  const order = [...computeLaneOrder(realLaneIds, crossLaneWeights, Array.isArray(model.layoutHints?.subModelOrder) ? model.layoutHints.subModelOrder : null), ...(nonEmptyLaneIds.includes(null) ? [null] : [])];
 
   const stacked = stackLanesVertically(order, laneLocalById, kindByIdByLane, measuredSizeByNodeId, chipCountByConsumerId);
   // Anchor the whole stack where the diagram currently renders — the SAME
