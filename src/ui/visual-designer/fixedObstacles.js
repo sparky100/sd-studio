@@ -39,15 +39,19 @@ function touches(a, b, gap = PIN_CLEARANCE) {
 
 // Shared rigid-rectangle escape used for nodes and sub-model containers.
 export function nearestClearBox(start, blockers, gap = PIN_CLEARANCE) {
+  // Fractional lane/measurement coordinates can round an exact contact back
+  // inside the same blocker. Step just beyond contact so the bounded search
+  // advances instead of exhausting its iterations against that blocker.
+  const clearance = gap + 1e-6;
   const candidates = ['right', 'down', 'left', 'up'].map(direction => {
     const p = { ...start };
     for (let i = 0; i <= blockers.length; i++) {
       const hit = blockers.find(b => touches(p, b, gap));
       if (!hit) break;
-      if (direction === 'right') p.x = hit.x + hit.width + gap;
-      if (direction === 'left') p.x = hit.x - p.width - gap;
-      if (direction === 'down') p.y = hit.y + hit.height + gap;
-      if (direction === 'up') p.y = hit.y - p.height - gap;
+      if (direction === 'right') p.x = hit.x + hit.width + clearance;
+      if (direction === 'left') p.x = hit.x - p.width - clearance;
+      if (direction === 'down') p.y = hit.y + hit.height + clearance;
+      if (direction === 'up') p.y = hit.y - p.height - clearance;
     }
     return p;
   });
