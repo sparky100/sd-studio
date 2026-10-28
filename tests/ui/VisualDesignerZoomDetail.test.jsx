@@ -1,6 +1,6 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
 import { render, fireEvent, cleanup, waitFor } from '@testing-library/react';
-import VisualDesigner, { MIN_ZOOM, LOW_DETAIL_ZOOM } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import VisualDesigner, { MIN_ZOOM, LOW_DETAIL_ZOOM, MID_DETAIL_ZOOM } from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import SubModelNode from '../../src/ui/visual-designer/nodes/SubModelNode.jsx';
 import { ReactFlowProvider } from '@xyflow/react';
 
@@ -36,6 +36,23 @@ describe('Zooming far out', () => {
     for (let i = 0; i < 12; i++) fireEvent.click(getByTitle('Zoom Out'));
     await waitFor(() => expect(wrapper.classList.contains('sd-low-detail')).toBe(true));
     expect(Number(wrapper.style.getPropertyValue('--sd-inv-zoom'))).toBeGreaterThan(1 / LOW_DETAIL_ZOOM);
+  });
+});
+
+describe('Zooming to the mid tier (semantic zoom)', () => {
+  test('the mid tier sits between the overview look and full detail', () => {
+    expect(MID_DETAIL_ZOOM).toBeGreaterThan(LOW_DETAIL_ZOOM);
+    expect(MID_DETAIL_ZOOM).toBeLessThan(1);
+  });
+
+  test('zooming out to the mid tier hides auxiliary names but keeps the overview look off', async () => {
+    const { container, getByTitle } = render(<VisualDesigner model={model} />);
+    const wrapper = canvasWrapper(container);
+    await waitFor(() => expect(wrapper.style.getPropertyValue('--sd-inv-zoom')).not.toBe(''));
+    expect(wrapper.classList.contains('sd-mid-detail')).toBe(false);
+    for (let i = 0; i < 4; i++) fireEvent.click(getByTitle('Zoom Out'));
+    await waitFor(() => expect(wrapper.classList.contains('sd-mid-detail')).toBe(true));
+    expect(wrapper.classList.contains('sd-low-detail')).toBe(false);
   });
 });
 

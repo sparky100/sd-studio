@@ -137,3 +137,12 @@
 .sd-low-detail .react-flow__edgelabel-renderer {
   display: none;
 }
+
+/* Mid detail (VisualDesigner's MID_DETAIL_ZOOM, set as .sd-mid-detail on the
+   canvas wrapper): stocks and flows keep their names and values, and the
+   other variables keep their shape with the words hidden, the same
+   contents-only hiding the overview look uses for them. Layout and edges do
+   not change; only what is written inside the nodes does. */
+.sd-mid-detail :is(.react-flow__node-auxiliary, .react-flow__node-constant, .react-flow__node-tableFunction) > div > :not(svg[aria-hidden="true"]) {
+  visibility: hidden;
+}
