@@ -91,3 +91,16 @@ describe('leverGroups', () => {
     expect(leverGroups([{ id: 'x', description: 'Lever. Only.' }]).map(g => g.name)).toEqual(['Your levers']);
   });
 });
+
+import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
+
+describe('tableViewLabel', () => {
+  it('calls it a financial table only when the numbers are money', () => {
+    expect(tableViewLabel({ stocks: [{ units: '£' }] })).toBe('Financial table');
+    expect(tableViewLabel({ auxiliaries: [{ units: 'dollars' }] })).toBe('Financial table');
+  });
+  it('calls it a plain table for a model with no money units', () => {
+    expect(tableViewLabel({ stocks: [{ units: 'people' }], flows: [{ units: 'MWh/years' }] })).toBe('Table');
+    expect(tableViewLabel(null)).toBe('Table');
+  });
+});
