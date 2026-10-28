@@ -15,6 +15,7 @@ import { findVariable } from '../../engine/modelExplanation.js';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { plainName, plainSeriesLabel } from './plainNames.js';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // The published case comparison — the second tier of the published
@@ -40,6 +41,8 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 // the simulator already has, run with the cases' overrides applied.
 
 const NO_HIDDEN = new Set();
+// What a visitor reads when a grid has nothing to chart. Not app wording.
+const VISITOR_EMPTY = 'This model has no outputs to show.';
 
 function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
@@ -72,13 +75,13 @@ export function drawableResults(partial) {
 // What a case sets, by name — "Carbon price = 80, Demand growth[North] = 0.02".
 export function describeCaseChanges(model, overrides) {
   const nameById = new Map([
-    ...(model?.constants || []).map(c => [c.id, c.name]),
-    ...(model?.stocks || []).map(st => [st.id, `${st.name} (starting value)`]),
+    ...(model?.constants || []).map(c => [c.id, plainName(c.name)]),
+    ...(model?.stocks || []).map(st => [st.id, `${plainName(st.name)} (starting value)`]),
   ]);
   const constantById = new Map((model?.constants || []).map(c => [c.id, c]));
   return Object.entries(overrides || {}).map(([key, value]) => {
     const { id, element } = parseOverrideKey(key);
-    const name = nameById.get(id) || id;
+    const name = nameById.get(id) || plainName(id);
     return `${element ? `${name}[${element.split('|').join(', ')}]` : name} = ${formatModelValue(value, constantById.get(id))}`;
   }).join(', ');
 }
@@ -271,7 +274,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   const exposedSeries = useMemo(
     () => (exposedOutputIds && exposedOutputIds.size > 0
       ? seriesList.filter(s => exposedOutputIds.has(s.id))
-      : seriesList),
+      : seriesList).map(s => ({ ...s, label: plainSeriesLabel(s.label) })),
     [seriesList, exposedOutputIds],
   );
   // A subscripted output has one chart per segment, each with a line per
@@ -551,6 +554,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
                 chartData={visibleChartData}
                 comparisonRuns={comparisonRuns}
                 hiddenKeys={NO_HIDDEN}
+                emptyMessage={VISITOR_EMPTY}
                 currentRunLabel="Baseline"
                 showToolbar={false}
                 startAtZero={startAtZero}
@@ -563,6 +567,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
               chartData={visibleChartData}
               comparisonRuns={comparisonRuns}
               hiddenKeys={NO_HIDDEN}
+              emptyMessage={VISITOR_EMPTY}
               currentRunLabel="Baseline"
               showToolbar={false}
               startAtZero={startAtZero}

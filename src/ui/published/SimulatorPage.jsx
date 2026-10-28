@@ -13,6 +13,7 @@ import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import { formatModelValue } from './readableValues.js';
 import { readShareParams, buildShareSearch, movedValues } from './shareLink.js';
 import { leverGroups } from '../execute/sliderUtils.js';
+import { plainName, plainSeriesLabel, plainModel } from './plainNames.js';
 import PublishedCaseComparison, { publishedOutputGroups, limitChartGroups, ShowAllCharts, FIRST_CHART_COUNT } from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
@@ -182,6 +183,17 @@ export function exposedOutputsFor(exposedOutputs, model) {
   return new Set(Array.isArray(ticked) ? ticked : []);
 }
 
+// The tab name. "Financial table" only when the model's numbers are money;
+// otherwise a plain "Table", which is what a population or energy model is.
+export function tableViewLabel(model) {
+  const isMoney = (model?.stocks || []).concat(model?.auxiliaries || [], model?.flows || [])
+    .some(v => /^(£|\$|€|¥|gbp|usd|eur|dollar|pound|euro|yen)/i.test(String(v?.units || '').trim()));
+  return isMoney ? 'Financial table' : 'Table';
+}
+
+// What a visitor reads when there is nothing to chart. Not app wording.
+const VISITOR_EMPTY = 'This model has no outputs to show.';
+
 export default function SimulatorPage({ modelId }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -257,6 +269,8 @@ export default function SimulatorPage({ modelId }) {
   // Only when that is empty too does the page chart every variable.
   const exposedOutputIds = useMemo(() => exposedOutputsFor(payload?.exposedOutputs, modelJson), [payload, modelJson]);
   const exposedOutputList = useMemo(() => [...exposedOutputIds], [exposedOutputIds]);
+  // The model as a visitor reads its names. Display only: runs use modelJson.
+  const displayModel = useMemo(() => plainModel(modelJson), [modelJson]);
 
   // The published cases — the owner's saved scenarios, as named cases a
   // visitor can select. Selecting one loads its values into the sliders
@@ -321,12 +335,12 @@ export default function SimulatorPage({ modelId }) {
     if (!selectedCase) return [];
     // Constants, and stocks — a scenario can set a stock's starting value.
     const nameById = new Map([
-      ...(modelJson?.constants || []).map(c => [c.id, c.name]),
-      ...(modelJson?.stocks || []).map(st => [st.id, `${st.name} (starting value)`]),
+      ...(modelJson?.constants || []).map(c => [c.id, plainName(c.name)]),
+      ...(modelJson?.stocks || []).map(st => [st.id, `${plainName(st.name)} (starting value)`]),
     ]);
     return Object.keys(selectedCase.overrides || {}).map(key => {
       const { id, element } = parseOverrideKey(key);
-      const name = nameById.get(id) || id;
+      const name = nameById.get(id) || plainName(id);
       return {
         key,
         id: key,
@@ -424,7 +438,7 @@ export default function SimulatorPage({ modelId }) {
   const visibleSeries = useMemo(
     () => (exposedOutputIds.size > 0
       ? seriesList.filter(s => exposedOutputIds.has(s.id))
-      : seriesList),
+      : seriesList).map(s => ({ ...s, label: plainSeriesLabel(s.label) })),
     [seriesList, exposedOutputIds],
   );
   // The Baseline as a comparison line on every chart, so a visitor always
@@ -587,7 +601,6 @@ export default function SimulatorPage({ modelId }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
             <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
               {`Prepared with Loop`}
-              {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
             </p>
             {offerDownloads && modelJson && (
               <DocumentMenu
@@ -720,7 +733,7 @@ export default function SimulatorPage({ modelId }) {
             {(!isMobile || paramsOpen) && (
               <div style={isMobile ? { maxHeight: '45vh', overflowY: 'auto' } : undefined}>
                 <LiveParameterSliders
-                  model={modelJson}
+                  model={displayModel}
                   onRunWithOverrides={handleRunWithOverrides}
                   includeIds={exposedParamIds}
                   intro="Move a slider — the model re-runs and the results below update."
@@ -765,7 +778,7 @@ export default function SimulatorPage({ modelId }) {
                   onClick={() => setView('table')}
                   aria-pressed={activeView === 'table'}
                   style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'table' ? viewButtonActive : {}) }}
-                >Financial table</button>
+                >{tableViewLabel(modelJson)}</button>
               )}
             </div>
           )}
@@ -878,6 +891,7 @@ export default function SimulatorPage({ modelId }) {
                         chartData={visibleChartData}
                         comparisonRuns={baselineRuns}
                         hiddenKeys={new Set()}
+                        emptyMessage={VISITOR_EMPTY}
                       />
                     </ResultsSubGroup>
                   )) : (
@@ -887,6 +901,7 @@ export default function SimulatorPage({ modelId }) {
                       chartData={visibleChartData}
                       comparisonRuns={baselineRuns}
                       hiddenKeys={new Set()}
+                      emptyMessage={VISITOR_EMPTY}
                     />
                   )}
                   </div>

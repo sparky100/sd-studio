@@ -1,3 +1,3 @@
 {
-  "notes": "Brings the bundled server up to date with the current Loop sources, including the AI layout hint for sub-model order (layoutHints) that the Describe prompt now asks for. Run output lists the sections by sub-model when the modeller has not arranged them, with outputSectionsFollow saying which."
+  "notes": "Brings the bundled server up to date with the current Loop sources. The published page's plain names, visitor notes field and chart cap are in the app, and the server's copies of the shared code now match."
 }

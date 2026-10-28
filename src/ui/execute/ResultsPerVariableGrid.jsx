@@ -57,7 +57,7 @@ const NO_RUNS = [];
 // stacking every other caller relies on. Its row-height floor matches this
 // component's own smallest fixed tier (mobile, below) so neither path ever
 // renders a tile so short its curve reads as a flat line.
-function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, fillHeight = false, animate = true, currentRunLabel = 'This run', showToolbar = true, startAtZero: startAtZeroProp }) {
+function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, fillHeight = false, animate = true, currentRunLabel = 'This run', showToolbar = true, startAtZero: startAtZeroProp, emptyMessage = 'No variables selected — use Output sections in Settings to choose which ones to display.' }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -91,7 +91,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
   if (visible.length === 0) {
     return (
       <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>
-        No variables selected — use Output sections in Settings to choose which ones to display.
+        {emptyMessage}
       </p>
     );
   }

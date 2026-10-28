@@ -1,6 +1,9 @@
+import { formatDecimalYear, isCalendarYearValue, formatModelValue } from '../../src/ui/published/readableValues.js';
+import { describeCaseChanges as describeChanges } from '../../src/ui/published/PublishedCaseComparison.jsx';
 import { describe, it, expect } from 'vitest';
+import { plainName, plainSeriesLabel } from '../../src/ui/published/plainNames.js';
+import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
 import { publishedOutputGroups, limitChartGroups, FIRST_CHART_COUNT } from '../../src/ui/published/PublishedCaseComparison.jsx';
-
 const model = {
   stocks: [{ id: 's1', name: 'Cash', subModelId: 'sm_fin' }],
   auxiliaries: [
@@ -92,6 +95,19 @@ describe('leverGroups', () => {
   });
 });
 
+describe('plain names', () => {
+  it('reads a modeller name as a visitor reads it', () => {
+    expect(plainName('free_cash')).toBe('Free cash');
+    expect(plainName('price_shock_start')).toBe('Price shock start');
+    expect(plainName('')).toBe('');
+  });
+  it('keeps a segment in brackets, tidied only before it', () => {
+    expect(plainSeriesLabel('customers_by_segment[Default]')).toBe('Customers by segment[Default]');
+    expect(plainSeriesLabel('Customers[Default, x]')).toBe('Customers[Default, x]');
+  });
+});
+
+
 describe('limitChartGroups — the first charts, then Show all', () => {
   const group = (name, n) => ({ subModel: { id: name, name }, items: Array.from({ length: n }, (_, i) => ({ key: `${name}${i}` })) });
 
@@ -118,9 +134,6 @@ describe('limitChartGroups — the first charts, then Show all', () => {
   });
 });
 
-import { formatDecimalYear, isCalendarYearValue, formatModelValue } from '../../src/ui/published/readableValues.js';
-import { describeCaseChanges as describeChanges } from '../../src/ui/published/PublishedCaseComparison.jsx';
-
 describe('readable values on the published page', () => {
   it('reads a decimal year as a month and a year', () => {
     expect(formatDecimalYear(2027.25)).toBe('Apr 2027');
@@ -145,5 +158,16 @@ describe('readable values on the published page', () => {
       { id: 'rate', name: 'Rate', units: '', displayAsPercent: true },
     ] };
     expect(describeChanges(model, { shock_year: 2027.25, rate: 0.05 })).toBe('Shock year = Apr 2027, Rate = 5%');
+  });
+});
+
+describe('tableViewLabel', () => {
+  it('calls it a financial table only when the numbers are money', () => {
+    expect(tableViewLabel({ stocks: [{ units: '£' }] })).toBe('Financial table');
+    expect(tableViewLabel({ auxiliaries: [{ units: 'dollars' }] })).toBe('Financial table');
+  });
+  it('calls it a plain table for a model with no money units', () => {
+    expect(tableViewLabel({ stocks: [{ units: 'people' }], flows: [{ units: 'MWh/years' }] })).toBe('Table');
+    expect(tableViewLabel(null)).toBe('Table');
   });
 });
