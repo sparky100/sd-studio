@@ -103,6 +103,11 @@ function DropGhostEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY,
 // sub-models get a large title instead.
 export const MIN_ZOOM = 0.1;
 export const LOW_DETAIL_ZOOM = 0.35;
+// Mid detail (layout stream C3): between LOW_DETAIL_ZOOM and this, stocks and
+// flows keep their names and values, while auxiliaries, constants and table
+// functions show only their shape. Their names are too small to read there,
+// but the backbone still is.
+export const MID_DETAIL_ZOOM = 0.6;
 
 const NODE_TYPES = {
   stock: StockNode,
@@ -969,13 +974,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // edge/center lines up with another node's) — see alignmentGuides.js.
   const [alignmentGuides, setAlignmentGuides] = useState([]);
   const wrapperRef = useRef(null);
-  // Overview look below LOW_DETAIL_ZOOM: a class and an inverse-zoom CSS
-  // variable on the wrapper, set straight on the DOM so zooming never
-  // re-renders the canvas (see reactFlowHandleChrome.css's sd-low-detail).
+  // Overview look below LOW_DETAIL_ZOOM, and the mid tier below MID_DETAIL_ZOOM:
+  // classes and an inverse-zoom CSS variable on the wrapper, set straight on
+  // the DOM so zooming never re-renders the canvas (see
+  // reactFlowHandleChrome.css's sd-low-detail and sd-mid-detail).
   const updateZoomDetail = useCallback(zoom => {
     const el = wrapperRef.current;
     if (!el || !(zoom > 0)) return;
     el.classList.toggle('sd-low-detail', zoom < LOW_DETAIL_ZOOM);
+    el.classList.toggle('sd-mid-detail', zoom < MID_DETAIL_ZOOM);
     el.style.setProperty('--sd-inv-zoom', String(1 / zoom));
   }, []);
   const onViewportMove = useCallback((_, viewport) => updateZoomDetail(viewport.zoom), [updateZoomDetail]);
