@@ -3050,6 +3050,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // true by construction, not by two implementations happening to agree.
   function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    // Aim the existing rigid tidy translation at the same contents that fit
+    // the visible box. A filtered constant's fallback must not shift it.
+    const collapsedGroups = new Set((model.subModels || []).filter(sm => model.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => sm.id));
+    const anchorIds = new Set(fittedNodes.filter(n => !isGhostNodeId(n.id) && VARIABLE_LIST_KEY[n.type]
+      && (collapsedGroups.has(n.data.subModelId) ? !n.data.docked
+        : !n.hidden && (focusNodeId || effectiveVisibleTypes.has(n.type)) && !hiddenElementIds.has(n.id))).map(n => n.id));
     const pins = new Set(model.graph?.pinnedIds || []);
     // Which lanes to tidy, each in place:
     //  - one sub-model (its context menu / the Layout menu with it
@@ -3082,6 +3088,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         measuredSizeByNodeId,
         existingPositions: working.graph?.nodes || {},
         onlySubModelId: laneId,
+        anchorIds,
       });
       Object.assign(positions, result.positions);
       working = {

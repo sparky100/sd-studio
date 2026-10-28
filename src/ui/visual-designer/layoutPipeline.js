@@ -50,6 +50,7 @@ export function runSDAwareLayoutPipeline(model, {
   measuredSizeByNodeId = null,
   existingPositions,
   onlySubModelId,
+  anchorIds = null,
 } = {}) {
   const satelliteByConstantId = classifySatelliteConstants(model);
   const positions = computeSDAwareLayout(model, {
@@ -58,6 +59,7 @@ export function runSDAwareLayoutPipeline(model, {
     satelliteByConstantId,
     existingPositions: existingPositions ?? (model.graph?.nodes || {}),
     onlySubModelId,
+    anchorIds,
   });
   const mergedNodes = { ...(model.graph?.nodes || {}), ...positions };
   return { positions, mergedNodes };
