@@ -139,7 +139,8 @@ test('overlapping fixed nodes are reported by name without moving either', () =>
   const onChange = vi.fn();
   render(<VisualDesigner model={input} onChange={onChange} validation={{ errors: [], warnings: [] }} />);
   expect(screen.getByText('1 pinned overlap unresolved')).toBeTruthy();
-  expect(screen.getByText('Auxiliary ↔ Constant')).toBeTruthy();
+  // The names are separate buttons inside one row, so match the row's text rather than one text node.
+  expect(document.body.textContent).toContain('Auxiliary ↔ Constant');
   expect(onChange).not.toHaveBeenCalled();
 });
 

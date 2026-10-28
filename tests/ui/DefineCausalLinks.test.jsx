@@ -22,8 +22,8 @@ function fixture() {
       { id: 'id__l4', fromId: 'id__total', toId: 'id__bank' },
       { id: 'id__l5', fromId: 'id__gone', toId: 'id__total' },
     ],
-    evidence: [{ id: 'id__ev', description: 'Measured costs', type: 'literature', source: 'Annual survey' }],
-    assumptions: [{ id: 'id__as', text: 'Cost stays stable', contested: false }],
+    evidence: [{ id: 'id__ev', name: 'Cost survey', description: 'Measured costs', type: 'literature', source: 'Annual survey' }],
+    assumptions: [{ id: 'id__as', name: 'Stable cost', text: 'Cost stays stable', contested: false }],
     backingLinks: [
       { id: 'id__b1', recordType: 'evidence', recordId: 'id__ev', targetType: 'causal_link', targetId: 'id__l1' },
       { id: 'id__b2', recordType: 'assumption', recordId: 'id__as', targetType: 'causal_link', targetId: 'id__l1' },

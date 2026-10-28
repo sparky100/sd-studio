@@ -78,7 +78,7 @@ describe('mobile authoring controls', () => {
     expect(row.style.flexWrap).toBe('nowrap');
     expect(row.style.overflowX).toBe('auto');
     expect(within(row).getAllByRole('tab').map(tab => tab.textContent)).toEqual([
-      'Stocks', 'Flows', 'Auxiliaries', 'Constants', 'Table Functions', 'Subscripts', 'Sub-models', 'Evidence', 'Assumptions',
+      'Stocks', 'Flows', 'Auxiliaries', 'Constants', 'Table Functions', 'Causal Links', 'Subscripts', 'Sub-models', 'Evidence', 'Assumptions',
     ]);
     row.getBoundingClientRect = () => ({ left: 0, right: width });
     const assumptions = within(row).getByRole('tab', { name: 'Assumptions' });
