@@ -92,7 +92,18 @@ function score(rects, aspect, relationships) {
 export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INITIAL_ASPECT_RATIO, measuredSizeByNodeId, visibleTypes = null, hiddenElementIds = new Set() } = {}) {
   const original = model.graph?.nodes || {};
   const { nodes, rects } = initialSubModelGeometry(model, { measuredSizeByNodeId, visibleTypes, hiddenElementIds });
-  if (rects.length < 2) return original;
+  // Satellite rows are excluded by the internal SD layout. Persist their
+  // primary anchors now, rather than letting a later open backfill them with
+  // unrelated dagre coordinates and change collapsed geometry.
+  let completed = original;
+  for (const n of nodes) {
+    if (isGhostNodeId(n.id) || original[n.id]) continue;
+    const p = n.data?.undockedPosition || n.position;
+    if (!Number.isFinite(p?.x) || !Number.isFinite(p?.y)) continue;
+    if (completed === original) completed = { ...original };
+    completed[n.id] = { x: p.x, y: p.y };
+  }
+  if (rects.length < 2) return completed;
   const aspect = Number.isFinite(canvasAspectRatio) && canvasAspectRatio > 0 ? Math.min(4, Math.max(0.4, canvasAspectRatio)) : DEFAULT_INITIAL_ASPECT_RATIO;
   const pins = new Set(model.graph?.pinnedIds || []);
   const fixed = fixedSubModels(nodes, pins, pins, { boundingKinds: visibleTypes, hiddenElementIds });
@@ -119,8 +130,8 @@ export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INI
   const freeIds = new Set(unassigned.map(n => n.id));
   const freeBox = bounds(nodes.filter(n => freeIds.has(n.id) || (n.data.docked && freeIds.has(n.data.dockedConsumerId))).map(nodeRect).filter(Boolean));
   const anchors = [...fixedRects, ...obstacles];
-  const anchorBounds = bounds(anchors);
-  const origin = { x: anchorBounds?.x || 0, y: anchorBounds?.y || 0 };
+  const anchorBounds = bounds(anchors) || bounds(rects);
+  const origin = { x: anchorBounds?.x ?? 0, y: anchorBounds?.y ?? 0 };
   const candidates = [];
   for (let columns = 1; columns <= Math.max(1, order.length); columns++) {
     const placed = [...fixedRects, ...shelf(order.map(id => movable.get(id)), columns, origin)];
@@ -143,17 +154,17 @@ export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INI
     const value = score([...boxes, ...obstacles], aspect, relationships);
     if (!best || value < best.score) best = { boxes, score: value };
   }
-  if (!best) return original;
+  if (!best) return completed;
   const source = new Map(rects.map(r => [r.id, r]));
   if (freeBox) source.set(null, freeBox);
   const destination = new Map(best.boxes.map(r => [r.id, r]));
-  const result = { ...original };
+  const result = { ...completed };
   for (const n of nodes) {
-    if (isGhostNodeId(n.id) || pins.has(n.id) || coupled.has(n.id) || !original[n.id]) continue;
+    if (isGhostNodeId(n.id) || pins.has(n.id) || coupled.has(n.id) || !completed[n.id]) continue;
     const owner = registered.has(n.data.subModelId) ? n.data.subModelId : null;
     if (fixed.has(owner) || (owner === null && n.data.docked)) continue;
     const a = source.get(owner), b = destination.get(owner);
-    if (a && b) result[n.id] = { x: original[n.id].x + b.x - a.x, y: original[n.id].y + b.y - a.y };
+    if (a && b) result[n.id] = { x: completed[n.id].x + b.x - a.x, y: completed[n.id].y + b.y - a.y };
   }
   return result;
 }

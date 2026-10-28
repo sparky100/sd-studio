@@ -99,21 +99,21 @@ describe('prepareNewModelJson — imported/created models always get a layout', 
     for (const id of ids) expect(graph.nodes[id]).toBeDefined();
   });
 
-  // The flip side of the above — a satellite constant is EXCLUDED from
-  // graph.nodes on purpose, not merely forgotten. Uses a model with a
-  // constant referenced by exactly one equation (satellites.js's own
-  // classification rule) to assert this positively rather than only via
-  // the templates' incidental shape.
-  test('a single-consumer constant is docked (excluded from graph.nodes), not left positionless by accident', () => {
+  // Docking remains a render operation. Persisting the primary anchor avoids
+  // a later open backfilling it with a different layout.
+  test('a single-consumer constant keeps its docking classification and a stable saved anchor', () => {
     const model = {
       stocks: [{ id: 's1', name: 'Population', initialEquation: '1000' }],
       flows: [{ id: 'f1', name: 'births', equation: 'rate*Population', sourceStockId: null, destStockId: 's1' }],
       auxiliaries: [], constants: [{ id: 'c1', name: 'rate', value: 0.1 }],
       tableFunctions: [], causalLinks: [],
     };
-    const { graph } = prepareNewModelJson(model);
+    const prepared = prepareNewModelJson(model);
+    const { graph } = prepared;
     expect(graph.nodes.s1).toBeDefined();
     expect(graph.nodes.f1).toBeDefined();
-    expect(graph.nodes.c1).toBeUndefined();
+    expect(classifySatelliteConstants(prepared).get('c1')).toBe('f1');
+    expect(graph.nodes.c1).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+    expect(prepareNewModelJson(JSON.parse(JSON.stringify(prepared))).graph.nodes).toEqual(graph.nodes);
   });
 });

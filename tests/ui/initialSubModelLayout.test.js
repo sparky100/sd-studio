@@ -195,6 +195,28 @@ test('save/reload and repeated preparation do not run initial packing again', ()
   expect(ensureImportedModelLayout(saved)).toBe(saved);
 });
 
+test('packing preserves an existing overall anchor instead of snapping resets to the origin', () => {
+  const base = internal(model(8, true));
+  const shifted = { ...base, graph: { ...base.graph, nodes: Object.fromEntries(Object.entries(base.graph.nodes)
+    .map(([id, p]) => [id, { x: p.x + 2450, y: p.y - 1730 }])) } };
+  const a = balanceInitialSubModels(base), b = balanceInitialSubModels(shifted);
+  for (const id of Object.keys(a)) {
+    expect(b[id].x - a[id].x).toBeCloseTo(2450);
+    expect(b[id].y - a[id].y).toBeCloseTo(-1730);
+  }
+});
+
+test('a group containing only satellite constants receives stable saved primary anchors', () => {
+  const m = model(3, true);
+  m.subModels.push({ id: 'parameters', name: 'Parameters' });
+  m.constants.push({ id: 'c', name: 'Parameter', value: 1, subModelId: 'parameters' });
+  m.auxiliaries[0].equation = 'Parameter';
+  const once = ensureImportedModelLayout(m);
+  expect(once.graph.nodes.c).toEqual({ x: expect.any(Number), y: expect.any(Number) });
+  expect(ensureImportedModelLayout(JSON.parse(JSON.stringify(once)))).toEqual(once);
+  clear(once);
+});
+
 test('large-model placement is bounded and uses more than one column', () => {
   const start = performance.now();
   const result = ensureImportedModelLayout(model(60));
