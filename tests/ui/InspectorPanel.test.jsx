@@ -407,7 +407,7 @@ describe('InspectorPanel — evidence and assumption names', () => {
     expect(screen.getByLabelText('Assumption').value).toBe('Linear');
   });
 
-  test('the attach-existing dropdown shows unlinked records by name, falling back to id', () => {
+  test('the attach-existing dropdown prefers name, then content, and never leaks the id', () => {
     const model = {
       ...baseModel,
       constants: [{ id: 'c1', name: 'total_population' }],
@@ -420,8 +420,12 @@ describe('InspectorPanel — evidence and assumption names', () => {
     };
     render(<InspectorPanel model={model} onChange={() => {}} selectedId="c1" selectedType="constant" />);
     const select = screen.getByLabelText('Attach existing evidence');
+    // e2 has a name — show it.
     expect(select.textContent).toContain('Other source');
-    expect(select.textContent).toContain('e3');
+    // e3 has no name but a description — show that, not the id.
+    expect(select.textContent).toContain('Unnamed');
+    expect(select.textContent).not.toContain('e3');
+    // e1 is already linked to this target, so it is not offered.
     expect(select.textContent).not.toContain('Census source');
   });
 });

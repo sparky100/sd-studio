@@ -108,7 +108,11 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   );
   const unlinkedEvidence = (model.evidence || []).filter(e => !linkedIds.has(e.id));
   const unlinkedAssumptions = (model.assumptions || []).filter(a => !linkedIds.has(a.id));
-  const recordName = r => r.name || r.id;
+  // A record's name is preferred for selection; fall back to its content
+  // (description for evidence, text for assumptions) before ever showing the
+  // raw id — ids are internal and must not leak into the UI (see
+  // DefineCausalLinks "never fall back to IDs").
+  const recordName = r => r.name || r.description || r.text || r.id;
   const snippet = text => { const s = (text || '').trim() || '(empty)'; return s.length > 90 ? `${s.slice(0, 89)}…` : s; };
   const attachSelect = (recordType, records, textOf, label) => records.length > 0 && (
     <select value="" aria-label={label} onChange={e => { if (e.target.value) attachExisting(recordType, e.target.value); }}
