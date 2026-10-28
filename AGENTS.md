@@ -1,5 +1,35 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sub-model boundary view: collapse large groups, capped expansion
+**Date:** October 2026 | **Status:** In review (stacked on the grouping change)
+
+### Problem
+Grouping alone still leaves a sub-model with many neighbours in one tall
+block. Cash, capital & margin had 39 outside neighbours on its upstream side,
+packed into eight-row columns but still six columns wide.
+
+### What shipped
+- `src/ui/visual-designer/boundaryGroups.js` (new, pure): `boundaryGroups`
+  splits each side into groups by home sub-model. `collapseBoundaryGroups`
+  replaces a collapsed group with one "N variables in X" node, and merges its
+  edges into one per group. A group is collapsed by default when it has more
+  than 6 members, or when its side has more than 12 nodes.
+- Expanded groups show at most 8 members, then a "Show 8 more" node. Each
+  press adds 8 more. The cap applies only to expanded groups.
+- Group nodes are not selectable and open on click. Each block header has a
+  − button to collapse it again. The view state (collapsed groups and shown
+  counts) is kept when the view is refocused or restored.
+- Ordering places "Show N more" last in its group.
+
+### Verification
+`tests/ui/boundaryViewFixtures.test.jsx` checks the fixtures in two states:
+every group expanded, and as the view first opens. The no-overlap and
+8-row checks apply to both. Full `tests/ui` passed on rerun (229 files, 3030
+tests). One earlier run lost a worker to a V8 out-of-memory crash, not a test
+failure; see the notes on #237.
+
+---
+
 ## Sub-model boundary view: blocks per home sub-model, wrapped columns
 **Date:** October 2026 | **Status:** Complete
 

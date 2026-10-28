@@ -1,6 +1,7 @@
 // Opens every sub-model of every fixture model in the boundary view and checks
 // the diagram stays readable: every variable placed, nothing overlapping, and
-// no column taller than BOUNDARY_MAX_ROWS nodes.
+// no column taller than BOUNDARY_MAX_ROWS nodes, both with every group
+// expanded and as the view first opens (large groups collapsed).
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import FocusedDependencyView from '../../src/ui/visual-designer/FocusedDependenc
 import { buildSubModelBoundaryGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
 import { layoutSubModelBoundary, BOUNDARY_MAX_ROWS } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 import { PALETTES } from '../../src/ui/shared/ThemeContext.jsx';
+import { collapseBoundaryGroups, boundaryGroups } from '../../src/ui/visual-designer/boundaryGroups.js';
 
 const fixtureDir = join(__dirname, '../fixtures');
 const files = [
@@ -33,8 +35,18 @@ test('the fixtures cover the reported model and enough sub-models to matter', ()
   expect(cases.length).toBeGreaterThan(40);
 });
 
-describe.each(cases)('boundary view of %s', (_, model, subModel) => {
-  const graph = buildSubModelBoundaryGraph(model, subModel.id);
+const fullGraph = (model, subModel) => buildSubModelBoundaryGraph(model, subModel.id);
+const everyGroupOpen = (model, graph) => Object.fromEntries(boundaryGroups(graph, model)
+  .map(group => [group.key, { expanded: true, shown: Infinity }]));
+const variants = cases.flatMap(([name, model, subModel]) => {
+  const graph = fullGraph(model, subModel);
+  return [
+    [`${name} (all expanded)`, model, subModel, collapseBoundaryGroups(graph, model, everyGroupOpen(model, graph))],
+    [`${name} (as opened)`, model, subModel, collapseBoundaryGroups(graph, model)],
+  ];
+});
+
+describe.each(variants)('boundary view of %s', (name, model, subModel, graph) => {
   const layout = layoutSubModelBoundary(graph, { model });
   const feeds = new Set(graph.edges.filter(e => e.target === subModel.id).map(e => e.source));
   const reads = new Set(graph.edges.filter(e => e.source === subModel.id).map(e => e.target));
@@ -61,7 +73,8 @@ describe.each(cases)('boundary view of %s', (_, model, subModel) => {
 
   test('labels each home sub-model block and keeps its members inside it', () => {
     const blocks = layout.groups;
-    expect(blocks.reduce((sum, block) => sum + block.count, 0)).toBe(graph.nodes.length - 1 - partners.size);
+    // Counts are variables, so a collapsed group still counts all its members.
+    expect(blocks.reduce((sum, block) => sum + block.count, 0)).toBe(fullGraph(model, subModel).nodes.length - 1 - partners.size);
     for (let i = 0; i < blocks.length; i++) {
       for (let j = i + 1; j < blocks.length; j++) expect(overlaps(blocks[i], blocks[j])).toBe(false);
     }
@@ -74,13 +87,16 @@ describe.each(cases)('boundary view of %s', (_, model, subModel) => {
         expect(block, node.id).toBeUndefined();
         continue;
       }
-      expect(block.groupId ?? null).toBe(membership.get(node.id) ?? null);
+      expect(block.groupId ?? null).toBe(membership.get(node.id) ?? node.homeSubModelId ?? null);
       expect(rect.x >= block.x && rect.x + rect.width <= block.x + block.width &&
         rect.y >= block.y && rect.y + rect.height <= block.y + block.height).toBe(true);
     }
   });
+});
 
-  test('opens in the view with one outline per block', () => {
+describe.each(cases)('opening %s', (_, model, subModel) => {
+  test('renders the view as first opened, with one outline per block', () => {
+    const layout = layoutSubModelBoundary(collapseBoundaryGroups(fullGraph(model, subModel), model), { model });
     render(<FocusedDependencyView model={model} targetId={subModel.id} subModelId={subModel.id} selectedId={subModel.id}
       palette={PALETTES.dark} onSelect={vi.fn()} onRefocus={vi.fn()} onExit={vi.fn()} />);
     expect(screen.getByText(`Sub-model · ${subModel.name}`)).toBeTruthy();

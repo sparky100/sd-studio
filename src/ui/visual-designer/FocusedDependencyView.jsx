@@ -3,6 +3,7 @@ import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal }
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies, layoutSubModelBoundary } from './focusedDependencyLayout.js';
 import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
+import { collapseBoundaryGroups, groupKey, EXPANDED_GROUP_CAP } from './boundaryGroups.js';
 import FocusViewExport from './panels/FocusViewExport.jsx';
 import t from '../shared/tokens.js';
 import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp } from '../shared/Icon.jsx';
@@ -15,6 +16,8 @@ const NODE_TYPES = {
   constant: { label: 'Constant', Icon: IconKindConstant, colorKey: 'sdConstant' },
   tableFunction: { label: 'Table Function', Icon: IconTrendingUp, colorKey: 'sdTable' },
   subModel: { label: 'Sub-model', Icon: IconKindAux, colorKey: 'sdAux' },
+  group: { label: 'Group', Icon: IconKindAux, colorKey: 'sdConstant' },
+  more: { label: 'Hidden', Icon: IconKindAux, colorKey: 'sdConstant' },
 };
 
 // A separate, temporary Flow store keeps layout and viewport changes away from
@@ -67,6 +70,12 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   const toggleExpanded = id => setExpandedIds(ids => ids.includes(id) ? ids.filter(value => value !== id) : [...ids, id]);
   const graph = useMemo(() => buildGraph(targetId, expandedIds), [buildGraph, targetId, expandedIds]);
   const [arrangeBy, setArrangeBy] = useState(() => restored?.arrangeBy ?? defaultFocusArrangement(graph));
+  // Boundary view only: which home sub-model groups are collapsed, and how
+  // many members an expanded one shows. Groups only exist arranged by sub-model.
+  const [groupState, setGroupState] = useState(() => restored?.groupState || {});
+  const shown = useMemo(() => arrangeBy === 'sub-model' ? collapseBoundaryGroups(graph, model, groupState) : graph,
+    [graph, model, groupState, arrangeBy]);
+  const setGroup = (key, change) => setGroupState(state => ({ ...state, [key]: { shown: EXPANDED_GROUP_CAP, ...state[key], ...change } }));
   // A depth-limited node is only potentially expandable. Check its immediate
   // inputs before offering a control (e.g. a flow with equation "1" is a leaf).
   const expandableIds = useMemo(() => new Set((graph?.nodes || [])
@@ -79,9 +88,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     const valid = new Set(graph?.nodes.filter(node => node.expandable).map(node => node.id));
     setExpandedIds(ids => ids.every(id => valid.has(id)) ? ids : ids.filter(id => valid.has(id)));
   }, [graph]);
-  const layout = useMemo(() => graph?.direction === 'boundary'
-    ? layoutSubModelBoundary(graph, { arrangeBy, model })
-    : layoutFocusedDependencies(graph, { arrangeBy, model }), [graph, arrangeBy, model]);
+  const layout = useMemo(() => shown?.direction === 'boundary'
+    ? layoutSubModelBoundary(shown, { arrangeBy, model })
+    : layoutFocusedDependencies(shown, { arrangeBy, model }), [shown, arrangeBy, model]);
   useEffect(() => {
     if (!flow) return;
     const frame = requestAnimationFrame(() => {
@@ -92,9 +101,25 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     });
     return () => cancelAnimationFrame(frame);
   }, [flow, layout]);
-  const nodes = useMemo(() => (graph?.nodes || []).map(node => {
+  const nodes = useMemo(() => (shown?.nodes || []).map(node => {
     const { label, Icon, colorKey } = NODE_TYPES[node.kind];
     const colors = palette[colorKey];
+    if (node.kind === 'group' || node.kind === 'more') return {
+      id: node.id, position: layout.positions[node.id],
+      sourcePosition: Position.Right, targetPosition: Position.Left, selectable: false,
+      data: { kind: node.kind, groupKey: node.groupKey, label: <span>
+        <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.shortName ?? node.name}</strong>
+        <button type="button" className="nodrag nopan" data-html2canvas-ignore
+          aria-label={node.kind === 'group' ? `Expand ${node.name}` : `${node.name} of ${node.hidden} hidden`}
+          onClick={event => { event.stopPropagation(); openGroupNode(node); }}
+          style={{ marginTop: t.space.xs, padding: `0 ${t.space.sm}`, borderRadius: t.radius.sm, border: `1px solid ${colors.border}`,
+            background: colors.fill, color: palette.text, cursor: 'pointer', fontSize: t.fontSize.xs }}>
+          {node.kind === 'group' ? 'Expand' : 'Show'}
+        </button>
+      </span> },
+      style: { width: layout.nodeWidth, height: layout.nodeHeight, background: colors.fill, color: palette.text,
+        borderColor: colors.border, borderStyle: 'dashed', cursor: 'pointer' },
+    };
     return {
     id: node.id,
     position: layout.positions[node.id],
@@ -122,26 +147,35 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       // Match Design's selection ring without replacing the variable's colours.
       '--xy-node-boxshadow-selected': `0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44` },
     };
-  }), [graph, layout, selectedId, palette, expandedIds, expandableIds, direction]);
-  const edges = useMemo(() => (graph?.edges || []).map(edge => ({
+  }), [shown, layout, selectedId, palette, expandedIds, expandableIds, direction]);
+  const edges = useMemo(() => (shown?.edges || []).map(edge => ({
     ...edge,
     type: 'default',
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
       edge.type === 'initial-condition' ? 'initial condition' :
       edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
-      edge.memberLinks > 1 ? `${edge.memberLinks} members` : '',
+      edge.type === 'group' ? `${edge.variables} variables` : edge.memberLinks > 1 ? `${edge.memberLinks} members` : '',
       edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
-  })), [graph, palette]);
+  })), [shown, palette]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.
   const groupBlocks = useMemo(() => (layout?.groups || []).map(group => {
     const name = group.groupId == null ? 'No sub-model'
       : (model.subModels || model.sectors || []).find(item => item.id === group.groupId)?.name || group.groupId;
-    return { ...group, label: `${name}${group.continued ? ' (cont.)' : ''} · ${group.count}` };
-  }), [layout, model]);
+    const key = groupKey(group.side, group.groupId);
+    const info = shown?.groups?.find(item => item.key === key);
+    // Offer to fold a group back up when it is open and more than one variable.
+    const collapsible = !group.continued && info?.members.length > 1 &&
+      (groupState[key] ? groupState[key].expanded : !info.collapsedByDefault);
+    return { ...group, key, collapsible, name, label: `${name}${group.continued ? ' (cont.)' : ''} · ${group.count}` };
+  }), [layout, model, shown, groupState]);
+  function openGroupNode(node) {
+    if (node.kind === 'group') setGroup(node.groupKey, { expanded: true });
+    else setGroup(node.groupKey, { expanded: true, shown: (groupState[node.groupKey]?.shown ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP });
+  }
   const target = graph?.nodes.find(node => node.id === targetId);
   const selected = graph?.nodes.find(node => node.id === selectedId);
   const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
@@ -174,7 +208,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         {selected && selected.id !== targetId && <>
           {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
           <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, {
-            targetId, selectedId, expandedIds, direction, arrangeBy, viewport: flow?.getViewport(),
+            targetId, selectedId, expandedIds, direction, arrangeBy, groupState, viewport: flow?.getViewport(),
           })}>Refocus on {selected.name}</button>
         </>}
         <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={graph?.label || target?.name || 'variable'}
@@ -192,17 +226,27 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       <div ref={diagramRoot} style={{ flex: 1, minHeight: 0 }}>
         <ReactFlow nodes={nodes} edges={edges} fitView={!restored?.viewport} fitViewOptions={{ padding: 0.2 }} onInit={setFlow}
           nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false}
-          deleteKeyCode={null} onNodeClick={(_, node) => onSelect(node.id, node.data.kind)}>
+          deleteKeyCode={null} onNodeClick={(_, node) => {
+            const extra = shown?.nodes.find(item => item.id === node.id && (item.kind === 'group' || item.kind === 'more'));
+            if (extra) openGroupNode(extra);
+            else onSelect(node.id, node.data.kind);
+          }}>
           <Background />
           <Controls showInteractive={false} />
           {groupBlocks.length > 0 && <ViewportPortal>
             {groupBlocks.map(group => (
-              <div key={group.id} data-testid="boundary-group" aria-hidden="true"
+              <div key={group.id} data-testid="boundary-group" role="group" aria-label={group.label}
                 style={{ position: 'absolute', left: 0, top: 0, transform: `translate(${group.x}px, ${group.y}px)`,
                   width: group.width, height: group.height, boxSizing: 'border-box', pointerEvents: 'none',
                   border: `1px dashed ${palette.border}`, borderRadius: t.radius.md }}>
-                <div title={group.label} style={{ padding: `2px ${t.space.sm}`, fontSize: t.fontSize.xs, color: palette.textMuted,
-                  overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, padding: `2px ${t.space.sm}`, fontSize: t.fontSize.xs, color: palette.textMuted }}>
+                  <span title={group.label} style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{group.label}</span>
+                  {group.collapsible && <button type="button" className="nodrag nopan" data-html2canvas-ignore
+                    aria-label={`Collapse ${group.name}`} title={`Collapse ${group.name}`}
+                    onClick={() => setGroup(group.key, { expanded: false, shown: EXPANDED_GROUP_CAP })}
+                    style={{ pointerEvents: 'auto', padding: `0 ${t.space.xs}`, border: `1px solid ${palette.border}`, borderRadius: t.radius.sm,
+                      background: palette.surfaceAlt, color: palette.text, cursor: 'pointer', fontSize: t.fontSize.xs, lineHeight: 1.2 }}>−</button>}
+                </div>
               </div>
             ))}
           </ViewportPortal>}
