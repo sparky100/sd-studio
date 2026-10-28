@@ -3,6 +3,33 @@
 **Status:** Accepted
 **Date:** August 2026
 
+## Batch 11 amendment — consistent manual pins and fixed obstacles
+
+Manual variable/selection drags and Explorer placement pin the positioned
+objects. Ghost drags and Pin/Unpin use the independent `ghost:<entry id>`
+identity in `graph.pinnedIds`, never the source variable's ID. Stocks & flows
+retain their separate `graph.structurePinnedIds`. No container pins are added.
+
+Tidy unpinned preserves all pins. Tidy this sub-model deliberately clears
+primary-member pins only in that sub-model; its tooltip states this. Reset all
+clears shown primary-member pins only. Stocks & flows tidy retains its reset
+semantics for shown stocks/flows in that diagram; hidden lane pins survive.
+Ghost pins and coordinates survive these primary-layout reset operations.
+
+Lane groups with pinned primary members are anchored rather than translated
+with the stack. A deterministic node-level repair reserves measured fixed
+obstacles (including satellite rows), with 24px clearance, and moves only
+colliding unpinned placements. Existing fixed overlaps remain unchanged and are
+reported by name in Design → Model → Health. Automatic layout never adds pins
+or ghosts. Deleted instances lose their own stale pins.
+
+Batch 12 remains responsible for container collisions and expansion/collapse
+reflow. Ghost ownership still follows the source variable's sub-model; a manual
+container drag carries those ghosts under the existing rules. Docked constants
+remain consumer-owned chips with no independent layout position; this batch
+does not change docking. Node avoidance can expand a container and does not
+guarantee that sub-model borders or routed edges will be clear.
+
 ## Context
 
 Ticket 2 of the "Loop Canvas Layout" series (ADR-025 built the measurement

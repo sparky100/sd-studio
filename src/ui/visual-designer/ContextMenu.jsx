@@ -96,6 +96,7 @@ export default function ContextMenu({ x, y, items, onClose }) {
           <button
             key={item.label}
             ref={registerItemRef}
+            title={item.title}
             role="menuitem"
             tabIndex={-1}
             onClick={() => { item.onClick(); onClose(); }}

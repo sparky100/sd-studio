@@ -55,6 +55,7 @@ export default function RightPanel({
   // the Inspector, the sub-model one from the Model tab.
   onAskAboutModel,
   validation,
+  fixedConflicts,
 }) {
   const { C: d } = useTheme();
 
@@ -83,6 +84,7 @@ export default function RightPanel({
             focusHealth={focusHealth}
             onAskAboutModel={onAskAboutModel}
             validation={validation}
+            fixedConflicts={fixedConflicts}
           />
         ) : (
           <InspectorPanel
