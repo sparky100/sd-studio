@@ -1,10 +1,12 @@
 import { describe, it, expect } from 'vitest';
-import { formatTooltipValue } from '../../src/ui/shared/charts/formatValue.js';
+import { formatTooltipValue, formatGoalValue } from '../../src/ui/shared/charts/formatValue.js';
 import { describeGoalCondition } from '../../src/ui/published/PublishedCaseComparison.jsx';
 
 describe('published page tooltips', () => {
   it('formats money tooltips in plain figures, not exponent form', () => {
-    expect(formatTooltipValue(20345678, '£')).toMatch(/^£20,345,678/);
+    // Digit grouping follows the reader's locale, so compare with the goal
+    // formatter's output rather than a fixed "20,345,678".
+    expect(formatTooltipValue(20345678, '£')).toBe(formatGoalValue(20345678, '£'));
     expect(formatTooltipValue(20345678, '£')).not.toMatch(/e\+/);
   });
   it('keeps exponent form only for very large magnitudes', () => {
