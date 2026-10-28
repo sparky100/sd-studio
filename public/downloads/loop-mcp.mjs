@@ -36355,6 +36355,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   causalLinks: [{id, fromId, toId, polarity}],
   subModels: [{id, name, description, color, headlineVariableId, interface}],
   outputGroups: [{id, name, variableIds}],
+  layoutHints: {subModelOrder: []},
   ${backingDataSchema}
   goals: [],
   graph: {nodes: {}, edges: []},
@@ -36454,6 +36455,7 @@ CRITICAL RULES:
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 - Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas \u2014 a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model \u2014 roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") \u2014 propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable \u2014 don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) \u2014 leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
 - Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
+- Layout hints ("layoutHints.subModelOrder"): the sub-model ids in the order they should read from left to right on the diagram, inputs first and outputs last, following the main flow of the system. Use only ids from "subModels" in this same response, each at most once. Use [] when there are fewer than two sub-models. ${editingExisting ? `For Describe edits of an existing model, return layoutHints exactly as shown in "Current model" (the app keeps it if you do not).` : `For a NEW model, set it as above.`}
 - Output sections ("outputGroups") are a named, ordered presentation of selected outputs for the financial table, the CSV and the run report: [{id, name, variableIds}], where each variableId is the id of a stock, flow or auxiliary and a variable belongs to at most one section. They do not by themselves mark a variable as an output; keep experimentDefaults.outputVariables explicit. Without authored sections, layout follows the model's sub-models. ${editingExisting ? `For Describe edits of an existing model, do NOT author or change outputGroups: the app restores the existing sections, even if you return another list. New outputs must still be included in experimentDefaults.outputVariables; report-section placement is curated in Run settings.` : `For a NEW model, add outputGroups only when reporting order should differ from the sub-model grouping, e.g. "Profit & loss", "Cash & funding", "Customers". Otherwise use [].`}
 - Table functions ("tableFunctions") define a lookup curve from a set of (x, y) points, for a relationship
   better expressed as a curve than a formula. "inputVariableId" is the id of the stock/flow/auxiliary/constant
@@ -41770,7 +41772,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.31";
+var VERSION = "0.8.32";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

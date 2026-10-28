@@ -108,3 +108,16 @@ describe('the model test suite survives a Describe edit', () => {
     expect(restored.tests).toEqual(tests);
   });
 });
+
+describe('layoutHints (A1)', () => {
+  test('an edit keeps the existing sub-model order, whatever the LLM returned', () => {
+    const source = { subModels: [{ id: 'a' }, { id: 'b' }], layoutHints: { subModelOrder: ['b', 'a'] } };
+    const candidate = { subModels: [{ id: 'a' }, { id: 'b' }], layoutHints: { subModelOrder: ['a', 'b'] } };
+    expect(restorePreservedFields(candidate, source).layoutHints).toEqual({ subModelOrder: ['b', 'a'] });
+  });
+
+  test('a new model keeps the order the LLM proposed', () => {
+    const candidate = { subModels: [{ id: 'a' }, { id: 'b' }], layoutHints: { subModelOrder: ['b', 'a'] } };
+    expect(restorePreservedFields(candidate, { }).layoutHints).toEqual({ subModelOrder: ['b', 'a'] });
+  });
+});

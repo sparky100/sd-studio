@@ -49,6 +49,10 @@ export function restorePreservedFields(candidateModel, sourceModel) {
   // EDITING RULES) — the same "not a guarantee" caveat as everything else in
   // this file's doc comment above, a known, accepted limitation rather than
   // something this backstop attempts to close.
+  // "layoutHints" (layout stream A1) is the sub-model lane order the diagram
+  // starts from. A Describe edit keeps the existing order; a brand-new model
+  // keeps whatever the LLM proposed, the same rule as subModels above.
+  if (sourceModel.layoutHints) restored.layoutHints = sourceModel.layoutHints;
   if (Array.isArray(sourceModel.subModels) && sourceModel.subModels.length > 0) {
     restored.subModels = sourceModel.subModels;
     restored = restorePortFlags(restored, sourceModel);
