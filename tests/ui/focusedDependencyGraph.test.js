@@ -269,3 +269,35 @@ describe('equation polarity', () => {
     expect(edge).not.toHaveProperty('contributionSign');
   });
 });
+
+describe('boundary view relationships', () => {
+  const boundaryModel = {
+    subModels: [{ id: 'sm', name: 'Core' }],
+    stocks: [{ id: 's', name: 'Inventory', initialEquation: '10', subModelId: 'sm' }],
+    flows: [{ id: 'f', name: 'Sales', equation: 'Price * 2', sourceStockId: 's', subModelId: 'sm' }],
+    auxiliaries: [
+      { id: 'a', name: 'Margin', equation: 'Price - Inventory', subModelId: 'sm' },
+      { id: 'b', name: 'Cover', equation: 'Inventory / Price', subModelId: 'sm' },
+      { id: 'p', name: 'Price', equation: '5 + Sales' },
+    ],
+    constants: [], tableFunctions: [],
+  };
+
+  test('several members reading one outside variable give one edge with a member count', () => {
+    const graph = buildSubModelBoundaryGraph(boundaryModel, 'sm');
+    const fromPrice = graph.edges.filter(e => e.source === 'p' && e.target === 'sm');
+    expect(fromPrice).toHaveLength(1);
+    expect(fromPrice[0].memberLinks).toBe(3);
+    expect(new Set(graph.edges.map(e => e.id)).size).toBe(graph.edges.length);
+  });
+
+  test('a merged edge keeps its sign only when every member link agrees', () => {
+    // Sales and Margin rise with Price, Cover falls with it.
+    const mixed = buildSubModelBoundaryGraph(boundaryModel, 'sm').edges.find(e => e.source === 'p');
+    expect(mixed).not.toHaveProperty('polarity');
+    expect(mixed).not.toHaveProperty('contributionSign');
+    const agreeing = { ...boundaryModel, auxiliaries: boundaryModel.auxiliaries.filter(v => v.id !== 'b') };
+    expect(buildSubModelBoundaryGraph(agreeing, 'sm').edges.find(e => e.source === 'p'))
+      .toMatchObject({ polarity: '+', contributionSign: 1, memberLinks: 2 });
+  });
+});
