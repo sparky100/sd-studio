@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { groupBySubModel, findStockFlowComponents, computeLaneOrder, heuristicLaneOrder, laneOrderCost, computeSDAwareLayout, edgeCrossesLane, computeStructureLaneLayout } from '../../src/ui/visual-designer/laneLayout.js';
+import { groupBySubModel, findStockFlowComponents, computeLaneOrder, heuristicLaneOrder, laneOrderCost, computeSDAwareLayout, edgeCrossesLane, computeStructureLaneLayout, rankLanes } from '../../src/ui/visual-designer/laneLayout.js';
 import { SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from '../../src/ui/visual-designer/nodeShapes.js';
 import { chipRowExtent } from '../../src/ui/visual-designer/satellites.js';
 
@@ -567,4 +567,39 @@ test('Stocks & flows tidy leaves the unassigned lane alone when Only hides it', 
   const positions = computeStructureLaneLayout(m, { hiddenSubModelIds: new Set(['B', null]), existingPositions: m.graph.nodes });
   expect(Object.keys(positions)).toEqual(['selected']);
   expect(m).toEqual(before);
+});
+
+describe('preferred sub-model order (layout hints, A1)', () => {
+  // Lanes a, b, c. Only the a-c pair is connected, so the cheapest orders
+  // put a and c next to each other, in either direction, and b can go at
+  // either end at equal cost: that is the tie a preferred order decides.
+  const weights = new Map([['a|c', 5]]);
+
+  test('a preferred order breaks ties between equally cheap orders', () => {
+    expect(computeLaneOrder(['a', 'b', 'c'], weights, ['b', 'a', 'c'])).toEqual(['b', 'a', 'c']);
+    expect(computeLaneOrder(['a', 'b', 'c'], weights, ['c', 'a', 'b'])).toEqual(['c', 'a', 'b']);
+  });
+
+  test('a preferred order never makes the lanes cost more', () => {
+    const order = computeLaneOrder(['a', 'b', 'c'], weights, ['c', 'b', 'a']);
+    expect(laneOrderCost(order, weights)).toBe(laneOrderCost(computeLaneOrder(['a', 'b', 'c'], weights), weights));
+  });
+
+  test('without a preferred order the result is unchanged', () => {
+    expect(computeLaneOrder(['a', 'b', 'c'], weights, null)).toEqual(computeLaneOrder(['a', 'b', 'c'], weights));
+  });
+
+  test('ids the preferred order does not name keep their input order at the end', () => {
+    expect(computeLaneOrder(['a', 'b', 'c', 'x'], new Map(), ['x'])).toEqual(['x', 'a', 'b', 'c']);
+  });
+
+  test('above the brute-force limit, the preferred order seeds the heuristic and is never worse than it', () => {
+    const lanes = Array.from({ length: 10 }, (_, i) => `L${i}`);
+    const w = new Map([['L0|L9', 4], ['L2|L7', 3]]);
+    const preferred = [...lanes].reverse();
+    const order = computeLaneOrder(lanes, w, preferred);
+    expect([...order].sort()).toEqual([...lanes].sort());
+    expect(laneOrderCost(order, w)).toBeLessThanOrEqual(laneOrderCost(rankLanes(lanes, preferred), w));
+    expect(computeLaneOrder(lanes, w, preferred)).toEqual(order);
+  });
 });
