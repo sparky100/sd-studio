@@ -14,6 +14,8 @@ vi.mock('@xyflow/react', async importOriginal => {
   } };
 });
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import SubModelNode from '../../src/ui/visual-designer/nodes/SubModelNode.jsx';
+import { ReactFlowProvider } from '@xyflow/react';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -80,6 +82,50 @@ function expectEdgesVisible() {
 }
 
 describe('View → Sub-models → Only', () => {
+  test.each(['Full', 'Stocks & flows'])('right-click filtering and Show all preserve the %s diagram and model', async diagram => {
+    seed();
+    const original = model();
+    const snapshot = structuredClone(original);
+    const onChange = vi.fn();
+    render(<VisualDesigner model={original} onChange={onChange} />);
+    selectDiagram(diagram);
+    toggleViewOption('Constants');
+    closeViewMenu();
+    act(() => canvas.props.onNodeContextMenu({ preventDefault() {}, clientX: 50, clientY: 80 }, { id: 'subModel:a' }));
+    expect(screen.getByRole('menuitem', { name: 'Tidy this sub-model' })).toBeTruthy();
+    expect(screen.queryByRole('menuitem', { name: 'Focus', exact: true })).toBeNull();
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show only this sub-model' }));
+    await waitFor(() => expect(visible()).not.toContain('s2'));
+    expect(screen.getByRole('status', { name: 'Sub-model filter' }).textContent).toContain('Showing only: Supply model');
+    expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Show all', exact: true }));
+    expect(visible()).toContain('s2');
+    expect(visible()).not.toContain('c1');
+    expect(visible().includes('a1')).toBe(diagram === 'Full');
+    expect(screen.queryByRole('status', { name: 'Sub-model filter' })).toBeNull();
+    expect(onChange).not.toHaveBeenCalled();
+    expect(original).toEqual(snapshot);
+  });
+
+  test.each([false, true])('ellipsis opens the same accessible menu, including read-only=%s', readOnly => {
+    seed();
+    const onChange = vi.fn();
+    render(<VisualDesigner model={model()} onChange={onChange} readOnly={readOnly} />);
+    render(<ReactFlowProvider><SubModelNode data={canvas.props.nodes.find(node => node.id === 'subModel:a').data} /></ReactFlowProvider>);
+    const trigger = screen.getByRole('button', { name: 'Sub-model actions for Supply model' });
+    trigger.focus();
+    fireEvent.click(trigger);
+    expect(screen.getByRole('menuitem', { name: 'Show only this sub-model' })).toBe(document.activeElement);
+    expect(screen.queryByRole('menuitem', { name: 'Delete' })).toBeNull();
+    fireEvent.keyDown(document.activeElement, { key: 'Escape' });
+    expect(screen.queryByRole('menu')).toBeNull();
+    expect(document.activeElement).toBe(trigger);
+    fireEvent.click(trigger);
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Show only this sub-model' }));
+    expect(visible()).not.toContain('s2');
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   test.each(['Full', 'Stocks & flows'])('filters members, aliases, unassigned variables, boundaries and edges in %s', async diagram => {
     seed();
     const m = model();

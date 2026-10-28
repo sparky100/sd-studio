@@ -8,6 +8,12 @@
    the tapping, not a mouse, so it still needs these hit areas. Width alone
    would silently miss that whole device class. */
 @media (max-width: 640px), (pointer: coarse) {
+  .sd-submodel-menu::after {
+    content: '';
+    position: absolute;
+    inset: -8px;
+  }
+
   .react-flow__controls-button {
     width: 44px;
     height: 44px;
