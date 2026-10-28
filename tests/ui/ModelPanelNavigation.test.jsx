@@ -167,3 +167,14 @@ test('Health warnings about a named assumption open it in Define', () => {
   fireEvent.click(screen.getByRole('button', { name: message }));
   expect(onSwitchToForms).toHaveBeenCalledWith('as_facility');
 });
+
+test('Health evidence warnings open the named evidence in Define', () => {
+  const onSwitchToForms = vi.fn();
+  const model = { ...fixture(), evidence: [{ id: 'ev_survey', name: 'Churn survey 2025', type: 'data', description: '' }] };
+  const message = "Evidence 'Churn survey 2025': not attached to anything (orphaned record).";
+  expect(warningTarget(model, message)).toEqual({ id: 'ev_survey', kind: 'evidence' });
+  render(<ModelTab model={model} onChange={vi.fn()} onSwitchToForms={onSwitchToForms} validation={{ errors: [], warnings: [message] }} />);
+  screen.getByText('Evidence & assumptions: 1 warning').closest('details').open = true;
+  fireEvent.click(screen.getByRole('button', { name: message }));
+  expect(onSwitchToForms).toHaveBeenCalledWith('ev_survey');
+});
