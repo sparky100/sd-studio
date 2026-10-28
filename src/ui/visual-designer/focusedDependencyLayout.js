@@ -125,8 +125,11 @@ export function layoutSubModelBoundary(graph, options = {}) {
   // partner. It goes in its own row under the sub-model, not in either side
   // column, where the later column used to overwrite its position.
   const outside = graph.nodes.filter(n => n.id !== subModelId);
-  const upstream = outside.filter(n => feeds.has(n.id) && !reads.has(n.id));
-  const downstream = outside.filter(n => reads.has(n.id) && !feeds.has(n.id));
+  const nodesById = new Map(outside.map(n => [n.id, n]));
+  // A "Show N more" node has no edges; it stays on its group's side.
+  const sideOf = n => n.kind === 'more' ? n.groupKey.split(':')[0] : null;
+  const upstream = outside.filter(n => sideOf(n) === 'upstream' || (feeds.has(n.id) && !reads.has(n.id)));
+  const downstream = outside.filter(n => sideOf(n) === 'downstream' || (reads.has(n.id) && !feeds.has(n.id)));
   const both = outside.filter(n => feeds.has(n.id) && reads.has(n.id));
   // ordering.compare takes ids. Passing nodes left every side unsorted.
   const byOrdering = (a, b) => ordering.compare(a.id, b.id);
@@ -171,8 +174,10 @@ export function layoutSubModelBoundary(graph, options = {}) {
         block.ids.forEach((id, row) => {
           positions[id] = { x, y: top + headerHeight + blockPad + row * rowStep };
         });
+        // A collapsed group node or "Show N more" stands for several variables.
+        const count = block.ids.reduce((sum, id) => sum + (nodesById.get(id)?.represents ?? 1), 0);
         if (labelled) groups.push({ id: `${side < 0 ? 'upstream' : 'downstream'}:${index}:${block.group ?? 'none'}`,
-          groupId: block.group, side: side < 0 ? 'upstream' : 'downstream', continued: block.continued, count: block.ids.length,
+          groupId: block.group, side: side < 0 ? 'upstream' : 'downstream', continued: block.continued, count,
           x: x - blockPad, y: top, width: nodeWidth + blockPad * 2, height: blockHeight(block) });
         y += blockHeight(block) + blockGap;
       }

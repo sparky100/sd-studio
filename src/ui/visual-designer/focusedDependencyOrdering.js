@@ -23,7 +23,8 @@ export function focusOrdering(graph, { arrangeBy = defaultFocusArrangement(graph
     // use the earliest applicable group rather than duplicating the node.
     relationships.set(id, Math.min(relationships.get(id) ?? 4, rank));
   }
-  const membership = id => subModels.get(memberships.get(id));
+  // Boundary-view group and "more" nodes stand for variables of one sub-model.
+  const membership = id => subModels.get(memberships.get(id) ?? nodes.get(id)?.homeSubModelId);
   const groupOf = id => arrangeBy === 'relationship' ? relationships.get(id) ?? 4
     : arrangeBy === 'sub-model' ? membership(id)?.id ?? null : null;
   const compareNames = (a, b) => compareText(nodes.get(a)?.name ?? a, nodes.get(b)?.name ?? b) || compareId(a, b);
@@ -40,6 +41,8 @@ export function focusOrdering(graph, { arrangeBy = defaultFocusArrangement(graph
         if (group) return group;
       }
     }
+    // "Show N more" ends its group.
+    if (!!nodes.get(a)?.sortLast !== !!nodes.get(b)?.sortLast) return nodes.get(a)?.sortLast ? 1 : -1;
     return compareNames(a, b);
   };
   return { compare, groupOf };
