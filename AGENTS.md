@@ -1,5 +1,35 @@
 # SD Studio — Sprint Log and Decisions
 
+## Dependency view: cap expansion of high fan-in variables
+**Date:** October 2026 | **Status:** In review (stacked on the boundary view PRs)
+
+### Problem
+Expanding a variable with many inputs or outputs pulled in its whole
+neighbourhood. In the supplier model, annual_kwh has 10 inputs and
+Customers has 12 outputs, so a single "+" click could widen the diagram past
+what fits on screen.
+
+### What shipped
+- `EXPANSION_CAP` (8): each expanded variable, and the target, shows at most
+  8 inputs (or outputs in Influences). The rest sit behind one "Show N more"
+  node on the side of the relationship it stands for. Clicking it shows 8
+  more. Visible inputs are the first 8 by name.
+- Only the view is capped. `buildFocusedInfluenceIndex` builds the complete
+  reverse map (`cap: Infinity`), so boundary views and the Focus summary
+  still see every edge.
+- The "Show N more" count is held in the view and kept when refocusing and
+  going back, like expanded branches.
+
+### Verification
+`tests/ui/focusedDependencyGraph.test.js` (+5, "expansion cap"): 8 inputs
+shown with the rest held back by name; each click adds 8 until none are
+held back; small variables get no node; the same for Influences with the
+index left whole; the more node lands on the correct side. Full `tests/ui`
+passed (229 files, 3035 tests); production build succeeds. Checked by hand
+on annual_kwh (10 inputs): 8 shown, then "Show 2 more" expands all 10.
+
+---
+
 ## Sub-model boundary view: collapse large groups, capped expansion
 **Date:** October 2026 | **Status:** In review (stacked on the grouping change)
 

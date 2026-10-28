@@ -104,7 +104,20 @@ function relationshipEdge(source, target, type, polarity = null) {
     ...(polarity ? { polarity } : {}), ...(sign !== null ? { contributionSign: sign } : {}) };
 }
 
-export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
+// Each expanded variable shows at most EXPANSION_CAP inputs (or outputs) at a
+// time; the rest sit behind a "Show N more" node. A hub with hundreds of
+// inputs therefore opens as a readable fan, not a neighbourhood.
+export const EXPANSION_CAP = 8;
+
+// Visible subset of `items` (by name, when over the limit) and the count held back.
+function capped(items, limit, nameOf) {
+  if (items.length <= limit) return { visible: items, hidden: 0 };
+  const visible = [...items].sort((a, b) => compareName(nameOf(a), nameOf(b))).slice(0, limit);
+  return { visible, hidden: items.length - limit };
+}
+const compareName = (a, b) => String(a).localeCompare(String(b), undefined, { sensitivity: 'base', numeric: true });
+
+export function buildFocusedDependencyGraph(model, targetId, expandedIds = [], { shown = {}, cap = EXPANSION_CAP } = {}) {
   const target = buildDerivation(model, targetId, { maxDepth: 1 });
   if (!target) return null;
 
@@ -131,6 +144,16 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     });
   }
 
+  // A "Show N more" node stands for variables held back by the cap. It sits
+  // beside its anchor on the same side as the relationship it would add.
+  function addMoreNode(anchorId, count, side) {
+    const moreId = `more:${anchorId}`;
+    nodes.set(moreId, { id: moreId, kind: 'more', name: `Show ${Math.min(cap, count)} more`,
+      hidden: count, anchorId, expandable: false, truncated: false, note: '', parseError: null });
+    const edge = side === 'into' ? relationshipEdge(moreId, anchorId, 'more') : relationshipEdge(anchorId, moreId, 'more');
+    if (!edges.has(edge.id)) edges.set(edge.id, edge);
+  }
+
   function addEdge(source, target, type, polarity = null) {
     if (!source?.id || !target?.id) return;
     addNode(source);
@@ -147,16 +170,21 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     if (!derivation) continue;
     addNode(derivation);
     if (derivation.parseError) warnings.push({ variableId: id, type: 'parse-error', message: derivation.parseError });
+    const inputs = [];
     for (const child of derivation.children || []) {
       if (child.missing || !child.id) {
         warnings.push({ variableId: id, type: 'missing-reference', message: child.name });
         continue;
       }
-      if (derivation.kind === 'stock') addEdge(child, derivation, 'initial-condition');
-      else addEdge(child, derivation, 'equation', equationPolarity(model, derivation.id, child.name));
+      inputs.push(derivation.kind === 'stock'
+        ? { source: child, type: 'initial-condition', polarity: null }
+        : { source: child, type: 'equation', polarity: equationPolarity(model, derivation.id, child.name) });
     }
-    for (const flow of derivation.inflows || []) addEdge(flow, derivation, 'inflow');
-    for (const flow of derivation.outflows || []) addEdge(flow, derivation, 'outflow');
+    for (const flow of derivation.inflows || []) inputs.push({ source: flow, type: 'inflow', polarity: null });
+    for (const flow of derivation.outflows || []) inputs.push({ source: flow, type: 'outflow', polarity: null });
+    const { visible, hidden } = capped(inputs, shown[id] ?? cap, input => input.source.name);
+    for (const input of visible) addEdge(input.source, derivation, input.type, input.polarity);
+    if (hidden) addMoreNode(id, hidden, 'into');
     // Only explicitly expanded nodes are traversed beyond the first level.
     // Iterating visible nodes makes expansion independent of caller order.
     for (const nodeId of nodes.keys()) {
@@ -184,7 +212,8 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
 export function buildFocusedInfluenceIndex(model) {
   const nodes = new Map(), edges = new Map(), outgoing = new Map(), warnings = [];
   for (const variable of [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(list => list || [])) {
-    const graph = buildFocusedDependencyGraph(model, variable.id);
+    // The index is the complete reverse map, so it is never capped.
+    const graph = buildFocusedDependencyGraph(model, variable.id, [], { cap: Infinity });
     if (!graph) continue;
     nodes.set(variable.id, graph.nodes.find(node => node.id === variable.id));
     for (const edge of graph.edges) edges.set(edge.id, edge);
@@ -208,7 +237,7 @@ export function buildFocusedInfluenceIndex(model) {
   return { nodes, outgoing, warnings };
 }
 
-export function buildFocusedInfluenceGraph(index, targetId, expandedIds = []) {
+export function buildFocusedInfluenceGraph(index, targetId, expandedIds = [], { shown = {}, cap = EXPANSION_CAP } = {}) {
   if (!index.nodes.has(targetId)) return null;
   const requested = new Set(expandedIds);
   const nodes = new Map(), edges = new Map(), visited = new Set(), pending = [targetId];
@@ -221,9 +250,17 @@ export function buildFocusedInfluenceGraph(index, targetId, expandedIds = []) {
     const id = pending.shift();
     if (visited.has(id)) continue;
     visited.add(id);
-    for (const edge of index.outgoing.get(id) || []) {
-      if (!index.nodes.has(edge.target)) continue;
+    const outgoing = (index.outgoing.get(id) || []).filter(edge => index.nodes.has(edge.target));
+    const { visible, hidden } = capped(outgoing, shown[id] ?? cap, edge => index.nodes.get(edge.target)?.name ?? edge.target);
+    for (const edge of visible) {
       addNode(edge.target);
+      edges.set(edge.id, edge);
+    }
+    if (hidden) {
+      const moreId = `more:${id}`;
+      nodes.set(moreId, { id: moreId, kind: 'more', name: `Show ${Math.min(cap, hidden)} more`,
+        hidden, anchorId: id, expandable: false, truncated: false, note: '', parseError: null });
+      const edge = relationshipEdge(id, moreId, 'more');
       edges.set(edge.id, edge);
     }
     for (const nodeId of nodes.keys()) {

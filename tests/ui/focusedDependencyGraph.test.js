@@ -1,6 +1,7 @@
 import { describe, expect, test, vi } from 'vitest';
 import * as explanation from '../../src/engine/modelExplanation.js';
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildSubModelBoundaryGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 
 const model = {
   stocks: [{ id: 's', name: 'Inventory', initialEquation: 'Start', sourceStockId: null }],
@@ -301,3 +302,57 @@ describe('boundary view relationships', () => {
       .toMatchObject({ polarity: '+', contributionSign: 1, memberLinks: 2 });
   });
 });
+
+describe('expansion cap', () => {
+  const names = Array.from({ length: 20 }, (_, i) => `input_${String(i + 1).padStart(2, '0')}`);
+  const hubModel = {
+    stocks: [], flows: [], tableFunctions: [], constants: [], causalLinks: [],
+    auxiliaries: [
+      { id: 'hub', name: 'Hub', equation: names.join(' + ') },
+      ...names.map(name => ({ id: name, name, equation: '1' })),
+      // Twenty readers, each reading the hub: the same hub seen from the other side.
+      ...names.map(name => ({ id: `out_${name}`, name: `out_${name}`, equation: 'Hub' })),
+    ],
+  };
+
+  test('a hub shows the first eight inputs by name, then one "Show 8 more" node', () => {
+    const graph = buildFocusedDependencyGraph(hubModel, 'hub');
+    const inputs = graph.nodes.filter(node => node.id.startsWith('input_')).map(node => node.id).sort();
+    expect(inputs).toEqual(names.slice(0, 8));
+    const more = graph.nodes.find(node => node.kind === 'more');
+    expect(more).toMatchObject({ id: 'more:hub', name: 'Show 8 more', hidden: 12, anchorId: 'hub' });
+    expect(graph.edges.find(edge => edge.source === 'more:hub')).toMatchObject({ target: 'hub', type: 'more' });
+  });
+
+  test('asking for more adds to the shown count until nothing is held back', () => {
+    const sixteen = buildFocusedDependencyGraph(hubModel, 'hub', [], { shown: { hub: 16 } });
+    expect(sixteen.nodes.filter(node => node.id.startsWith('input_'))).toHaveLength(16);
+    expect(sixteen.nodes.find(node => node.kind === 'more')).toMatchObject({ name: 'Show 4 more', hidden: 4 });
+    const all = buildFocusedDependencyGraph(hubModel, 'hub', [], { shown: { hub: 20 } });
+    expect(all.nodes.some(node => node.kind === 'more')).toBe(false);
+    expect(all.nodes.filter(node => node.id.startsWith('input_'))).toHaveLength(20);
+  });
+
+  test('a small variable with no cap-sized input list shows no more node', () => {
+    const small = { ...hubModel, auxiliaries: [{ id: 'hub', name: 'Hub', equation: 'input_01 + input_02' }, ...hubModel.auxiliaries.slice(1, 3)] };
+    expect(buildFocusedDependencyGraph(small, 'hub').nodes.some(node => node.kind === 'more')).toBe(false);
+  });
+
+  test('influences are capped the same way and keep the more node downstream', () => {
+    const index = buildFocusedInfluenceIndex(hubModel);
+    expect(index.outgoing.get('hub')).toHaveLength(20);
+    const graph = buildFocusedInfluenceGraph(index, 'hub');
+    expect(graph.nodes.filter(node => node.id.startsWith('out_'))).toHaveLength(8);
+    expect(graph.nodes.find(node => node.kind === 'more')).toMatchObject({ name: 'Show 8 more', hidden: 12 });
+    expect(graph.edges.find(edge => edge.target === 'more:hub')).toMatchObject({ source: 'hub', type: 'more' });
+  });
+
+  test('the more node sits on the side of the relationship it stands for', () => {
+    const graph = buildFocusedDependencyGraph(hubModel, 'hub');
+    const layout = layoutFocusedDependencies(graph);
+    expect(layout.positions['more:hub'].x).toBeLessThan(layout.positions.hub.x);
+    const influences = layoutFocusedDependencies(buildFocusedInfluenceGraph(buildFocusedInfluenceIndex(hubModel), 'hub'));
+    expect(influences.positions['more:hub'].x).toBeGreaterThan(influences.positions.hub.x);
+  });
+});
+
