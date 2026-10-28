@@ -34817,7 +34817,8 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         }
       }
       if (touchedLoopStableIds.size >= 2) {
-        warnings.push(`Assumption '${assumption.id}' is contested and affects ${touchedLoopStableIds.size} different feedback loops \u2014 disagreement here has outsized downstream effect.`);
+        const name = assumption.name || assumption.id;
+        warnings.push(`Assumption '${name}' is contested and affects ${touchedLoopStableIds.size} different feedback loops \u2014 disagreement here has outsized downstream effect.`);
       }
     }
   }
@@ -34832,10 +34833,10 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
   {
     const referencedRecordIds = new Set(backingLinks.map((a) => a.recordId));
     for (const e of evidence) {
-      if (!referencedRecordIds.has(e.id)) warnings.push(`Evidence '${e.id}': not attached to anything (orphaned record).`);
+      if (!referencedRecordIds.has(e.id)) warnings.push(`Evidence '${e.name || e.id}': not attached to anything (orphaned record).`);
     }
     for (const a of assumptions) {
-      if (!referencedRecordIds.has(a.id)) warnings.push(`Assumption '${a.id}': not attached to anything (orphaned record).`);
+      if (!referencedRecordIds.has(a.id)) warnings.push(`Assumption '${a.name || a.id}': not attached to anything (orphaned record).`);
     }
   }
   {
@@ -34848,7 +34849,7 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       const parsed = new Date(checkDate);
       if (isNaN(parsed.getTime())) continue;
       if (parsed < cutoff) {
-        warnings.push(`Evidence '${e.id}': last verified ${checkDate}, more than ${staleAfterMonths} month(s) ago \u2014 consider re-verifying.`);
+        warnings.push(`Evidence '${e.name || e.id}': last verified ${checkDate}, more than ${staleAfterMonths} month(s) ago \u2014 consider re-verifying.`);
       }
     }
   }
@@ -34886,9 +34887,10 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     const evidenceIdSet = new Set(evidence.map((e) => e.id));
     for (const e of evidence) {
       if (e.dataPoints && e.dataPoints.length > 0) {
-        checkPoints(e.dataPoints, `Evidence '${e.id}' dataPoints`);
+        const name = e.name || e.id;
+        checkPoints(e.dataPoints, `Evidence '${name}' dataPoints`);
         if (e.type && e.type !== "data") {
-          warnings.push(`Evidence '${e.id}': has dataPoints but type is '${e.type}' \u2014 consider changing type to 'data'.`);
+          warnings.push(`Evidence '${name}': has dataPoints but type is '${e.type}' \u2014 consider changing type to 'data'.`);
         }
       }
     }
@@ -36013,6 +36015,7 @@ function backingFor(model, targetType, targetId) {
     out.push({
       recordType: bl.recordType,
       id: record2.id,
+      name: record2.name || record2.id,
       detail: isEvidence ? record2.description || "" : record2.text || "",
       source: record2.source || "",
       strength: record2.strength || "",
@@ -36337,8 +36340,8 @@ function isEmptyModel(model) {
 }
 function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = [], { allowBackingData = false } = {}) {
   const backingDataSchema = allowBackingData ? `referenceModes: [],
-  evidence: [{id, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
-  assumptions: [{id, text, contested, confidence}],
+  evidence: [{id, name, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
+  assumptions: [{id, name, text, contested, confidence}],
   backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],` : `referenceModes: [], evidence: [], assumptions: [], backingLinks: [],`;
   const schema = `{
   name: string,
@@ -36504,6 +36507,7 @@ ${allowBackingData ? `- Always return "referenceModes" as an empty array \u2014 
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source \u2014 a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it \u2014 model it as an assumption instead.
   - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on \u2014 these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
+  - Give every evidence and assumption record a short, readable "name" (e.g., "Demand growth consensus", "WHO prevalence data") so health warnings and reports can refer to it by name rather than by its internal id.
   - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId, element?}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).` : `- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) \u2014 never invent content for them, and any existing content is preserved automatically outside of what you return.`}
 
 RESPONSE FORMAT:
@@ -36665,6 +36669,7 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     return {
       recordType: bl.recordType,
       id: record2.id,
+      name: record2.name || record2.id,
       element: bl.element || null,
       detail: backingDetail(record2, bl.recordType),
       contested: !!record2.contested,
@@ -36840,6 +36845,7 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     subModels,
     evidence: evidence.map((e) => ({
       id: e.id,
+      name: e.name || e.id,
       type: e.type || "data",
       description: e.description || "",
       source: e.source || "",
@@ -36850,6 +36856,7 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     })),
     assumptions: assumptions.map((a) => ({
       id: a.id,
+      name: a.name || a.id,
       text: a.text || "",
       contested: !!a.contested,
       confidence: a.confidence || ""
@@ -37013,12 +37020,12 @@ function modelDocumentationMarkdown(doc) {
       } else {
         for (const b of v.backing) {
           const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
-          out.push(`- **${label}:** ${b.detail}`);
+          out.push(`- **${label} ${b.name}:** ${b.detail}`);
         }
         for (const eb of elementBacking) {
           for (const b of eb.backing) {
             const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
-            out.push(`- **${label} \u2014 ${eb.label}:** ${b.detail}`);
+            out.push(`- **${label} ${b.name} \u2014 ${eb.label}:** ${b.detail}`);
           }
         }
       }
@@ -37052,7 +37059,7 @@ function modelDocumentationMarkdown(doc) {
       if (e.source) bits.push(`\u2014 ${e.source}`);
       if (e.dateCaptured) bits.push(`(captured ${e.dateCaptured})`);
       if (e.pointCount) bits.push(`(${e.pointCount} data point${e.pointCount === 1 ? "" : "s"})`);
-      out.push(`- **${e.type}** \u2014 ${bits.filter(Boolean).join(" ")}`);
+      out.push(`- **${e.name}** (${e.type})${e.description ? ` \u2014 ${bits.filter(Boolean).join(" ")}` : ""}`);
     }
     out.push("");
   }
@@ -37063,7 +37070,7 @@ function modelDocumentationMarkdown(doc) {
       const bits = [a.text];
       if (a.contested) bits.push("**(contested)**");
       if (a.confidence) bits.push(`(confidence: ${a.confidence})`);
-      out.push(`- ${bits.filter(Boolean).join(" ")}`);
+      out.push(`- **${a.name}**${a.text ? ` \u2014 ${bits.filter(Boolean).join(" ")}` : ""}`);
     }
     out.push("");
   }
@@ -37115,6 +37122,9 @@ function buildModel(modelJson, config2 = {}) {
   };
 }
 
+// ../src/ui/visual-designer/nodeShapes.js
+var SUBMODEL_PADDING = 24;
+
 // ../src/ui/visual-designer/autoLayout.js
 var import_dagre = __toESM(require_dagre(), 1);
 
@@ -37122,6 +37132,9 @@ var import_dagre = __toESM(require_dagre(), 1);
 var GHOST_ID_PREFIX = "ghost:";
 function isGhostNodeId(id) {
   return typeof id === "string" && id.startsWith(GHOST_ID_PREFIX);
+}
+function toGhostNodeId(ghostEntryId) {
+  return `${GHOST_ID_PREFIX}${ghostEntryId}`;
 }
 function ghostEntryIdFromNodeId(nodeId) {
   return isGhostNodeId(nodeId) ? nodeId.slice(GHOST_ID_PREFIX.length) : nodeId;
@@ -37133,18 +37146,8 @@ function cascadeDeleteGhostsForVariable(model, variableId) {
   return (model.graph?.ghosts || []).filter((g) => g.variableId !== variableId);
 }
 
-// ../src/ui/visual-designer/autoGhosting.js
-var SPIRAL_STEP = 50;
-var SPIRAL_RINGS = 6;
-var SPIRAL_OFFSETS = (() => {
-  const offsets = [{ dx: 0, dy: 0 }];
-  for (let r = 1; r <= SPIRAL_RINGS; r++) {
-    const d = r * SPIRAL_STEP;
-    offsets.push({ dx: 0, dy: -d }, { dx: d, dy: 0 }, { dx: 0, dy: d }, { dx: -d, dy: 0 });
-    offsets.push({ dx: d, dy: -d }, { dx: d, dy: d }, { dx: -d, dy: d }, { dx: -d, dy: -d });
-  }
-  return offsets;
-})();
+// ../src/ui/visual-designer/subModelCollisions.js
+var SUBMODEL_CLEARANCE = SUBMODEL_PADDING * 2;
 
 // ../src/ui/ai-designer/describeHelpers.js
 var json = (v) => JSON.stringify(v ?? null);
@@ -40937,7 +40940,11 @@ function resolveNodesDelete(model, ids) {
   let u = { ...model };
   for (const id of ids) {
     if (isGhostNodeId(id)) {
-      u = { ...u, graph: { ...u.graph || {}, ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)) } };
+      u = { ...u, graph: {
+        ...u.graph || {},
+        ghosts: removeGhostEntry(u, ghostEntryIdFromNodeId(id)),
+        ...u.graph?.pinnedIds ? { pinnedIds: u.graph.pinnedIds.filter((p) => p !== id) } : {}
+      } };
       continue;
     }
     if (typeof id === "string" && id.startsWith("subModel:")) {
@@ -40994,7 +41001,9 @@ function resolveNodesDelete(model, ids) {
         structureNodes: Object.fromEntries(Object.entries(u.graph?.structureNodes || {}).filter(([k]) => k !== id)),
         // Deleting the primary must never leave a ghost pointing at a
         // variable that no longer exists — strip every ghost entry for it too.
-        ghosts: cascadeDeleteGhostsForVariable(u, id)
+        ghosts: cascadeDeleteGhostsForVariable(u, id),
+        ...u.graph?.pinnedIds ? { pinnedIds: u.graph.pinnedIds.filter((p) => p !== id && !(u.graph.ghosts || []).some((g) => g.variableId === id && toGhostNodeId(g.id) === p)) } : {},
+        ...u.graph?.structurePinnedIds ? { structurePinnedIds: u.graph.structurePinnedIds.filter((p) => p !== id) } : {}
       }
     };
   }
@@ -41550,6 +41559,7 @@ var OPS = {
     if (!types.includes(type)) throw new EditError(`Evidence type must be one of ${types.join(", ")}.`);
     const record2 = {
       id: newId(m, op.id || description.slice(0, 30), op.id ? "" : "ev_"),
+      name: op.name === void 0 ? "" : String(op.name),
       type,
       description,
       source: String(op.source ?? ""),
@@ -41561,13 +41571,14 @@ var OPS = {
     const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, "evidence", record2.id, targets);
     next = { ...next, backingLinks: [...next.backingLinks || [], ...links] };
-    return { model: next, log: `Added evidence "${record2.id}"${targets.length ? `, backing ${targets.map((t) => t.name).join(", ")}` : ""}.` };
+    return { model: next, log: `Added evidence "${record2.name || record2.id}"${targets.length ? `, backing ${targets.map((t) => t.name).join(", ")}` : ""}.` };
   },
   add_assumption(m, op) {
     const text2 = String(op.text ?? "").trim();
     if (!text2) throw new EditError('"add_assumption" needs `text`.');
     const record2 = {
       id: newId(m, op.id || text2.slice(0, 30), op.id ? "" : "as_"),
+      name: op.name === void 0 ? "" : String(op.name),
       text: text2,
       contested: !!op.contested,
       confidence: op.confidence === void 0 ? 0.5 : requireNumber(op.confidence, "confidence")
@@ -41576,14 +41587,14 @@ var OPS = {
     const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, "assumption", record2.id, targets);
     next = { ...next, backingLinks: [...next.backingLinks || [], ...links] };
-    return { model: next, log: `Added assumption "${record2.id}"${targets.length ? `, backing ${targets.map((t) => t.name).join(", ")}` : ""}.` };
+    return { model: next, log: `Added assumption "${record2.name || record2.id}"${targets.length ? `, backing ${targets.map((t) => t.name).join(", ")}` : ""}.` };
   },
   attach(m, op) {
     const { recordType: recordType2, record: record2 } = findRecord(m, op.record);
     const targets = targetsFor(m, op.to, op.aggregate);
     if (!targets.length) throw new EditError('"attach" needs `to`: the variables (or "From -> To" causal links) the record backs.');
     const links = backingLinksFor(m, recordType2, record2.id, targets);
-    return { model: { ...m, backingLinks: [...m.backingLinks || [], ...links] }, log: `Attached ${recordType2} "${record2.id}" to ${targets.map((t) => t.name).join(", ")}.` };
+    return { model: { ...m, backingLinks: [...m.backingLinks || [], ...links] }, log: `Attached ${recordType2} "${record2.name || record2.id}" to ${targets.map((t) => t.name).join(", ")}.` };
   },
   rename_element(m, op) {
     const range = (m.subscriptRanges || []).find((r) => r.id === op.range || r.name === op.range);
@@ -41759,7 +41770,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.30";
+var VERSION = "0.8.31";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -43080,7 +43091,7 @@ async function explain(args, folder) {
   if (e.backing.length) {
     lines.push("", "Evidence:");
     for (const b of e.backing) {
-      lines.push(`- ${b.recordType === "evidence" ? "Evidence" : "Assumption"}: ${b.detail}${b.contested ? " (contested)" : ""}${b.source ? ` - ${b.source}` : ""}`);
+      lines.push(`- ${b.recordType === "evidence" ? "Evidence" : "Assumption"} ${b.name}: ${b.detail}${b.contested ? " (contested)" : ""}${b.source ? ` - ${b.source}` : ""}`);
     }
   }
   if (errors.length) lines.push("", `Note: the model has ${errors.length} validation error(s), so some of this may not run.`);

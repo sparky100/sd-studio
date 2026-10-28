@@ -391,7 +391,8 @@ describe('Design dependency view', () => {
       expect(rendered.style.background).toBe(colors.fill);
       expect(rendered.style.borderColor).toBe(colors.border);
       expect(rendered.style.color).toBe(palette.text);
-      expect(rendered.data.label.props.children[1].props.style.color).toBe(colors.text);
+      const styled = rendered.data.label.props.children.find(child => child?.props?.style?.color);
+      expect(styled.props.style.color).toBe(colors.text);
       // Selection keeps the type fill/border and uses Design's visible ring.
       choose(id);
       expect(node.classList.contains('selected')).toBe(true);
