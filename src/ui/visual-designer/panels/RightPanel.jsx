@@ -87,6 +87,7 @@ export default function RightPanel({
             validation={validation}
             fixedConflicts={fixedConflicts}
             subModelConflicts={subModelConflicts}
+            onSwitchToForms={onSwitchToForms}
           />
         ) : (
           <InspectorPanel

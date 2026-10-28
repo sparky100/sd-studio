@@ -11,6 +11,15 @@ export function warningTarget(model, message) {
       }
     }
   }
+  // Evidence and assumption records are named by the validator as
+  // `Assumption '<name>'` (falling back to the id when unnamed), so match on
+  // that label, exactly as variables are matched above. Records open in Define,
+  // not on the canvas, so the kind tells the caller which surface to use.
+  for (const [list, kind, label] of [['evidence', 'evidence', 'Evidence'], ['assumptions', 'assumption', 'Assumption']]) {
+    for (const record of model[list] || []) {
+      if (message.startsWith(`${label} '${record.name || record.id}'`)) candidates.push({ id: record.id, kind });
+    }
+  }
   if (message.startsWith('Causal link ')) {
     const matches = (model.causalLinks || []).filter(link => {
       const from = variables.find(variable => variable.id === link.fromId);
