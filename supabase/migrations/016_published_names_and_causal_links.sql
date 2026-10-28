@@ -1,0 +1,106 @@
+-- Published simulator: cases in name order, and causal links always.
+--
+-- Two changes to get_published_simulator (restating 015's function body):
+--
+--  - Cases are ordered by name, not by when they were created. The cases
+--    are named with a number ("1. Price shock", "5. Fast growth"), so the
+--    page reads them in the order the author numbered them. Creation order
+--    put "5." before "1.".
+--
+--  - Causal links are always sent. They are the structure of the model
+--    (from, to, polarity), the same as the stocks and flows already sent.
+--    Their backing (evidence and assumptions) is still withheld unless the
+--    owner publishes evidence. Without this, the documentation's causal
+--    links table never appears when evidence is off.
+--
+-- Not applied yet. Apply on the Supabase project after review.
+
+create or replace function public.get_published_simulator(p_model_id uuid)
+returns jsonb
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select jsonb_build_object(
+    'modelId', s.model_id,
+    'title', nullif(s.title, ''),
+    'description', nullif(s.description, ''),
+    'exposedParams', s.exposed_params,
+    'exposedOutputs', s.exposed_outputs,
+    'includesNotes', s.include_notes,
+    'includesEvidence', s.include_evidence,
+    'offerDownloads', s.offer_downloads,
+    -- The published cases, read live from sd_scenarios (see 012).
+    'exposedScenarios', coalesce((
+      select jsonb_agg(
+        jsonb_build_object(
+          'id', sc.id,
+          'name', sc.name,
+          'description', sc.description,
+          'overrides', sc.overrides
+        )
+        order by sc.name, sc.created_at
+      )
+      from public.sd_scenarios sc
+      where sc.model_id = s.model_id
+        and exists (
+          select 1
+          from jsonb_array_elements_text(
+            case
+              when jsonb_typeof(s.exposed_scenarios) = 'array'
+                then s.exposed_scenarios
+              else '[]'::jsonb
+            end
+          ) e
+          where e = sc.id::text
+        )
+    ), '[]'::jsonb),
+    'model', jsonb_build_object(
+      'id', m.id,
+      'name', m.name,
+      'description', m.description,
+      'is_public', coalesce(m.is_public, false),
+      'model_json', coalesce((
+        select jsonb_object_agg(
+          kv.key,
+          case
+            -- Evidence without its data series; the count is kept.
+            when kv.key = 'evidence' and jsonb_typeof(kv.value) = 'array' then coalesce((
+              select jsonb_agg(
+                case
+                  when jsonb_typeof(ev) = 'object' then
+                    (ev - 'dataPoints') || jsonb_build_object(
+                      'dataPointCount',
+                      case when jsonb_typeof(ev -> 'dataPoints') = 'array'
+                        then jsonb_array_length(ev -> 'dataPoints') else 0 end
+                    )
+                  else ev
+                end
+              )
+              from jsonb_array_elements(kv.value) ev
+            ), '[]'::jsonb)
+            else kv.value
+          end
+        )
+        from jsonb_each(
+          case when jsonb_typeof(m.model_json) = 'object' then m.model_json else '{}'::jsonb end
+        ) kv
+        where kv.key in (
+          'stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions',
+          'subscriptRanges', 'experimentDefaults', 'goals', 'subModels', 'sectors',
+          'outputGroups', 'causalLinks'
+        )
+        or (s.include_notes and kv.key = 'notes')
+        or (s.include_evidence and kv.key in ('evidence', 'assumptions', 'backingLinks'))
+      ), '{}'::jsonb)
+    )
+  )
+  from public.sd_published_simulators s
+  join public.sd_models m on m.id = s.model_id
+  where s.model_id = p_model_id
+    and s.enabled;
+$$;
+
+revoke all on function public.get_published_simulator(uuid) from public;
+grant execute on function public.get_published_simulator(uuid) to anon, authenticated;
