@@ -239,7 +239,7 @@ function rectGap(a, b) {
 // blind to (ADR-030). 24px matches this codebase's existing convention
 // for "a real gap" (autoGhosting.js's CLEAR_MARGIN, nodeShapes.js's
 // SUBMODEL_PADDING).
-const TIGHT_CLEARANCE_THRESHOLD = 24;
+export const TIGHT_CLEARANCE_THRESHOLD = 24;
 
 // nodes: [{id, x, y, width, height}] (top-left + size, the same convention
 // alignmentGuides.js's nodeBounds and SelectionToolbar.jsx's nodeBounds
