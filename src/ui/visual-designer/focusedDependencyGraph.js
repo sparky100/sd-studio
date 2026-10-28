@@ -1,7 +1,9 @@
 // Read-only, model-derived graph for the temporary Design dependency view.
 // Derivation semantics belong to modelExplanation; this module only normalises
 // its one-level trees into unique variables and typed, directed relationships.
-import { buildDerivation } from '../../engine/modelExplanation.js';
+import { buildDerivation, findVariable } from '../../engine/modelExplanation.js';
+import { parseEquation } from '../../engine/equations.js';
+import { inferPolarity, constantValuesByName } from '../../engine/polarityInference.js';
 
 export function buildFocusedSubModelGraph(model, subModelId, expandedIds = [], index = buildFocusedInfluenceIndex(model)) {
   const subModel = (model.subModels || []).find(item => item.id === subModelId);
@@ -46,8 +48,8 @@ export function buildSubModelBoundaryGraph(model, subModelId, index = buildFocus
     .map(node => ({ ...node, outsideSubModel: true, expandable: false }));
   nodes.push({ id: subModelId, kind: 'subModel', name: subModel.name, expandable: false });
   const edges = [
-    ...upstreamEdges.map(edge => relationshipEdge(edge.source, subModelId, edge.type)),
-    ...downstreamEdges.map(edge => relationshipEdge(subModelId, edge.target, edge.type)),
+    ...upstreamEdges.map(edge => relationshipEdge(edge.source, subModelId, edge.type, edge.polarity)),
+    ...downstreamEdges.map(edge => relationshipEdge(subModelId, edge.target, edge.type, edge.polarity)),
   ];
   return {
     targetId: subModelId,
@@ -59,9 +61,32 @@ export function buildSubModelBoundaryGraph(model, subModelId, index = buildFocus
   };
 }
 
-function relationshipEdge(source, target, type) {
+// Name lookups and constant values for polarity, built once per model.
+const polarityContexts = new WeakMap();
+function polarityContext(model) {
+  if (!polarityContexts.has(model)) {
+    const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(list => list || []);
+    polarityContexts.set(model, { names: new Set(variables.map(v => v.name)), constants: constantValuesByName(model.constants) });
+  }
+  return polarityContexts.get(model);
+}
+
+// '+' or '-' when the target's own equation shows the sign of this input,
+// otherwise null. An unknown sign is never guessed (ADR-034).
+export function equationPolarity(model, targetId, sourceName) {
+  const expression = findVariable(model, targetId)?.variable?.equation;
+  if (typeof expression !== 'string' || !expression.trim()) return null;
+  const { names, constants } = polarityContext(model);
+  const parsed = parseEquation(expression, names);
+  if (!parsed.ok) return null;
+  const sign = inferPolarity(parsed.ast, sourceName, constants);
+  return sign === '+' || sign === '-' ? sign : null;
+}
+
+function relationshipEdge(source, target, type, polarity = null) {
+  const sign = type === 'inflow' ? 1 : type === 'outflow' ? -1 : polarity === '+' ? 1 : polarity === '-' ? -1 : null;
   return { id: JSON.stringify([source, target, type]), source, target, type,
-    ...(type === 'inflow' ? { contributionSign: 1 } : type === 'outflow' ? { contributionSign: -1 } : {}) };
+    ...(polarity ? { polarity } : {}), ...(sign !== null ? { contributionSign: sign } : {}) };
 }
 
 export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
@@ -91,11 +116,11 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
     });
   }
 
-  function addEdge(source, target, type) {
+  function addEdge(source, target, type, polarity = null) {
     if (!source?.id || !target?.id) return;
     addNode(source);
     addNode(target);
-    const edge = relationshipEdge(source.id, target.id, type);
+    const edge = relationshipEdge(source.id, target.id, type, polarity);
     if (!edges.has(edge.id)) edges.set(edge.id, edge);
   }
 
@@ -112,7 +137,8 @@ export function buildFocusedDependencyGraph(model, targetId, expandedIds = []) {
         warnings.push({ variableId: id, type: 'missing-reference', message: child.name });
         continue;
       }
-      addEdge(child, derivation, derivation.kind === 'stock' ? 'initial-condition' : 'equation');
+      if (derivation.kind === 'stock') addEdge(child, derivation, 'initial-condition');
+      else addEdge(child, derivation, 'equation', equationPolarity(model, derivation.id, child.name));
     }
     for (const flow of derivation.inflows || []) addEdge(flow, derivation, 'inflow');
     for (const flow of derivation.outflows || []) addEdge(flow, derivation, 'outflow');

@@ -127,7 +127,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     ...edge,
     type: 'default',
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
-      edge.type === 'initial-condition' ? 'initial condition' : '', edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
+      edge.type === 'initial-condition' ? 'initial condition' :
+      edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
+      edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
   })), [graph, palette]);

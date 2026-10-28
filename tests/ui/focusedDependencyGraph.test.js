@@ -118,13 +118,13 @@ describe('direct influences', () => {
   const influences = (input, id, expanded = []) => buildFocusedInfluenceGraph(buildFocusedInfluenceIndex(input), id, expanded);
 
   test('shows direct equation consumers only, ignoring manual links and graph positions', () => {
-    const input = { ...model, causalLinks: [{ fromId: 'm', toId: 's', polarity: '+' }],
+    const input = { ...model, causalLinks: [{ fromId: 'm', toId: 's', polarity: '-' }],
       graph: { nodes: { s: { x: 0, y: 0 }, m: { x: 0, y: 0 } } } };
     const result = influences(input, 'm');
     expect(result.nodes.map(node => node.id).sort()).toEqual(['d', 'm']);
     expect(result.edges).toEqual([expect.objectContaining({ source: 'm', target: 'd', type: 'equation' })]);
-    expect(result.edges[0]).not.toHaveProperty('contributionSign');
-    expect(result.edges[0]).not.toHaveProperty('polarity');
+    // Sign comes from the consumer's own equation ('Multiplier * Start'), never from the manual link's '-'.
+    expect(result.edges[0]).toMatchObject({ polarity: '+', contributionSign: 1 });
     expect(influences(input, 'm', ['d']).nodes.map(node => node.id).sort()).toEqual(['d', 'f', 'm']);
     expect(influences(input, 'm', ['f']).nodes.map(node => node.id).sort()).toEqual(['d', 'm']);
   });
@@ -246,5 +246,26 @@ describe('buildSubModelBoundaryGraph', () => {
   test('uses the default influence index when none is supplied', () => {
     // This should not throw even though the index has no .edges property.
     expect(() => buildSubModelBoundaryGraph(subModelModel, 'sm')).not.toThrow();
+  });
+});
+
+describe('equation polarity', () => {
+  test('signs an equation edge only when the consumer equation fixes the direction', () => {
+    const input = { ...model, auxiliaries: [
+      { id: 'd', name: 'Demand', equation: 'Multiplier * Start' },
+      { id: 'm', name: 'Multiplier', equation: '2' },
+      { id: 'n', name: 'Net', equation: 'Demand - Multiplier' },
+    ] };
+    const edge = (source, target) => buildFocusedDependencyGraph(input, target).edges.find(e => e.source === source && e.target === target);
+    expect(edge('d', 'n')).toMatchObject({ polarity: '+', contributionSign: 1 });
+    expect(edge('m', 'n')).toMatchObject({ polarity: '-', contributionSign: -1 });
+  });
+
+  test('leaves the sign off when the equation cannot fix it', () => {
+    const input = { ...model, auxiliaries: [{ id: 'd', name: 'Demand', equation: 'Start * Start' }] };
+    const edge = buildFocusedDependencyGraph(input, 'd').edges.find(e => e.source === 'c' || e.source === 's');
+    expect(edge).toBeDefined();
+    expect(edge).not.toHaveProperty('polarity');
+    expect(edge).not.toHaveProperty('contributionSign');
   });
 });
