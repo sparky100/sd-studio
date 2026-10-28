@@ -3331,6 +3331,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 // interactive callback threaded onto a node below. See
                 // ADR-024's Run View Mechanics.
                 onToggleCollapsed: stable(`smToggle:${n.id}`, () => toggleSubModelCollapsed(n.data.id)),
+                onOpenMenu: stable(`smMenu:${n.id}`, event => onNodeContextMenu(event, n)),
+                menuOpen: nodeMenu?.nodeId === n.id,
                 onRename: readOnly ? null : stable(`smRename:${n.id}`, name => renameSubModel(n.data.id, name)),
                 onGroupDragStart: readOnly ? null : stable(`smDragStart:${n.id}`, () => startGroupDrag(n.id)),
                 onGroupDrag: readOnly ? null : stable(`smDrag:${n.id}`, (dx, dy) => moveGroupDrag(dx, dy)),
@@ -3617,6 +3619,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               flows diagram offers only that diagram's own tidy, since it
               has a separate layout. */}
           <CanvasToolbar compact={isMobile}>
+            {hiddenSubModelIds.size > 0 && (
+              <div role="status" aria-label="Sub-model filter" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', borderRadius: t.radius.md, background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}`, fontSize: t.fontSize.sm }}>
+                <span>{hiddenSubModelIds.has(null) && sectors.filter(sm => !hiddenSubModelIds.has(sm.id)).length === 1
+                  ? `Showing only: ${sectors.find(sm => !hiddenSubModelIds.has(sm.id)).name}`
+                  : 'Sub-model filter active'}</span>
+                <button type="button" onClick={() => applyViewPreset('everything')} style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Show all</button>
+              </div>
+            )}
             {!readOnly && selectedId && VARIABLE_LIST_KEY[selectedType] && (
               <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
                 border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
@@ -3829,10 +3839,17 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           />
         )}
 
-        {!readOnly && nodeMenu && (() => {
+        {nodeMenu && (!readOnly || nodeMenu.nodeType === 'subModel') && (() => {
           const isGhost = isGhostNodeId(nodeMenu.nodeId);
           const variableId = resolveVariableId(nodeMenu.nodeId, model);
+          const filterItems = nodeMenu.nodeType === 'subModel' ? [
+            { label: 'Show only this sub-model', title: 'Filter the diagram to this sub-model', onClick: () => applyViewPreset('oneSubModel', nodeMenu.nodeId.slice('subModel:'.length)) },
+            ...(hiddenSubModelIds.size > 0 ? [{ label: 'Show all', onClick: () => applyViewPreset('everything') }] : []),
+          ] : [];
+          if (readOnly) return <ContextMenu x={nodeMenu.x} y={nodeMenu.y} onClose={() => setNodeMenu(null)} items={filterItems} />;
           const items = [
+            ...filterItems,
+            ...(filterItems.length ? ['divider'] : []),
             ...(VARIABLE_LIST_KEY[nodeMenu.nodeType] ? [{ label: 'Focus', onClick: () => openFocus(nodeMenu.nodeId) }] : []),
             // Arms linkingFromId — the next node clicked completes the link
             // (onNodeClick above). The only other way to add a causal link

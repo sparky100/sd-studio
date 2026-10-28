@@ -122,6 +122,22 @@ export default function SubModelNode({ data, selected }) {
   const memberCount = data.memberCount ?? 0;
   const groupDrag = useGroupDrag(data);
   const movable = !!data.onGroupDragStart;
+  const menuButton = data.onOpenMenu && (
+    <button type="button" className="sd-submodel-menu nopan nodrag"
+      aria-label={`Sub-model actions for ${data.name || 'Sub-model'}`} aria-haspopup="menu" aria-expanded={!!data.menuOpen}
+      title="Sub-model actions"
+      onPointerDown={event => event.stopPropagation()}
+      onDoubleClick={event => event.stopPropagation()}
+      onClick={event => {
+        event.stopPropagation();
+        const bounds = event.currentTarget.getBoundingClientRect();
+        data.onOpenMenu({ preventDefault() {}, clientX: bounds.right, clientY: bounds.bottom });
+      }}
+      style={{ position: 'absolute', right: collapsed ? 2 : 26, top: collapsed ? 28 : 0, width: 28, height: 28,
+        background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+        padding: 0, cursor: 'pointer', fontSize: 18, zIndex: 2 }}
+    >⋯</button>
+  );
 
   function toggle(e) {
     e.stopPropagation();
@@ -143,6 +159,7 @@ export default function SubModelNode({ data, selected }) {
           containerType: 'inline-size',
         }}
       >
+        {menuButton}
         <button
           onClick={toggle} title="Expand sub-model" aria-label="Expand sub-model" aria-expanded={false}
           style={{
@@ -206,12 +223,13 @@ export default function SubModelNode({ data, selected }) {
         title={movable ? 'Drag to move the whole sub-model' : undefined}
         style={{
           position: 'absolute', top: 0, left: 0, right: 0, height: '28px',
-          display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px',
+          display: 'flex', alignItems: 'center', gap: '6px', padding: '0 8px', paddingRight: data.onOpenMenu ? 56 : 8,
           background: color + '22', borderBottom: `1px solid ${color}55`,
           borderTopLeftRadius: t.radius.md, borderTopRightRadius: t.radius.md,
           cursor: movable ? 'grab' : 'default',
         }}
       >
+        {menuButton}
         <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: color, flexShrink: 0 }} />
         <EditableLabel
           value={data.name || 'Sub-model'} placeholder="Sub-model" onCommit={data.onRename}
@@ -222,6 +240,7 @@ export default function SubModelNode({ data, selected }) {
         <button
           onClick={toggle} title="Collapse sub-model" aria-label="Collapse sub-model" aria-expanded={true}
           style={{
+            position: 'absolute', right: 4,
             width: '18px', height: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center',
             background: 'none', border: 'none', color: d.textMuted, fontSize: '14px', lineHeight: 1, cursor: 'pointer', padding: 0, flexShrink: 0,
           }}
