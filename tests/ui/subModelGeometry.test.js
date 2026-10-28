@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { applySatelliteDocking } from '../../src/ui/visual-designer/satellites.js';
+import { applySatelliteDocking, visualHostId } from '../../src/ui/visual-designer/satellites.js';
 import { refitSubModelContainers, fixedSubModels } from '../../src/ui/visual-designer/subModelCollisions.js';
 
 const group = (id, collapsed = false) => ({ id: `subModel:${id}`, type: 'subModel', position: { x: 900, y: 900 }, data: { id, collapsed, interface: { inputs: ['port'] } } });
@@ -37,15 +37,31 @@ test('a filtered-empty container keeps its own anchor and only the required chro
   expect(fitted[0].data.interface).toBe(nodes[0].data.interface);
 });
 
-test('visible cross-owned docking remains a real constraint and no legitimate content is cut out', () => {
+test('cross-owned chips fit the consumer box without enlarging or freezing the logical owner', () => {
   const nodes = [group('a'), group('b'), member('stock', 'stock', 100, 200, 'a'),
     member('consumer', 'auxiliary', 2000, 3000, 'b'), member('chip', 'constant', 0, 0, 'a')];
   const docked = applySatelliteDocking(nodes, new Map([['chip', 'consumer']]));
-  expect(fixedSubModels(docked, new Set())).toEqual(new Set(['a', 'b']));
+  expect(fixedSubModels(docked, new Set())).toEqual(new Set());
   const fitted = refitSubModelContainers(docked);
-  expect(fitted[0].style.width).toBeGreaterThan(1900);
-  expect(fitted[0].style.height).toBeGreaterThan(2800);
+  expect(fitted[0].style).toEqual({ width: 188, height: 136 });
+  expect(fitted[1].style).toEqual({ width: 132, height: 188 });
+  expect(docked[4].data.subModelId).toBe('a');
+  expect(visualHostId(docked[4], new Map(docked.map(n => [n.id, n])))).toBe('b');
   expect(fixedSubModels(docked, new Set(), new Set(), { boundingKinds: ['stock', 'flow', 'auxiliary'] })).toEqual(new Set());
+  expect(fixedSubModels(docked, new Set(['chip']))).toEqual(new Set(['a', 'b']));
+  expect(fixedSubModels(docked.map(n => ({ ...n, hidden: true })), new Set(['chip']))).toEqual(new Set(['a', 'b']));
+});
+
+test('unassigned consumers keep their chips outside the logical owner and ghosts retain their own host', () => {
+  const nodes = [group('a'), member('stock', 'stock', 100, 200, 'a'),
+    member('consumer', 'auxiliary', 2000, 3000, null), member('chip', 'constant', 0, 0, 'a'),
+    member('ghost:g', 'constant', 700, 800, 'a', { data: { subModelId: 'a', isGhost: true } })];
+  const drawn = applySatelliteDocking(nodes, new Map([['chip', 'consumer']]));
+  const byId = new Map(drawn.map(n => [n.id, n]));
+  expect(visualHostId(drawn[3], byId)).toBeNull();
+  expect(visualHostId(drawn[4], byId)).toBe('a');
+  expect(drawn[4]).toBe(nodes[4]);
+  expect(refitSubModelContainers(drawn)[0].style).toEqual({ width: 188, height: 136 });
 });
 
 test('real pins still fix a group when the pinned member is filtered out', () => {

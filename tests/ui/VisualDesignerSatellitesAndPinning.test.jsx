@@ -19,6 +19,7 @@ function canvasQueries(container) { return within(container.querySelector('.reac
 // context-menu wiring).
 
 const VIEW_PREFS_KEY = 'sd.viewPrefs.satPinTest';
+const ALL_TYPES = ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'];
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -47,6 +48,35 @@ function baseModel(overrides = {}) {
     ...overrides,
   };
 }
+
+test.each([
+  ['expanded', {}, true],
+  ['logical owner collapsed', { collapsed: 'owner' }, false],
+  ['consumer collapsed', { collapsed: 'host' }, false],
+  ['both collapsed', { collapsed: 'both' }, false],
+  ['logical owner hidden / Only consumer', { hiddenSubModelIds: ['owner', null] }, false],
+  ['consumer hidden / Only logical owner', { hiddenSubModelIds: ['host', null] }, false],
+  ['consumer kind filtered', { visibleTypes: ['stock', 'flow', 'constant'] }, false],
+  ['consumer individually hidden', { hiddenElementIds: ['a1'] }, false],
+  ['constant individually hidden', { hiddenElementIds: ['c1'] }, false],
+])('cross-owned satellite visibility respects %s in saved views', (_label, prefs, shown) => {
+  localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ visibleTypes: ALL_TYPES, ...prefs }));
+  const model = baseModel({
+    flows: [{ id: 'f1', name: 'inflow', equation: '1', destStockId: 's1' }],
+    auxiliaries: [{ id: 'a1', name: 'Consumer', equation: 'rate', subModelId: 'host' }],
+    constants: [{ id: 'c1', name: 'rate', value: 5, subModelId: 'owner' }],
+    subModels: [{ id: 'owner', name: 'Parameters' }, { id: 'host', name: 'Consumers' }],
+  });
+  model.graph.subModelLayout = Object.fromEntries(['owner', 'host'].map(id => [id, { collapsed: prefs.collapsed === id || prefs.collapsed === 'both' }]));
+  const before = structuredClone(model);
+  const onChange = vi.fn();
+  const { container, unmount } = render(<VisualDesigner model={model} onChange={onChange} />);
+  expect(!!container.querySelector('.react-flow__node[data-id="c1"]')).toBe(shown);
+  expect(model).toEqual(before);
+  expect(onChange).not.toHaveBeenCalled();
+  unmount();
+  localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ visibleTypes: ALL_TYPES }));
+});
 
 describe('Satellite constants render docked (ADR-026)', () => {
   test('a single-consumer constant renders as a small chip, not the full CONSTANT badge circle', () => {

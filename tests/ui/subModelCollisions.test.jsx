@@ -196,7 +196,7 @@ test('a collapse that grows a compact label box still resolves the actual contai
   expect(after.graph.nodes.b).not.toEqual(before.graph.nodes.b);
 });
 
-test('shared cross-sub-model docking is reported without breaking ownership or internal offsets', () => {
+test('cross-sub-model docking separates containers without breaking ownership or internal offsets', () => {
   const before = model();
   before.graph.subModelLayout.g1.collapsed = false; // the foreign chip must actually be visible
   before.auxiliaries = [{ id: 'consumer', name: 'Consumer', equation: 'Rate', subModelId: 'g0' }];
@@ -204,10 +204,36 @@ test('shared cross-sub-model docking is reported without breaking ownership or i
   before.graph.nodes.consumer = { x: 0, y: 100 };
   before.graph.nodes.rate = { x: 300, y: 100 };
   const after = applySubModelFoldChanges(before, { g0: false });
-  expect(after.graph.nodes).toBe(before.graph.nodes);
+  expect(after.graph.nodes.consumer).toEqual(before.graph.nodes.consumer);
+  const delta = offsets(before, after, 'g1')[0];
+  expect(after.graph.nodes.rate).toEqual({ x: before.graph.nodes.rate.x + delta.x, y: before.graph.nodes.rate.y + delta.y });
   expect(after.constants).toBe(before.constants);
-  expect(containerConflicts(rects(after)).length).toBeGreaterThan(0);
+  clear(after);
   expect(after.graph.pinnedIds).toBeUndefined();
+  const pinned = { ...before, graph: { ...before.graph, pinnedIds: ['rate'] } };
+  const fixed = applySubModelFoldChanges(pinned, { g0: false });
+  expect(fixed.graph.nodes).toBe(pinned.graph.nodes);
+  expect(fixed.graph.pinnedIds).toBe(pinned.graph.pinnedIds);
+  expect(containerConflicts(rects(fixed)).length).toBeGreaterThan(0);
+});
+
+test('expansion avoids a cross-owned satellite row in the unassigned region', () => {
+  const before = model(2);
+  before.graph.subModelLayout.g1.collapsed = false;
+  before.auxiliaries = [{ id: 'free', name: 'Free', equation: 'C0 + C1 + C2 + C3' }];
+  before.constants = Array.from({ length: 4 }, (_, i) => ({ id: `c${i}`, name: `C${i}`, value: 1, subModelId: 'g1' }));
+  before.graph.nodes.free = { x: 1000, y: 1000 };
+  before.constants.forEach((c, i) => { before.graph.nodes[c.id] = { x: 10000 + i * 100, y: 10000 }; });
+  before.graph.nodes.g1s0 = { x: 10000, y: 0 };
+  before.graph.nodes.g1s1 = { x: 10400, y: 0 };
+  const chips = applySatelliteDocking(buildGraphFromModel(before).nodes, classifySatelliteConstants(before)).filter(n => n.data?.docked);
+  before.graph.nodes.g0s0 = { x: chips[0].position.x, y: chips[0].position.y + 52 };
+  before.graph.nodes.g0s1 = { x: chips[0].position.x + 400, y: chips[0].position.y + 52 };
+  const after = applySubModelFoldChanges(before, { g0: false });
+  const boxes = clear(after);
+  for (const chip of chips) expect(boxes.some(r => containerOverlap(r, { ...chip.position, width: 64, height: 22 }))).toBe(false);
+  expect(after.graph.nodes.free).toBe(before.graph.nodes.free);
+  expect(after.constants).toBe(before.constants);
 });
 
 test('large-model fold resolution is bounded and leaves distant groups unchanged', () => {
@@ -236,6 +262,33 @@ test('UI expansion, collision resolution, Undo and Redo form one persisted actio
   expect(onChange).toHaveBeenCalledTimes(1);
   const resolved = JSON.parse(screen.getByTestId('saved-model').textContent);
   clear(resolved);
+  fireEvent.click(screen.getByText('Undo fold'));
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(before);
+  fireEvent.click(screen.getByText('Redo fold'));
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(resolved);
+});
+
+test('cross-owned satellite folding, collision repair and history preserve logical membership and ghosts', () => {
+  const before = model();
+  before.graph.subModelLayout.g1.collapsed = false;
+  before.auxiliaries = [{ id: 'consumer', name: 'Consumer', equation: 'Rate', subModelId: 'g0' }];
+  before.constants = [{ id: 'rate', name: 'Rate', value: 1, subModelId: 'g1' }];
+  before.graph.nodes.consumer = { x: 0, y: 100 };
+  before.graph.nodes.rate = { x: 300, y: 100 };
+  before.graph.ghosts = [{ id: 'g', variableId: 'rate', x: 3000, y: 3000, note: 'manual' }];
+  before.graph.structureNodes = { g0s0: { x: 6000, y: 8000 } };
+  localStorage.setItem(`sd.viewPrefs.${before.id}`, JSON.stringify({ visibleTypes: ['stock', 'flow', 'auxiliary', 'constant'] }));
+  const onChange = vi.fn();
+  const { container } = render(<HistoryHarness initial={before} onChange={onChange} />);
+  fireEvent.click(within(container.querySelector('[data-id="subModel:g0"]')).getByTitle('Expand sub-model'));
+  expect(onChange).toHaveBeenCalledTimes(1);
+  const resolved = JSON.parse(screen.getByTestId('saved-model').textContent);
+  clear(resolved);
+  expect(resolved.constants).toEqual(before.constants);
+  expect(resolved.graph.structureNodes).toEqual(before.graph.structureNodes);
+  const dx = resolved.graph.nodes.rate.x - before.graph.nodes.rate.x;
+  const dy = resolved.graph.nodes.rate.y - before.graph.nodes.rate.y;
+  expect(resolved.graph.ghosts).toEqual(before.graph.ghosts.map(g => ({ ...g, x: g.x + dx, y: g.y + dy })));
   fireEvent.click(screen.getByText('Undo fold'));
   expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(before);
   fireEvent.click(screen.getByText('Redo fold'));

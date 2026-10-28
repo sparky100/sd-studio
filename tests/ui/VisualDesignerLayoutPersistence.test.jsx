@@ -3,6 +3,8 @@ import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner, {
   buildMovedNodesGraphPatch, containerMemberMoves, buildGraphFromModel, structureNodesOrSeed,
 } from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { applySatelliteDocking, classifySatelliteConstants } from '../../src/ui/visual-designer/satellites.js';
+import { ensureImportedModelLayout } from '../../src/ui/visual-designer/layoutPipeline.js';
 
 // Layouts the modeller arranged by hand must survive: multi-node drags,
 // the first drag in a never-saved Stocks & flows diagram, separate pins per
@@ -39,6 +41,41 @@ function model(overrides = {}) {
 }
 
 const node = (id, type, x, y, data = {}) => ({ id, type, position: { x, y }, data });
+
+test('logical and consumer group drags preserve separate satellite anchors, ghosts and view maps', () => {
+  const original = model();
+  original.constants = [{ id: 'parameter', name: 'Parameter', value: 1, subModelId: 'sm_a' }];
+  original.auxiliaries = original.auxiliaries.map(a => a.id === 'a2' ? { ...a, equation: 'Parameter' } : a);
+  original.graph = { ...original.graph, nodes: { ...original.graph.nodes, parameter: { x: -300, y: 120 } },
+    structureNodes: { s1: { x: 8000, y: 9000 } }, structurePinnedIds: ['s1'],
+    ghosts: [{ id: 'manual', variableId: 'parameter', x: 7000, y: 5000, note: 'keep' },
+      { id: 'legacyFlow', variableId: 'f1', x: 9000, y: 8000, note: 'legacy' }] };
+  const drawnChip = m => applySatelliteDocking(buildGraphFromModel(m).nodes, classifySatelliteConstants(m)).find(n => n.id === 'parameter');
+  const moveGroup = owner => {
+    const ns = buildGraphFromModel(original).nodes;
+    const group = ns.find(n => n.id === `subModel:${owner}`);
+    const moved = containerMemberMoves(ns, new Map(ns.map(n => [n.id, n.position])),
+      [{ ...group, position: { x: group.position.x + 150, y: group.position.y + 75 } }]);
+    return { ...original, graph: buildMovedNodesGraphPatch(original, moved) };
+  };
+  const logical = moveGroup('sm_a');
+  expect(logical.graph.nodes.parameter).toEqual({ x: -150, y: 195 });
+  expect(drawnChip(logical).position).toEqual(drawnChip(original).position);
+  expect(logical.constants).toBe(original.constants);
+  const consumer = moveGroup('sm_b');
+  expect(consumer.graph.nodes.parameter).toBe(original.graph.nodes.parameter);
+  expect(drawnChip(consumer).position).toEqual({ x: drawnChip(original).position.x + 150, y: drawnChip(original).position.y + 75 });
+  expect(consumer.graph.ghosts).toBe(original.graph.ghosts);
+  expect(consumer.graph.structureNodes).toBe(original.graph.structureNodes);
+  expect(consumer.graph.structurePinnedIds).toBe(original.graph.structurePinnedIds);
+  const undocked = { ...logical, auxiliaries: [...logical.auxiliaries, { id: 'other', name: 'Other', equation: 'Parameter' }] };
+  expect(classifySatelliteConstants(undocked).has('parameter')).toBe(false);
+  expect(drawnChip(undocked).position).toEqual(logical.graph.nodes.parameter);
+  const saved = JSON.parse(JSON.stringify(consumer));
+  expect(ensureImportedModelLayout(saved).graph.nodes).toEqual(saved.graph.nodes);
+  expect(ensureImportedModelLayout({ ...original, graph: { ...original.graph, nodes: { parameter: original.graph.nodes.parameter } } }).graph.nodes.parameter)
+    .toBe(original.graph.nodes.parameter);
+});
 
 describe('buildMovedNodesGraphPatch', () => {
   test('writes every node of a multi-node drag, not only the grabbed one, and pins them', () => {
