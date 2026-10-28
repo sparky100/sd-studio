@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { layoutFocusedDependencies, layoutSubModelBoundary } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary, BOUNDARY_MAX_ROWS } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 import { defaultFocusArrangement } from '../../src/ui/visual-designer/focusedDependencyOrdering.js';
 
 const graph = (ids, edges, targetId = ids[ids.length - 1]) => ({
@@ -26,6 +26,7 @@ describe('Focus arrangements', () => {
     expect(defaultFocusArrangement(orderingGraph)).toBe('relationship');
     expect(defaultFocusArrangement({ ...orderingGraph, nodes: [{ id: 'target', kind: 'flow' }] })).toBe('alphabetical');
     expect(defaultFocusArrangement({ ...orderingGraph, direction: 'influences' })).toBe('sub-model');
+    expect(defaultFocusArrangement({ ...orderingGraph, direction: 'boundary' })).toBe('sub-model');
   });
 
   test.each(['dependencies', 'influences'])('%s groups actual relationships in order, alphabetically within each', direction => {
@@ -225,4 +226,54 @@ describe('sub-model boundary layout', () => {
     const keys = Object.values(layout.positions).map(p => `${p.x},${p.y}`);
     expect(new Set(keys).size).toBe(keys.length);
   });
+
+  // Outside variables live in home sub-models a, b and c.
+  const grouped = (counts, extra = {}) => {
+    const ids = Object.entries(counts).flatMap(([group, n]) => Array.from({ length: n }, (_, i) => `${group}${i}`));
+    return {
+      graph: boundary(ids, ids.map(id => [id, 'sm'])),
+      model: { auxiliaries: ids.map(id => ({ id, name: id, subModelId: id[0] })),
+        subModels: [{ id: 'sm', name: 'Core' }, { id: 'a', name: 'Alpha' }, { id: 'b', name: 'Bravo' }, { id: 'c', name: 'Charlie' }], ...extra },
+    };
+  };
+  const columnsOf = (layout, ids) => new Set(ids.map(id => layout.positions[id].x));
+
+  test('sorts each side by name: nodes used to be passed to an id comparison and stayed unsorted', () => {
+    const layout = layoutSubModelBoundary(boundary(['zeta', 'alpha', 'mid'], [['zeta', 'sm'], ['alpha', 'sm'], ['mid', 'sm']]), { arrangeBy: 'alphabetical' });
+    const { alpha, mid, zeta } = layout.positions;
+    expect(alpha.y).toBeLessThan(mid.y);
+    expect(mid.y).toBeLessThan(zeta.y);
+  });
+
+  test('arranged by sub-model, each home sub-model is one labelled block', () => {
+    const { graph, model } = grouped({ b: 2, a: 3 });
+    const layout = layoutSubModelBoundary(graph, { model, arrangeBy: 'sub-model' });
+    expect(layout.groups.map(g => [g.groupId, g.count])).toEqual([['a', 3], ['b', 2]]);
+    for (const id of ['a0', 'a1', 'a2']) {
+      const p = layout.positions[id], block = layout.groups[0];
+      expect(p.y).toBeGreaterThan(block.y);
+      expect(p.y + layout.nodeHeight).toBeLessThan(block.y + block.height);
+    }
+    // Alphabetical has no blocks and keeps one column.
+    expect(layoutSubModelBoundary(graph, { model, arrangeBy: 'alphabetical' }).groups).toEqual([]);
+  });
+
+  test(`a side longer than ${BOUNDARY_MAX_ROWS} rows wraps outward into more columns`, () => {
+    const { graph, model } = grouped({ a: 5, b: 5, c: 5 });
+    const layout = layoutSubModelBoundary(graph, { model, arrangeBy: 'sub-model' });
+    const xs = [...columnsOf(layout, graph.nodes.filter(n => n.id !== 'sm').map(n => n.id))].sort((p, q) => q - p);
+    expect(xs).toHaveLength(3);
+    expect(xs.every(x => x < 0)).toBe(true);
+    // Blocks are kept whole when they fit in a column.
+    for (const group of ['a', 'b', 'c']) expect(columnsOf(layout, [0, 1, 2, 3, 4].map(i => `${group}${i}`)).size).toBe(1);
+    expect(layout.width).toBeGreaterThan((layout.nodeWidth + 90) * 3);
+  });
+
+  test('a block longer than a column starts a fresh column and continues in the next', () => {
+    const { graph, model } = grouped({ a: 2, b: 11 });
+    const layout = layoutSubModelBoundary(graph, { model, arrangeBy: 'sub-model' });
+    expect(layout.groups.map(g => [g.groupId, g.count, g.continued])).toEqual([['a', 2, false], ['b', 8, false], ['b', 3, true]]);
+    expect(layout.positions.b0.x).not.toBe(layout.positions.a0.x);
+  });
 });
+

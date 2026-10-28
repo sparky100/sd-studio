@@ -1,5 +1,43 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sub-model boundary view: blocks per home sub-model, wrapped columns
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Opening a sub-model in Focus put every outside neighbour in one column per
+side. Usage profiles in the supplier model had 19 downstream nodes in a single
+column, and "Arrange by: Sub-model" did nothing visible there: the side lists
+were sorted with `ordering.compare(nodeA, nodeB)`, which takes ids, so they
+stayed in model order whatever arrangement was picked.
+
+### What shipped
+- The boundary view defaults to **Arrange by: Sub-model**
+  (`defaultFocusArrangement`).
+- `layoutSubModelBoundary` packs each side into blocks, one per home
+  sub-model, in columns of at most `BOUNDARY_MAX_ROWS` (8) nodes that grow
+  outward from the sub-model. A block that won't fit in what is left of a
+  column starts the next one; a block longer than a column continues there,
+  labelled "(cont.)". Other arrangements keep the old spacing, without
+  labels, but wrap the same way.
+- Each block gets a dashed outline labelled "Sub-model name · count",
+  drawn with `ViewportPortal`, so the outlines aren't nodes (they can't be
+  selected or refocused, and exports include them).
+- Sides are now sorted by id through the ordering, so every arrangement
+  actually orders the boundary view.
+
+### Measured
+Supplier model, tallest side column: Usage profiles 19 to 8 nodes (3 columns);
+Cash, capital & margin 39 to 8 (6 columns; collapsing large groups follows).
+
+### Verification
+`tests/ui/boundaryViewFixtures.test.jsx` (new) opens all 43 sub-models across
+`tests/fixtures/*.json` and the supplier model: every node placed, no overlaps,
+no column over 8 nodes, each block holds only its own sub-model's members, and
+the view renders one outline per block. `tests/ui/focusedDependencyLayout.test.js`
++5. Full `tests/ui` passing (229 files, 2944 tests); production build succeeds.
+
+---
+
 ## Gentle tidy and tidy preview (layout streams B3 and B4)
 **Date:** October 2026 | **Status:** Complete
 
