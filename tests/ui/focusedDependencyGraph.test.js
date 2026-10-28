@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import * as explanation from '../../src/engine/modelExplanation.js';
-import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildSubModelBoundaryGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
 
 const model = {
   stocks: [{ id: 's', name: 'Inventory', initialEquation: 'Start', sourceStockId: null }],
@@ -213,5 +213,38 @@ describe('direct influences', () => {
     buildFocusedInfluenceGraph(index, 'c', ['d', 'f']);
     expect(buildFocusedInfluenceGraph(index, 'c')).toEqual(result);
     expect(JSON.stringify(model)).toBe(before);
+  });
+});
+
+describe('buildSubModelBoundaryGraph', () => {
+  const subModelModel = {
+    subModels: [{ id: 'sm', name: 'Core' }],
+    stocks: [{ id: 's', name: 'Inventory', initialEquation: 'Start', subModelId: 'sm' }],
+    flows: [{ id: 'f', name: 'Sales', equation: '1', sourceStockId: 's', subModelId: 'sm' }],
+    auxiliaries: [
+      { id: 'd', name: 'Demand', equation: 'Sales' },
+    ],
+    constants: [{ id: 'c', name: 'Start', value: 100 }],
+    tableFunctions: [],
+  };
+
+  test('returns a boundary view with direct upstream dependencies and downstream influences', () => {
+    const graph = buildSubModelBoundaryGraph(subModelModel, 'sm');
+    expect(graph.direction).toBe('boundary');
+    expect(graph.nodes.some(n => n.id === 'sm' && n.kind === 'subModel')).toBe(true);
+    // Only variables that directly cross the sub-model boundary appear.
+    expect(graph.nodes.map(n => n.id).sort()).toEqual(['c', 'd', 'sm']);
+    // Upstream: the constant feeding the stock's initial condition.
+    expect(graph.edges.some(e => e.source === 'c' && e.target === 'sm')).toBe(true);
+    // Downstream: the flow inside the sub-model feeds the outside auxiliary.
+    expect(graph.edges.some(e => e.source === 'sm' && e.target === 'd')).toBe(true);
+    // Internal edges and second-degree neighbours are hidden.
+    expect(graph.edges.some(e => e.source === 's' && e.target === 'f')).toBe(false);
+    expect(graph.nodes.some(n => n.id === 'm')).toBe(false);
+  });
+
+  test('uses the default influence index when none is supplied', () => {
+    // This should not throw even though the index has no .edges property.
+    expect(() => buildSubModelBoundaryGraph(subModelModel, 'sm')).not.toThrow();
   });
 });

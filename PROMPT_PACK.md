@@ -40,8 +40,8 @@ Required schema: {
   subModels: [{id, name, description, color, headlineVariableId, interface}],
   outputGroups: [{id, name, variableIds}],
   referenceModes: [],
-  evidence: [{id, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
-  assumptions: [{id, text, contested, confidence}],
+  evidence: [{id, name, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
+  assumptions: [{id, name, text, contested, confidence}],
   backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],
   goals: [],
   graph: {nodes: {}, edges: []},
@@ -164,6 +164,7 @@ CRITICAL RULES:
 - You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.
   - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on — these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
+  - Give every evidence and assumption record a short, readable "name" (e.g., "Demand growth consensus", "WHO prevalence data") so health warnings and reports can refer to it by name rather than by its internal id.
   - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId, element?}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).
 
 RESPONSE FORMAT:

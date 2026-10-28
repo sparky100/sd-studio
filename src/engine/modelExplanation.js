@@ -229,6 +229,7 @@ function backingFor(model, targetType, targetId) {
     out.push({
       recordType: bl.recordType,
       id: record.id,
+      name: record.name || record.id,
       detail: isEvidence ? (record.description || '') : (record.text || ''),
       source: record.source || '',
       strength: record.strength || '',

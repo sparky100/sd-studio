@@ -964,7 +964,8 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
         }
       }
       if (touchedLoopStableIds.size >= 2) {
-        warnings.push(`Assumption '${assumption.id}' is contested and affects ${touchedLoopStableIds.size} different feedback loops — disagreement here has outsized downstream effect.`);
+        const name = assumption.name || assumption.id;
+        warnings.push(`Assumption '${name}' is contested and affects ${touchedLoopStableIds.size} different feedback loops — disagreement here has outsized downstream effect.`);
       }
     }
   }
@@ -983,10 +984,10 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   {
     const referencedRecordIds = new Set(backingLinks.map(a => a.recordId));
     for (const e of evidence) {
-      if (!referencedRecordIds.has(e.id)) warnings.push(`Evidence '${e.id}': not attached to anything (orphaned record).`);
+      if (!referencedRecordIds.has(e.id)) warnings.push(`Evidence '${e.name || e.id}': not attached to anything (orphaned record).`);
     }
     for (const a of assumptions) {
-      if (!referencedRecordIds.has(a.id)) warnings.push(`Assumption '${a.id}': not attached to anything (orphaned record).`);
+      if (!referencedRecordIds.has(a.id)) warnings.push(`Assumption '${a.name || a.id}': not attached to anything (orphaned record).`);
     }
   }
 
@@ -1003,7 +1004,7 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       const parsed = new Date(checkDate);
       if (isNaN(parsed.getTime())) continue;
       if (parsed < cutoff) {
-        warnings.push(`Evidence '${e.id}': last verified ${checkDate}, more than ${staleAfterMonths} month(s) ago — consider re-verifying.`);
+        warnings.push(`Evidence '${e.name || e.id}': last verified ${checkDate}, more than ${staleAfterMonths} month(s) ago — consider re-verifying.`);
       }
     }
   }
@@ -1047,9 +1048,10 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
 
     for (const e of evidence) {
       if (e.dataPoints && e.dataPoints.length > 0) {
-        checkPoints(e.dataPoints, `Evidence '${e.id}' dataPoints`);
+        const name = e.name || e.id;
+        checkPoints(e.dataPoints, `Evidence '${name}' dataPoints`);
         if (e.type && e.type !== 'data') {
-          warnings.push(`Evidence '${e.id}': has dataPoints but type is '${e.type}' — consider changing type to 'data'.`);
+          warnings.push(`Evidence '${name}': has dataPoints but type is '${e.type}' — consider changing type to 'data'.`);
         }
       }
     }

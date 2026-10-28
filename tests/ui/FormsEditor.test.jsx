@@ -392,19 +392,38 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     expect(latest.assumptions[0].contested).toBe(true);
   });
 
-  test('the filter box matches evidence by description, not just name', () => {
+  test('editing the name field on an evidence record updates it', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure' }],
+    };
+    render(<ControlledFormsEditor initialModel={model} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expandRecords();
+    fireEvent.change(screen.getByLabelText('Evidence name'), { target: { value: 'Census 2023' } });
+    // The collapsed card now shows the name instead of the id.
+    fireEvent.click(screen.getByLabelText('Collapse evidence'));
+    expect(screen.getByText('Census 2023')).toBeTruthy();
+  });
+
+  test('the filter box matches evidence by name or description', () => {
     const model = {
       ...modelWithBackables(),
       evidence: [
-        { id: 'ev1', type: 'data', description: 'Census figure' },
-        { id: 'ev2', type: 'literature', description: 'Industry report' },
+        { id: 'ev1', name: 'Census name', type: 'data', description: 'Census figure' },
+        { id: 'ev2', name: 'Industry name', type: 'literature', description: 'Industry report' },
       ],
     };
     render(<ControlledFormsEditor initialModel={model} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    // Filter by description still works.
     fireEvent.change(screen.getByPlaceholderText('Filter by description…'), { target: { value: 'census' } });
-    expect(screen.getByText('Census figure')).toBeTruthy();
-    expect(screen.queryByText('Industry report')).toBeNull();
+    expect(screen.getByText('Census name')).toBeTruthy();
+    expect(screen.queryByText('Industry name')).toBeNull();
+    // Filter by name also works.
+    fireEvent.change(screen.getByPlaceholderText('Filter by description…'), { target: { value: 'industry' } });
+    expect(screen.getByText('Industry name')).toBeTruthy();
+    expect(screen.queryByText('Census name')).toBeNull();
   });
 });
 
@@ -549,10 +568,10 @@ describe('FormsEditor sub-model filter — mobile', () => {
 
 describe('FormsEditor evidence and assumption cards', () => {
   test('open collapsed, with a one-line preview and link count, and expand on click', () => {
-    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [],
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', name: 'A study name', type: 'literature', description: 'A study' }], assumptions: [],
       backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }] }} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
-    expect(screen.getByText('A study')).toBeTruthy();
+    expect(screen.getByText('A study name')).toBeTruthy();
     expect(screen.getByText('1 link')).toBeTruthy();
     expect(screen.queryByLabelText('Evidence')).toBeNull();
     fireEvent.click(screen.getByLabelText('Expand evidence'));
@@ -562,7 +581,7 @@ describe('FormsEditor evidence and assumption cards', () => {
   });
 
   test('"Open in Define" from a variable lands on the record, expanded', () => {
-    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [],
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', name: 'A study name', type: 'literature', description: 'A study' }], assumptions: [],
       backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }] }} />);
     // The stock card's Evidence & assumptions section, from Define itself.
     fireEvent.click(screen.getAllByText('▸')[0]);
@@ -574,7 +593,7 @@ describe('FormsEditor evidence and assumption cards', () => {
   });
 
   test('a variable card can attach an existing record', () => {
-    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [], backingLinks: [] }} />);
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', name: 'A study name', type: 'literature', description: 'A study' }], assumptions: [], backingLinks: [] }} />);
     fireEvent.click(screen.getAllByText('▸')[0]);
     fireEvent.click(screen.getByRole('button', { name: /Evidence & assumptions/ }));
     fireEvent.change(screen.getByLabelText('Attach existing evidence'), { target: { value: 'e1' } });
@@ -585,7 +604,7 @@ describe('FormsEditor evidence and assumption cards', () => {
 
 describe('FormsEditor evidence and assumption text', () => {
   test('is a multi-line box, like a description', () => {
-    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', type: 'literature', description: 'A study' }], assumptions: [{ id: 'as1', text: 'Linear' }] }} />);
+    render(<Live initial={{ ...baseModel(), evidence: [{ id: 'e1', name: 'A study name', type: 'literature', description: 'A study' }], assumptions: [{ id: 'as1', name: 'Linear assumption', text: 'Linear' }] }} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
     expandRecords();
     const ev = screen.getByLabelText('Evidence');

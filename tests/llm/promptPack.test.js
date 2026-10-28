@@ -95,8 +95,8 @@ describe('buildPromptPackText (external LLM round-trip)', () => {
 
   test('schema block documents the real evidence/assumptions/backingLinks shapes', () => {
     const p = buildPromptPackText();
-    expect(p).toContain("evidence: [{id, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}]");
-    expect(p).toContain('assumptions: [{id, text, contested, confidence}]');
+    expect(p).toContain("evidence: [{id, name, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}]");
+    expect(p).toContain('assumptions: [{id, name, text, contested, confidence}]');
     expect(p).toContain("backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}]");
   });
 

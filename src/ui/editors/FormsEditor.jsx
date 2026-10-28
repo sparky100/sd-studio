@@ -406,8 +406,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
     // created here unattached (no backingLinks row) since there's no single
     // target in this record-centric view; attach from the card's own
     // "Attach to element" picker.
-    else if (key === 'evidence') item = { id: uid('ev'), type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
-    else if (key === 'assumptions') item = { id: uid('as'), text: '', contested: false, confidence: 0.5 };
+    else if (key === 'evidence') item = { id: uid('ev'), name: '', type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
+    else if (key === 'assumptions') item = { id: uid('as'), name: '', text: '', contested: false, confidence: 0.5 };
     if (SUB_MODEL_FILTER_TABS.has(key) && activeSubModelFilter.length === 1 && activeSubModelFilter[0] !== 'unassigned') item = { ...item, subModelId: activeSubModelFilter[0] };
     onChange({ ...model, [listKeyFor(key)]: [...list, item] });
     setExpandedIds(prev => new Set([...prev, item.id]));
@@ -533,10 +533,9 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
   }
 
   // ── Filter ──────────────────────────────────────────────────────────────
-  // Evidence/assumptions have no `.name` — match on their own free-text
-  // field instead (description/text) so the filter box still does
-  // something useful there rather than hiding everything the instant a
-  // search is typed.
+  // Evidence/assumptions have a `.name` plus their free-text field
+  // (description/text) — match on either so the filter box finds a record
+  // whether the user remembers its title or its body.
   const lcFilter = search.toLowerCase();
   const subModels = model.subModels || [];
   // Sub-models deleted since they were selected drop out of the filter.
@@ -1167,7 +1166,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
         const isExpanded = effectiveExpanded.has(record.id);
         const cardStyle = { background: d.surface, border: `1px solid ${!isEvidence && record.contested ? d.warning : d.border}`, borderLeft: `3px solid ${color}`, borderRadius: t.radius.md, padding: t.space.md, display: 'flex', flexDirection: 'column', gap: t.space.sm };
         if (!isExpanded) {
-          const text = recordSnippet(isEvidence ? record.description : record.text);
+          const displayName = record.name || record.id;
           return React.createElement('div', { key: record.id, ref: el => cardRefs.current[record.id] = el, style: { ...cardStyle, padding: `${t.space.sm} ${t.space.md}` } },
             React.createElement('div', { style: { display: 'flex', gap: 8, alignItems: 'center' } },
               React.createElement('button', {
@@ -1177,8 +1176,8 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
               },
                 React.createElement('span', { style: { color: d.textMuted, fontSize: '11px', flexShrink: 0 } }, '▸'),
                 !isEvidence && record.contested && React.createElement('span', { title: 'Contested', style: { color: d.warning, display: 'flex', flexShrink: 0 } }, React.createElement(IconAlertTriangle, { size: 12 })),
-                React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: t.fontSize.sm, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: text ? d.text : d.textMuted } },
-                  text || (isEvidence ? '(no description)' : '(no text)')),
+                React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: t.fontSize.sm, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: record.name ? d.text : d.textMuted } },
+                  displayName),
                 React.createElement('span', { style: { flexShrink: 0, fontSize: '10px', color: d.textMuted, background: d.surfaceAlt, borderRadius: 3, padding: '2px 6px' } },
                   `${links.length} link${links.length === 1 ? '' : 's'}`),
               ),
@@ -1199,6 +1198,13 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
             'aria-label': `Collapse ${isEvidence ? 'evidence' : 'assumption'}`,
             style: { alignSelf: 'flex-start', background: 'none', border: 'none', cursor: 'pointer', padding: '2px 0', color, fontSize: '11px' },
           }, '▾ Collapse'),
+          // Name field
+          React.createElement('input', {
+            type: 'text', value: record.name || '', placeholder: 'Name',
+            'aria-label': `${isEvidence ? 'Evidence' : 'Assumption'} name`,
+            onChange: e => updateRecord(activeTab, record.id, { name: e.target.value }),
+            style: { ...inStyle, width: '100%', boxSizing: 'border-box' },
+          }),
           // Main field + delete
           React.createElement('div', { style: { display: 'flex', gap: t.space.xs, alignItems: 'flex-start' } },
             React.createElement('textarea', {

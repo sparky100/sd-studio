@@ -506,9 +506,9 @@ describe('per-element evidence in the documentation', () => {
     expect(s.elementBacking[0].label).toBe('East');
     expect(s.elementBacking[0].backing[0].detail).toMatch(/East sales records/);
     const md = modelDocumentationMarkdown(doc);
-    expect(md).toMatch(/Evidence . East/);
+    expect(md).toMatch(/Evidence ev-east — East/);
     const html = modelDocumentationHtml(doc);
-    expect(html).toMatch(/Backing . East/);
+    expect(html).toMatch(/Evidence ev-east:/);
   });
 });
 

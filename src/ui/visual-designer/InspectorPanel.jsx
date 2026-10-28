@@ -63,7 +63,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   function addEvidence() {
     const evId = `ev_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const blId = `bl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const record = { id: evId, type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
+    const record = { id: evId, name: '', type: 'data', description: '', source: '', strength: 0.5, dateCaptured: new Date().toISOString().slice(0, 10) };
     onChange({
       ...model,
       evidence: [...(model.evidence || []), record],
@@ -73,7 +73,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   function addAssumption() {
     const asId = `as_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
     const blId = `bl_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 6)}`;
-    const record = { id: asId, text: '', contested: false, confidence: 0.5 };
+    const record = { id: asId, name: '', text: '', contested: false, confidence: 0.5 };
     onChange({
       ...model,
       assumptions: [...(model.assumptions || []), record],
@@ -108,6 +108,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
   );
   const unlinkedEvidence = (model.evidence || []).filter(e => !linkedIds.has(e.id));
   const unlinkedAssumptions = (model.assumptions || []).filter(a => !linkedIds.has(a.id));
+  const recordName = r => r.name || r.id;
   const snippet = text => { const s = (text || '').trim() || '(empty)'; return s.length > 90 ? `${s.slice(0, 89)}…` : s; };
   const attachSelect = (recordType, records, textOf, label) => records.length > 0 && (
     <select value="" aria-label={label} onChange={e => { if (e.target.value) attachExisting(recordType, e.target.value); }}
@@ -145,6 +146,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             return (
               <div key={bl.id} style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
                 {linkLabel(bl) && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{linkLabel(bl)}</div>}
+                <input type="text" value={ev.name || ''} placeholder="Name" aria-label="Evidence name" onChange={e => updateEvidence(ev.id, { name: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
                 <textarea value={ev.description || ''} rows={4} placeholder="What's the evidence?" aria-label="Evidence" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                   <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
@@ -174,7 +176,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             );
           })}
           <button onClick={addEvidence} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add evidence</button>
-          {attachSelect('evidence', unlinkedEvidence, r => r.description, 'Attach existing evidence')}
+          {attachSelect('evidence', unlinkedEvidence, recordName, 'Attach existing evidence')}
         </div>,
       )}
 
@@ -187,6 +189,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             return (
               <div key={bl.id} style={{ border: `1px solid ${as.contested ? d.warning : d.border}`, borderRadius: t.radius.sm, padding: t.space.sm, marginBottom: t.space.xs }}>
                 {linkLabel(bl) && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{linkLabel(bl)}</div>}
+                <input type="text" value={as.name || ''} placeholder="Name" aria-label="Assumption name" onChange={e => updateAssumption(as.id, { name: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
                 <textarea value={as.text || ''} rows={4} placeholder="What's being assumed?" aria-label="Assumption" onChange={e => updateAssumption(as.id, { text: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
                 <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: as.contested ? d.warning : d.text, fontSize: t.fontSize.xs }}>
                   <input type="checkbox" checked={!!as.contested} onChange={e => updateAssumption(as.id, { contested: e.target.checked })} />
@@ -202,7 +205,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
             );
           })}
           <button onClick={addAssumption} style={{ width: '100%', padding: '6px 10px', background: 'none', border: `1px dashed ${d.border}`, borderRadius: t.radius.sm, color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer' }}>+ Add assumption</button>
-          {attachSelect('assumption', unlinkedAssumptions, r => r.text, 'Attach existing assumption')}
+          {attachSelect('assumption', unlinkedAssumptions, recordName, 'Attach existing assumption')}
         </div>,
       )}
     </div>

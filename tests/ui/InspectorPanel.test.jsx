@@ -388,6 +388,44 @@ describe('InspectorPanel — evidence and assumption text boxes', () => {
   });
 });
 
+describe('InspectorPanel — evidence and assumption names', () => {
+  test('show a name input above the description/text', () => {
+    const model = {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'total_population' }],
+      evidence: [{ id: 'e1', name: 'Census source', type: 'literature', description: 'Census' }],
+      assumptions: [{ id: 'as1', name: 'Growth shape', text: 'Linear' }],
+      backingLinks: [
+        { id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'variable', targetId: 'c1' },
+        { id: 'bl2', recordType: 'assumption', recordId: 'as1', targetType: 'variable', targetId: 'c1' },
+      ],
+    };
+    render(<InspectorPanel model={model} onChange={() => {}} selectedId="c1" selectedType="constant" />);
+    expect(screen.getByLabelText('Evidence name').value).toBe('Census source');
+    expect(screen.getByLabelText('Assumption name').value).toBe('Growth shape');
+    expect(screen.getByLabelText('Evidence').value).toBe('Census');
+    expect(screen.getByLabelText('Assumption').value).toBe('Linear');
+  });
+
+  test('the attach-existing dropdown shows unlinked records by name, falling back to id', () => {
+    const model = {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'total_population' }],
+      evidence: [
+        { id: 'e1', name: 'Census source', type: 'literature', description: 'Census' },
+        { id: 'e2', name: 'Other source', type: 'literature', description: 'Other' },
+        { id: 'e3', type: 'literature', description: 'Unnamed' },
+      ],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'variable', targetId: 'c1' }],
+    };
+    render(<InspectorPanel model={model} onChange={() => {}} selectedId="c1" selectedType="constant" />);
+    const select = screen.getByLabelText('Attach existing evidence');
+    expect(select.textContent).toContain('Other source');
+    expect(select.textContent).toContain('e3');
+    expect(select.textContent).not.toContain('Census source');
+  });
+});
+
 // BackingSection's reciprocal "Open in Define" jump icon (IconLink) — lets
 // an evidence/assumption chip shown here open that same record's own card
 // on the Define tab's Evidence/Assumptions list (FormsEditor.jsx), instead

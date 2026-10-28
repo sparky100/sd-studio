@@ -28,15 +28,17 @@ export function buildSubModelBoundaryGraph(model, subModelId, index = buildFocus
   const upstreamEdges = [];
   const downstreamEdges = [];
   const visibleIds = new Set([subModelId]);
-  for (const edge of index.edges.values()) {
-    const sourceMember = memberIds.has(edge.source);
-    const targetMember = memberIds.has(edge.target);
-    if (!sourceMember && targetMember) {
-      upstreamEdges.push(edge);
-      visibleIds.add(edge.source);
-    } else if (sourceMember && !targetMember) {
-      downstreamEdges.push(edge);
-      visibleIds.add(edge.target);
+  for (const list of index.outgoing.values()) {
+    for (const edge of list) {
+      const sourceMember = memberIds.has(edge.source);
+      const targetMember = memberIds.has(edge.target);
+      if (!sourceMember && targetMember) {
+        upstreamEdges.push(edge);
+        visibleIds.add(edge.source);
+      } else if (sourceMember && !targetMember) {
+        downstreamEdges.push(edge);
+        visibleIds.add(edge.target);
+      }
     }
   }
   const nodes = [...index.nodes.values()]

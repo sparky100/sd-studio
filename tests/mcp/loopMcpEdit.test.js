@@ -278,6 +278,33 @@ describe('rename_element', () => {
   });
 });
 
+describe('evidence and assumption names', () => {
+  const m = () => ({
+    stocks: [{ id: 's', name: 'Stock' }], flows: [], auxiliaries: [], constants: [], tableFunctions: [],
+    evidence: [], assumptions: [], backingLinks: [],
+  });
+
+  test('add_evidence stores a name and reports it in the log', () => {
+    const { model, log } = applyEdits(m(), [{ op: 'add_evidence', name: 'Annual survey', description: 'Survey data', attachTo: ['Stock'] }]);
+    expect(model.evidence[0].name).toBe('Annual survey');
+    expect(log[0]).toMatch(/"Annual survey"/);
+  });
+
+  test('add_assumption stores a name and reports it in the log', () => {
+    const { model, log } = applyEdits(m(), [{ op: 'add_assumption', name: 'Stable churn', text: 'Churn is stable', attachTo: ['Stock'] }]);
+    expect(model.assumptions[0].name).toBe('Stable churn');
+    expect(log[0]).toMatch(/"Stable churn"/);
+  });
+
+  test('attach reports the record name in the log', () => {
+    const first = applyEdits(m(), [{ op: 'add_evidence', name: 'Annual survey', description: 'Survey data' }]);
+    const recordId = first.model.evidence[0].id;
+    const { model, log } = applyEdits(first.model, [{ op: 'attach', record: recordId, to: ['Stock'] }]);
+    expect(model.backingLinks).toHaveLength(1);
+    expect(log[0]).toMatch(/"Annual survey"/);
+  });
+});
+
 describe('evidence attached to one element', () => {
   const m = () => ({
     subscriptRanges: [{ id: 'r', name: 'Region', elements: ['East', 'West'] }],

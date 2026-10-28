@@ -319,6 +319,7 @@ const OPS = {
     if (!types.includes(type)) throw new EditError(`Evidence type must be one of ${types.join(', ')}.`);
     const record = {
       id: newId(m, op.id || description.slice(0, 30), op.id ? '' : 'ev_'),
+      name: op.name === undefined ? '' : String(op.name),
       type,
       description,
       source: String(op.source ?? ''),
@@ -330,7 +331,7 @@ const OPS = {
     const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, 'evidence', record.id, targets);
     next = { ...next, backingLinks: [...(next.backingLinks || []), ...links] };
-    return { model: next, log: `Added evidence "${record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
+    return { model: next, log: `Added evidence "${record.name || record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
   },
 
   add_assumption(m, op) {
@@ -338,6 +339,7 @@ const OPS = {
     if (!text) throw new EditError('"add_assumption" needs `text`.');
     const record = {
       id: newId(m, op.id || text.slice(0, 30), op.id ? '' : 'as_'),
+      name: op.name === undefined ? '' : String(op.name),
       text,
       contested: !!op.contested,
       confidence: op.confidence === undefined ? 0.5 : requireNumber(op.confidence, 'confidence'),
@@ -346,7 +348,7 @@ const OPS = {
     const targets = targetsFor(next, op.attachTo, op.aggregate);
     const links = backingLinksFor(next, 'assumption', record.id, targets);
     next = { ...next, backingLinks: [...(next.backingLinks || []), ...links] };
-    return { model: next, log: `Added assumption "${record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
+    return { model: next, log: `Added assumption "${record.name || record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
   },
 
   attach(m, op) {
@@ -354,7 +356,7 @@ const OPS = {
     const targets = targetsFor(m, op.to, op.aggregate);
     if (!targets.length) throw new EditError('"attach" needs `to`: the variables (or "From -> To" causal links) the record backs.');
     const links = backingLinksFor(m, recordType, record.id, targets);
-    return { model: { ...m, backingLinks: [...(m.backingLinks || []), ...links] }, log: `Attached ${recordType} "${record.id}" to ${targets.map(t => t.name).join(', ')}.` };
+    return { model: { ...m, backingLinks: [...(m.backingLinks || []), ...links] }, log: `Attached ${recordType} "${record.name || record.id}" to ${targets.map(t => t.name).join(', ')}.` };
   },
 
   rename_element(m, op) {

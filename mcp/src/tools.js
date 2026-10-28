@@ -1486,7 +1486,7 @@ export async function explain(args, folder) {
   if (e.backing.length) {
     lines.push('', 'Evidence:');
     for (const b of e.backing) {
-      lines.push(`- ${b.recordType === 'evidence' ? 'Evidence' : 'Assumption'}: ${b.detail}${b.contested ? ' (contested)' : ''}${b.source ? ` - ${b.source}` : ''}`);
+      lines.push(`- ${b.recordType === 'evidence' ? 'Evidence' : 'Assumption'} ${b.name}: ${b.detail}${b.contested ? ' (contested)' : ''}${b.source ? ` - ${b.source}` : ''}`);
     }
   }
   if (errors.length) lines.push('', `Note: the model has ${errors.length} validation error(s), so some of this may not run.`);

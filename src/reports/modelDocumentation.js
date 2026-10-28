@@ -170,6 +170,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
       return {
         recordType: bl.recordType,
         id: record.id,
+        name: record.name || record.id,
         element: bl.element || null,
         detail: backingDetail(record, bl.recordType),
         contested: !!record.contested,
@@ -354,6 +355,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
     subModels,
     evidence: evidence.map(e => ({
       id: e.id,
+      name: e.name || e.id,
       type: e.type || 'data',
       description: e.description || '',
       source: e.source || '',
@@ -364,6 +366,7 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
     })),
     assumptions: assumptions.map(a => ({
       id: a.id,
+      name: a.name || a.id,
       text: a.text || '',
       contested: !!a.contested,
       confidence: a.confidence || '',
@@ -544,12 +547,12 @@ export function modelDocumentationMarkdown(doc) {
       } else {
         for (const b of v.backing) {
           const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-          out.push(`- **${label}:** ${b.detail}`);
+          out.push(`- **${label} ${b.name}:** ${b.detail}`);
         }
         for (const eb of elementBacking) {
           for (const b of eb.backing) {
             const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-            out.push(`- **${label} — ${eb.label}:** ${b.detail}`);
+            out.push(`- **${label} ${b.name} — ${eb.label}:** ${b.detail}`);
           }
         }
       }
@@ -586,7 +589,7 @@ export function modelDocumentationMarkdown(doc) {
       if (e.source) bits.push(`— ${e.source}`);
       if (e.dateCaptured) bits.push(`(captured ${e.dateCaptured})`);
       if (e.pointCount) bits.push(`(${e.pointCount} data point${e.pointCount === 1 ? '' : 's'})`);
-      out.push(`- **${e.type}** — ${bits.filter(Boolean).join(' ')}`);
+      out.push(`- **${e.name}** (${e.type})${e.description ? ` — ${bits.filter(Boolean).join(' ')}` : ''}`);
     }
     out.push('');
   }
@@ -598,7 +601,7 @@ export function modelDocumentationMarkdown(doc) {
       const bits = [a.text];
       if (a.contested) bits.push('**(contested)**');
       if (a.confidence) bits.push(`(confidence: ${a.confidence})`);
-      out.push(`- ${bits.filter(Boolean).join(' ')}`);
+      out.push(`- **${a.name}**${a.text ? ` — ${bits.filter(Boolean).join(' ')}` : ''}`);
     }
     out.push('');
   }
@@ -637,7 +640,7 @@ export function modelDocumentationHtml(doc) {
     if (!backing.length) return '<em>none recorded</em>';
     return backing.map(b => {
       const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-      return `<strong>${label}:</strong> ${esc(b.detail)}`;
+      return `<strong>${label} ${esc(b.name)}:</strong> ${esc(b.detail)}`;
     }).join('<br>');
   };
 
@@ -762,9 +765,9 @@ ${doc.causalLinks.length > 0 ? `<h2>${doc.subModels.length > 0 ? 4 : 3}. Causal 
 
 ${doc.goals.length > 0 ? `<h2>Goals</h2><table><tr><th>Goal</th><th>Variable</th><th>Metric</th><th>Target</th></tr>${doc.goals.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.variable)}</td><td>${esc(g.metric)}</td><td>${esc(g.operator)} ${esc(g.target)}</td></tr>`).join('')}</table>` : ''}
 
-${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Type</th><th>Description</th><th>Source</th><th>Captured</th></tr>${doc.evidence.map(e => `<tr><td>${esc(e.type)}</td><td>${esc(e.description)}</td><td>${esc(e.source)}</td><td>${esc(e.dateCaptured)}</td></tr>`).join('')}</table>` : ''}
+${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Name</th><th>Type</th><th>Description</th><th>Source</th><th>Captured</th></tr>${doc.evidence.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.type)}</td><td>${esc(e.description)}</td><td>${esc(e.source)}</td><td>${esc(e.dateCaptured)}</td></tr>`).join('')}</table>` : ''}
 
-${doc.assumptions.length > 0 ? `<h2>Assumptions</h2><table><tr><th>Assumption</th><th>Status</th><th>Confidence</th></tr>${doc.assumptions.map(a => `<tr><td>${esc(a.text)}</td><td>${a.contested ? 'Contested' : '—'}</td><td>${esc(a.confidence)}</td></tr>`).join('')}</table>` : ''}
+${doc.assumptions.length > 0 ? `<h2>Assumptions</h2><table><tr><th>Name</th><th>Assumption</th><th>Status</th><th>Confidence</th></tr>${doc.assumptions.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(a.text)}</td><td>${a.contested ? 'Contested' : '—'}</td><td>${esc(a.confidence)}</td></tr>`).join('')}</table>` : ''}
 
 ${doc.notes ? `<h2>Notes</h2><div class="notes">${markdownToHtml(doc.notes)}</div>` : ''}
 

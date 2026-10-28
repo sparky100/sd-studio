@@ -557,6 +557,32 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('as1') && w.includes('stale'))).toBe(false);
   });
 
+  test('W13 uses the assumption name when present, otherwise its id', () => {
+    const m = multiLoopModel();
+    m.assumptions = [{ id: 'as1', name: 'Named assumption', text: 'A drives B', contested: true, confidence: 0.4 }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: 'cl1' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'Named assumption'") && w.includes('contested'))).toBe(true);
+    expect(warnings.some(w => w.includes('as1') && w.includes('contested'))).toBe(false);
+  });
+
+  test('W14 uses the record name when present, otherwise its id', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', name: 'Named evidence', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: new Date().toISOString() }];
+    m.assumptions = [{ id: 'as1', name: 'Named assumption', text: 'x', contested: false, confidence: 0.5 }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'Named evidence'") && w.includes('orphaned'))).toBe(true);
+    expect(warnings.some(w => w.includes("'Named assumption'") && w.includes('orphaned'))).toBe(true);
+  });
+
+  test('W15 uses the evidence name when present, otherwise its id', () => {
+    const m = minimal();
+    m.evidence = [{ id: 'ev1', name: 'Stale evidence', type: 'data', description: 'x', source: 'x', strength: 0.5, dateCaptured: '2000-01-01' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'Stale evidence'") && w.includes('more than 12 month'))).toBe(true);
+    expect(warnings.some(w => w.includes('ev1') && w.includes('more than 12 month'))).toBe(false);
+  });
+
   // ── W16-W20: empirical data / reference-mode sketch validation ────────────────
 
   test('W16: evidence dataPoints with non-numeric time/value → warning', () => {
