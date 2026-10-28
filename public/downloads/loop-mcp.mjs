@@ -37,9 +37,9 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
   mod
 ));
 
-// node_modules/ajv/dist/compile/codegen/code.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/codegen/code.js
 var require_code = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/code.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/codegen/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.regexpCode = exports.getEsmExportName = exports.getProperty = exports.safeStringify = exports.stringify = exports.strConcat = exports.addCodeArg = exports.str = exports._ = exports.nil = exports._Code = exports.Name = exports.IDENTIFIER = exports._CodeOrName = void 0;
@@ -191,9 +191,9 @@ var require_code = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/scope.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/codegen/scope.js
 var require_scope = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/codegen/scope.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.ValueScope = exports.ValueScopeName = exports.Scope = exports.varKinds = exports.UsedValueState = void 0;
@@ -336,9 +336,9 @@ var require_scope = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/codegen/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/codegen/index.js
 var require_codegen = __commonJS({
-  "node_modules/ajv/dist/compile/codegen/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/codegen/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.or = exports.and = exports.not = exports.CodeGen = exports.operators = exports.varKinds = exports.ValueScopeName = exports.ValueScope = exports.Scope = exports.Name = exports.regexpCode = exports.stringify = exports.getProperty = exports.nil = exports.strConcat = exports.str = exports._ = void 0;
@@ -1056,9 +1056,9 @@ var require_codegen = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/util.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/util.js
 var require_util = __commonJS({
-  "node_modules/ajv/dist/compile/util.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/util.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.checkStrictMode = exports.getErrorPath = exports.Type = exports.useFunc = exports.setEvaluated = exports.evaluatedPropsToName = exports.mergeEvaluated = exports.eachItem = exports.unescapeJsonPointer = exports.escapeJsonPointer = exports.escapeFragment = exports.unescapeFragment = exports.schemaRefOrVal = exports.schemaHasRulesButRef = exports.schemaHasRules = exports.checkUnknownRules = exports.alwaysValidSchema = exports.toHash = void 0;
@@ -1223,9 +1223,9 @@ var require_util = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/names.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/names.js
 var require_names = __commonJS({
-  "node_modules/ajv/dist/compile/names.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/names.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -1262,9 +1262,9 @@ var require_names = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/errors.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/errors.js
 var require_errors = __commonJS({
-  "node_modules/ajv/dist/compile/errors.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/errors.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendErrors = exports.resetErrorsCount = exports.reportExtraError = exports.reportError = exports.keyword$DataError = exports.keywordError = void 0;
@@ -1384,9 +1384,9 @@ var require_errors = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/boolSchema.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/boolSchema.js
 var require_boolSchema = __commonJS({
-  "node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/boolSchema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.boolOrEmptySchema = exports.topBoolOrEmptySchema = void 0;
@@ -1435,9 +1435,9 @@ var require_boolSchema = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/rules.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/rules.js
 var require_rules = __commonJS({
-  "node_modules/ajv/dist/compile/rules.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/rules.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getRules = exports.isJSONType = void 0;
@@ -1466,9 +1466,9 @@ var require_rules = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/applicability.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/applicability.js
 var require_applicability = __commonJS({
-  "node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/applicability.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.shouldUseRule = exports.shouldUseGroup = exports.schemaHasRulesForType = void 0;
@@ -1489,9 +1489,9 @@ var require_applicability = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/dataType.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/dataType.js
 var require_dataType = __commonJS({
-  "node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/dataType.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.reportTypeError = exports.checkDataTypes = exports.checkDataType = exports.coerceAndCheckDataType = exports.getJSONTypes = exports.getSchemaTypes = exports.DataType = void 0;
@@ -1673,9 +1673,9 @@ var require_dataType = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/defaults.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/defaults.js
 var require_defaults = __commonJS({
-  "node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/defaults.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.assignDefaults = void 0;
@@ -1710,9 +1710,9 @@ var require_defaults = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/code.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/code.js
 var require_code2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/code.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/code.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateUnion = exports.validateArray = exports.usePattern = exports.callValidateCode = exports.schemaProperties = exports.allSchemaProperties = exports.noPropertyInData = exports.propertyInData = exports.isOwnProperty = exports.hasPropFunc = exports.reportMissingProp = exports.checkMissingProp = exports.checkReportMissingProp = void 0;
@@ -1843,9 +1843,9 @@ var require_code2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/keyword.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/keyword.js
 var require_keyword = __commonJS({
-  "node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/keyword.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateKeywordUsage = exports.validSchemaType = exports.funcKeywordCode = exports.macroKeywordCode = void 0;
@@ -1961,9 +1961,9 @@ var require_keyword = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/subschema.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/subschema.js
 var require_subschema = __commonJS({
-  "node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/subschema.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.extendSubschemaMode = exports.extendSubschemaData = exports.getSubschema = void 0;
@@ -2044,9 +2044,9 @@ var require_subschema = __commonJS({
   }
 });
 
-// node_modules/fast-deep-equal/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/fast-deep-equal/index.js
 var require_fast_deep_equal = __commonJS({
-  "node_modules/fast-deep-equal/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/fast-deep-equal/index.js"(exports, module) {
     "use strict";
     module.exports = function equal(a, b) {
       if (a === b) return true;
@@ -2079,9 +2079,9 @@ var require_fast_deep_equal = __commonJS({
   }
 });
 
-// node_modules/json-schema-traverse/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/json-schema-traverse/index.js
 var require_json_schema_traverse = __commonJS({
-  "node_modules/json-schema-traverse/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/json-schema-traverse/index.js"(exports, module) {
     "use strict";
     var traverse = module.exports = function(schema, opts, cb) {
       if (typeof opts == "function") {
@@ -2167,9 +2167,9 @@ var require_json_schema_traverse = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/resolve.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/resolve.js
 var require_resolve = __commonJS({
-  "node_modules/ajv/dist/compile/resolve.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/resolve.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getSchemaRefs = exports.resolveUrl = exports.normalizeId = exports._getFullPath = exports.getFullPath = exports.inlineRef = void 0;
@@ -2323,9 +2323,9 @@ var require_resolve = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/validate/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/index.js
 var require_validate = __commonJS({
-  "node_modules/ajv/dist/compile/validate/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/validate/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.getData = exports.KeywordCxt = exports.validateFunctionCode = void 0;
@@ -2831,9 +2831,9 @@ var require_validate = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/validation_error.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/validation_error.js
 var require_validation_error = __commonJS({
-  "node_modules/ajv/dist/runtime/validation_error.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/validation_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var ValidationError = class extends Error {
@@ -2847,9 +2847,9 @@ var require_validation_error = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/ref_error.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/ref_error.js
 var require_ref_error = __commonJS({
-  "node_modules/ajv/dist/compile/ref_error.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/ref_error.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var resolve_1 = require_resolve();
@@ -2864,9 +2864,9 @@ var require_ref_error = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/compile/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/index.js
 var require_compile = __commonJS({
-  "node_modules/ajv/dist/compile/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/compile/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.resolveSchema = exports.getCompilingSchema = exports.resolveRef = exports.compileSchema = exports.SchemaEnv = void 0;
@@ -3088,9 +3088,9 @@ var require_compile = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/refs/data.json
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/refs/data.json
 var require_data = __commonJS({
-  "node_modules/ajv/dist/refs/data.json"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/refs/data.json"(exports, module) {
     module.exports = {
       $id: "https://raw.githubusercontent.com/ajv-validator/ajv/master/lib/refs/data.json#",
       description: "Meta-schema for $data reference (JSON AnySchema extension proposal)",
@@ -3107,9 +3107,9 @@ var require_data = __commonJS({
   }
 });
 
-// node_modules/fast-uri/lib/utils.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/fast-uri/lib/utils.js
 var require_utils = __commonJS({
-  "node_modules/fast-uri/lib/utils.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/fast-uri/lib/utils.js"(exports, module) {
     "use strict";
     var isUUID = RegExp.prototype.test.bind(/^[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}$/iu);
     var isIPv4 = RegExp.prototype.test.bind(/^(?:(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)\.){3}(?:25[0-5]|2[0-4]\d|1\d{2}|[1-9]\d|\d)$/u);
@@ -3609,9 +3609,9 @@ var require_utils = __commonJS({
   }
 });
 
-// node_modules/fast-uri/lib/schemes.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/fast-uri/lib/schemes.js
 var require_schemes = __commonJS({
-  "node_modules/fast-uri/lib/schemes.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/fast-uri/lib/schemes.js"(exports, module) {
     "use strict";
     var { isUUID } = require_utils();
     var URN_REG = /^([\da-z][\d\-a-z]{0,31}):((?:[\w!$'()*+,\-./:;=@]|%[\da-f]{2})+)$/iu;
@@ -3820,9 +3820,9 @@ var require_schemes = __commonJS({
   }
 });
 
-// node_modules/fast-uri/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/fast-uri/index.js
 var require_fast_uri = __commonJS({
-  "node_modules/fast-uri/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/fast-uri/index.js"(exports, module) {
     "use strict";
     var { normalizeIPv6, removeDotSegments, recomposeAuthority, normalizePercentEncoding, normalizePathEncoding, serializePathEncoding, normalizeQueryFragmentEncoding, encodeQuery, encodeFragment, reescapeHostDelimiters, isIPv4, nonSimpleDomain } = require_utils();
     var { SCHEMES, getSchemeHandler } = require_schemes();
@@ -4226,9 +4226,9 @@ var require_fast_uri = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/uri.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/uri.js
 var require_uri = __commonJS({
-  "node_modules/ajv/dist/runtime/uri.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/uri.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var uri = require_fast_uri();
@@ -4237,9 +4237,9 @@ var require_uri = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/core.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/core.js
 var require_core = __commonJS({
-  "node_modules/ajv/dist/core.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/core.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = void 0;
@@ -4848,9 +4848,9 @@ var require_core = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/id.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/core/id.js
 var require_id = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/core/id.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var def = {
@@ -4863,9 +4863,9 @@ var require_id = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/ref.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/core/ref.js
 var require_ref = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/core/ref.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.callRef = exports.getValidate = void 0;
@@ -4985,9 +4985,9 @@ var require_ref = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/core/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/core/index.js
 var require_core2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/core/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var id_1 = require_id();
@@ -5006,9 +5006,9 @@ var require_core2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitNumber.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitNumber.js
 var require_limitNumber = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitNumber.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5038,9 +5038,9 @@ var require_limitNumber = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/multipleOf.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/multipleOf.js
 var require_multipleOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/multipleOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5066,9 +5066,9 @@ var require_multipleOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/ucs2length.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/ucs2length.js
 var require_ucs2length = __commonJS({
-  "node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/ucs2length.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     function ucs2length(str) {
@@ -5092,9 +5092,9 @@ var require_ucs2length = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitLength.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitLength.js
 var require_limitLength = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitLength.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5124,9 +5124,9 @@ var require_limitLength = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/pattern.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/pattern.js
 var require_pattern = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/pattern.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -5161,9 +5161,9 @@ var require_pattern = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitProperties.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitProperties.js
 var require_limitProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5190,9 +5190,9 @@ var require_limitProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/required.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/required.js
 var require_required = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/required.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -5272,9 +5272,9 @@ var require_required = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/limitItems.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitItems.js
 var require_limitItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/limitItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5301,9 +5301,9 @@ var require_limitItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/runtime/equal.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/equal.js
 var require_equal = __commonJS({
-  "node_modules/ajv/dist/runtime/equal.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/runtime/equal.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var equal = require_fast_deep_equal();
@@ -5312,9 +5312,9 @@ var require_equal = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js
 var require_uniqueItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/uniqueItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var dataType_1 = require_dataType();
@@ -5379,9 +5379,9 @@ var require_uniqueItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/const.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/const.js
 var require_const = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/const.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5408,9 +5408,9 @@ var require_const = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/enum.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/enum.js
 var require_enum = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/enum.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5457,9 +5457,9 @@ var require_enum = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/validation/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/index.js
 var require_validation = __commonJS({
-  "node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/validation/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var limitNumber_1 = require_limitNumber();
@@ -5495,9 +5495,9 @@ var require_validation = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js
 var require_additionalItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/additionalItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateAdditionalItems = void 0;
@@ -5548,9 +5548,9 @@ var require_additionalItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/items.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/items.js
 var require_items = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/items.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateTuple = void 0;
@@ -5605,9 +5605,9 @@ var require_items = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js
 var require_prefixItems = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/prefixItems.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var items_1 = require_items();
@@ -5622,9 +5622,9 @@ var require_prefixItems = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/items2020.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/items2020.js
 var require_items2020 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/items2020.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5657,9 +5657,9 @@ var require_items2020 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/contains.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/contains.js
 var require_contains = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/contains.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5751,9 +5751,9 @@ var require_contains = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/dependencies.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/dependencies.js
 var require_dependencies = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/dependencies.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.validateSchemaDeps = exports.validatePropertyDeps = exports.error = void 0;
@@ -5845,9 +5845,9 @@ var require_dependencies = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js
 var require_propertyNames = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/propertyNames.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -5888,9 +5888,9 @@ var require_propertyNames = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js
 var require_additionalProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/additionalProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -5994,9 +5994,9 @@ var require_additionalProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/properties.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/properties.js
 var require_properties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/properties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var validate_1 = require_validate();
@@ -6052,9 +6052,9 @@ var require_properties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js
 var require_patternProperties = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/patternProperties.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6126,9 +6126,9 @@ var require_patternProperties = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/not.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/not.js
 var require_not = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/not.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -6157,9 +6157,9 @@ var require_not = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/anyOf.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/anyOf.js
 var require_anyOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/anyOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var code_1 = require_code2();
@@ -6174,9 +6174,9 @@ var require_anyOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/oneOf.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/oneOf.js
 var require_oneOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/oneOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6232,9 +6232,9 @@ var require_oneOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/allOf.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/allOf.js
 var require_allOf = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/allOf.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -6259,9 +6259,9 @@ var require_allOf = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/if.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/if.js
 var require_if = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/if.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6328,9 +6328,9 @@ var require_if = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/thenElse.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/thenElse.js
 var require_thenElse = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/thenElse.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var util_1 = require_util();
@@ -6346,9 +6346,9 @@ var require_thenElse = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/applicator/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/index.js
 var require_applicator = __commonJS({
-  "node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/applicator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var additionalItems_1 = require_additionalItems();
@@ -6394,9 +6394,9 @@ var require_applicator = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/format/format.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/format/format.js
 var require_format = __commonJS({
-  "node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/format/format.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6484,9 +6484,9 @@ var require_format = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/format/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/format/index.js
 var require_format2 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/format/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var format_1 = require_format();
@@ -6495,9 +6495,9 @@ var require_format2 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/metadata.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/metadata.js
 var require_metadata = __commonJS({
-  "node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/metadata.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.contentVocabulary = exports.metadataVocabulary = void 0;
@@ -6518,9 +6518,9 @@ var require_metadata = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/draft7.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/draft7.js
 var require_draft7 = __commonJS({
-  "node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/draft7.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var core_1 = require_core2();
@@ -6540,9 +6540,9 @@ var require_draft7 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/discriminator/types.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/discriminator/types.js
 var require_types = __commonJS({
-  "node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/discriminator/types.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.DiscrError = void 0;
@@ -6554,9 +6554,9 @@ var require_types = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/vocabularies/discriminator/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/discriminator/index.js
 var require_discriminator = __commonJS({
-  "node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/vocabularies/discriminator/index.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var codegen_1 = require_codegen();
@@ -6659,9 +6659,9 @@ var require_discriminator = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/refs/json-schema-draft-07.json
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/refs/json-schema-draft-07.json
 var require_json_schema_draft_07 = __commonJS({
-  "node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/refs/json-schema-draft-07.json"(exports, module) {
     module.exports = {
       $schema: "http://json-schema.org/draft-07/schema#",
       $id: "http://json-schema.org/draft-07/schema#",
@@ -6816,9 +6816,9 @@ var require_json_schema_draft_07 = __commonJS({
   }
 });
 
-// node_modules/ajv/dist/ajv.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/ajv.js
 var require_ajv = __commonJS({
-  "node_modules/ajv/dist/ajv.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv/dist/ajv.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.MissingRefError = exports.ValidationError = exports.CodeGen = exports.Name = exports.nil = exports.stringify = exports.str = exports._ = exports.KeywordCxt = exports.Ajv = void 0;
@@ -6886,9 +6886,9 @@ var require_ajv = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/formats.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv-formats/dist/formats.js
 var require_formats = __commonJS({
-  "node_modules/ajv-formats/dist/formats.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv-formats/dist/formats.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
@@ -7089,9 +7089,9 @@ var require_formats = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/limit.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv-formats/dist/limit.js
 var require_limit = __commonJS({
-  "node_modules/ajv-formats/dist/limit.js"(exports) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv-formats/dist/limit.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatLimitDefinition = void 0;
@@ -7161,9 +7161,9 @@ var require_limit = __commonJS({
   }
 });
 
-// node_modules/ajv-formats/dist/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/ajv-formats/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/ajv-formats/dist/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/mcp/node_modules/ajv-formats/dist/index.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var formats_1 = require_formats();
@@ -7203,9 +7203,9 @@ var require_dist = __commonJS({
   }
 });
 
-// ../node_modules/dayjs/dayjs.min.js
+// ../../../../home/claude/sd-studio/node_modules/dayjs/dayjs.min.js
 var require_dayjs_min = __commonJS({
-  "../node_modules/dayjs/dayjs.min.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dayjs/dayjs.min.js"(exports, module) {
     !(function(t, e) {
       "object" == typeof exports && "undefined" != typeof module ? module.exports = e() : "function" == typeof define && define.amd ? define(e) : (t = "undefined" != typeof globalThis ? globalThis : t || self).dayjs = e();
     })(exports, (function() {
@@ -7483,9 +7483,9 @@ var require_dayjs_min = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_listCacheClear.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_listCacheClear.js
 var require_listCacheClear = __commonJS({
-  "../node_modules/lodash/_listCacheClear.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_listCacheClear.js"(exports, module) {
     function listCacheClear() {
       this.__data__ = [];
       this.size = 0;
@@ -7494,9 +7494,9 @@ var require_listCacheClear = __commonJS({
   }
 });
 
-// ../node_modules/lodash/eq.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/eq.js
 var require_eq = __commonJS({
-  "../node_modules/lodash/eq.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/eq.js"(exports, module) {
     function eq(value, other) {
       return value === other || value !== value && other !== other;
     }
@@ -7504,9 +7504,9 @@ var require_eq = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_assocIndexOf.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_assocIndexOf.js
 var require_assocIndexOf = __commonJS({
-  "../node_modules/lodash/_assocIndexOf.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_assocIndexOf.js"(exports, module) {
     var eq = require_eq();
     function assocIndexOf(array2, key) {
       var length = array2.length;
@@ -7521,9 +7521,9 @@ var require_assocIndexOf = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_listCacheDelete.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_listCacheDelete.js
 var require_listCacheDelete = __commonJS({
-  "../node_modules/lodash/_listCacheDelete.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_listCacheDelete.js"(exports, module) {
     var assocIndexOf = require_assocIndexOf();
     var arrayProto = Array.prototype;
     var splice = arrayProto.splice;
@@ -7545,9 +7545,9 @@ var require_listCacheDelete = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_listCacheGet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_listCacheGet.js
 var require_listCacheGet = __commonJS({
-  "../node_modules/lodash/_listCacheGet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_listCacheGet.js"(exports, module) {
     var assocIndexOf = require_assocIndexOf();
     function listCacheGet(key) {
       var data = this.__data__, index = assocIndexOf(data, key);
@@ -7557,9 +7557,9 @@ var require_listCacheGet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_listCacheHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_listCacheHas.js
 var require_listCacheHas = __commonJS({
-  "../node_modules/lodash/_listCacheHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_listCacheHas.js"(exports, module) {
     var assocIndexOf = require_assocIndexOf();
     function listCacheHas(key) {
       return assocIndexOf(this.__data__, key) > -1;
@@ -7568,9 +7568,9 @@ var require_listCacheHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_listCacheSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_listCacheSet.js
 var require_listCacheSet = __commonJS({
-  "../node_modules/lodash/_listCacheSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_listCacheSet.js"(exports, module) {
     var assocIndexOf = require_assocIndexOf();
     function listCacheSet(key, value) {
       var data = this.__data__, index = assocIndexOf(data, key);
@@ -7586,9 +7586,9 @@ var require_listCacheSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_ListCache.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_ListCache.js
 var require_ListCache = __commonJS({
-  "../node_modules/lodash/_ListCache.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_ListCache.js"(exports, module) {
     var listCacheClear = require_listCacheClear();
     var listCacheDelete = require_listCacheDelete();
     var listCacheGet = require_listCacheGet();
@@ -7611,9 +7611,9 @@ var require_ListCache = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stackClear.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stackClear.js
 var require_stackClear = __commonJS({
-  "../node_modules/lodash/_stackClear.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stackClear.js"(exports, module) {
     var ListCache = require_ListCache();
     function stackClear() {
       this.__data__ = new ListCache();
@@ -7623,9 +7623,9 @@ var require_stackClear = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stackDelete.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stackDelete.js
 var require_stackDelete = __commonJS({
-  "../node_modules/lodash/_stackDelete.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stackDelete.js"(exports, module) {
     function stackDelete(key) {
       var data = this.__data__, result = data["delete"](key);
       this.size = data.size;
@@ -7635,9 +7635,9 @@ var require_stackDelete = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stackGet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stackGet.js
 var require_stackGet = __commonJS({
-  "../node_modules/lodash/_stackGet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stackGet.js"(exports, module) {
     function stackGet(key) {
       return this.__data__.get(key);
     }
@@ -7645,9 +7645,9 @@ var require_stackGet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stackHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stackHas.js
 var require_stackHas = __commonJS({
-  "../node_modules/lodash/_stackHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stackHas.js"(exports, module) {
     function stackHas(key) {
       return this.__data__.has(key);
     }
@@ -7655,17 +7655,17 @@ var require_stackHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_freeGlobal.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_freeGlobal.js
 var require_freeGlobal = __commonJS({
-  "../node_modules/lodash/_freeGlobal.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_freeGlobal.js"(exports, module) {
     var freeGlobal = typeof global == "object" && global && global.Object === Object && global;
     module.exports = freeGlobal;
   }
 });
 
-// ../node_modules/lodash/_root.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_root.js
 var require_root = __commonJS({
-  "../node_modules/lodash/_root.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_root.js"(exports, module) {
     var freeGlobal = require_freeGlobal();
     var freeSelf = typeof self == "object" && self && self.Object === Object && self;
     var root = freeGlobal || freeSelf || Function("return this")();
@@ -7673,18 +7673,18 @@ var require_root = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Symbol.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Symbol.js
 var require_Symbol = __commonJS({
-  "../node_modules/lodash/_Symbol.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Symbol.js"(exports, module) {
     var root = require_root();
     var Symbol2 = root.Symbol;
     module.exports = Symbol2;
   }
 });
 
-// ../node_modules/lodash/_getRawTag.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getRawTag.js
 var require_getRawTag = __commonJS({
-  "../node_modules/lodash/_getRawTag.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getRawTag.js"(exports, module) {
     var Symbol2 = require_Symbol();
     var objectProto = Object.prototype;
     var hasOwnProperty = objectProto.hasOwnProperty;
@@ -7711,9 +7711,9 @@ var require_getRawTag = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_objectToString.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_objectToString.js
 var require_objectToString = __commonJS({
-  "../node_modules/lodash/_objectToString.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_objectToString.js"(exports, module) {
     var objectProto = Object.prototype;
     var nativeObjectToString = objectProto.toString;
     function objectToString(value) {
@@ -7723,9 +7723,9 @@ var require_objectToString = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseGetTag.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseGetTag.js
 var require_baseGetTag = __commonJS({
-  "../node_modules/lodash/_baseGetTag.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseGetTag.js"(exports, module) {
     var Symbol2 = require_Symbol();
     var getRawTag = require_getRawTag();
     var objectToString = require_objectToString();
@@ -7742,9 +7742,9 @@ var require_baseGetTag = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isObject.js
 var require_isObject = __commonJS({
-  "../node_modules/lodash/isObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isObject.js"(exports, module) {
     function isObject2(value) {
       var type = typeof value;
       return value != null && (type == "object" || type == "function");
@@ -7753,9 +7753,9 @@ var require_isObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isFunction.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isFunction.js
 var require_isFunction = __commonJS({
-  "../node_modules/lodash/isFunction.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isFunction.js"(exports, module) {
     var baseGetTag = require_baseGetTag();
     var isObject2 = require_isObject();
     var asyncTag = "[object AsyncFunction]";
@@ -7773,18 +7773,18 @@ var require_isFunction = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_coreJsData.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_coreJsData.js
 var require_coreJsData = __commonJS({
-  "../node_modules/lodash/_coreJsData.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_coreJsData.js"(exports, module) {
     var root = require_root();
     var coreJsData = root["__core-js_shared__"];
     module.exports = coreJsData;
   }
 });
 
-// ../node_modules/lodash/_isMasked.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isMasked.js
 var require_isMasked = __commonJS({
-  "../node_modules/lodash/_isMasked.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isMasked.js"(exports, module) {
     var coreJsData = require_coreJsData();
     var maskSrcKey = (function() {
       var uid = /[^.]+$/.exec(coreJsData && coreJsData.keys && coreJsData.keys.IE_PROTO || "");
@@ -7797,9 +7797,9 @@ var require_isMasked = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_toSource.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_toSource.js
 var require_toSource = __commonJS({
-  "../node_modules/lodash/_toSource.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_toSource.js"(exports, module) {
     var funcProto = Function.prototype;
     var funcToString = funcProto.toString;
     function toSource(func) {
@@ -7819,9 +7819,9 @@ var require_toSource = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsNative.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsNative.js
 var require_baseIsNative = __commonJS({
-  "../node_modules/lodash/_baseIsNative.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsNative.js"(exports, module) {
     var isFunction = require_isFunction();
     var isMasked = require_isMasked();
     var isObject2 = require_isObject();
@@ -7846,9 +7846,9 @@ var require_baseIsNative = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getValue.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getValue.js
 var require_getValue = __commonJS({
-  "../node_modules/lodash/_getValue.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getValue.js"(exports, module) {
     function getValue(object3, key) {
       return object3 == null ? void 0 : object3[key];
     }
@@ -7856,9 +7856,9 @@ var require_getValue = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getNative.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getNative.js
 var require_getNative = __commonJS({
-  "../node_modules/lodash/_getNative.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getNative.js"(exports, module) {
     var baseIsNative = require_baseIsNative();
     var getValue = require_getValue();
     function getNative(object3, key) {
@@ -7869,9 +7869,9 @@ var require_getNative = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Map.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Map.js
 var require_Map = __commonJS({
-  "../node_modules/lodash/_Map.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Map.js"(exports, module) {
     var getNative = require_getNative();
     var root = require_root();
     var Map2 = getNative(root, "Map");
@@ -7879,18 +7879,18 @@ var require_Map = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_nativeCreate.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_nativeCreate.js
 var require_nativeCreate = __commonJS({
-  "../node_modules/lodash/_nativeCreate.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_nativeCreate.js"(exports, module) {
     var getNative = require_getNative();
     var nativeCreate = getNative(Object, "create");
     module.exports = nativeCreate;
   }
 });
 
-// ../node_modules/lodash/_hashClear.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hashClear.js
 var require_hashClear = __commonJS({
-  "../node_modules/lodash/_hashClear.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hashClear.js"(exports, module) {
     var nativeCreate = require_nativeCreate();
     function hashClear() {
       this.__data__ = nativeCreate ? nativeCreate(null) : {};
@@ -7900,9 +7900,9 @@ var require_hashClear = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_hashDelete.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hashDelete.js
 var require_hashDelete = __commonJS({
-  "../node_modules/lodash/_hashDelete.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hashDelete.js"(exports, module) {
     function hashDelete(key) {
       var result = this.has(key) && delete this.__data__[key];
       this.size -= result ? 1 : 0;
@@ -7912,9 +7912,9 @@ var require_hashDelete = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_hashGet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hashGet.js
 var require_hashGet = __commonJS({
-  "../node_modules/lodash/_hashGet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hashGet.js"(exports, module) {
     var nativeCreate = require_nativeCreate();
     var HASH_UNDEFINED = "__lodash_hash_undefined__";
     var objectProto = Object.prototype;
@@ -7931,9 +7931,9 @@ var require_hashGet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_hashHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hashHas.js
 var require_hashHas = __commonJS({
-  "../node_modules/lodash/_hashHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hashHas.js"(exports, module) {
     var nativeCreate = require_nativeCreate();
     var objectProto = Object.prototype;
     var hasOwnProperty = objectProto.hasOwnProperty;
@@ -7945,9 +7945,9 @@ var require_hashHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_hashSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hashSet.js
 var require_hashSet = __commonJS({
-  "../node_modules/lodash/_hashSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hashSet.js"(exports, module) {
     var nativeCreate = require_nativeCreate();
     var HASH_UNDEFINED = "__lodash_hash_undefined__";
     function hashSet(key, value) {
@@ -7960,9 +7960,9 @@ var require_hashSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Hash.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Hash.js
 var require_Hash = __commonJS({
-  "../node_modules/lodash/_Hash.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Hash.js"(exports, module) {
     var hashClear = require_hashClear();
     var hashDelete = require_hashDelete();
     var hashGet = require_hashGet();
@@ -7985,9 +7985,9 @@ var require_Hash = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_mapCacheClear.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheClear.js
 var require_mapCacheClear = __commonJS({
-  "../node_modules/lodash/_mapCacheClear.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheClear.js"(exports, module) {
     var Hash = require_Hash();
     var ListCache = require_ListCache();
     var Map2 = require_Map();
@@ -8003,9 +8003,9 @@ var require_mapCacheClear = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isKeyable.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isKeyable.js
 var require_isKeyable = __commonJS({
-  "../node_modules/lodash/_isKeyable.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isKeyable.js"(exports, module) {
     function isKeyable(value) {
       var type = typeof value;
       return type == "string" || type == "number" || type == "symbol" || type == "boolean" ? value !== "__proto__" : value === null;
@@ -8014,9 +8014,9 @@ var require_isKeyable = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getMapData.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getMapData.js
 var require_getMapData = __commonJS({
-  "../node_modules/lodash/_getMapData.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getMapData.js"(exports, module) {
     var isKeyable = require_isKeyable();
     function getMapData(map, key) {
       var data = map.__data__;
@@ -8026,9 +8026,9 @@ var require_getMapData = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_mapCacheDelete.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheDelete.js
 var require_mapCacheDelete = __commonJS({
-  "../node_modules/lodash/_mapCacheDelete.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheDelete.js"(exports, module) {
     var getMapData = require_getMapData();
     function mapCacheDelete(key) {
       var result = getMapData(this, key)["delete"](key);
@@ -8039,9 +8039,9 @@ var require_mapCacheDelete = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_mapCacheGet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheGet.js
 var require_mapCacheGet = __commonJS({
-  "../node_modules/lodash/_mapCacheGet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheGet.js"(exports, module) {
     var getMapData = require_getMapData();
     function mapCacheGet(key) {
       return getMapData(this, key).get(key);
@@ -8050,9 +8050,9 @@ var require_mapCacheGet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_mapCacheHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheHas.js
 var require_mapCacheHas = __commonJS({
-  "../node_modules/lodash/_mapCacheHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheHas.js"(exports, module) {
     var getMapData = require_getMapData();
     function mapCacheHas(key) {
       return getMapData(this, key).has(key);
@@ -8061,9 +8061,9 @@ var require_mapCacheHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_mapCacheSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheSet.js
 var require_mapCacheSet = __commonJS({
-  "../node_modules/lodash/_mapCacheSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_mapCacheSet.js"(exports, module) {
     var getMapData = require_getMapData();
     function mapCacheSet(key, value) {
       var data = getMapData(this, key), size = data.size;
@@ -8075,9 +8075,9 @@ var require_mapCacheSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_MapCache.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_MapCache.js
 var require_MapCache = __commonJS({
-  "../node_modules/lodash/_MapCache.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_MapCache.js"(exports, module) {
     var mapCacheClear = require_mapCacheClear();
     var mapCacheDelete = require_mapCacheDelete();
     var mapCacheGet = require_mapCacheGet();
@@ -8100,9 +8100,9 @@ var require_MapCache = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stackSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stackSet.js
 var require_stackSet = __commonJS({
-  "../node_modules/lodash/_stackSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stackSet.js"(exports, module) {
     var ListCache = require_ListCache();
     var Map2 = require_Map();
     var MapCache = require_MapCache();
@@ -8126,9 +8126,9 @@ var require_stackSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Stack.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Stack.js
 var require_Stack = __commonJS({
-  "../node_modules/lodash/_Stack.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Stack.js"(exports, module) {
     var ListCache = require_ListCache();
     var stackClear = require_stackClear();
     var stackDelete = require_stackDelete();
@@ -8148,9 +8148,9 @@ var require_Stack = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayEach.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayEach.js
 var require_arrayEach = __commonJS({
-  "../node_modules/lodash/_arrayEach.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayEach.js"(exports, module) {
     function arrayEach(array2, iteratee) {
       var index = -1, length = array2 == null ? 0 : array2.length;
       while (++index < length) {
@@ -8164,9 +8164,9 @@ var require_arrayEach = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_defineProperty.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_defineProperty.js
 var require_defineProperty = __commonJS({
-  "../node_modules/lodash/_defineProperty.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_defineProperty.js"(exports, module) {
     var getNative = require_getNative();
     var defineProperty = (function() {
       try {
@@ -8180,9 +8180,9 @@ var require_defineProperty = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseAssignValue.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseAssignValue.js
 var require_baseAssignValue = __commonJS({
-  "../node_modules/lodash/_baseAssignValue.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseAssignValue.js"(exports, module) {
     var defineProperty = require_defineProperty();
     function baseAssignValue(object3, key, value) {
       if (key == "__proto__" && defineProperty) {
@@ -8200,9 +8200,9 @@ var require_baseAssignValue = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_assignValue.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_assignValue.js
 var require_assignValue = __commonJS({
-  "../node_modules/lodash/_assignValue.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_assignValue.js"(exports, module) {
     var baseAssignValue = require_baseAssignValue();
     var eq = require_eq();
     var objectProto = Object.prototype;
@@ -8217,9 +8217,9 @@ var require_assignValue = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_copyObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_copyObject.js
 var require_copyObject = __commonJS({
-  "../node_modules/lodash/_copyObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_copyObject.js"(exports, module) {
     var assignValue = require_assignValue();
     var baseAssignValue = require_baseAssignValue();
     function copyObject(source, props, object3, customizer) {
@@ -8244,9 +8244,9 @@ var require_copyObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseTimes.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseTimes.js
 var require_baseTimes = __commonJS({
-  "../node_modules/lodash/_baseTimes.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseTimes.js"(exports, module) {
     function baseTimes(n, iteratee) {
       var index = -1, result = Array(n);
       while (++index < n) {
@@ -8258,9 +8258,9 @@ var require_baseTimes = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isObjectLike.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isObjectLike.js
 var require_isObjectLike = __commonJS({
-  "../node_modules/lodash/isObjectLike.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isObjectLike.js"(exports, module) {
     function isObjectLike(value) {
       return value != null && typeof value == "object";
     }
@@ -8268,9 +8268,9 @@ var require_isObjectLike = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsArguments.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsArguments.js
 var require_baseIsArguments = __commonJS({
-  "../node_modules/lodash/_baseIsArguments.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsArguments.js"(exports, module) {
     var baseGetTag = require_baseGetTag();
     var isObjectLike = require_isObjectLike();
     var argsTag = "[object Arguments]";
@@ -8281,9 +8281,9 @@ var require_baseIsArguments = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isArguments.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isArguments.js
 var require_isArguments = __commonJS({
-  "../node_modules/lodash/isArguments.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isArguments.js"(exports, module) {
     var baseIsArguments = require_baseIsArguments();
     var isObjectLike = require_isObjectLike();
     var objectProto = Object.prototype;
@@ -8298,17 +8298,17 @@ var require_isArguments = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isArray.js
 var require_isArray = __commonJS({
-  "../node_modules/lodash/isArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isArray.js"(exports, module) {
     var isArray = Array.isArray;
     module.exports = isArray;
   }
 });
 
-// ../node_modules/lodash/stubFalse.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/stubFalse.js
 var require_stubFalse = __commonJS({
-  "../node_modules/lodash/stubFalse.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/stubFalse.js"(exports, module) {
     function stubFalse() {
       return false;
     }
@@ -8316,9 +8316,9 @@ var require_stubFalse = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isBuffer.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isBuffer.js
 var require_isBuffer = __commonJS({
-  "../node_modules/lodash/isBuffer.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isBuffer.js"(exports, module) {
     var root = require_root();
     var stubFalse = require_stubFalse();
     var freeExports = typeof exports == "object" && exports && !exports.nodeType && exports;
@@ -8331,9 +8331,9 @@ var require_isBuffer = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isIndex.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isIndex.js
 var require_isIndex = __commonJS({
-  "../node_modules/lodash/_isIndex.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isIndex.js"(exports, module) {
     var MAX_SAFE_INTEGER = 9007199254740991;
     var reIsUint = /^(?:0|[1-9]\d*)$/;
     function isIndex(value, length) {
@@ -8345,9 +8345,9 @@ var require_isIndex = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isLength.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isLength.js
 var require_isLength = __commonJS({
-  "../node_modules/lodash/isLength.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isLength.js"(exports, module) {
     var MAX_SAFE_INTEGER = 9007199254740991;
     function isLength(value) {
       return typeof value == "number" && value > -1 && value % 1 == 0 && value <= MAX_SAFE_INTEGER;
@@ -8356,9 +8356,9 @@ var require_isLength = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsTypedArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsTypedArray.js
 var require_baseIsTypedArray = __commonJS({
-  "../node_modules/lodash/_baseIsTypedArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsTypedArray.js"(exports, module) {
     var baseGetTag = require_baseGetTag();
     var isLength = require_isLength();
     var isObjectLike = require_isObjectLike();
@@ -8396,9 +8396,9 @@ var require_baseIsTypedArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseUnary.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseUnary.js
 var require_baseUnary = __commonJS({
-  "../node_modules/lodash/_baseUnary.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseUnary.js"(exports, module) {
     function baseUnary(func) {
       return function(value) {
         return func(value);
@@ -8408,9 +8408,9 @@ var require_baseUnary = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_nodeUtil.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_nodeUtil.js
 var require_nodeUtil = __commonJS({
-  "../node_modules/lodash/_nodeUtil.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_nodeUtil.js"(exports, module) {
     var freeGlobal = require_freeGlobal();
     var freeExports = typeof exports == "object" && exports && !exports.nodeType && exports;
     var freeModule = freeExports && typeof module == "object" && module && !module.nodeType && module;
@@ -8430,9 +8430,9 @@ var require_nodeUtil = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isTypedArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isTypedArray.js
 var require_isTypedArray = __commonJS({
-  "../node_modules/lodash/isTypedArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isTypedArray.js"(exports, module) {
     var baseIsTypedArray = require_baseIsTypedArray();
     var baseUnary = require_baseUnary();
     var nodeUtil = require_nodeUtil();
@@ -8442,9 +8442,9 @@ var require_isTypedArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayLikeKeys.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayLikeKeys.js
 var require_arrayLikeKeys = __commonJS({
-  "../node_modules/lodash/_arrayLikeKeys.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayLikeKeys.js"(exports, module) {
     var baseTimes = require_baseTimes();
     var isArguments = require_isArguments();
     var isArray = require_isArray();
@@ -8470,9 +8470,9 @@ var require_arrayLikeKeys = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isPrototype.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isPrototype.js
 var require_isPrototype = __commonJS({
-  "../node_modules/lodash/_isPrototype.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isPrototype.js"(exports, module) {
     var objectProto = Object.prototype;
     function isPrototype(value) {
       var Ctor = value && value.constructor, proto = typeof Ctor == "function" && Ctor.prototype || objectProto;
@@ -8482,9 +8482,9 @@ var require_isPrototype = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_overArg.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_overArg.js
 var require_overArg = __commonJS({
-  "../node_modules/lodash/_overArg.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_overArg.js"(exports, module) {
     function overArg(func, transform2) {
       return function(arg) {
         return func(transform2(arg));
@@ -8494,18 +8494,18 @@ var require_overArg = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_nativeKeys.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_nativeKeys.js
 var require_nativeKeys = __commonJS({
-  "../node_modules/lodash/_nativeKeys.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_nativeKeys.js"(exports, module) {
     var overArg = require_overArg();
     var nativeKeys = overArg(Object.keys, Object);
     module.exports = nativeKeys;
   }
 });
 
-// ../node_modules/lodash/_baseKeys.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseKeys.js
 var require_baseKeys = __commonJS({
-  "../node_modules/lodash/_baseKeys.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseKeys.js"(exports, module) {
     var isPrototype = require_isPrototype();
     var nativeKeys = require_nativeKeys();
     var objectProto = Object.prototype;
@@ -8526,9 +8526,9 @@ var require_baseKeys = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isArrayLike.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isArrayLike.js
 var require_isArrayLike = __commonJS({
-  "../node_modules/lodash/isArrayLike.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isArrayLike.js"(exports, module) {
     var isFunction = require_isFunction();
     var isLength = require_isLength();
     function isArrayLike(value) {
@@ -8538,9 +8538,9 @@ var require_isArrayLike = __commonJS({
   }
 });
 
-// ../node_modules/lodash/keys.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/keys.js
 var require_keys = __commonJS({
-  "../node_modules/lodash/keys.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/keys.js"(exports, module) {
     var arrayLikeKeys = require_arrayLikeKeys();
     var baseKeys = require_baseKeys();
     var isArrayLike = require_isArrayLike();
@@ -8551,9 +8551,9 @@ var require_keys = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseAssign.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseAssign.js
 var require_baseAssign = __commonJS({
-  "../node_modules/lodash/_baseAssign.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseAssign.js"(exports, module) {
     var copyObject = require_copyObject();
     var keys = require_keys();
     function baseAssign(object3, source) {
@@ -8563,9 +8563,9 @@ var require_baseAssign = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_nativeKeysIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_nativeKeysIn.js
 var require_nativeKeysIn = __commonJS({
-  "../node_modules/lodash/_nativeKeysIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_nativeKeysIn.js"(exports, module) {
     function nativeKeysIn(object3) {
       var result = [];
       if (object3 != null) {
@@ -8579,9 +8579,9 @@ var require_nativeKeysIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseKeysIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseKeysIn.js
 var require_baseKeysIn = __commonJS({
-  "../node_modules/lodash/_baseKeysIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseKeysIn.js"(exports, module) {
     var isObject2 = require_isObject();
     var isPrototype = require_isPrototype();
     var nativeKeysIn = require_nativeKeysIn();
@@ -8603,9 +8603,9 @@ var require_baseKeysIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/keysIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/keysIn.js
 var require_keysIn = __commonJS({
-  "../node_modules/lodash/keysIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/keysIn.js"(exports, module) {
     var arrayLikeKeys = require_arrayLikeKeys();
     var baseKeysIn = require_baseKeysIn();
     var isArrayLike = require_isArrayLike();
@@ -8616,9 +8616,9 @@ var require_keysIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseAssignIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseAssignIn.js
 var require_baseAssignIn = __commonJS({
-  "../node_modules/lodash/_baseAssignIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseAssignIn.js"(exports, module) {
     var copyObject = require_copyObject();
     var keysIn = require_keysIn();
     function baseAssignIn(object3, source) {
@@ -8628,9 +8628,9 @@ var require_baseAssignIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_cloneBuffer.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cloneBuffer.js
 var require_cloneBuffer = __commonJS({
-  "../node_modules/lodash/_cloneBuffer.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cloneBuffer.js"(exports, module) {
     var root = require_root();
     var freeExports = typeof exports == "object" && exports && !exports.nodeType && exports;
     var freeModule = freeExports && typeof module == "object" && module && !module.nodeType && module;
@@ -8649,9 +8649,9 @@ var require_cloneBuffer = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_copyArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_copyArray.js
 var require_copyArray = __commonJS({
-  "../node_modules/lodash/_copyArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_copyArray.js"(exports, module) {
     function copyArray(source, array2) {
       var index = -1, length = source.length;
       array2 || (array2 = Array(length));
@@ -8664,9 +8664,9 @@ var require_copyArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayFilter.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayFilter.js
 var require_arrayFilter = __commonJS({
-  "../node_modules/lodash/_arrayFilter.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayFilter.js"(exports, module) {
     function arrayFilter(array2, predicate) {
       var index = -1, length = array2 == null ? 0 : array2.length, resIndex = 0, result = [];
       while (++index < length) {
@@ -8681,9 +8681,9 @@ var require_arrayFilter = __commonJS({
   }
 });
 
-// ../node_modules/lodash/stubArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/stubArray.js
 var require_stubArray = __commonJS({
-  "../node_modules/lodash/stubArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/stubArray.js"(exports, module) {
     function stubArray() {
       return [];
     }
@@ -8691,9 +8691,9 @@ var require_stubArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getSymbols.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getSymbols.js
 var require_getSymbols = __commonJS({
-  "../node_modules/lodash/_getSymbols.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getSymbols.js"(exports, module) {
     var arrayFilter = require_arrayFilter();
     var stubArray = require_stubArray();
     var objectProto = Object.prototype;
@@ -8712,9 +8712,9 @@ var require_getSymbols = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_copySymbols.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_copySymbols.js
 var require_copySymbols = __commonJS({
-  "../node_modules/lodash/_copySymbols.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_copySymbols.js"(exports, module) {
     var copyObject = require_copyObject();
     var getSymbols = require_getSymbols();
     function copySymbols(source, object3) {
@@ -8724,9 +8724,9 @@ var require_copySymbols = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayPush.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayPush.js
 var require_arrayPush = __commonJS({
-  "../node_modules/lodash/_arrayPush.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayPush.js"(exports, module) {
     function arrayPush(array2, values) {
       var index = -1, length = values.length, offset = array2.length;
       while (++index < length) {
@@ -8738,18 +8738,18 @@ var require_arrayPush = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getPrototype.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getPrototype.js
 var require_getPrototype = __commonJS({
-  "../node_modules/lodash/_getPrototype.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getPrototype.js"(exports, module) {
     var overArg = require_overArg();
     var getPrototype = overArg(Object.getPrototypeOf, Object);
     module.exports = getPrototype;
   }
 });
 
-// ../node_modules/lodash/_getSymbolsIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getSymbolsIn.js
 var require_getSymbolsIn = __commonJS({
-  "../node_modules/lodash/_getSymbolsIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getSymbolsIn.js"(exports, module) {
     var arrayPush = require_arrayPush();
     var getPrototype = require_getPrototype();
     var getSymbols = require_getSymbols();
@@ -8767,9 +8767,9 @@ var require_getSymbolsIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_copySymbolsIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_copySymbolsIn.js
 var require_copySymbolsIn = __commonJS({
-  "../node_modules/lodash/_copySymbolsIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_copySymbolsIn.js"(exports, module) {
     var copyObject = require_copyObject();
     var getSymbolsIn = require_getSymbolsIn();
     function copySymbolsIn(source, object3) {
@@ -8779,9 +8779,9 @@ var require_copySymbolsIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseGetAllKeys.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseGetAllKeys.js
 var require_baseGetAllKeys = __commonJS({
-  "../node_modules/lodash/_baseGetAllKeys.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseGetAllKeys.js"(exports, module) {
     var arrayPush = require_arrayPush();
     var isArray = require_isArray();
     function baseGetAllKeys(object3, keysFunc, symbolsFunc) {
@@ -8792,9 +8792,9 @@ var require_baseGetAllKeys = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getAllKeys.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getAllKeys.js
 var require_getAllKeys = __commonJS({
-  "../node_modules/lodash/_getAllKeys.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getAllKeys.js"(exports, module) {
     var baseGetAllKeys = require_baseGetAllKeys();
     var getSymbols = require_getSymbols();
     var keys = require_keys();
@@ -8805,9 +8805,9 @@ var require_getAllKeys = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getAllKeysIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getAllKeysIn.js
 var require_getAllKeysIn = __commonJS({
-  "../node_modules/lodash/_getAllKeysIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getAllKeysIn.js"(exports, module) {
     var baseGetAllKeys = require_baseGetAllKeys();
     var getSymbolsIn = require_getSymbolsIn();
     var keysIn = require_keysIn();
@@ -8818,9 +8818,9 @@ var require_getAllKeysIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_DataView.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_DataView.js
 var require_DataView = __commonJS({
-  "../node_modules/lodash/_DataView.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_DataView.js"(exports, module) {
     var getNative = require_getNative();
     var root = require_root();
     var DataView = getNative(root, "DataView");
@@ -8828,9 +8828,9 @@ var require_DataView = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Promise.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Promise.js
 var require_Promise = __commonJS({
-  "../node_modules/lodash/_Promise.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Promise.js"(exports, module) {
     var getNative = require_getNative();
     var root = require_root();
     var Promise2 = getNative(root, "Promise");
@@ -8838,9 +8838,9 @@ var require_Promise = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Set.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Set.js
 var require_Set = __commonJS({
-  "../node_modules/lodash/_Set.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Set.js"(exports, module) {
     var getNative = require_getNative();
     var root = require_root();
     var Set2 = getNative(root, "Set");
@@ -8848,9 +8848,9 @@ var require_Set = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_WeakMap.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_WeakMap.js
 var require_WeakMap = __commonJS({
-  "../node_modules/lodash/_WeakMap.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_WeakMap.js"(exports, module) {
     var getNative = require_getNative();
     var root = require_root();
     var WeakMap2 = getNative(root, "WeakMap");
@@ -8858,9 +8858,9 @@ var require_WeakMap = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getTag.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getTag.js
 var require_getTag = __commonJS({
-  "../node_modules/lodash/_getTag.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getTag.js"(exports, module) {
     var DataView = require_DataView();
     var Map2 = require_Map();
     var Promise2 = require_Promise();
@@ -8904,9 +8904,9 @@ var require_getTag = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_initCloneArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_initCloneArray.js
 var require_initCloneArray = __commonJS({
-  "../node_modules/lodash/_initCloneArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_initCloneArray.js"(exports, module) {
     var objectProto = Object.prototype;
     var hasOwnProperty = objectProto.hasOwnProperty;
     function initCloneArray(array2) {
@@ -8921,18 +8921,18 @@ var require_initCloneArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_Uint8Array.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_Uint8Array.js
 var require_Uint8Array = __commonJS({
-  "../node_modules/lodash/_Uint8Array.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_Uint8Array.js"(exports, module) {
     var root = require_root();
     var Uint8Array2 = root.Uint8Array;
     module.exports = Uint8Array2;
   }
 });
 
-// ../node_modules/lodash/_cloneArrayBuffer.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cloneArrayBuffer.js
 var require_cloneArrayBuffer = __commonJS({
-  "../node_modules/lodash/_cloneArrayBuffer.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cloneArrayBuffer.js"(exports, module) {
     var Uint8Array2 = require_Uint8Array();
     function cloneArrayBuffer(arrayBuffer) {
       var result = new arrayBuffer.constructor(arrayBuffer.byteLength);
@@ -8943,9 +8943,9 @@ var require_cloneArrayBuffer = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_cloneDataView.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cloneDataView.js
 var require_cloneDataView = __commonJS({
-  "../node_modules/lodash/_cloneDataView.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cloneDataView.js"(exports, module) {
     var cloneArrayBuffer = require_cloneArrayBuffer();
     function cloneDataView(dataView, isDeep) {
       var buffer = isDeep ? cloneArrayBuffer(dataView.buffer) : dataView.buffer;
@@ -8955,9 +8955,9 @@ var require_cloneDataView = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_cloneRegExp.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cloneRegExp.js
 var require_cloneRegExp = __commonJS({
-  "../node_modules/lodash/_cloneRegExp.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cloneRegExp.js"(exports, module) {
     var reFlags = /\w*$/;
     function cloneRegExp(regexp) {
       var result = new regexp.constructor(regexp.source, reFlags.exec(regexp));
@@ -8968,9 +8968,9 @@ var require_cloneRegExp = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_cloneSymbol.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cloneSymbol.js
 var require_cloneSymbol = __commonJS({
-  "../node_modules/lodash/_cloneSymbol.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cloneSymbol.js"(exports, module) {
     var Symbol2 = require_Symbol();
     var symbolProto = Symbol2 ? Symbol2.prototype : void 0;
     var symbolValueOf = symbolProto ? symbolProto.valueOf : void 0;
@@ -8981,9 +8981,9 @@ var require_cloneSymbol = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_cloneTypedArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cloneTypedArray.js
 var require_cloneTypedArray = __commonJS({
-  "../node_modules/lodash/_cloneTypedArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cloneTypedArray.js"(exports, module) {
     var cloneArrayBuffer = require_cloneArrayBuffer();
     function cloneTypedArray(typedArray, isDeep) {
       var buffer = isDeep ? cloneArrayBuffer(typedArray.buffer) : typedArray.buffer;
@@ -8993,9 +8993,9 @@ var require_cloneTypedArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_initCloneByTag.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_initCloneByTag.js
 var require_initCloneByTag = __commonJS({
-  "../node_modules/lodash/_initCloneByTag.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_initCloneByTag.js"(exports, module) {
     var cloneArrayBuffer = require_cloneArrayBuffer();
     var cloneDataView = require_cloneDataView();
     var cloneRegExp = require_cloneRegExp();
@@ -9057,9 +9057,9 @@ var require_initCloneByTag = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseCreate.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseCreate.js
 var require_baseCreate = __commonJS({
-  "../node_modules/lodash/_baseCreate.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseCreate.js"(exports, module) {
     var isObject2 = require_isObject();
     var objectCreate = Object.create;
     var baseCreate = /* @__PURE__ */ (function() {
@@ -9082,9 +9082,9 @@ var require_baseCreate = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_initCloneObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_initCloneObject.js
 var require_initCloneObject = __commonJS({
-  "../node_modules/lodash/_initCloneObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_initCloneObject.js"(exports, module) {
     var baseCreate = require_baseCreate();
     var getPrototype = require_getPrototype();
     var isPrototype = require_isPrototype();
@@ -9095,9 +9095,9 @@ var require_initCloneObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsMap.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsMap.js
 var require_baseIsMap = __commonJS({
-  "../node_modules/lodash/_baseIsMap.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsMap.js"(exports, module) {
     var getTag = require_getTag();
     var isObjectLike = require_isObjectLike();
     var mapTag = "[object Map]";
@@ -9108,9 +9108,9 @@ var require_baseIsMap = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isMap.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isMap.js
 var require_isMap = __commonJS({
-  "../node_modules/lodash/isMap.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isMap.js"(exports, module) {
     var baseIsMap = require_baseIsMap();
     var baseUnary = require_baseUnary();
     var nodeUtil = require_nodeUtil();
@@ -9120,9 +9120,9 @@ var require_isMap = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsSet.js
 var require_baseIsSet = __commonJS({
-  "../node_modules/lodash/_baseIsSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsSet.js"(exports, module) {
     var getTag = require_getTag();
     var isObjectLike = require_isObjectLike();
     var setTag = "[object Set]";
@@ -9133,9 +9133,9 @@ var require_baseIsSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isSet.js
 var require_isSet = __commonJS({
-  "../node_modules/lodash/isSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isSet.js"(exports, module) {
     var baseIsSet = require_baseIsSet();
     var baseUnary = require_baseUnary();
     var nodeUtil = require_nodeUtil();
@@ -9145,9 +9145,9 @@ var require_isSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseClone.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseClone.js
 var require_baseClone = __commonJS({
-  "../node_modules/lodash/_baseClone.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseClone.js"(exports, module) {
     var Stack = require_Stack();
     var arrayEach = require_arrayEach();
     var assignValue = require_assignValue();
@@ -9266,9 +9266,9 @@ var require_baseClone = __commonJS({
   }
 });
 
-// ../node_modules/lodash/clone.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/clone.js
 var require_clone = __commonJS({
-  "../node_modules/lodash/clone.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/clone.js"(exports, module) {
     var baseClone = require_baseClone();
     var CLONE_SYMBOLS_FLAG = 4;
     function clone2(value) {
@@ -9278,9 +9278,9 @@ var require_clone = __commonJS({
   }
 });
 
-// ../node_modules/lodash/constant.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/constant.js
 var require_constant = __commonJS({
-  "../node_modules/lodash/constant.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/constant.js"(exports, module) {
     function constant(value) {
       return function() {
         return value;
@@ -9290,9 +9290,9 @@ var require_constant = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_createBaseFor.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_createBaseFor.js
 var require_createBaseFor = __commonJS({
-  "../node_modules/lodash/_createBaseFor.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_createBaseFor.js"(exports, module) {
     function createBaseFor(fromRight) {
       return function(object3, iteratee, keysFunc) {
         var index = -1, iterable = Object(object3), props = keysFunc(object3), length = props.length;
@@ -9309,18 +9309,18 @@ var require_createBaseFor = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseFor.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseFor.js
 var require_baseFor = __commonJS({
-  "../node_modules/lodash/_baseFor.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseFor.js"(exports, module) {
     var createBaseFor = require_createBaseFor();
     var baseFor = createBaseFor();
     module.exports = baseFor;
   }
 });
 
-// ../node_modules/lodash/_baseForOwn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseForOwn.js
 var require_baseForOwn = __commonJS({
-  "../node_modules/lodash/_baseForOwn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseForOwn.js"(exports, module) {
     var baseFor = require_baseFor();
     var keys = require_keys();
     function baseForOwn(object3, iteratee) {
@@ -9330,9 +9330,9 @@ var require_baseForOwn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_createBaseEach.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_createBaseEach.js
 var require_createBaseEach = __commonJS({
-  "../node_modules/lodash/_createBaseEach.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_createBaseEach.js"(exports, module) {
     var isArrayLike = require_isArrayLike();
     function createBaseEach(eachFunc, fromRight) {
       return function(collection, iteratee) {
@@ -9355,9 +9355,9 @@ var require_createBaseEach = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseEach.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseEach.js
 var require_baseEach = __commonJS({
-  "../node_modules/lodash/_baseEach.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseEach.js"(exports, module) {
     var baseForOwn = require_baseForOwn();
     var createBaseEach = require_createBaseEach();
     var baseEach = createBaseEach(baseForOwn);
@@ -9365,9 +9365,9 @@ var require_baseEach = __commonJS({
   }
 });
 
-// ../node_modules/lodash/identity.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/identity.js
 var require_identity = __commonJS({
-  "../node_modules/lodash/identity.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/identity.js"(exports, module) {
     function identity(value) {
       return value;
     }
@@ -9375,9 +9375,9 @@ var require_identity = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_castFunction.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_castFunction.js
 var require_castFunction = __commonJS({
-  "../node_modules/lodash/_castFunction.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_castFunction.js"(exports, module) {
     var identity = require_identity();
     function castFunction(value) {
       return typeof value == "function" ? value : identity;
@@ -9386,9 +9386,9 @@ var require_castFunction = __commonJS({
   }
 });
 
-// ../node_modules/lodash/forEach.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/forEach.js
 var require_forEach = __commonJS({
-  "../node_modules/lodash/forEach.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/forEach.js"(exports, module) {
     var arrayEach = require_arrayEach();
     var baseEach = require_baseEach();
     var castFunction = require_castFunction();
@@ -9401,16 +9401,16 @@ var require_forEach = __commonJS({
   }
 });
 
-// ../node_modules/lodash/each.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/each.js
 var require_each = __commonJS({
-  "../node_modules/lodash/each.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/each.js"(exports, module) {
     module.exports = require_forEach();
   }
 });
 
-// ../node_modules/lodash/_baseFilter.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseFilter.js
 var require_baseFilter = __commonJS({
-  "../node_modules/lodash/_baseFilter.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseFilter.js"(exports, module) {
     var baseEach = require_baseEach();
     function baseFilter(collection, predicate) {
       var result = [];
@@ -9425,9 +9425,9 @@ var require_baseFilter = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_setCacheAdd.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_setCacheAdd.js
 var require_setCacheAdd = __commonJS({
-  "../node_modules/lodash/_setCacheAdd.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_setCacheAdd.js"(exports, module) {
     var HASH_UNDEFINED = "__lodash_hash_undefined__";
     function setCacheAdd(value) {
       this.__data__.set(value, HASH_UNDEFINED);
@@ -9437,9 +9437,9 @@ var require_setCacheAdd = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_setCacheHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_setCacheHas.js
 var require_setCacheHas = __commonJS({
-  "../node_modules/lodash/_setCacheHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_setCacheHas.js"(exports, module) {
     function setCacheHas(value) {
       return this.__data__.has(value);
     }
@@ -9447,9 +9447,9 @@ var require_setCacheHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_SetCache.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_SetCache.js
 var require_SetCache = __commonJS({
-  "../node_modules/lodash/_SetCache.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_SetCache.js"(exports, module) {
     var MapCache = require_MapCache();
     var setCacheAdd = require_setCacheAdd();
     var setCacheHas = require_setCacheHas();
@@ -9466,9 +9466,9 @@ var require_SetCache = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arraySome.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arraySome.js
 var require_arraySome = __commonJS({
-  "../node_modules/lodash/_arraySome.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arraySome.js"(exports, module) {
     function arraySome(array2, predicate) {
       var index = -1, length = array2 == null ? 0 : array2.length;
       while (++index < length) {
@@ -9482,9 +9482,9 @@ var require_arraySome = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_cacheHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_cacheHas.js
 var require_cacheHas = __commonJS({
-  "../node_modules/lodash/_cacheHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_cacheHas.js"(exports, module) {
     function cacheHas(cache, key) {
       return cache.has(key);
     }
@@ -9492,9 +9492,9 @@ var require_cacheHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_equalArrays.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_equalArrays.js
 var require_equalArrays = __commonJS({
-  "../node_modules/lodash/_equalArrays.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_equalArrays.js"(exports, module) {
     var SetCache = require_SetCache();
     var arraySome = require_arraySome();
     var cacheHas = require_cacheHas();
@@ -9547,9 +9547,9 @@ var require_equalArrays = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_mapToArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_mapToArray.js
 var require_mapToArray = __commonJS({
-  "../node_modules/lodash/_mapToArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_mapToArray.js"(exports, module) {
     function mapToArray(map) {
       var index = -1, result = Array(map.size);
       map.forEach(function(value, key) {
@@ -9561,9 +9561,9 @@ var require_mapToArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_setToArray.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_setToArray.js
 var require_setToArray = __commonJS({
-  "../node_modules/lodash/_setToArray.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_setToArray.js"(exports, module) {
     function setToArray(set) {
       var index = -1, result = Array(set.size);
       set.forEach(function(value) {
@@ -9575,9 +9575,9 @@ var require_setToArray = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_equalByTag.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_equalByTag.js
 var require_equalByTag = __commonJS({
-  "../node_modules/lodash/_equalByTag.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_equalByTag.js"(exports, module) {
     var Symbol2 = require_Symbol();
     var Uint8Array2 = require_Uint8Array();
     var eq = require_eq();
@@ -9649,9 +9649,9 @@ var require_equalByTag = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_equalObjects.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_equalObjects.js
 var require_equalObjects = __commonJS({
-  "../node_modules/lodash/_equalObjects.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_equalObjects.js"(exports, module) {
     var getAllKeys = require_getAllKeys();
     var COMPARE_PARTIAL_FLAG = 1;
     var objectProto = Object.prototype;
@@ -9703,9 +9703,9 @@ var require_equalObjects = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsEqualDeep.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsEqualDeep.js
 var require_baseIsEqualDeep = __commonJS({
-  "../node_modules/lodash/_baseIsEqualDeep.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsEqualDeep.js"(exports, module) {
     var Stack = require_Stack();
     var equalArrays = require_equalArrays();
     var equalByTag = require_equalByTag();
@@ -9754,9 +9754,9 @@ var require_baseIsEqualDeep = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsEqual.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsEqual.js
 var require_baseIsEqual = __commonJS({
-  "../node_modules/lodash/_baseIsEqual.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsEqual.js"(exports, module) {
     var baseIsEqualDeep = require_baseIsEqualDeep();
     var isObjectLike = require_isObjectLike();
     function baseIsEqual(value, other, bitmask, customizer, stack) {
@@ -9772,9 +9772,9 @@ var require_baseIsEqual = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsMatch.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsMatch.js
 var require_baseIsMatch = __commonJS({
-  "../node_modules/lodash/_baseIsMatch.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsMatch.js"(exports, module) {
     var Stack = require_Stack();
     var baseIsEqual = require_baseIsEqual();
     var COMPARE_PARTIAL_FLAG = 1;
@@ -9814,9 +9814,9 @@ var require_baseIsMatch = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isStrictComparable.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isStrictComparable.js
 var require_isStrictComparable = __commonJS({
-  "../node_modules/lodash/_isStrictComparable.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isStrictComparable.js"(exports, module) {
     var isObject2 = require_isObject();
     function isStrictComparable(value) {
       return value === value && !isObject2(value);
@@ -9825,9 +9825,9 @@ var require_isStrictComparable = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_getMatchData.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_getMatchData.js
 var require_getMatchData = __commonJS({
-  "../node_modules/lodash/_getMatchData.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_getMatchData.js"(exports, module) {
     var isStrictComparable = require_isStrictComparable();
     var keys = require_keys();
     function getMatchData(object3) {
@@ -9842,9 +9842,9 @@ var require_getMatchData = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_matchesStrictComparable.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_matchesStrictComparable.js
 var require_matchesStrictComparable = __commonJS({
-  "../node_modules/lodash/_matchesStrictComparable.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_matchesStrictComparable.js"(exports, module) {
     function matchesStrictComparable(key, srcValue) {
       return function(object3) {
         if (object3 == null) {
@@ -9857,9 +9857,9 @@ var require_matchesStrictComparable = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseMatches.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseMatches.js
 var require_baseMatches = __commonJS({
-  "../node_modules/lodash/_baseMatches.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseMatches.js"(exports, module) {
     var baseIsMatch = require_baseIsMatch();
     var getMatchData = require_getMatchData();
     var matchesStrictComparable = require_matchesStrictComparable();
@@ -9876,9 +9876,9 @@ var require_baseMatches = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isSymbol.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isSymbol.js
 var require_isSymbol = __commonJS({
-  "../node_modules/lodash/isSymbol.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isSymbol.js"(exports, module) {
     var baseGetTag = require_baseGetTag();
     var isObjectLike = require_isObjectLike();
     var symbolTag = "[object Symbol]";
@@ -9889,9 +9889,9 @@ var require_isSymbol = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isKey.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isKey.js
 var require_isKey = __commonJS({
-  "../node_modules/lodash/_isKey.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isKey.js"(exports, module) {
     var isArray = require_isArray();
     var isSymbol = require_isSymbol();
     var reIsDeepProp = /\.|\[(?:[^[\]]*|(["'])(?:(?!\1)[^\\]|\\.)*?\1)\]/;
@@ -9910,9 +9910,9 @@ var require_isKey = __commonJS({
   }
 });
 
-// ../node_modules/lodash/memoize.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/memoize.js
 var require_memoize = __commonJS({
-  "../node_modules/lodash/memoize.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/memoize.js"(exports, module) {
     var MapCache = require_MapCache();
     var FUNC_ERROR_TEXT = "Expected a function";
     function memoize(func, resolver) {
@@ -9936,9 +9936,9 @@ var require_memoize = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_memoizeCapped.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_memoizeCapped.js
 var require_memoizeCapped = __commonJS({
-  "../node_modules/lodash/_memoizeCapped.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_memoizeCapped.js"(exports, module) {
     var memoize = require_memoize();
     var MAX_MEMOIZE_SIZE = 500;
     function memoizeCapped(func) {
@@ -9955,9 +9955,9 @@ var require_memoizeCapped = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stringToPath.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stringToPath.js
 var require_stringToPath = __commonJS({
-  "../node_modules/lodash/_stringToPath.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stringToPath.js"(exports, module) {
     var memoizeCapped = require_memoizeCapped();
     var rePropName = /[^.[\]]+|\[(?:(-?\d+(?:\.\d+)?)|(["'])((?:(?!\2)[^\\]|\\.)*?)\2)\]|(?=(?:\.|\[\])(?:\.|\[\]|$))/g;
     var reEscapeChar = /\\(\\)?/g;
@@ -9975,9 +9975,9 @@ var require_stringToPath = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayMap.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayMap.js
 var require_arrayMap = __commonJS({
-  "../node_modules/lodash/_arrayMap.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayMap.js"(exports, module) {
     function arrayMap(array2, iteratee) {
       var index = -1, length = array2 == null ? 0 : array2.length, result = Array(length);
       while (++index < length) {
@@ -9989,9 +9989,9 @@ var require_arrayMap = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseToString.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseToString.js
 var require_baseToString = __commonJS({
-  "../node_modules/lodash/_baseToString.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseToString.js"(exports, module) {
     var Symbol2 = require_Symbol();
     var arrayMap = require_arrayMap();
     var isArray = require_isArray();
@@ -10016,9 +10016,9 @@ var require_baseToString = __commonJS({
   }
 });
 
-// ../node_modules/lodash/toString.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/toString.js
 var require_toString = __commonJS({
-  "../node_modules/lodash/toString.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/toString.js"(exports, module) {
     var baseToString = require_baseToString();
     function toString(value) {
       return value == null ? "" : baseToString(value);
@@ -10027,9 +10027,9 @@ var require_toString = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_castPath.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_castPath.js
 var require_castPath = __commonJS({
-  "../node_modules/lodash/_castPath.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_castPath.js"(exports, module) {
     var isArray = require_isArray();
     var isKey = require_isKey();
     var stringToPath = require_stringToPath();
@@ -10044,9 +10044,9 @@ var require_castPath = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_toKey.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_toKey.js
 var require_toKey = __commonJS({
-  "../node_modules/lodash/_toKey.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_toKey.js"(exports, module) {
     var isSymbol = require_isSymbol();
     var INFINITY = 1 / 0;
     function toKey(value) {
@@ -10060,9 +10060,9 @@ var require_toKey = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseGet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseGet.js
 var require_baseGet = __commonJS({
-  "../node_modules/lodash/_baseGet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseGet.js"(exports, module) {
     var castPath = require_castPath();
     var toKey = require_toKey();
     function baseGet(object3, path3) {
@@ -10077,9 +10077,9 @@ var require_baseGet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/get.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/get.js
 var require_get = __commonJS({
-  "../node_modules/lodash/get.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/get.js"(exports, module) {
     var baseGet = require_baseGet();
     function get(object3, path3, defaultValue) {
       var result = object3 == null ? void 0 : baseGet(object3, path3);
@@ -10089,9 +10089,9 @@ var require_get = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseHasIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseHasIn.js
 var require_baseHasIn = __commonJS({
-  "../node_modules/lodash/_baseHasIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseHasIn.js"(exports, module) {
     function baseHasIn(object3, key) {
       return object3 != null && key in Object(object3);
     }
@@ -10099,9 +10099,9 @@ var require_baseHasIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_hasPath.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hasPath.js
 var require_hasPath = __commonJS({
-  "../node_modules/lodash/_hasPath.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hasPath.js"(exports, module) {
     var castPath = require_castPath();
     var isArguments = require_isArguments();
     var isArray = require_isArray();
@@ -10128,9 +10128,9 @@ var require_hasPath = __commonJS({
   }
 });
 
-// ../node_modules/lodash/hasIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/hasIn.js
 var require_hasIn = __commonJS({
-  "../node_modules/lodash/hasIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/hasIn.js"(exports, module) {
     var baseHasIn = require_baseHasIn();
     var hasPath = require_hasPath();
     function hasIn(object3, path3) {
@@ -10140,9 +10140,9 @@ var require_hasIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseMatchesProperty.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseMatchesProperty.js
 var require_baseMatchesProperty = __commonJS({
-  "../node_modules/lodash/_baseMatchesProperty.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseMatchesProperty.js"(exports, module) {
     var baseIsEqual = require_baseIsEqual();
     var get = require_get();
     var hasIn = require_hasIn();
@@ -10165,9 +10165,9 @@ var require_baseMatchesProperty = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseProperty.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseProperty.js
 var require_baseProperty = __commonJS({
-  "../node_modules/lodash/_baseProperty.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseProperty.js"(exports, module) {
     function baseProperty(key) {
       return function(object3) {
         return object3 == null ? void 0 : object3[key];
@@ -10177,9 +10177,9 @@ var require_baseProperty = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_basePropertyDeep.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_basePropertyDeep.js
 var require_basePropertyDeep = __commonJS({
-  "../node_modules/lodash/_basePropertyDeep.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_basePropertyDeep.js"(exports, module) {
     var baseGet = require_baseGet();
     function basePropertyDeep(path3) {
       return function(object3) {
@@ -10190,9 +10190,9 @@ var require_basePropertyDeep = __commonJS({
   }
 });
 
-// ../node_modules/lodash/property.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/property.js
 var require_property = __commonJS({
-  "../node_modules/lodash/property.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/property.js"(exports, module) {
     var baseProperty = require_baseProperty();
     var basePropertyDeep = require_basePropertyDeep();
     var isKey = require_isKey();
@@ -10204,9 +10204,9 @@ var require_property = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIteratee.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIteratee.js
 var require_baseIteratee = __commonJS({
-  "../node_modules/lodash/_baseIteratee.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIteratee.js"(exports, module) {
     var baseMatches = require_baseMatches();
     var baseMatchesProperty = require_baseMatchesProperty();
     var identity = require_identity();
@@ -10228,9 +10228,9 @@ var require_baseIteratee = __commonJS({
   }
 });
 
-// ../node_modules/lodash/filter.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/filter.js
 var require_filter = __commonJS({
-  "../node_modules/lodash/filter.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/filter.js"(exports, module) {
     var arrayFilter = require_arrayFilter();
     var baseFilter = require_baseFilter();
     var baseIteratee = require_baseIteratee();
@@ -10243,9 +10243,9 @@ var require_filter = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseHas.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseHas.js
 var require_baseHas = __commonJS({
-  "../node_modules/lodash/_baseHas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseHas.js"(exports, module) {
     var objectProto = Object.prototype;
     var hasOwnProperty = objectProto.hasOwnProperty;
     function baseHas(object3, key) {
@@ -10255,9 +10255,9 @@ var require_baseHas = __commonJS({
   }
 });
 
-// ../node_modules/lodash/has.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/has.js
 var require_has = __commonJS({
-  "../node_modules/lodash/has.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/has.js"(exports, module) {
     var baseHas = require_baseHas();
     var hasPath = require_hasPath();
     function has(object3, path3) {
@@ -10267,9 +10267,9 @@ var require_has = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isEmpty.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isEmpty.js
 var require_isEmpty = __commonJS({
-  "../node_modules/lodash/isEmpty.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isEmpty.js"(exports, module) {
     var baseKeys = require_baseKeys();
     var getTag = require_getTag();
     var isArguments = require_isArguments();
@@ -10307,9 +10307,9 @@ var require_isEmpty = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isUndefined.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isUndefined.js
 var require_isUndefined = __commonJS({
-  "../node_modules/lodash/isUndefined.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isUndefined.js"(exports, module) {
     function isUndefined(value) {
       return value === void 0;
     }
@@ -10317,9 +10317,9 @@ var require_isUndefined = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseMap.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseMap.js
 var require_baseMap = __commonJS({
-  "../node_modules/lodash/_baseMap.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseMap.js"(exports, module) {
     var baseEach = require_baseEach();
     var isArrayLike = require_isArrayLike();
     function baseMap(collection, iteratee) {
@@ -10333,9 +10333,9 @@ var require_baseMap = __commonJS({
   }
 });
 
-// ../node_modules/lodash/map.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/map.js
 var require_map = __commonJS({
-  "../node_modules/lodash/map.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/map.js"(exports, module) {
     var arrayMap = require_arrayMap();
     var baseIteratee = require_baseIteratee();
     var baseMap = require_baseMap();
@@ -10348,9 +10348,9 @@ var require_map = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayReduce.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayReduce.js
 var require_arrayReduce = __commonJS({
-  "../node_modules/lodash/_arrayReduce.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayReduce.js"(exports, module) {
     function arrayReduce(array2, iteratee, accumulator, initAccum) {
       var index = -1, length = array2 == null ? 0 : array2.length;
       if (initAccum && length) {
@@ -10365,9 +10365,9 @@ var require_arrayReduce = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseReduce.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseReduce.js
 var require_baseReduce = __commonJS({
-  "../node_modules/lodash/_baseReduce.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseReduce.js"(exports, module) {
     function baseReduce(collection, iteratee, accumulator, initAccum, eachFunc) {
       eachFunc(collection, function(value, index, collection2) {
         accumulator = initAccum ? (initAccum = false, value) : iteratee(accumulator, value, index, collection2);
@@ -10378,9 +10378,9 @@ var require_baseReduce = __commonJS({
   }
 });
 
-// ../node_modules/lodash/reduce.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/reduce.js
 var require_reduce = __commonJS({
-  "../node_modules/lodash/reduce.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/reduce.js"(exports, module) {
     var arrayReduce = require_arrayReduce();
     var baseEach = require_baseEach();
     var baseIteratee = require_baseIteratee();
@@ -10394,9 +10394,9 @@ var require_reduce = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isString.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isString.js
 var require_isString = __commonJS({
-  "../node_modules/lodash/isString.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isString.js"(exports, module) {
     var baseGetTag = require_baseGetTag();
     var isArray = require_isArray();
     var isObjectLike = require_isObjectLike();
@@ -10408,18 +10408,18 @@ var require_isString = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_asciiSize.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_asciiSize.js
 var require_asciiSize = __commonJS({
-  "../node_modules/lodash/_asciiSize.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_asciiSize.js"(exports, module) {
     var baseProperty = require_baseProperty();
     var asciiSize = baseProperty("length");
     module.exports = asciiSize;
   }
 });
 
-// ../node_modules/lodash/_hasUnicode.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_hasUnicode.js
 var require_hasUnicode = __commonJS({
-  "../node_modules/lodash/_hasUnicode.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_hasUnicode.js"(exports, module) {
     var rsAstralRange = "\\ud800-\\udfff";
     var rsComboMarksRange = "\\u0300-\\u036f";
     var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
@@ -10435,9 +10435,9 @@ var require_hasUnicode = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_unicodeSize.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_unicodeSize.js
 var require_unicodeSize = __commonJS({
-  "../node_modules/lodash/_unicodeSize.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_unicodeSize.js"(exports, module) {
     var rsAstralRange = "\\ud800-\\udfff";
     var rsComboMarksRange = "\\u0300-\\u036f";
     var reComboHalfMarksRange = "\\ufe20-\\ufe2f";
@@ -10469,9 +10469,9 @@ var require_unicodeSize = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_stringSize.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_stringSize.js
 var require_stringSize = __commonJS({
-  "../node_modules/lodash/_stringSize.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_stringSize.js"(exports, module) {
     var asciiSize = require_asciiSize();
     var hasUnicode = require_hasUnicode();
     var unicodeSize = require_unicodeSize();
@@ -10482,9 +10482,9 @@ var require_stringSize = __commonJS({
   }
 });
 
-// ../node_modules/lodash/size.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/size.js
 var require_size = __commonJS({
-  "../node_modules/lodash/size.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/size.js"(exports, module) {
     var baseKeys = require_baseKeys();
     var getTag = require_getTag();
     var isArrayLike = require_isArrayLike();
@@ -10509,9 +10509,9 @@ var require_size = __commonJS({
   }
 });
 
-// ../node_modules/lodash/transform.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/transform.js
 var require_transform = __commonJS({
-  "../node_modules/lodash/transform.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/transform.js"(exports, module) {
     var arrayEach = require_arrayEach();
     var baseCreate = require_baseCreate();
     var baseForOwn = require_baseForOwn();
@@ -10544,9 +10544,9 @@ var require_transform = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isFlattenable.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isFlattenable.js
 var require_isFlattenable = __commonJS({
-  "../node_modules/lodash/_isFlattenable.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isFlattenable.js"(exports, module) {
     var Symbol2 = require_Symbol();
     var isArguments = require_isArguments();
     var isArray = require_isArray();
@@ -10558,9 +10558,9 @@ var require_isFlattenable = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseFlatten.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseFlatten.js
 var require_baseFlatten = __commonJS({
-  "../node_modules/lodash/_baseFlatten.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseFlatten.js"(exports, module) {
     var arrayPush = require_arrayPush();
     var isFlattenable = require_isFlattenable();
     function baseFlatten(array2, depth, predicate, isStrict, result) {
@@ -10585,9 +10585,9 @@ var require_baseFlatten = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_apply.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_apply.js
 var require_apply = __commonJS({
-  "../node_modules/lodash/_apply.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_apply.js"(exports, module) {
     function apply(func, thisArg, args) {
       switch (args.length) {
         case 0:
@@ -10605,9 +10605,9 @@ var require_apply = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_overRest.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_overRest.js
 var require_overRest = __commonJS({
-  "../node_modules/lodash/_overRest.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_overRest.js"(exports, module) {
     var apply = require_apply();
     var nativeMax = Math.max;
     function overRest(func, start, transform2) {
@@ -10630,9 +10630,9 @@ var require_overRest = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseSetToString.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseSetToString.js
 var require_baseSetToString = __commonJS({
-  "../node_modules/lodash/_baseSetToString.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseSetToString.js"(exports, module) {
     var constant = require_constant();
     var defineProperty = require_defineProperty();
     var identity = require_identity();
@@ -10648,9 +10648,9 @@ var require_baseSetToString = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_shortOut.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_shortOut.js
 var require_shortOut = __commonJS({
-  "../node_modules/lodash/_shortOut.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_shortOut.js"(exports, module) {
     var HOT_COUNT = 800;
     var HOT_SPAN = 16;
     var nativeNow = Date.now;
@@ -10673,9 +10673,9 @@ var require_shortOut = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_setToString.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_setToString.js
 var require_setToString = __commonJS({
-  "../node_modules/lodash/_setToString.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_setToString.js"(exports, module) {
     var baseSetToString = require_baseSetToString();
     var shortOut = require_shortOut();
     var setToString = shortOut(baseSetToString);
@@ -10683,9 +10683,9 @@ var require_setToString = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseRest.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseRest.js
 var require_baseRest = __commonJS({
-  "../node_modules/lodash/_baseRest.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseRest.js"(exports, module) {
     var identity = require_identity();
     var overRest = require_overRest();
     var setToString = require_setToString();
@@ -10696,9 +10696,9 @@ var require_baseRest = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseFindIndex.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseFindIndex.js
 var require_baseFindIndex = __commonJS({
-  "../node_modules/lodash/_baseFindIndex.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseFindIndex.js"(exports, module) {
     function baseFindIndex(array2, predicate, fromIndex, fromRight) {
       var length = array2.length, index = fromIndex + (fromRight ? 1 : -1);
       while (fromRight ? index-- : ++index < length) {
@@ -10712,9 +10712,9 @@ var require_baseFindIndex = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIsNaN.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIsNaN.js
 var require_baseIsNaN = __commonJS({
-  "../node_modules/lodash/_baseIsNaN.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIsNaN.js"(exports, module) {
     function baseIsNaN(value) {
       return value !== value;
     }
@@ -10722,9 +10722,9 @@ var require_baseIsNaN = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_strictIndexOf.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_strictIndexOf.js
 var require_strictIndexOf = __commonJS({
-  "../node_modules/lodash/_strictIndexOf.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_strictIndexOf.js"(exports, module) {
     function strictIndexOf(array2, value, fromIndex) {
       var index = fromIndex - 1, length = array2.length;
       while (++index < length) {
@@ -10738,9 +10738,9 @@ var require_strictIndexOf = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseIndexOf.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseIndexOf.js
 var require_baseIndexOf = __commonJS({
-  "../node_modules/lodash/_baseIndexOf.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseIndexOf.js"(exports, module) {
     var baseFindIndex = require_baseFindIndex();
     var baseIsNaN = require_baseIsNaN();
     var strictIndexOf = require_strictIndexOf();
@@ -10751,9 +10751,9 @@ var require_baseIndexOf = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayIncludes.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayIncludes.js
 var require_arrayIncludes = __commonJS({
-  "../node_modules/lodash/_arrayIncludes.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayIncludes.js"(exports, module) {
     var baseIndexOf = require_baseIndexOf();
     function arrayIncludes(array2, value) {
       var length = array2 == null ? 0 : array2.length;
@@ -10763,9 +10763,9 @@ var require_arrayIncludes = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_arrayIncludesWith.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_arrayIncludesWith.js
 var require_arrayIncludesWith = __commonJS({
-  "../node_modules/lodash/_arrayIncludesWith.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_arrayIncludesWith.js"(exports, module) {
     function arrayIncludesWith(array2, value, comparator) {
       var index = -1, length = array2 == null ? 0 : array2.length;
       while (++index < length) {
@@ -10779,18 +10779,18 @@ var require_arrayIncludesWith = __commonJS({
   }
 });
 
-// ../node_modules/lodash/noop.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/noop.js
 var require_noop = __commonJS({
-  "../node_modules/lodash/noop.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/noop.js"(exports, module) {
     function noop() {
     }
     module.exports = noop;
   }
 });
 
-// ../node_modules/lodash/_createSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_createSet.js
 var require_createSet = __commonJS({
-  "../node_modules/lodash/_createSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_createSet.js"(exports, module) {
     var Set2 = require_Set();
     var noop = require_noop();
     var setToArray = require_setToArray();
@@ -10802,9 +10802,9 @@ var require_createSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseUniq.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseUniq.js
 var require_baseUniq = __commonJS({
-  "../node_modules/lodash/_baseUniq.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseUniq.js"(exports, module) {
     var SetCache = require_SetCache();
     var arrayIncludes = require_arrayIncludes();
     var arrayIncludesWith = require_arrayIncludesWith();
@@ -10856,9 +10856,9 @@ var require_baseUniq = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isArrayLikeObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isArrayLikeObject.js
 var require_isArrayLikeObject = __commonJS({
-  "../node_modules/lodash/isArrayLikeObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isArrayLikeObject.js"(exports, module) {
     var isArrayLike = require_isArrayLike();
     var isObjectLike = require_isObjectLike();
     function isArrayLikeObject(value) {
@@ -10868,9 +10868,9 @@ var require_isArrayLikeObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/union.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/union.js
 var require_union = __commonJS({
-  "../node_modules/lodash/union.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/union.js"(exports, module) {
     var baseFlatten = require_baseFlatten();
     var baseRest = require_baseRest();
     var baseUniq = require_baseUniq();
@@ -10882,9 +10882,9 @@ var require_union = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseValues.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseValues.js
 var require_baseValues = __commonJS({
-  "../node_modules/lodash/_baseValues.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseValues.js"(exports, module) {
     var arrayMap = require_arrayMap();
     function baseValues(object3, props) {
       return arrayMap(props, function(key) {
@@ -10895,9 +10895,9 @@ var require_baseValues = __commonJS({
   }
 });
 
-// ../node_modules/lodash/values.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/values.js
 var require_values = __commonJS({
-  "../node_modules/lodash/values.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/values.js"(exports, module) {
     var baseValues = require_baseValues();
     var keys = require_keys();
     function values(object3) {
@@ -10907,9 +10907,9 @@ var require_values = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/lodash.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/lodash.js
 var require_lodash = __commonJS({
-  "../node_modules/graphlib/lib/lodash.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/lodash.js"(exports, module) {
     var lodash;
     if (typeof __require === "function") {
       try {
@@ -10941,9 +10941,9 @@ var require_lodash = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/graph.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/graph.js
 var require_graph = __commonJS({
-  "../node_modules/graphlib/lib/graph.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/graph.js"(exports, module) {
     "use strict";
     var _ = require_lodash();
     module.exports = Graph;
@@ -11360,16 +11360,16 @@ var require_graph = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/version.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/version.js
 var require_version = __commonJS({
-  "../node_modules/graphlib/lib/version.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/version.js"(exports, module) {
     module.exports = "2.1.8";
   }
 });
 
-// ../node_modules/graphlib/lib/index.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/index.js
 var require_lib = __commonJS({
-  "../node_modules/graphlib/lib/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/index.js"(exports, module) {
     module.exports = {
       Graph: require_graph(),
       version: require_version()
@@ -11377,9 +11377,9 @@ var require_lib = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/json.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/json.js
 var require_json = __commonJS({
-  "../node_modules/graphlib/lib/json.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/json.js"(exports, module) {
     var _ = require_lodash();
     var Graph = require_graph();
     module.exports = {
@@ -11444,9 +11444,9 @@ var require_json = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/components.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/components.js
 var require_components = __commonJS({
-  "../node_modules/graphlib/lib/alg/components.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/components.js"(exports, module) {
     var _ = require_lodash();
     module.exports = components;
     function components(g) {
@@ -11472,9 +11472,9 @@ var require_components = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/data/priority-queue.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/data/priority-queue.js
 var require_priority_queue = __commonJS({
-  "../node_modules/graphlib/lib/data/priority-queue.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/data/priority-queue.js"(exports, module) {
     var _ = require_lodash();
     module.exports = PriorityQueue;
     function PriorityQueue() {
@@ -11574,9 +11574,9 @@ var require_priority_queue = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/dijkstra.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/dijkstra.js
 var require_dijkstra = __commonJS({
-  "../node_modules/graphlib/lib/alg/dijkstra.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/dijkstra.js"(exports, module) {
     var _ = require_lodash();
     var PriorityQueue = require_priority_queue();
     module.exports = dijkstra;
@@ -11627,9 +11627,9 @@ var require_dijkstra = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/dijkstra-all.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/dijkstra-all.js
 var require_dijkstra_all = __commonJS({
-  "../node_modules/graphlib/lib/alg/dijkstra-all.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/dijkstra-all.js"(exports, module) {
     var dijkstra = require_dijkstra();
     var _ = require_lodash();
     module.exports = dijkstraAll;
@@ -11641,9 +11641,9 @@ var require_dijkstra_all = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/tarjan.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/tarjan.js
 var require_tarjan = __commonJS({
-  "../node_modules/graphlib/lib/alg/tarjan.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/tarjan.js"(exports, module) {
     var _ = require_lodash();
     module.exports = tarjan;
     function tarjan(g) {
@@ -11687,9 +11687,9 @@ var require_tarjan = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/find-cycles.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/find-cycles.js
 var require_find_cycles = __commonJS({
-  "../node_modules/graphlib/lib/alg/find-cycles.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/find-cycles.js"(exports, module) {
     var _ = require_lodash();
     var tarjan = require_tarjan();
     module.exports = findCycles;
@@ -11701,9 +11701,9 @@ var require_find_cycles = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/floyd-warshall.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/floyd-warshall.js
 var require_floyd_warshall = __commonJS({
-  "../node_modules/graphlib/lib/alg/floyd-warshall.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/floyd-warshall.js"(exports, module) {
     var _ = require_lodash();
     module.exports = floydWarshall;
     var DEFAULT_WEIGHT_FUNC = _.constant(1);
@@ -11754,9 +11754,9 @@ var require_floyd_warshall = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/topsort.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/topsort.js
 var require_topsort = __commonJS({
-  "../node_modules/graphlib/lib/alg/topsort.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/topsort.js"(exports, module) {
     var _ = require_lodash();
     module.exports = topsort;
     topsort.CycleException = CycleException;
@@ -11788,9 +11788,9 @@ var require_topsort = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/is-acyclic.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/is-acyclic.js
 var require_is_acyclic = __commonJS({
-  "../node_modules/graphlib/lib/alg/is-acyclic.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/is-acyclic.js"(exports, module) {
     var topsort = require_topsort();
     module.exports = isAcyclic;
     function isAcyclic(g) {
@@ -11807,9 +11807,9 @@ var require_is_acyclic = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/dfs.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/dfs.js
 var require_dfs = __commonJS({
-  "../node_modules/graphlib/lib/alg/dfs.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/dfs.js"(exports, module) {
     var _ = require_lodash();
     module.exports = dfs;
     function dfs(g, vs, order) {
@@ -11844,9 +11844,9 @@ var require_dfs = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/postorder.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/postorder.js
 var require_postorder = __commonJS({
-  "../node_modules/graphlib/lib/alg/postorder.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/postorder.js"(exports, module) {
     var dfs = require_dfs();
     module.exports = postorder;
     function postorder(g, vs) {
@@ -11855,9 +11855,9 @@ var require_postorder = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/preorder.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/preorder.js
 var require_preorder = __commonJS({
-  "../node_modules/graphlib/lib/alg/preorder.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/preorder.js"(exports, module) {
     var dfs = require_dfs();
     module.exports = preorder;
     function preorder(g, vs) {
@@ -11866,9 +11866,9 @@ var require_preorder = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/prim.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/prim.js
 var require_prim = __commonJS({
-  "../node_modules/graphlib/lib/alg/prim.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/prim.js"(exports, module) {
     var _ = require_lodash();
     var Graph = require_graph();
     var PriorityQueue = require_priority_queue();
@@ -11914,9 +11914,9 @@ var require_prim = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/lib/alg/index.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/index.js
 var require_alg = __commonJS({
-  "../node_modules/graphlib/lib/alg/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/lib/alg/index.js"(exports, module) {
     module.exports = {
       components: require_components(),
       dijkstra: require_dijkstra(),
@@ -11933,9 +11933,9 @@ var require_alg = __commonJS({
   }
 });
 
-// ../node_modules/graphlib/index.js
+// ../../../../home/claude/sd-studio/node_modules/graphlib/index.js
 var require_graphlib = __commonJS({
-  "../node_modules/graphlib/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/graphlib/index.js"(exports, module) {
     var lib = require_lib();
     module.exports = {
       Graph: lib.Graph,
@@ -11946,9 +11946,9 @@ var require_graphlib = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/graphlib.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/graphlib.js
 var require_graphlib2 = __commonJS({
-  "../node_modules/dagre/lib/graphlib.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/graphlib.js"(exports, module) {
     var graphlib;
     if (typeof __require === "function") {
       try {
@@ -11963,9 +11963,9 @@ var require_graphlib2 = __commonJS({
   }
 });
 
-// ../node_modules/lodash/cloneDeep.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/cloneDeep.js
 var require_cloneDeep = __commonJS({
-  "../node_modules/lodash/cloneDeep.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/cloneDeep.js"(exports, module) {
     var baseClone = require_baseClone();
     var CLONE_DEEP_FLAG = 1;
     var CLONE_SYMBOLS_FLAG = 4;
@@ -11976,9 +11976,9 @@ var require_cloneDeep = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_isIterateeCall.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_isIterateeCall.js
 var require_isIterateeCall = __commonJS({
-  "../node_modules/lodash/_isIterateeCall.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_isIterateeCall.js"(exports, module) {
     var eq = require_eq();
     var isArrayLike = require_isArrayLike();
     var isIndex = require_isIndex();
@@ -11997,9 +11997,9 @@ var require_isIterateeCall = __commonJS({
   }
 });
 
-// ../node_modules/lodash/defaults.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/defaults.js
 var require_defaults2 = __commonJS({
-  "../node_modules/lodash/defaults.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/defaults.js"(exports, module) {
     var baseRest = require_baseRest();
     var eq = require_eq();
     var isIterateeCall = require_isIterateeCall();
@@ -12033,9 +12033,9 @@ var require_defaults2 = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_createFind.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_createFind.js
 var require_createFind = __commonJS({
-  "../node_modules/lodash/_createFind.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_createFind.js"(exports, module) {
     var baseIteratee = require_baseIteratee();
     var isArrayLike = require_isArrayLike();
     var keys = require_keys();
@@ -12057,9 +12057,9 @@ var require_createFind = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_trimmedEndIndex.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_trimmedEndIndex.js
 var require_trimmedEndIndex = __commonJS({
-  "../node_modules/lodash/_trimmedEndIndex.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_trimmedEndIndex.js"(exports, module) {
     var reWhitespace = /\s/;
     function trimmedEndIndex(string3) {
       var index = string3.length;
@@ -12071,9 +12071,9 @@ var require_trimmedEndIndex = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseTrim.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseTrim.js
 var require_baseTrim = __commonJS({
-  "../node_modules/lodash/_baseTrim.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseTrim.js"(exports, module) {
     var trimmedEndIndex = require_trimmedEndIndex();
     var reTrimStart = /^\s+/;
     function baseTrim(string3) {
@@ -12083,9 +12083,9 @@ var require_baseTrim = __commonJS({
   }
 });
 
-// ../node_modules/lodash/toNumber.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/toNumber.js
 var require_toNumber = __commonJS({
-  "../node_modules/lodash/toNumber.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/toNumber.js"(exports, module) {
     var baseTrim = require_baseTrim();
     var isObject2 = require_isObject();
     var isSymbol = require_isSymbol();
@@ -12116,9 +12116,9 @@ var require_toNumber = __commonJS({
   }
 });
 
-// ../node_modules/lodash/toFinite.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/toFinite.js
 var require_toFinite = __commonJS({
-  "../node_modules/lodash/toFinite.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/toFinite.js"(exports, module) {
     var toNumber = require_toNumber();
     var INFINITY = 1 / 0;
     var MAX_INTEGER = 17976931348623157e292;
@@ -12137,9 +12137,9 @@ var require_toFinite = __commonJS({
   }
 });
 
-// ../node_modules/lodash/toInteger.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/toInteger.js
 var require_toInteger = __commonJS({
-  "../node_modules/lodash/toInteger.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/toInteger.js"(exports, module) {
     var toFinite = require_toFinite();
     function toInteger(value) {
       var result = toFinite(value), remainder = result % 1;
@@ -12149,9 +12149,9 @@ var require_toInteger = __commonJS({
   }
 });
 
-// ../node_modules/lodash/findIndex.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/findIndex.js
 var require_findIndex = __commonJS({
-  "../node_modules/lodash/findIndex.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/findIndex.js"(exports, module) {
     var baseFindIndex = require_baseFindIndex();
     var baseIteratee = require_baseIteratee();
     var toInteger = require_toInteger();
@@ -12171,9 +12171,9 @@ var require_findIndex = __commonJS({
   }
 });
 
-// ../node_modules/lodash/find.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/find.js
 var require_find = __commonJS({
-  "../node_modules/lodash/find.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/find.js"(exports, module) {
     var createFind = require_createFind();
     var findIndex = require_findIndex();
     var find = createFind(findIndex);
@@ -12181,9 +12181,9 @@ var require_find = __commonJS({
   }
 });
 
-// ../node_modules/lodash/flatten.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/flatten.js
 var require_flatten = __commonJS({
-  "../node_modules/lodash/flatten.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/flatten.js"(exports, module) {
     var baseFlatten = require_baseFlatten();
     function flatten(array2) {
       var length = array2 == null ? 0 : array2.length;
@@ -12193,9 +12193,9 @@ var require_flatten = __commonJS({
   }
 });
 
-// ../node_modules/lodash/forIn.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/forIn.js
 var require_forIn = __commonJS({
-  "../node_modules/lodash/forIn.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/forIn.js"(exports, module) {
     var baseFor = require_baseFor();
     var castFunction = require_castFunction();
     var keysIn = require_keysIn();
@@ -12206,9 +12206,9 @@ var require_forIn = __commonJS({
   }
 });
 
-// ../node_modules/lodash/last.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/last.js
 var require_last = __commonJS({
-  "../node_modules/lodash/last.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/last.js"(exports, module) {
     function last(array2) {
       var length = array2 == null ? 0 : array2.length;
       return length ? array2[length - 1] : void 0;
@@ -12217,9 +12217,9 @@ var require_last = __commonJS({
   }
 });
 
-// ../node_modules/lodash/mapValues.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/mapValues.js
 var require_mapValues = __commonJS({
-  "../node_modules/lodash/mapValues.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/mapValues.js"(exports, module) {
     var baseAssignValue = require_baseAssignValue();
     var baseForOwn = require_baseForOwn();
     var baseIteratee = require_baseIteratee();
@@ -12235,9 +12235,9 @@ var require_mapValues = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseExtremum.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseExtremum.js
 var require_baseExtremum = __commonJS({
-  "../node_modules/lodash/_baseExtremum.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseExtremum.js"(exports, module) {
     var isSymbol = require_isSymbol();
     function baseExtremum(array2, iteratee, comparator) {
       var index = -1, length = array2.length;
@@ -12253,9 +12253,9 @@ var require_baseExtremum = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseGt.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseGt.js
 var require_baseGt = __commonJS({
-  "../node_modules/lodash/_baseGt.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseGt.js"(exports, module) {
     function baseGt(value, other) {
       return value > other;
     }
@@ -12263,9 +12263,9 @@ var require_baseGt = __commonJS({
   }
 });
 
-// ../node_modules/lodash/max.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/max.js
 var require_max = __commonJS({
-  "../node_modules/lodash/max.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/max.js"(exports, module) {
     var baseExtremum = require_baseExtremum();
     var baseGt = require_baseGt();
     var identity = require_identity();
@@ -12276,9 +12276,9 @@ var require_max = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_assignMergeValue.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_assignMergeValue.js
 var require_assignMergeValue = __commonJS({
-  "../node_modules/lodash/_assignMergeValue.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_assignMergeValue.js"(exports, module) {
     var baseAssignValue = require_baseAssignValue();
     var eq = require_eq();
     function assignMergeValue(object3, key, value) {
@@ -12290,9 +12290,9 @@ var require_assignMergeValue = __commonJS({
   }
 });
 
-// ../node_modules/lodash/isPlainObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/isPlainObject.js
 var require_isPlainObject = __commonJS({
-  "../node_modules/lodash/isPlainObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/isPlainObject.js"(exports, module) {
     var baseGetTag = require_baseGetTag();
     var getPrototype = require_getPrototype();
     var isObjectLike = require_isObjectLike();
@@ -12317,9 +12317,9 @@ var require_isPlainObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_safeGet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_safeGet.js
 var require_safeGet = __commonJS({
-  "../node_modules/lodash/_safeGet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_safeGet.js"(exports, module) {
     function safeGet(object3, key) {
       if (key === "constructor" && typeof object3[key] === "function") {
         return;
@@ -12333,9 +12333,9 @@ var require_safeGet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/toPlainObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/toPlainObject.js
 var require_toPlainObject = __commonJS({
-  "../node_modules/lodash/toPlainObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/toPlainObject.js"(exports, module) {
     var copyObject = require_copyObject();
     var keysIn = require_keysIn();
     function toPlainObject(value) {
@@ -12345,9 +12345,9 @@ var require_toPlainObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseMergeDeep.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseMergeDeep.js
 var require_baseMergeDeep = __commonJS({
-  "../node_modules/lodash/_baseMergeDeep.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseMergeDeep.js"(exports, module) {
     var assignMergeValue = require_assignMergeValue();
     var cloneBuffer = require_cloneBuffer();
     var cloneTypedArray = require_cloneTypedArray();
@@ -12410,9 +12410,9 @@ var require_baseMergeDeep = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseMerge.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseMerge.js
 var require_baseMerge = __commonJS({
-  "../node_modules/lodash/_baseMerge.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseMerge.js"(exports, module) {
     var Stack = require_Stack();
     var assignMergeValue = require_assignMergeValue();
     var baseFor = require_baseFor();
@@ -12441,9 +12441,9 @@ var require_baseMerge = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_createAssigner.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_createAssigner.js
 var require_createAssigner = __commonJS({
-  "../node_modules/lodash/_createAssigner.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_createAssigner.js"(exports, module) {
     var baseRest = require_baseRest();
     var isIterateeCall = require_isIterateeCall();
     function createAssigner(assigner) {
@@ -12468,9 +12468,9 @@ var require_createAssigner = __commonJS({
   }
 });
 
-// ../node_modules/lodash/merge.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/merge.js
 var require_merge = __commonJS({
-  "../node_modules/lodash/merge.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/merge.js"(exports, module) {
     var baseMerge = require_baseMerge();
     var createAssigner = require_createAssigner();
     var merge2 = createAssigner(function(object3, source, srcIndex) {
@@ -12480,9 +12480,9 @@ var require_merge = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseLt.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseLt.js
 var require_baseLt = __commonJS({
-  "../node_modules/lodash/_baseLt.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseLt.js"(exports, module) {
     function baseLt(value, other) {
       return value < other;
     }
@@ -12490,9 +12490,9 @@ var require_baseLt = __commonJS({
   }
 });
 
-// ../node_modules/lodash/min.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/min.js
 var require_min = __commonJS({
-  "../node_modules/lodash/min.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/min.js"(exports, module) {
     var baseExtremum = require_baseExtremum();
     var baseLt = require_baseLt();
     var identity = require_identity();
@@ -12503,9 +12503,9 @@ var require_min = __commonJS({
   }
 });
 
-// ../node_modules/lodash/minBy.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/minBy.js
 var require_minBy = __commonJS({
-  "../node_modules/lodash/minBy.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/minBy.js"(exports, module) {
     var baseExtremum = require_baseExtremum();
     var baseIteratee = require_baseIteratee();
     var baseLt = require_baseLt();
@@ -12516,9 +12516,9 @@ var require_minBy = __commonJS({
   }
 });
 
-// ../node_modules/lodash/now.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/now.js
 var require_now = __commonJS({
-  "../node_modules/lodash/now.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/now.js"(exports, module) {
     var root = require_root();
     var now = function() {
       return root.Date.now();
@@ -12527,9 +12527,9 @@ var require_now = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseSet.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseSet.js
 var require_baseSet = __commonJS({
-  "../node_modules/lodash/_baseSet.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseSet.js"(exports, module) {
     var assignValue = require_assignValue();
     var castPath = require_castPath();
     var isIndex = require_isIndex();
@@ -12562,9 +12562,9 @@ var require_baseSet = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_basePickBy.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_basePickBy.js
 var require_basePickBy = __commonJS({
-  "../node_modules/lodash/_basePickBy.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_basePickBy.js"(exports, module) {
     var baseGet = require_baseGet();
     var baseSet = require_baseSet();
     var castPath = require_castPath();
@@ -12582,9 +12582,9 @@ var require_basePickBy = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_basePick.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_basePick.js
 var require_basePick = __commonJS({
-  "../node_modules/lodash/_basePick.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_basePick.js"(exports, module) {
     var basePickBy = require_basePickBy();
     var hasIn = require_hasIn();
     function basePick(object3, paths) {
@@ -12596,9 +12596,9 @@ var require_basePick = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_flatRest.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_flatRest.js
 var require_flatRest = __commonJS({
-  "../node_modules/lodash/_flatRest.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_flatRest.js"(exports, module) {
     var flatten = require_flatten();
     var overRest = require_overRest();
     var setToString = require_setToString();
@@ -12609,9 +12609,9 @@ var require_flatRest = __commonJS({
   }
 });
 
-// ../node_modules/lodash/pick.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/pick.js
 var require_pick = __commonJS({
-  "../node_modules/lodash/pick.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/pick.js"(exports, module) {
     var basePick = require_basePick();
     var flatRest = require_flatRest();
     var pick2 = flatRest(function(object3, paths) {
@@ -12621,9 +12621,9 @@ var require_pick = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseRange.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseRange.js
 var require_baseRange = __commonJS({
-  "../node_modules/lodash/_baseRange.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseRange.js"(exports, module) {
     var nativeCeil = Math.ceil;
     var nativeMax = Math.max;
     function baseRange(start, end, step, fromRight) {
@@ -12638,9 +12638,9 @@ var require_baseRange = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_createRange.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_createRange.js
 var require_createRange = __commonJS({
-  "../node_modules/lodash/_createRange.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_createRange.js"(exports, module) {
     var baseRange = require_baseRange();
     var isIterateeCall = require_isIterateeCall();
     var toFinite = require_toFinite();
@@ -12664,18 +12664,18 @@ var require_createRange = __commonJS({
   }
 });
 
-// ../node_modules/lodash/range.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/range.js
 var require_range = __commonJS({
-  "../node_modules/lodash/range.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/range.js"(exports, module) {
     var createRange = require_createRange();
     var range = createRange();
     module.exports = range;
   }
 });
 
-// ../node_modules/lodash/_baseSortBy.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseSortBy.js
 var require_baseSortBy = __commonJS({
-  "../node_modules/lodash/_baseSortBy.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseSortBy.js"(exports, module) {
     function baseSortBy(array2, comparer) {
       var length = array2.length;
       array2.sort(comparer);
@@ -12688,9 +12688,9 @@ var require_baseSortBy = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_compareAscending.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_compareAscending.js
 var require_compareAscending = __commonJS({
-  "../node_modules/lodash/_compareAscending.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_compareAscending.js"(exports, module) {
     var isSymbol = require_isSymbol();
     function compareAscending(value, other) {
       if (value !== other) {
@@ -12709,9 +12709,9 @@ var require_compareAscending = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_compareMultiple.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_compareMultiple.js
 var require_compareMultiple = __commonJS({
-  "../node_modules/lodash/_compareMultiple.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_compareMultiple.js"(exports, module) {
     var compareAscending = require_compareAscending();
     function compareMultiple(object3, other, orders) {
       var index = -1, objCriteria = object3.criteria, othCriteria = other.criteria, length = objCriteria.length, ordersLength = orders.length;
@@ -12731,9 +12731,9 @@ var require_compareMultiple = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseOrderBy.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseOrderBy.js
 var require_baseOrderBy = __commonJS({
-  "../node_modules/lodash/_baseOrderBy.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseOrderBy.js"(exports, module) {
     var arrayMap = require_arrayMap();
     var baseGet = require_baseGet();
     var baseIteratee = require_baseIteratee();
@@ -12772,9 +12772,9 @@ var require_baseOrderBy = __commonJS({
   }
 });
 
-// ../node_modules/lodash/sortBy.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/sortBy.js
 var require_sortBy = __commonJS({
-  "../node_modules/lodash/sortBy.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/sortBy.js"(exports, module) {
     var baseFlatten = require_baseFlatten();
     var baseOrderBy = require_baseOrderBy();
     var baseRest = require_baseRest();
@@ -12795,9 +12795,9 @@ var require_sortBy = __commonJS({
   }
 });
 
-// ../node_modules/lodash/uniqueId.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/uniqueId.js
 var require_uniqueId = __commonJS({
-  "../node_modules/lodash/uniqueId.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/uniqueId.js"(exports, module) {
     var toString = require_toString();
     var idCounter = 0;
     function uniqueId2(prefix) {
@@ -12808,9 +12808,9 @@ var require_uniqueId = __commonJS({
   }
 });
 
-// ../node_modules/lodash/_baseZipObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/_baseZipObject.js
 var require_baseZipObject = __commonJS({
-  "../node_modules/lodash/_baseZipObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/_baseZipObject.js"(exports, module) {
     function baseZipObject(props, values, assignFunc) {
       var index = -1, length = props.length, valsLength = values.length, result = {};
       while (++index < length) {
@@ -12823,9 +12823,9 @@ var require_baseZipObject = __commonJS({
   }
 });
 
-// ../node_modules/lodash/zipObject.js
+// ../../../../home/claude/sd-studio/node_modules/lodash/zipObject.js
 var require_zipObject = __commonJS({
-  "../node_modules/lodash/zipObject.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/lodash/zipObject.js"(exports, module) {
     var assignValue = require_assignValue();
     var baseZipObject = require_baseZipObject();
     function zipObject(props, values) {
@@ -12835,9 +12835,9 @@ var require_zipObject = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/lodash.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/lodash.js
 var require_lodash2 = __commonJS({
-  "../node_modules/dagre/lib/lodash.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/lodash.js"(exports, module) {
     var lodash;
     if (typeof __require === "function") {
       try {
@@ -12879,9 +12879,9 @@ var require_lodash2 = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/data/list.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/data/list.js
 var require_list = __commonJS({
-  "../node_modules/dagre/lib/data/list.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/data/list.js"(exports, module) {
     module.exports = List;
     function List() {
       var sentinel = {};
@@ -12930,9 +12930,9 @@ var require_list = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/greedy-fas.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/greedy-fas.js
 var require_greedy_fas = __commonJS({
-  "../node_modules/dagre/lib/greedy-fas.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/greedy-fas.js"(exports, module) {
     var _ = require_lodash2();
     var Graph = require_graphlib2().Graph;
     var List = require_list();
@@ -13029,9 +13029,9 @@ var require_greedy_fas = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/acyclic.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/acyclic.js
 var require_acyclic = __commonJS({
-  "../node_modules/dagre/lib/acyclic.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/acyclic.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var greedyFAS = require_greedy_fas();
@@ -13091,9 +13091,9 @@ var require_acyclic = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/util.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/util.js
 var require_util2 = __commonJS({
-  "../node_modules/dagre/lib/util.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/util.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var Graph = require_graphlib2().Graph;
@@ -13287,9 +13287,9 @@ var require_util2 = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/normalize.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/normalize.js
 var require_normalize = __commonJS({
-  "../node_modules/dagre/lib/normalize.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/normalize.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var util2 = require_util2();
@@ -13362,9 +13362,9 @@ var require_normalize = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/rank/util.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/util.js
 var require_util3 = __commonJS({
-  "../node_modules/dagre/lib/rank/util.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/util.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     module.exports = {
@@ -13397,9 +13397,9 @@ var require_util3 = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/rank/feasible-tree.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/feasible-tree.js
 var require_feasible_tree = __commonJS({
-  "../node_modules/dagre/lib/rank/feasible-tree.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/feasible-tree.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var Graph = require_graphlib2().Graph;
@@ -13447,9 +13447,9 @@ var require_feasible_tree = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/rank/network-simplex.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/network-simplex.js
 var require_network_simplex = __commonJS({
-  "../node_modules/dagre/lib/rank/network-simplex.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/network-simplex.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var feasibleTree = require_feasible_tree();
@@ -13597,9 +13597,9 @@ var require_network_simplex = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/rank/index.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/index.js
 var require_rank = __commonJS({
-  "../node_modules/dagre/lib/rank/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/rank/index.js"(exports, module) {
     "use strict";
     var rankUtil = require_util3();
     var longestPath = rankUtil.longestPath;
@@ -13632,9 +13632,9 @@ var require_rank = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/parent-dummy-chains.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/parent-dummy-chains.js
 var require_parent_dummy_chains = __commonJS({
-  "../node_modules/dagre/lib/parent-dummy-chains.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/parent-dummy-chains.js"(exports, module) {
     var _ = require_lodash2();
     module.exports = parentDummyChains;
     function parentDummyChains(g) {
@@ -13702,9 +13702,9 @@ var require_parent_dummy_chains = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/nesting-graph.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/nesting-graph.js
 var require_nesting_graph = __commonJS({
-  "../node_modules/dagre/lib/nesting-graph.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/nesting-graph.js"(exports, module) {
     var _ = require_lodash2();
     var util2 = require_util2();
     module.exports = {
@@ -13798,9 +13798,9 @@ var require_nesting_graph = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/add-border-segments.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/add-border-segments.js
 var require_add_border_segments = __commonJS({
-  "../node_modules/dagre/lib/add-border-segments.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/add-border-segments.js"(exports, module) {
     var _ = require_lodash2();
     var util2 = require_util2();
     module.exports = addBorderSegments;
@@ -13835,9 +13835,9 @@ var require_add_border_segments = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/coordinate-system.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/coordinate-system.js
 var require_coordinate_system = __commonJS({
-  "../node_modules/dagre/lib/coordinate-system.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/coordinate-system.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     module.exports = {
@@ -13908,9 +13908,9 @@ var require_coordinate_system = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/init-order.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/init-order.js
 var require_init_order = __commonJS({
-  "../node_modules/dagre/lib/order/init-order.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/init-order.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     module.exports = initOrder;
@@ -13941,9 +13941,9 @@ var require_init_order = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/cross-count.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/cross-count.js
 var require_cross_count = __commonJS({
-  "../node_modules/dagre/lib/order/cross-count.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/cross-count.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     module.exports = crossCount;
@@ -13992,9 +13992,9 @@ var require_cross_count = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/barycenter.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/barycenter.js
 var require_barycenter = __commonJS({
-  "../node_modules/dagre/lib/order/barycenter.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/barycenter.js"(exports, module) {
     var _ = require_lodash2();
     module.exports = barycenter;
     function barycenter(g, movable) {
@@ -14021,9 +14021,9 @@ var require_barycenter = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/resolve-conflicts.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/resolve-conflicts.js
 var require_resolve_conflicts = __commonJS({
-  "../node_modules/dagre/lib/order/resolve-conflicts.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/resolve-conflicts.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     module.exports = resolveConflicts;
@@ -14110,9 +14110,9 @@ var require_resolve_conflicts = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/sort.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/sort.js
 var require_sort = __commonJS({
-  "../node_modules/dagre/lib/order/sort.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/sort.js"(exports, module) {
     var _ = require_lodash2();
     var util2 = require_util2();
     module.exports = sort;
@@ -14161,9 +14161,9 @@ var require_sort = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/sort-subgraph.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/sort-subgraph.js
 var require_sort_subgraph = __commonJS({
-  "../node_modules/dagre/lib/order/sort-subgraph.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/sort-subgraph.js"(exports, module) {
     var _ = require_lodash2();
     var barycenter = require_barycenter();
     var resolveConflicts = require_resolve_conflicts();
@@ -14229,9 +14229,9 @@ var require_sort_subgraph = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/build-layer-graph.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/build-layer-graph.js
 var require_build_layer_graph = __commonJS({
-  "../node_modules/dagre/lib/order/build-layer-graph.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/build-layer-graph.js"(exports, module) {
     var _ = require_lodash2();
     var Graph = require_graphlib2().Graph;
     module.exports = buildLayerGraph;
@@ -14266,9 +14266,9 @@ var require_build_layer_graph = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/add-subgraph-constraints.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/add-subgraph-constraints.js
 var require_add_subgraph_constraints = __commonJS({
-  "../node_modules/dagre/lib/order/add-subgraph-constraints.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/add-subgraph-constraints.js"(exports, module) {
     var _ = require_lodash2();
     module.exports = addSubgraphConstraints;
     function addSubgraphConstraints(g, cg, vs) {
@@ -14295,9 +14295,9 @@ var require_add_subgraph_constraints = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/order/index.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/order/index.js
 var require_order = __commonJS({
-  "../node_modules/dagre/lib/order/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/order/index.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var initOrder = require_init_order();
@@ -14351,9 +14351,9 @@ var require_order = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/position/bk.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/position/bk.js
 var require_bk = __commonJS({
-  "../node_modules/dagre/lib/position/bk.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/position/bk.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var Graph = require_graphlib2().Graph;
@@ -14663,9 +14663,9 @@ var require_bk = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/position/index.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/position/index.js
 var require_position = __commonJS({
-  "../node_modules/dagre/lib/position/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/position/index.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var util2 = require_util2();
@@ -14695,9 +14695,9 @@ var require_position = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/layout.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/layout.js
 var require_layout = __commonJS({
-  "../node_modules/dagre/lib/layout.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/layout.js"(exports, module) {
     "use strict";
     var _ = require_lodash2();
     var acyclic = require_acyclic();
@@ -15106,9 +15106,9 @@ var require_layout = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/debug.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/debug.js
 var require_debug = __commonJS({
-  "../node_modules/dagre/lib/debug.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/debug.js"(exports, module) {
     var _ = require_lodash2();
     var util2 = require_util2();
     var Graph = require_graphlib2().Graph;
@@ -15138,16 +15138,16 @@ var require_debug = __commonJS({
   }
 });
 
-// ../node_modules/dagre/lib/version.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/lib/version.js
 var require_version2 = __commonJS({
-  "../node_modules/dagre/lib/version.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/lib/version.js"(exports, module) {
     module.exports = "0.8.5";
   }
 });
 
-// ../node_modules/dagre/index.js
+// ../../../../home/claude/sd-studio/node_modules/dagre/index.js
 var require_dagre = __commonJS({
-  "../node_modules/dagre/index.js"(exports, module) {
+  "../../../../home/claude/sd-studio/node_modules/dagre/index.js"(exports, module) {
     module.exports = {
       graphlib: require_graphlib2(),
       layout: require_layout(),
@@ -15168,7 +15168,7 @@ for (const k of ["log", "info", "debug"]) console[k] = (...a) => console.error(.
 import os2 from "node:os";
 import path2 from "node:path";
 
-// node_modules/zod/v3/external.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/external.js
 var external_exports = {};
 __export(external_exports, {
   BRAND: () => BRAND,
@@ -15280,7 +15280,7 @@ __export(external_exports, {
   void: () => voidType
 });
 
-// node_modules/zod/v3/helpers/util.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/helpers/util.js
 var util;
 (function(util2) {
   util2.assertEqual = (_) => {
@@ -15414,7 +15414,7 @@ var getParsedType = (data) => {
   }
 };
 
-// node_modules/zod/v3/ZodError.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/ZodError.js
 var ZodIssueCode = util.arrayToEnum([
   "invalid_type",
   "invalid_literal",
@@ -15532,7 +15532,7 @@ ZodError.create = (issues) => {
   return error2;
 };
 
-// node_modules/zod/v3/locales/en.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/locales/en.js
 var errorMap = (issue2, _ctx) => {
   let message;
   switch (issue2.code) {
@@ -15635,7 +15635,7 @@ var errorMap = (issue2, _ctx) => {
 };
 var en_default = errorMap;
 
-// node_modules/zod/v3/errors.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/errors.js
 var overrideErrorMap = en_default;
 function setErrorMap(map) {
   overrideErrorMap = map;
@@ -15644,7 +15644,7 @@ function getErrorMap() {
   return overrideErrorMap;
 }
 
-// node_modules/zod/v3/helpers/parseUtil.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/helpers/parseUtil.js
 var makeIssue = (params) => {
   const { data, path: path3, errorMaps, issueData } = params;
   const fullPath = [...path3, ...issueData.path || []];
@@ -15754,14 +15754,14 @@ var isDirty = (x) => x.status === "dirty";
 var isValid = (x) => x.status === "valid";
 var isAsync = (x) => typeof Promise !== "undefined" && x instanceof Promise;
 
-// node_modules/zod/v3/helpers/errorUtil.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/helpers/errorUtil.js
 var errorUtil;
 (function(errorUtil2) {
   errorUtil2.errToObj = (message) => typeof message === "string" ? { message } : message || {};
   errorUtil2.toString = (message) => typeof message === "string" ? message : message?.message;
 })(errorUtil || (errorUtil = {}));
 
-// node_modules/zod/v3/types.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v3/types.js
 var ParseInputLazyPath = class {
   constructor(parent, value, path3, key) {
     this._cachedPath = [];
@@ -19209,7 +19209,7 @@ var coerce = {
 };
 var NEVER = INVALID;
 
-// node_modules/zod/v4/core/core.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/core.js
 var NEVER2 = Object.freeze({
   status: "aborted"
 });
@@ -19269,7 +19269,7 @@ function config(newConfig) {
   return globalConfig;
 }
 
-// node_modules/zod/v4/core/util.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/util.js
 var util_exports = {};
 __export(util_exports, {
   BIGINT_FORMAT_RANGES: () => BIGINT_FORMAT_RANGES,
@@ -19790,7 +19790,7 @@ var Class = class {
   }
 };
 
-// node_modules/zod/v4/core/errors.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/errors.js
 var initializer = (inst, def) => {
   inst.name = "$ZodError";
   Object.defineProperty(inst, "_zod", {
@@ -19865,7 +19865,7 @@ function formatError(error2, _mapper) {
   return fieldErrors;
 }
 
-// node_modules/zod/v4/core/parse.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/parse.js
 var _parse = (_Err) => (schema, value, _ctx, _params) => {
   const ctx = _ctx ? Object.assign(_ctx, { async: false }) : { async: false };
   const result = schema._zod.run({ value, issues: [] }, ctx);
@@ -19917,7 +19917,7 @@ var _safeParseAsync = (_Err) => async (schema, value, _ctx) => {
 };
 var safeParseAsync = /* @__PURE__ */ _safeParseAsync($ZodRealError);
 
-// node_modules/zod/v4/core/regexes.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/regexes.js
 var cuid = /^[cC][^\s-]{8,}$/;
 var cuid2 = /^[0-9a-z]+$/;
 var ulid = /^[0-9A-HJKMNP-TV-Za-hjkmnp-tv-z]{26}$/;
@@ -19975,7 +19975,7 @@ var _null = /null/i;
 var lowercase = /^[^A-Z]*$/;
 var uppercase = /^[^a-z]*$/;
 
-// node_modules/zod/v4/core/checks.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/checks.js
 var $ZodCheck = /* @__PURE__ */ $constructor("$ZodCheck", (inst, def) => {
   var _a;
   inst._zod ?? (inst._zod = {});
@@ -20360,7 +20360,7 @@ var $ZodCheckOverwrite = /* @__PURE__ */ $constructor("$ZodCheckOverwrite", (ins
   };
 });
 
-// node_modules/zod/v4/core/doc.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/doc.js
 var Doc = class {
   constructor(args = []) {
     this.content = [];
@@ -20396,14 +20396,14 @@ var Doc = class {
   }
 };
 
-// node_modules/zod/v4/core/versions.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/versions.js
 var version = {
   major: 4,
   minor: 0,
   patch: 0
 };
 
-// node_modules/zod/v4/core/schemas.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/schemas.js
 var $ZodType = /* @__PURE__ */ $constructor("$ZodType", (inst, def) => {
   var _a;
   inst ?? (inst = {});
@@ -21641,7 +21641,7 @@ function handleRefineResult(result, payload, input, inst) {
   }
 }
 
-// node_modules/zod/v4/locales/en.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/locales/en.js
 var parsedType = (data) => {
   const t = typeof data;
   switch (t) {
@@ -21759,7 +21759,7 @@ function en_default2() {
   };
 }
 
-// node_modules/zod/v4/core/registries.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/registries.js
 var $output = Symbol("ZodOutput");
 var $input = Symbol("ZodInput");
 var $ZodRegistry = class {
@@ -21809,7 +21809,7 @@ function registry() {
 }
 var globalRegistry = /* @__PURE__ */ registry();
 
-// node_modules/zod/v4/core/api.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/api.js
 function _string(Class2, params) {
   return new Class2({
     type: "string",
@@ -22248,7 +22248,7 @@ function _refine(Class2, fn, _params) {
   return schema;
 }
 
-// node_modules/zod/v4/core/to-json-schema.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/core/to-json-schema.js
 var JSONSchemaGenerator = class {
   constructor(params) {
     this.counter = 0;
@@ -23015,7 +23015,7 @@ function isTransforming(_schema, _ctx) {
   throw new Error(`Unknown schema type: ${def.type}`);
 }
 
-// node_modules/zod/v4/mini/schemas.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/mini/schemas.js
 var ZodMiniType = /* @__PURE__ */ $constructor("ZodMiniType", (inst, def) => {
   if (!inst._zod)
     throw new Error("Uninitialized schema in ZodMiniType.");
@@ -23061,7 +23061,7 @@ function object(shape, params) {
   return new ZodMiniObject(def);
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-compat.js
 function isZ4Schema(s) {
   const schema = s;
   return !!schema._zod;
@@ -23221,7 +23221,7 @@ function getLiteralValue(schema) {
   return void 0;
 }
 
-// node_modules/zod/v4/classic/iso.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/classic/iso.js
 var iso_exports2 = {};
 __export(iso_exports2, {
   ZodISODate: () => ZodISODate,
@@ -23262,7 +23262,7 @@ function duration2(params) {
   return _isoDuration(ZodISODuration, params);
 }
 
-// node_modules/zod/v4/classic/errors.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/classic/errors.js
 var initializer2 = (inst, issues) => {
   $ZodError.init(inst, issues);
   inst.name = "ZodError";
@@ -23296,13 +23296,13 @@ var ZodRealError = $constructor("ZodError", initializer2, {
   Parent: Error
 });
 
-// node_modules/zod/v4/classic/parse.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/classic/parse.js
 var parse2 = /* @__PURE__ */ _parse(ZodRealError);
 var parseAsync2 = /* @__PURE__ */ _parseAsync(ZodRealError);
 var safeParse3 = /* @__PURE__ */ _safeParse(ZodRealError);
 var safeParseAsync3 = /* @__PURE__ */ _safeParseAsync(ZodRealError);
 
-// node_modules/zod/v4/classic/schemas.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/classic/schemas.js
 var ZodType2 = /* @__PURE__ */ $constructor("ZodType", (inst, def) => {
   $ZodType.init(inst, def);
   inst.def = def;
@@ -23913,10 +23913,10 @@ function preprocess(fn, schema) {
   return pipe(transform(fn), schema);
 }
 
-// node_modules/zod/v4/classic/external.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod/v4/classic/external.js
 config(en_default2());
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/types.js
 var LATEST_PROTOCOL_VERSION = "2025-11-25";
 var SUPPORTED_PROTOCOL_VERSIONS = [LATEST_PROTOCOL_VERSION, "2025-06-18", "2025-03-26", "2024-11-05", "2024-10-07"];
 var RELATED_TASK_META_KEY = "io.modelcontextprotocol/related-task";
@@ -25447,12 +25447,12 @@ var UrlElicitationRequiredError = class extends McpError {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/interfaces.js
 function isTerminal(status) {
   return status === "completed" || status === "failed" || status === "cancelled";
 }
 
-// node_modules/zod-to-json-schema/dist/esm/Options.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/Options.js
 var ignoreOverride = Symbol("Let zodToJsonSchema decide on which parser to use");
 var defaultOptions = {
   name: void 0,
@@ -25486,7 +25486,7 @@ var getDefaultOptions = (options) => typeof options === "string" ? {
   ...options
 };
 
-// node_modules/zod-to-json-schema/dist/esm/Refs.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/Refs.js
 var getRefs = (options) => {
   const _options = getDefaultOptions(options);
   const currentPath = _options.name !== void 0 ? [..._options.basePath, _options.definitionPath, _options.name] : _options.basePath;
@@ -25507,7 +25507,7 @@ var getRefs = (options) => {
   };
 };
 
-// node_modules/zod-to-json-schema/dist/esm/errorMessages.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/errorMessages.js
 function addErrorMessage(res, key, errorMessage, refs) {
   if (!refs?.errorMessages)
     return;
@@ -25523,7 +25523,7 @@ function setResponseValueAndErrors(res, key, value, errorMessage, refs) {
   addErrorMessage(res, key, errorMessage, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/getRelativePath.js
 var getRelativePath = (pathA, pathB) => {
   let i = 0;
   for (; i < pathA.length && i < pathB.length; i++) {
@@ -25533,7 +25533,7 @@ var getRelativePath = (pathA, pathB) => {
   return [(pathA.length - i).toString(), ...pathB.slice(i)].join("/");
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/any.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/any.js
 function parseAnyDef(refs) {
   if (refs.target !== "openAi") {
     return {};
@@ -25549,7 +25549,7 @@ function parseAnyDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/array.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/array.js
 function parseArrayDef(def, refs) {
   const res = {
     type: "array"
@@ -25573,7 +25573,7 @@ function parseArrayDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/bigint.js
 function parseBigintDef(def, refs) {
   const res = {
     type: "integer",
@@ -25619,24 +25619,24 @@ function parseBigintDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/boolean.js
 function parseBooleanDef() {
   return {
     type: "boolean"
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/branded.js
 function parseBrandedDef(_def, refs) {
   return parseDef(_def.type._def, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/catch.js
 var parseCatchDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/date.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/date.js
 function parseDateDef(def, refs, overrideDateStrategy) {
   const strategy = overrideDateStrategy ?? refs.dateStrategy;
   if (Array.isArray(strategy)) {
@@ -25695,7 +25695,7 @@ var integerDateParser = (def, refs) => {
   return res;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/default.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/default.js
 function parseDefaultDef(_def, refs) {
   return {
     ...parseDef(_def.innerType._def, refs),
@@ -25703,12 +25703,12 @@ function parseDefaultDef(_def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/effects.js
 function parseEffectsDef(_def, refs) {
   return refs.effectStrategy === "input" ? parseDef(_def.schema._def, refs) : parseAnyDef(refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/enum.js
 function parseEnumDef(def) {
   return {
     type: "string",
@@ -25716,7 +25716,7 @@ function parseEnumDef(def) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/intersection.js
 var isJsonSchema7AllOfType = (type) => {
   if ("type" in type && type.type === "string")
     return false;
@@ -25758,7 +25758,7 @@ function parseIntersectionDef(def, refs) {
   } : void 0;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/literal.js
 function parseLiteralDef(def, refs) {
   const parsedType2 = typeof def.value;
   if (parsedType2 !== "bigint" && parsedType2 !== "number" && parsedType2 !== "boolean" && parsedType2 !== "string") {
@@ -25778,7 +25778,7 @@ function parseLiteralDef(def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/string.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/string.js
 var emojiRegex2 = void 0;
 var zodPatterns = {
   /**
@@ -26103,7 +26103,7 @@ function stringifyRegExpWithFlags(regex, refs) {
   return pattern;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/record.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/record.js
 function parseRecordDef(def, refs) {
   if (refs.target === "openAi") {
     console.warn("Warning: OpenAI may not support records in schemas! Try an array of key-value pairs instead.");
@@ -26155,7 +26155,7 @@ function parseRecordDef(def, refs) {
   return schema;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/map.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/map.js
 function parseMapDef(def, refs) {
   if (refs.mapStrategy === "record") {
     return parseRecordDef(def, refs);
@@ -26180,7 +26180,7 @@ function parseMapDef(def, refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/nativeEnum.js
 function parseNativeEnumDef(def) {
   const object3 = def.values;
   const actualKeys = Object.keys(def.values).filter((key) => {
@@ -26194,7 +26194,7 @@ function parseNativeEnumDef(def) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/never.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/never.js
 function parseNeverDef(refs) {
   return refs.target === "openAi" ? void 0 : {
     not: parseAnyDef({
@@ -26204,7 +26204,7 @@ function parseNeverDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/null.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/null.js
 function parseNullDef(refs) {
   return refs.target === "openApi3" ? {
     enum: ["null"],
@@ -26214,7 +26214,7 @@ function parseNullDef(refs) {
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/union.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/union.js
 var primitiveMappings = {
   ZodString: "string",
   ZodNumber: "number",
@@ -26282,7 +26282,7 @@ var asAnyOf = (def, refs) => {
   return anyOf.length ? { anyOf } : void 0;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/nullable.js
 function parseNullableDef(def, refs) {
   if (["ZodString", "ZodNumber", "ZodBigInt", "ZodBoolean", "ZodNull"].includes(def.innerType._def.typeName) && (!def.innerType._def.checks || !def.innerType._def.checks.length)) {
     if (refs.target === "openApi3") {
@@ -26314,7 +26314,7 @@ function parseNullableDef(def, refs) {
   return base && { anyOf: [base, { type: "null" }] };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/number.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/number.js
 function parseNumberDef(def, refs) {
   const res = {
     type: "number"
@@ -26363,7 +26363,7 @@ function parseNumberDef(def, refs) {
   return res;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/object.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/object.js
 function parseObjectDef(def, refs) {
   const forceOptionalIntoNullable = refs.target === "openAi";
   const result = {
@@ -26433,7 +26433,7 @@ function safeIsOptional(schema) {
   }
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/optional.js
 var parseOptionalDef = (def, refs) => {
   if (refs.currentPath.toString() === refs.propertyPath?.toString()) {
     return parseDef(def.innerType._def, refs);
@@ -26452,7 +26452,7 @@ var parseOptionalDef = (def, refs) => {
   } : parseAnyDef(refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/pipeline.js
 var parsePipelineDef = (def, refs) => {
   if (refs.pipeStrategy === "input") {
     return parseDef(def.in._def, refs);
@@ -26472,12 +26472,12 @@ var parsePipelineDef = (def, refs) => {
   };
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/promise.js
 function parsePromiseDef(def, refs) {
   return parseDef(def.type._def, refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/set.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/set.js
 function parseSetDef(def, refs) {
   const items = parseDef(def.valueType._def, {
     ...refs,
@@ -26497,7 +26497,7 @@ function parseSetDef(def, refs) {
   return schema;
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/tuple.js
 function parseTupleDef(def, refs) {
   if (def.rest) {
     return {
@@ -26525,24 +26525,24 @@ function parseTupleDef(def, refs) {
   }
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/undefined.js
 function parseUndefinedDef(refs) {
   return {
     not: parseAnyDef(refs)
   };
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/unknown.js
 function parseUnknownDef(refs) {
   return parseAnyDef(refs);
 }
 
-// node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parsers/readonly.js
 var parseReadonlyDef = (def, refs) => {
   return parseDef(def.innerType._def, refs);
 };
 
-// node_modules/zod-to-json-schema/dist/esm/selectParser.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/selectParser.js
 var selectParser = (def, typeName, refs) => {
   switch (typeName) {
     case ZodFirstPartyTypeKind.ZodString:
@@ -26618,7 +26618,7 @@ var selectParser = (def, typeName, refs) => {
   }
 };
 
-// node_modules/zod-to-json-schema/dist/esm/parseDef.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/parseDef.js
 function parseDef(def, refs, forceResolution = false) {
   const seenItem = refs.seen.get(def);
   if (refs.override) {
@@ -26674,7 +26674,7 @@ var addMeta = (def, refs, jsonSchema) => {
   return jsonSchema;
 };
 
-// node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/zod-to-json-schema/dist/esm/zodToJsonSchema.js
 var zodToJsonSchema = (schema, options) => {
   const refs = getRefs(options);
   let definitions = typeof options === "object" && options.definitions ? Object.entries(options.definitions).reduce((acc, [name2, schema2]) => ({
@@ -26736,7 +26736,7 @@ var zodToJsonSchema = (schema, options) => {
   return combined;
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/zod-json-schema-compat.js
 function mapMiniTarget(t) {
   if (!t)
     return "draft-7";
@@ -26778,7 +26778,7 @@ function parseWithCompat(schema, data) {
   return result.data;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/protocol.js
 var DEFAULT_REQUEST_TIMEOUT_MSEC = 6e4;
 var Protocol = class {
   constructor(_options) {
@@ -27755,7 +27755,7 @@ function mergeCapabilities(base, additional) {
   return result;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/validation/ajv-provider.js
 var import_ajv = __toESM(require_ajv(), 1);
 var import_ajv_formats = __toESM(require_dist(), 1);
 function createDefaultAjvInstance() {
@@ -27823,7 +27823,7 @@ var AjvJsonSchemaValidator = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/server.js
 var ExperimentalServerTasks = class {
   constructor(_server) {
     this._server = _server;
@@ -28036,7 +28036,7 @@ var ExperimentalServerTasks = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/helpers.js
 function assertToolsCallTaskCapability(requests, method, entityName) {
   if (!requests) {
     throw new Error(`${entityName} does not support task creation (required for ${method})`);
@@ -28071,7 +28071,7 @@ function assertClientRequestTaskCapability(requests, method, entityName) {
   }
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/index.js
 var Server = class extends Protocol {
   /**
    * Initializes this server with the given name and version information.
@@ -28442,7 +28442,7 @@ var Server = class extends Protocol {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/completable.js
 var COMPLETABLE_SYMBOL = Symbol.for("mcp.completable");
 function isCompletable(schema) {
   return !!schema && typeof schema === "object" && COMPLETABLE_SYMBOL in schema;
@@ -28456,7 +28456,7 @@ var McpZodTypeKind;
   McpZodTypeKind2["Completable"] = "McpCompletable";
 })(McpZodTypeKind || (McpZodTypeKind = {}));
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/toolNameValidation.js
 var TOOL_NAME_REGEX = /^[A-Za-z0-9._-]{1,128}$/;
 function validateToolName(name) {
   const warnings = [];
@@ -28514,7 +28514,7 @@ function validateAndWarnToolName(name) {
   return result.isValid;
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/experimental/tasks/mcp-server.js
 var ExperimentalMcpServerTasks = class {
   constructor(_mcpServer) {
     this._mcpServer = _mcpServer;
@@ -28529,7 +28529,7 @@ var ExperimentalMcpServerTasks = class {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/mcp.js
 function toolInputElementCount(value, max) {
   let count = 0;
   const stack = [value];
@@ -29361,10 +29361,10 @@ var EMPTY_COMPLETION_RESULT = {
   }
 };
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 import process2 from "node:process";
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/shared/stdio.js
 var STDIO_DEFAULT_MAX_BUFFER_SIZE = 10 * 1024 * 1024;
 var ReadBuffer = class {
   constructor(options) {
@@ -29401,7 +29401,7 @@ function serializeMessage(message) {
   return JSON.stringify(message) + "\n";
 }
 
-// node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
+// ../../../../home/claude/sd-studio/mcp/node_modules/@modelcontextprotocol/sdk/dist/esm/server/stdio.js
 var StdioServerTransport = class {
   constructor(_stdin = process2.stdin, _stdout = process2.stdout, options) {
     this._stdin = _stdin;
@@ -41772,7 +41772,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.33";
+var VERSION = "0.8.34";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

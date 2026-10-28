@@ -39,6 +39,8 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 // the simulator already has, run with the cases' overrides applied.
 
 const NO_HIDDEN = new Set();
+// What a visitor reads when a grid has nothing to chart. Not app wording.
+const VISITOR_EMPTY = 'This model has no outputs to show.';
 
 function cloneModel(model) {
   return JSON.parse(JSON.stringify(model));
@@ -549,6 +551,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
                 chartData={visibleChartData}
                 comparisonRuns={comparisonRuns}
                 hiddenKeys={NO_HIDDEN}
+                emptyMessage={VISITOR_EMPTY}
                 currentRunLabel="Baseline"
                 showToolbar={false}
                 startAtZero={startAtZero}
@@ -561,6 +564,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
               chartData={visibleChartData}
               comparisonRuns={comparisonRuns}
               hiddenKeys={NO_HIDDEN}
+              emptyMessage={VISITOR_EMPTY}
               currentRunLabel="Baseline"
               showToolbar={false}
               startAtZero={startAtZero}

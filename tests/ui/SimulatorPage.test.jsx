@@ -743,7 +743,7 @@ describe('SimulatorPage — financial table', () => {
   test('shows the section, the exposed line and a period picker', async () => {
     getPublishedSimulator.mockResolvedValue({ data: withSections(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
     expect(await screen.findByText('The numbers, by period')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
     expect(screen.getAllByText(/Capacity/).length).toBeGreaterThan(0);
@@ -753,7 +753,7 @@ describe('SimulatorPage — financial table', () => {
   test('a line the owner did not expose is not shown', async () => {
     getPublishedSimulator.mockResolvedValue({ data: withSections(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
     await screen.findByText('The numbers, by period');
     expect(screen.queryByText(/Internal/)).toBeNull();
     // The section still shows, because Capacity in it is exposed.
@@ -763,13 +763,13 @@ describe('SimulatorPage — financial table', () => {
   test('the CSV is offered with downloads, and withheld when the owner turns them off', async () => {
     getPublishedSimulator.mockResolvedValue({ data: withSections({ offerDownloads: true }), error: null });
     const first = render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
     expect(await screen.findByRole('button', { name: /Download CSV/ })).toBeTruthy();
     first.unmount();
 
     getPublishedSimulator.mockResolvedValue({ data: withSections({ offerDownloads: false }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
     await screen.findByText('The numbers, by period');
     expect(screen.queryByRole('button', { name: /Download CSV/ })).toBeNull();
   });
@@ -778,7 +778,7 @@ describe('SimulatorPage — financial table', () => {
     const caseFixture = [{ id: 'sc1', name: 'High demand', description: 'Demand grows.', overrides: { c1: 4 } }];
     getPublishedSimulator.mockResolvedValue({ data: withSections({ exposedScenarios: caseFixture }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Financial table' }));
+    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
     await screen.findByText('The numbers, by period');
     const picker = await screen.findByLabelText('Run to show');
     // The comparison view reported its batch before the tab was opened.

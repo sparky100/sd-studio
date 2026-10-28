@@ -180,6 +180,17 @@ export function exposedOutputsFor(exposedOutputs, model) {
   return new Set(Array.isArray(ticked) ? ticked : []);
 }
 
+// The tab name. "Financial table" only when the model's numbers are money;
+// otherwise a plain "Table", which is what a population or energy model is.
+export function tableViewLabel(model) {
+  const isMoney = (model?.stocks || []).concat(model?.auxiliaries || [], model?.flows || [])
+    .some(v => /^(£|\$|€|¥|gbp|usd|eur|dollar|pound|euro|yen)/i.test(String(v?.units || '').trim()));
+  return isMoney ? 'Financial table' : 'Table';
+}
+
+// What a visitor reads when there is nothing to chart. Not app wording.
+const VISITOR_EMPTY = 'This model has no outputs to show.';
+
 export default function SimulatorPage({ modelId }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -543,7 +554,6 @@ export default function SimulatorPage({ modelId }) {
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
             <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
               {`Prepared with Loop`}
-              {payload?.model?.name ? ` · Model: ${payload.model.name}` : ''}
             </p>
             {offerDownloads && modelJson && (
               <DocumentMenu
@@ -710,7 +720,7 @@ export default function SimulatorPage({ modelId }) {
                   onClick={() => setView('table')}
                   aria-pressed={activeView === 'table'}
                   style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'table' ? viewButtonActive : {}) }}
-                >Financial table</button>
+                >{tableViewLabel(modelJson)}</button>
               )}
             </div>
           )}
@@ -823,6 +833,7 @@ export default function SimulatorPage({ modelId }) {
                         chartData={visibleChartData}
                         comparisonRuns={baselineRuns}
                         hiddenKeys={new Set()}
+                        emptyMessage={VISITOR_EMPTY}
                       />
                     </ResultsSubGroup>
                   )) : (
@@ -832,6 +843,7 @@ export default function SimulatorPage({ modelId }) {
                       chartData={visibleChartData}
                       comparisonRuns={baselineRuns}
                       hiddenKeys={new Set()}
+                      emptyMessage={VISITOR_EMPTY}
                     />
                   )}
                   </div>

@@ -1,3 +1,4 @@
+import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
 import { describe, it, expect } from 'vitest';
 import { publishedOutputGroups, limitChartGroups, FIRST_CHART_COUNT } from '../../src/ui/published/PublishedCaseComparison.jsx';
 
@@ -115,5 +116,16 @@ describe('limitChartGroups — the first charts, then Show all', () => {
   it('hides nothing when everything fits, or the limit is lifted', () => {
     expect(limitChartGroups([group('A', 5)], 12).hidden).toBe(0);
     expect(limitChartGroups([group('A', 30)], Infinity)).toEqual({ groups: [group('A', 30)], hidden: 0 });
+  });
+});
+
+describe('tableViewLabel', () => {
+  it('calls it a financial table only when the numbers are money', () => {
+    expect(tableViewLabel({ stocks: [{ units: '£' }] })).toBe('Financial table');
+    expect(tableViewLabel({ auxiliaries: [{ units: 'dollars' }] })).toBe('Financial table');
+  });
+  it('calls it a plain table for a model with no money units', () => {
+    expect(tableViewLabel({ stocks: [{ units: 'people' }], flows: [{ units: 'MWh/years' }] })).toBe('Table');
+    expect(tableViewLabel(null)).toBe('Table');
   });
 });
