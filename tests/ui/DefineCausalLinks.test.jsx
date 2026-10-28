@@ -4,7 +4,11 @@ import { render, screen, fireEvent, cleanup, within, waitFor } from '@testing-li
 import FormsEditor from '../../src/ui/editors/FormsEditor.jsx';
 import { causalLinkRows } from '../../src/ui/editors/CausalLinksTab.jsx';
 
-beforeAll(() => { Element.prototype.scrollIntoView = () => {}; });
+beforeAll(() => {
+  Element.prototype.scrollIntoView = () => {};
+  global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
+  HTMLDialogElement.prototype.showModal = function () { this.open = true; };
+});
 afterEach(cleanup);
 function fixture() {
   return {
@@ -118,35 +122,86 @@ test('649 relationships mount no expanded editors until requested and can be fil
   expect(screen.getByRole('status').textContent).toBe('1 of 649 relationships');
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total 648' }));
   expect(screen.getAllByRole('region', { name: /^Details / })).toHaveLength(1);
-  expect(screen.getByText('Equation dependency')).toBeTruthy();
+  expect(screen.queryByText('Equation dependency')).toBeNull();
   // The full DOM fixture is deliberately large; browser responsiveness is
   // checked separately rather than using jsdom timing as a performance gate.
 }, 20000);
 
-test('expanding reuses description, evidence, assumptions and exact formula navigation entirely inside Define', async () => {
+test('expanded entries keep editable metadata without duplicating endpoints, basis or equations', () => {
   const onChange = vi.fn();
   open(fixture(), { onChange });
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
   expect(screen.getByRole('region', { name: 'Details Cost to Total' })).toBeTruthy();
   expect(screen.queryByText('Link Inspector')).toBeNull();
-  expect(screen.getByText('Equation dependency')).toBeTruthy();
+  expect(screen.queryByText('Equation dependency')).toBeNull();
+  const details = screen.getByRole('region', { name: 'Details Cost to Total' });
+  expect(within(details).queryByText('From', { exact: true })).toBeNull();
+  expect(within(details).queryByText('To', { exact: true })).toBeNull();
+  expect(within(details).queryByText('Basis', { exact: true })).toBeNull();
+  expect(within(details).queryByText('Cost + Tax', { exact: true })).toBeNull();
   expect(screen.getByText('Unit cost contributes to the total.')).toBeTruthy();
   expect(screen.getByDisplayValue('Measured costs')).toBeTruthy();
   expect(screen.getByDisplayValue('Cost stays stable')).toBeTruthy();
-  fireEvent.click(screen.getByRole('button', { name: 'Open Total: Main equation in Define' }));
-  expect(screen.getByRole('tab', { name: 'Auxiliaries' }).getAttribute('aria-selected')).toBe('true');
-  await waitFor(() => expect(document.activeElement.value?.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)).toBe('Cost'));
   expect(onChange).not.toHaveBeenCalled();
 });
 
-test('Show in Design forwards the existing causal link identity, and missing endpoints cannot be shown', () => {
+test('Explore in Focus opens the relationship without navigating away, and missing endpoints cannot be explored', () => {
   const onFocusVariable = vi.fn();
   open(fixture(), { onFocusVariable });
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Show Cost to Total in Design' }));
-  expect(onFocusVariable).toHaveBeenCalledWith('id__l1');
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  fireEvent.click(trigger);
+  expect(screen.getByRole('dialog', { name: 'Relationship Focus' })).toBeTruthy();
+  expect(screen.getByRole('region', { name: 'Dependency view' }).textContent).toContain('Dependencies of Total');
+  expect(screen.getByText('Equation dependency')).toBeTruthy();
+  expect(onFocusVariable).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole('button', { name: 'Close Focus' }));
+  expect(document.activeElement).toBe(trigger);
   fireEvent.click(screen.getByRole('button', { name: 'Expand Missing source to Total' }));
-  expect(screen.getByRole('button', { name: 'Show Missing source to Total in Design' }).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Explore Missing source to Total in Focus' }).disabled).toBe(true);
+});
+
+test('formula editing in Focus preserves the originating tab, filters, expanded entries, scroll and saved edits', async () => {
+  let saved;
+  function Controlled() {
+    const [model, setModel] = useState(fixture());
+    return <FormsEditor model={model} onChange={next => { saved = next; setModel(next); }} />;
+  }
+  const { container } = render(<Controlled />);
+  fireEvent.click(screen.getByRole('tab', { name: 'Causal Links' }));
+  fireEvent.change(screen.getByLabelText('Filter To'), { target: { value: 'total' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Tax to Total' }));
+  const scroller = container.querySelector('[style*="overflow-y: auto"]');
+  scroller.scrollTop = 420;
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  fireEvent.click(trigger);
+  const focus = within(screen.getByRole('dialog', { name: 'Relationship Focus' }));
+  fireEvent.click(focus.getByRole('button', { name: 'Open Total: Main equation in Define' }));
+  await waitFor(() => expect(document.activeElement.value?.slice(document.activeElement.selectionStart, document.activeElement.selectionEnd)).toBe('Cost'));
+  fireEvent.change(document.activeElement, { target: { value: 'Cost + Tax + 1' } });
+  expect(saved.auxiliaries[0].equation).toBe('Cost + Tax + 1');
+  fireEvent.click(focus.getByRole('button', { name: 'Back to Focus' }));
+  expect(focus.getByRole('region', { name: 'Dependency view' })).toBeTruthy();
+  fireEvent.click(focus.getByRole('button', { name: 'Close Focus' }));
+  expect(screen.getByRole('tab', { name: 'Causal Links' }).getAttribute('aria-selected')).toBe('true');
+  expect(screen.getByLabelText('Filter To').value).toBe('total');
+  expect(screen.getByRole('button', { name: 'Collapse Cost to Total' })).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Collapse Tax to Total' })).toBeTruthy();
+  expect(scroller.scrollTop).toBe(420);
+  expect(document.activeElement).toBe(trigger);
+  expect(saved.stocks).toEqual(fixture().stocks);
+  expect(saved.evidence).toEqual(fixture().evidence);
+});
+
+test('the dialog cancel action closes Focus and restores its originating entry', () => {
+  open();
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  fireEvent.click(trigger);
+  fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
+  expect(screen.queryByRole('dialog')).toBeNull();
+  expect(document.activeElement).toBe(trigger);
 });
 
 test('deletion requires confirmation, preserves formulas and shared records, and only removes this link’s attachments', () => {
@@ -212,9 +267,9 @@ test('mobile uses the same collapsed forms and exposes secondary actions only wh
     open(fixture(), { onFocusVariable: vi.fn() });
     expect(screen.queryByRole('table', { name: 'Causal Links' })).toBeNull();
     expect(screen.getAllByRole('article')).toHaveLength(5);
-    expect(screen.queryByRole('button', { name: 'Show Cost to Total in Design' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explore Cost to Total in Focus' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-    expect(screen.getByRole('button', { name: 'Show Cost to Total in Design' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Explore Cost to Total in Focus' })).toBeTruthy();
     expect(screen.getByLabelText('Filter From')).toBeTruthy();
   } finally { window.matchMedia = original; }
 });

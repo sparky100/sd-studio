@@ -1188,6 +1188,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const [focusNodeId, setFocusNodeId] = useState(null);
   const [dependencyTargetId, setDependencyTargetId] = useState(null);
   const dependencyViewport = useRef(null);
+  const dependencySelection = useRef(null);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
   // rendering all of them at once makes the canvas unreadable. Auxiliaries/
@@ -2069,6 +2070,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const kind = getNodeType(nodeId);
     if (!VARIABLE_LIST_KEY[kind]) return;
     dependencyViewport.current = rfInstance?.getViewport();
+    dependencySelection.current = { selectedId, selectedType, rightPanelScope, inspectorOpen, selectedNodeIds, trigger: document.activeElement };
     if (selectedId !== variableId || selectedType !== kind) selectAndNotify(variableId, kind);
     setDependencyTargetId(variableId);
   }
@@ -3989,6 +3991,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             onSelect={selectAndNotify} onExit={() => {
               setDependencyTargetId(null);
               if (dependencyViewport.current) rfInstance?.setViewport(dependencyViewport.current);
+              const origin = dependencySelection.current;
+              if (origin) {
+                setSelectedId(origin.selectedId);
+                setSelectedType(origin.selectedType);
+                setRightPanelScope(origin.rightPanelScope);
+                setInspectorOpen(origin.inspectorOpen);
+                setSelectedNodeIds(origin.selectedNodeIds);
+                origin.trigger?.focus({ preventScroll: true });
+              }
             }} />
         )}
       </div>

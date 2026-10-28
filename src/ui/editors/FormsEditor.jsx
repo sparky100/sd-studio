@@ -1358,7 +1358,10 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
         ),
         activeTab === 'causalLinks' ? React.createElement(CausalLinksTab, {
           model, onChange, selectedId: selectedLinkId, onInspect: setSelectedLinkId,
-          onOpenDefine: goToVariable, onShowInDesign: onFocusVariable, isMobile,
+          onOpenDefine: goToVariable, isMobile,
+          renderFormulaEditor: (id, formula) => React.createElement(FormsEditor, {
+            model, onChange, focusVariableId: id, focusFormula: formula, onSubscriptElementRenamed,
+          }),
         }) : isRecordTab ? renderRecordCards() : renderCards(),
       ),
     ),

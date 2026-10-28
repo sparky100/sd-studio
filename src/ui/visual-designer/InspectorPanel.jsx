@@ -318,12 +318,10 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         </div>
         </>}
 
-        {inDefine ? <>
-          {Field({ label: 'From' }, <div>{nameOf(link.fromId)}</div>)}
-          {Field({ label: 'To' }, <div>{nameOf(link.toId)}</div>)}
-        </> : Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
-
-        {Field({ label: 'Basis' }, <CausalLinkBasis model={model} link={link} onOpenFormula={onSwitchToForms} />)}
+        {!inDefine && <>
+          {Field({ label: '' }, <div style={{ fontSize: t.fontSize.sm, color: d.text, marginBottom: t.space.sm }}>{nameOf(link.fromId)} → {nameOf(link.toId)}</div>)}
+          {Field({ label: 'Basis' }, <CausalLinkBasis model={model} link={link} onOpenFormula={onSwitchToForms} />)}
+        </>}
 
         {link.description && Field({ label: 'Description' }, <p>{link.description}</p>)}
 
