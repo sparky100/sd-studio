@@ -1,5 +1,53 @@
 # SD Studio — Sprint Log and Decisions
 
+## Gentle tidy and tidy preview (layout streams B3 and B4)
+**Date:** October 2026 | **Status:** Complete
+
+### Problem
+Every tidy rebuilt lanes from scratch. After a few hand edits on a large
+model, the only way to clear two nodes sitting on top of each other was a
+tidy that also moved everything the modeller had learned to read, and there
+was no way to see what a tidy would do before it did it.
+
+### What shipped
+- **`src/ui/visual-designer/gentleTidy.js`** (new, pure): `computeGentleTidy`
+  separates overlapping and crammed pairs (closer than layoutMetrics'
+  `TIGHT_CLEARANCE_THRESHOLD`, now exported) with the shorter push for each
+  pair, half each when both may move. Fixed nodes are obstacles.
+  Deterministic.
+- **Layout → Tidy gently…**: every shown, unpinned variable may move; a
+  docked chip row counts as part of its consumer, a collapsed sub-model box
+  is an obstacle, ghosts and pinned nodes hold.
+- **Layout → Tidy selection gently…** (2+ selected): only the selection
+  moves, pinned or not, like "Tidy this sub-model"; pins are kept.
+- **Tidy preview** (`panels/TidyPreview.jsx`): both gentle tidies, and the
+  new **Preview tidy unpinned…**, draw dashed outlines where nodes would go
+  with a line from where they are. Apply writes one undoable change; Cancel
+  or Escape writes nothing. Any model change drops the preview, so Apply
+  never writes positions computed for an older model. Plain "Tidy unpinned"
+  still applies at once.
+
+### Measured
+Each fixture laid out by the import pipeline, then 15% of its nodes dropped
+onto another node (seeded), then gentle tidy:
+
+| Fixture | Nodes | Overlaps / tight pairs after the drops | After gentle tidy | Moved | Median / max move | Time |
+|---|---|---|---|---|---|---|
+| UK Power | 44 | 8 / 8 | 0 / 0 | 16 | 44 / 128 px | 11 ms |
+| Supplier topology | 266 | 41 / 45 | 0 / 0 | 102 | 44 / 127 px | 93 ms |
+| Twelve-sector city | 60 | 10 / 10 | 0 / 0 | 18 | 43 / 93 px | 2 ms |
+| COVID SEIR | 30 | 8 / 9 | 0 / 0 | 12 | 32 / 97 px | 1 ms |
+
+Straight-line crossings do not rise on any of them.
+
+### Verification
+`tests/ui/gentleTidy.test.js` (6) and `tests/ui/VisualDesignerGentleTidy.test.jsx`
+(5: preview before write, Apply, Cancel and Escape, pins hold, nothing-to-move,
+preview of Tidy unpinned writes the same positions as Tidy unpinned). Full
+`tests/ui` passing.
+
+---
+
 ## Currency symbols no longer depend on the reader's locale
 **Date:** October 2026 | **Status:** Complete
 

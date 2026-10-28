@@ -35,6 +35,8 @@ import DownloadDiagramButton from './panels/DownloadDiagramButton.jsx';
 import ModelDocumentationButton from './panels/ModelDocumentationButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
 import LayoutMenu from './panels/LayoutMenu.jsx';
+import { TidyPreviewOverlay, TidyPreviewBar } from './panels/TidyPreview.jsx';
+import { computeGentleTidy } from './gentleTidy.js';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
@@ -42,7 +44,7 @@ import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
 import FocusedDependencyView from './FocusedDependencyView.jsx';
 import { viewPresetState } from './viewPresets.js';
-import { computeAutoLayout } from './autoLayout.js';
+import { computeAutoLayout, nodeDim } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
 import { renameVariableEverywhere, planVariableDelete } from '../../engine/variableUsage.js';
 import SubModelNode from './nodes/SubModelNode.jsx';
@@ -57,7 +59,7 @@ import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js'
 import { NODE_SHAPES, DEFAULT_SHAPE, autoPosition } from './nodeShapes.js';
 import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
-import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT, isDockedSatelliteEdge } from './satellites.js';
+import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT, isDockedSatelliteEdge, chipRowExtent } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
@@ -951,6 +953,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const [guidedOpen, setGuidedOpen] = useState(false); // single "+ Add" guided-creation modal (NodePalette)
   const [pendingDelete, setPendingDelete] = useState(null); // { ids, items, summary } | null — see onNodesDelete/onBeforeDelete
   const [confirmingRelayoutAll, setConfirmingRelayoutAll] = useState(false); // UX-26 — see handleRelayoutAll
+  // A tidy waiting for Apply or Cancel (B4) — see showTidyPreview. Any model
+  // change drops it, so Apply can never write positions computed for an
+  // older model.
+  const [tidyPreview, setTidyPreview] = useState(null);
+  const cancelTidyPreview = useCallback(() => setTidyPreview(null), []);
+  useEffect(() => { setTidyPreview(null); }, [model]);
   // Multi-selection (Shift-drag box or Ctrl/Cmd-click, both built into React
   // Flow) — only ids are kept here; the live node objects (position,
   // measured size) are re-derived from `nodes` every render below, so the
@@ -3064,7 +3072,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // InterviewDesigner.jsx, ModelDetail.jsx) shares that SAME function, so
   // "an imported/opened model looks like what this button produces" is
   // true by construction, not by two implementations happening to agree.
-  function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
+  function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId, preview = false } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
     // Aim the existing rigid tidy translation at the same contents that fit
     // the visible box. A filtered constant's fallback must not shift it.
@@ -3145,8 +3153,56 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       });
       Object.assign(positions, graph.nodes);
     }
-    onChange({ ...working, graph });
-    setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
+    const apply = () => {
+      onChange({ ...working, graph });
+      setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
+    };
+    if (preview) showTidyPreview('Tidy unpinned', positions, apply);
+    else apply();
+  }
+
+  // Shows `positions` as a preview (B4) instead of applying them: only the
+  // shown nodes that would actually move, from where they are drawn now.
+  function showTidyPreview(title, positions, apply, remaining = 0) {
+    const moves = [];
+    for (const n of fittedNodes) {
+      const to = positions[n.id];
+      if (!to || n.hidden || n.data?.docked || !visibleNodeIds.has(n.id)) continue;
+      if (Math.abs(to.x - n.position.x) < 0.5 && Math.abs(to.y - n.position.y) < 0.5) continue;
+      moves.push({ id: n.id, from: { ...n.position, ...nodeDim(n.type, n.measured) }, to });
+    }
+    setTidyPreview({ title, moves, remaining, onApply: () => { setTidyPreview(null); apply(); } });
+  }
+
+  // Gentle tidy (B3): separate overlapping and crammed nodes with the
+  // smallest moves (gentleTidy.js) and leave everything else where it is.
+  // Whole diagram: every shown, unpinned variable may move. Selection: only
+  // the selected variables move, pinned or not, since choosing them is an
+  // explicit "tidy these" (as "Tidy this sub-model" is); they stay pinned if
+  // they were. Everything else shown is a fixed obstacle. Always previewed.
+  function handleGentleTidy({ selectionOnly = false } = {}) {
+    const chipsByHost = new Map();
+    for (const host of satelliteByConstantId.values()) chipsByHost.set(host, (chipsByHost.get(host) || 0) + 1);
+    const collapsed = new Set((model.subModels || []).filter(sm => model.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => `subModel:${sm.id}`));
+    const rects = [];
+    const movableIds = [];
+    for (const n of fittedNodes) {
+      if (n.hidden || n.data?.docked || !visibleNodeIds.has(n.id) || !Number.isFinite(n.position?.x)) continue;
+      // An expanded sub-model box wraps its members and refits around them;
+      // only a collapsed one is a solid obstacle.
+      if (n.type === 'subModel' && (flattenSubModels || !collapsed.has(n.id))) continue;
+      const size = nodeDim(n.type === 'subModel' ? 'subModelCollapsed' : n.type, n.measured);
+      // A consumer's docked chip row (ADR-026) belongs to its footprint.
+      const chips = chipRowExtent(chipsByHost.get(n.id) || 0);
+      rects.push({ id: n.id, x: n.position.x, y: n.position.y, width: Math.max(size.width, chips.width), height: size.height + chips.height });
+      if (!VARIABLE_LIST_KEY[n.type] || isGhostNodeId(n.id)) continue;
+      if (selectionOnly ? selectedNodeIds.has(n.id) : !isPinned(model, n.id, PINS_KEY)) movableIds.push(n.id);
+    }
+    const { positions, remaining } = computeGentleTidy(rects, { movableIds });
+    showTidyPreview(selectionOnly ? 'Tidy selection gently' : 'Tidy gently', positions, () => {
+      onChange({ ...model, graph: { ...(model.graph || {}), nodes: { ...(model.graph?.nodes || {}), ...positions } } });
+      setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
+    }, remaining);
   }
 
   // "Re-layout all" (Ticket 2, ADR-026) — the escape hatch when pins have
@@ -3678,6 +3734,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                         title: 'Re-arrange just this sub-model, where it sits, including anything in it you placed by hand (and unpin it)',
                       }] : []),
                       { label: hiddenSubModelIds.size > 0 ? 'Tidy unpinned (shown sub-models)' : 'Tidy unpinned', onClick: () => handleSDAwareLayout(), title: 'Re-arrange everything you have not dragged by hand. Hidden sub-models are not moved.' },
+                      { label: 'Preview tidy unpinned…', onClick: () => handleSDAwareLayout({ preview: true }), title: 'Show where Tidy unpinned would move things, then apply or cancel' },
+                      ...(selectedNodeIds.size > 1 ? [{ label: 'Tidy selection gently…', onClick: () => handleGentleTidy({ selectionOnly: true }), title: 'Separate overlapping or crammed nodes in the selection with the smallest moves; nothing else moves. Previewed first.' }] : []),
+                      { label: 'Tidy gently…', onClick: () => handleGentleTidy(), title: 'Separate only overlapping or crammed nodes with the smallest moves; everything else stays where it is. Previewed first.' },
                       { label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange only the stocks and flows' },
                       { label: 'Reset all (includes pinned…)', onClick: handleRelayoutAll, danger: true, title: 'Reset shown primary-variable positions and pins. Hidden sub-models and ghost pins are preserved.' },
                     ]}
@@ -3760,6 +3819,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           style={{ background: d.bg }}
         >
           <Background color={d.border} gap={20} variant="dots" />
+          <TidyPreviewOverlay preview={tidyPreview} />
           {/* Zoom controls are always useful (read-only Flow/Replay too). */}
           {/* bottom-right on phones (default bottom-left sits on top of
               auto-laid-out nodes on a narrow canvas) — MiniMap is already
@@ -3992,6 +4052,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             }}
           />
         )}
+
+        {!readOnly && <TidyPreviewBar preview={tidyPreview} onCancel={cancelTidyPreview} />}
 
         {!readOnly && confirmingRelayoutAll && (
           <ConfirmDialog
