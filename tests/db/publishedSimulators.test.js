@@ -98,8 +98,8 @@ describe('get_published_simulator payload (013)', () => {
 });
 
 // ── What the owner may also share (migration 014) ─────────────────────────
-describe('get_published_simulator payload (014)', () => {
-  const sql = readFileSync(resolve(__dirname, '../../supabase/migrations/014_published_documentation.sql'), 'utf8');
+describe('get_published_simulator payload (017)', () => {
+  const sql = readFileSync(resolve(__dirname, '../../supabase/migrations/017_published_public_notes.sql'), 'utf8');
   const always = sql.match(/where kv\.key in \(([^)]*)\)/);
   const alwaysKeys = new Set([...(always ? always[1] : '').matchAll(/'([^']+)'/g)].map(m => m[1]));
   const keysAfter = (flag) => {
@@ -107,20 +107,22 @@ describe('get_published_simulator payload (014)', () => {
     return new Set(m ? (m[1] ? [m[1]] : [...m[2].matchAll(/'([^']+)'/g)].map(x => x[1])) : []);
   };
 
-  test('sends the same model keys as 013 unconditionally', () => {
+  test('sends every model key 013 sends, and the causal links (016)', () => {
     const sql013 = readFileSync(resolve(__dirname, '../../supabase/migrations/013_published_payload.sql'), 'utf8');
-    const keys013 = new Set([...sql013.match(/where kv\.key in \(([^)]*)\)/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]));
-    expect([...alwaysKeys].sort()).toEqual([...keys013].sort());
+    const keys013 = [...sql013.match(/where kv\.key in \(([^)]*)\)/)[1].matchAll(/'([^']+)'/g)].map(m => m[1]);
+    for (const k of [...keys013, 'causalLinks']) expect(alwaysKeys.has(k), k).toBe(true);
   });
 
-  test('the notes only when the owner shares them', () => {
+  test('the Overview notes are never sent; the visitor text is a top-level field', () => {
     expect(alwaysKeys.has('notes')).toBe(false);
-    expect([...keysAfter('include_notes')]).toEqual(['notes']);
+    expect(sql).not.toMatch(/kv\.key = 'notes'/);
+    expect(sql).not.toMatch(/s\.include_notes/);
+    expect(sql).toMatch(/'publicNotes', nullif\(s\.public_notes, ''\)/);
   });
 
   test('the evidence, what it backs, and the causal links only when the owner shares them', () => {
-    expect([...keysAfter('include_evidence')].sort()).toEqual(['assumptions', 'backingLinks', 'causalLinks', 'evidence']);
-    for (const k of ['evidence', 'assumptions', 'backingLinks', 'causalLinks']) expect(alwaysKeys.has(k), k).toBe(false);
+    expect([...keysAfter('include_evidence')].sort()).toEqual(['assumptions', 'backingLinks', 'evidence']);
+    for (const k of ['evidence', 'assumptions', 'backingLinks']) expect(alwaysKeys.has(k), k).toBe(false);
   });
 
   test('never the tests, loop names or layout', () => {
@@ -135,7 +137,7 @@ describe('get_published_simulator payload (014)', () => {
   });
 
   test('tells the page what was shared, and whether to offer downloads', () => {
-    for (const k of ['includesNotes', 'includesEvidence', 'offerDownloads']) expect(sql).toContain(`'${k}'`);
+    for (const k of ['publicNotes', 'includesEvidence', 'offerDownloads']) expect(sql).toContain(`'${k}'`);
   });
 });
 
@@ -148,10 +150,10 @@ describe('saveSimulatorSettings — what is also shared', () => {
     const { saveSimulatorSettings } = await import('../../src/db/publishedSimulators.js');
 
     await saveSimulatorSettings('m1', {});
-    expect(upsert.mock.calls[0][0]).toMatchObject({ include_notes: false, include_evidence: false, offer_downloads: true });
-    await saveSimulatorSettings('m1', { includeNotes: true, includeEvidence: true, offerDownloads: false });
-    expect(upsert.mock.calls[1][0]).toMatchObject({ include_notes: true, include_evidence: true, offer_downloads: false });
-    for (const col of ['include_notes', 'include_evidence', 'offer_downloads']) expect(select.mock.calls[0][0]).toContain(col);
+    expect(upsert.mock.calls[0][0]).toMatchObject({ public_notes: '', include_evidence: false, offer_downloads: true });
+    await saveSimulatorSettings('m1', { publicNotes: 'For the client.', includeEvidence: true, offerDownloads: false });
+    expect(upsert.mock.calls[1][0]).toMatchObject({ public_notes: 'For the client.', include_evidence: true, offer_downloads: false });
+    for (const col of ['public_notes', 'include_evidence', 'offer_downloads']) expect(select.mock.calls[0][0]).toContain(col);
     vi.doUnmock('../../src/db/supabase.js');
   });
 });

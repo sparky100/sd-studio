@@ -11,7 +11,7 @@ import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
 import { leverGroups } from '../execute/sliderUtils.js';
-import PublishedCaseComparison, { publishedOutputGroups } from './PublishedCaseComparison.jsx';
+import PublishedCaseComparison, { publishedOutputGroups, limitChartGroups, ShowAllCharts, FIRST_CHART_COUNT } from './PublishedCaseComparison.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
 import Markdown from '../shared/Markdown.jsx';
@@ -120,9 +120,9 @@ function ClampedDescription({ text, isMobile }) {
   );
 }
 
-// The author's Overview notes, when the owner has chosen to share them
-// (migration 014). Collapsed: notes are usually long, and the page's job
-// is the model — a visitor who wants the background opens it.
+// The publisher's "About this model" text (migration 017). It is written
+// for the client and is the only notes text sent. Collapsed: the page's
+// job is the model, and a visitor who wants the background opens it.
 function AboutThisModel({ notes }) {
   const { C: d } = useTheme();
   const [open, setOpen] = useState(false);
@@ -134,7 +134,7 @@ function AboutThisModel({ notes }) {
         aria-expanded={open}
         style={{ background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
       >
-        {open ? '▾ About this model' : '▸ About this model — the author’s notes'}
+        {open ? '▾ About this model' : '▸ About this model'}
       </button>
       {open && (
         <div style={{ marginTop: 6, padding: t.space.md, background: d.surface, border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.sm, lineHeight: 1.55 }}>
@@ -430,6 +430,11 @@ export default function SimulatorPage({ modelId }) {
     () => publishedOutputGroups(visibleSeries, modelJson),
     [visibleSeries, modelJson],
   );
+  const [allCharts, setAllCharts] = useState(false);
+  const chartLimit = useMemo(
+    () => limitChartGroups(outputGroups || [{ subModel: null, items: visibleSeries }], allCharts ? Infinity : FIRST_CHART_COUNT),
+    [outputGroups, visibleSeries, allCharts],
+  );
 
   const goals = useMemo(
     () => (result && modelJson ? evaluateGoals(modelJson.goals || [], result, modelJson) : []),
@@ -438,7 +443,7 @@ export default function SimulatorPage({ modelId }) {
 
   const title = payload?.title || payload?.model?.name || 'Model simulator';
   const description = payload?.description || payload?.model?.description || '';
-  const notes = String(modelJson?.notes || '').trim();
+  const notes = String(payload?.publicNotes || '').trim();
   // On unless the owner switched it off (undefined before migration 014,
   // which is fine: both documents are built from what the page already has).
   const offerDownloads = payload?.offerDownloads !== false;
@@ -448,7 +453,8 @@ export default function SimulatorPage({ modelId }) {
   // "none recorded" for everything.
   function buildDocumentation() {
     return buildModelDocumentation(
-      { ...modelJson, name: title, description },
+      // The documentation's Notes section is the publisher's text too.
+      { ...modelJson, name: title, description, notes },
       { includeEvidence: payload?.includesEvidence === true },
     );
   }
@@ -819,7 +825,7 @@ export default function SimulatorPage({ modelId }) {
                       : 'The model as published.'}
                   </p>
                   <div style={{ opacity: rerunning ? 0.5 : 1, transition: 'opacity 150ms' }} aria-busy={rerunning}>
-                  {outputGroups ? outputGroups.map(g => (
+                  {outputGroups ? chartLimit.groups.map(g => (
                     <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
                       <ResultsPerVariableGrid
                         model={modelJson}
@@ -833,7 +839,7 @@ export default function SimulatorPage({ modelId }) {
                   )) : (
                     <ResultsPerVariableGrid
                       model={modelJson}
-                      seriesList={visibleSeries}
+                      seriesList={chartLimit.groups[0]?.items ?? []}
                       chartData={visibleChartData}
                       comparisonRuns={baselineRuns}
                       hiddenKeys={new Set()}
@@ -841,6 +847,7 @@ export default function SimulatorPage({ modelId }) {
                     />
                   )}
                   </div>
+                  <ShowAllCharts hidden={chartLimit.hidden} onShow={() => setAllCharts(true)} />
                 </>
               ) : sim.status === 'complete' ? (
                 <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>

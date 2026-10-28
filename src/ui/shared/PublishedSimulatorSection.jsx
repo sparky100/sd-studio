@@ -226,20 +226,21 @@ export function notesHeadingsMentioningEvidence(notes) {
 // simulator (migration 014). The notes and the evidence are off until the
 // owner turns them on; the downloads are on, because they are built from
 // what the page already carries and show nothing new.
-const SHARING_DEFAULTS = { includeNotes: false, includeEvidence: false, offerDownloads: true };
+const SHARING_DEFAULTS = { publicNotes: '', includeEvidence: false, offerDownloads: true };
 
 function sharingFromRow(row) {
   return {
-    includeNotes: row?.include_notes === true,
+    publicNotes: row?.public_notes || '',
     includeEvidence: row?.include_evidence === true,
     offerDownloads: row?.offer_downloads !== false,
   };
 }
 
-// The "Before you publish" warning's list of what stays private.
+// The "Before you publish" warning's list of what stays private. The
+// Overview notes are never sent; the visitor's text is the notes field.
 function notSentText(draft) {
   const kept = [
-    !draft.includeNotes && 'notes',
+    'Overview notes',
     !draft.includeEvidence && 'evidence',
     !draft.includeEvidence && 'assumptions',
     'model tests',
@@ -320,8 +321,7 @@ function OwnerSimulatorSection({ modelId, model }) {
     if (!model) return null;
     return (model.model_json && typeof model.model_json === 'object') ? model.model_json : model;
   }, [model]);
-  const hasNotes = !!String(modelJson?.notes || '').trim();
-  const evidenceHeadings = useMemo(() => notesHeadingsMentioningEvidence(modelJson?.notes), [modelJson]);
+  const evidenceHeadings = useMemo(() => notesHeadingsMentioningEvidence(draft.publicNotes), [draft.publicNotes]);
 
   // The candidates for each picker, and the selection the model's own
   // settings imply.
@@ -521,7 +521,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
       exposedScenarios: casesToSave(),
-      includeNotes: draft.includeNotes,
+      publicNotes: draft.publicNotes,
       includeEvidence: draft.includeEvidence,
       offerDownloads: draft.offerDownloads,
       enabled: draft.enabled,
@@ -547,7 +547,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
       exposedScenarios: casesToSave(),
-      includeNotes: draft.includeNotes,
+      publicNotes: draft.publicNotes,
       includeEvidence: draft.includeEvidence,
       offerDownloads: draft.offerDownloads,
       enabled: true,
@@ -720,24 +720,31 @@ function OwnerSimulatorSection({ modelId, model }) {
         onExpose={ids => setDraft({ ...draft, exposedParams: [...new Set([...draft.exposedParams, ...ids])] })}
       />
 
-      {/* Beyond the model itself. The notes and the evidence are read
-          live, like the equations, so the warning says what that means
-          before the box is ticked rather than after. */}
+      {/* Beyond the model itself. The visitor's notes are written here,
+          for the client; the Overview notes stay with the model. */}
       <div>
-        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 4 }}>Also share</div>
-        <SharingOption
-          label="The Overview notes"
-          hint="Shown on the page under “About this model”, and in the documentation."
-          checked={draft.includeNotes}
-          onChange={v => setDraft({ ...draft, includeNotes: v })}
-          warning={hasNotes ? 'The notes are shared as they are now and as you edit them: a change to the notes appears on the published page the next time it is opened. Check they are written for the client.' : 'This model has no Overview notes yet. Anything you write there later will appear on the published page.'}
+        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 4 }}>About this model</div>
+        <div style={{ fontSize: '11px', color: d.textMuted, marginBottom: 6 }}>
+          Shown to visitors on the page under “About this model”, collapsed. Leave it empty to show nothing. Plain text or Markdown headings, written for the client: this is the only notes text a visitor gets.
+        </div>
+        <textarea
+          value={draft.publicNotes}
+          onChange={e => setDraft({ ...draft, publicNotes: e.target.value })}
+          rows={6}
+          placeholder="What this model is for, what the levers do, and how to read the results."
+          aria-label="About this model"
+          style={{ ...inputStyle, resize: 'vertical' }}
         />
-        {draft.includeNotes && !draft.includeEvidence && evidenceHeadings.length > 0 && (
-          <p role="alert" style={{ margin: '-4px 0 8px 22px', padding: '6px 8px', border: `1px solid ${d.danger}`, borderRadius: t.radius.sm, fontSize: '11px', color: d.text, background: t.alpha(d.danger, 0.08) }}>
-            <strong style={{ color: d.danger }}>Your notes contain evidence.</strong>{' '}
-            {`They have ${evidenceHeadings.length === 1 ? 'a section' : 'sections'} headed ${evidenceHeadings.slice(0, 3).map(h => `“${h}”`).join(', ')}${evidenceHeadings.length > 3 ? ' and more' : ''}, and the notes are published as written — so visitors will read ${evidenceHeadings.length === 1 ? 'it' : 'them'} under “About this model” even with “Evidence and assumptions” off. Move that text out of the Overview notes, or untick the notes.`}
+        {draft.publicNotes.trim() && !draft.includeEvidence && evidenceHeadings.length > 0 && (
+          <p role="alert" style={{ margin: '6px 0 8px', padding: '6px 8px', border: `1px solid ${d.danger}`, borderRadius: t.radius.sm, fontSize: '11px', color: d.text, background: t.alpha(d.danger, 0.08) }}>
+            <strong style={{ color: d.danger }}>This text contains evidence.</strong>{' '}
+            {`It has ${evidenceHeadings.length === 1 ? 'a section' : 'sections'} headed ${evidenceHeadings.slice(0, 3).map(h => `“${h}”`).join(', ')}${evidenceHeadings.length > 3 ? ' and more' : ''}, which visitors will read under “About this model” even with “Evidence and assumptions” off. Move it out, or turn evidence on.`}
           </p>
         )}
+      </div>
+
+      <div>
+        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: 4 }}>Also share</div>
         <SharingOption
           label="Evidence and assumptions"
           hint="Each record and what it backs, in the documentation. Data series attached to evidence are not sent."

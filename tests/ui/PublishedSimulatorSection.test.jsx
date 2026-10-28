@@ -485,31 +485,29 @@ describe('PublishedSimulatorSection — not the owner', () => {
   });
 });
 
-// Migration 014: the owner chooses whether to share the Overview notes and
-// the evidence, and whether visitors may download the documentation.
+// Migration 014: the owner chooses whether to share the evidence, and
+// whether visitors may download the documentation. Migration 017: the
+// notes a visitor reads are written here, separately from the Overview.
 describe('PublishedSimulatorSection — also share', () => {
-  const withNotes = { ...model, notes: 'Built for the 2027 review.' };
-
-  test('the notes and the evidence are off and the downloads on, before the first publish', async () => {
+  test('the notes are empty, the evidence off and the downloads on, before the first publish', async () => {
     getSimulatorSettings.mockResolvedValue({ data: null, error: null });
-    render(<PublishedSimulatorSection modelId="m1" model={withNotes} />);
-    expect((await screen.findByLabelText(/The Overview notes/)).checked).toBe(false);
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect((await screen.findByLabelText('About this model')).value).toBe('');
     expect(screen.getByLabelText(/Evidence and assumptions/).checked).toBe(false);
     expect(screen.getByLabelText(/Offer downloads/).checked).toBe(true);
   });
 
-  test('ticking the notes says they are shared live, and publishing sends the choice', async () => {
+  test('the Overview notes are never offered, and publishing sends what the owner wrote', async () => {
     getSimulatorSettings.mockResolvedValue({ data: null, error: null });
-    saveSimulatorSettings.mockResolvedValue({ data: { ...published, include_notes: true }, error: null });
-    render(<PublishedSimulatorSection modelId="m1" model={withNotes} />);
-    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
-    expect(screen.getByText(/a change to the notes appears on the published page/)).toBeTruthy();
-    // The "Before you publish" list no longer says the notes stay private.
-    expect(screen.getByText(/Your evidence, assumptions and model tests are not sent/)).toBeTruthy();
+    saveSimulatorSettings.mockResolvedValue({ data: { ...published, public_notes: 'For the 2027 review.' }, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{ ...model, notes: 'Modeller working notes.' }} />);
+    fireEvent.change(await screen.findByLabelText('About this model'), { target: { value: 'For the 2027 review.' } });
+    // The "Before you publish" list says the Overview notes stay private.
+    expect(screen.getByText(/Your Overview notes, evidence, assumptions and model tests are not sent/)).toBeTruthy();
     fireEvent.click(screen.getByText('Publish simulator'));
     await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
     const [, settings] = saveSimulatorSettings.mock.calls[0];
-    expect(settings).toMatchObject({ includeNotes: true, includeEvidence: false, offerDownloads: true });
+    expect(settings).toMatchObject({ publicNotes: 'For the 2027 review.', includeEvidence: false, offerDownloads: true });
   });
 
   test('ticking the evidence warns what becomes readable', async () => {
@@ -521,31 +519,23 @@ describe('PublishedSimulatorSection — also share', () => {
 
   test('a reopen shows what was saved, and Save keeps it', async () => {
     getSimulatorSettings.mockResolvedValue({
-      data: { ...published, include_notes: true, include_evidence: true, offer_downloads: false },
+      data: { ...published, public_notes: 'For the 2027 review.', include_evidence: true, offer_downloads: false },
       error: null,
     });
     saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
-    render(<PublishedSimulatorSection modelId="m1" model={withNotes} />);
-    expect((await screen.findByLabelText(/The Overview notes/)).checked).toBe(true);
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    expect((await screen.findByLabelText('About this model')).value).toBe('For the 2027 review.');
     expect(screen.getByLabelText(/Evidence and assumptions/).checked).toBe(true);
     expect(screen.getByLabelText(/Offer downloads/).checked).toBe(false);
     fireEvent.click(screen.getByText('Save'));
     await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
-    expect(saveSimulatorSettings.mock.calls[0][1]).toMatchObject({ includeNotes: true, includeEvidence: true, offerDownloads: false });
-  });
-
-  test('a model with no notes says that anything written later will appear', async () => {
-    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
-    render(<PublishedSimulatorSection modelId="m1" model={model} />);
-    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
-    expect(screen.getByText(/no Overview notes yet/)).toBeTruthy();
+    expect(saveSimulatorSettings.mock.calls[0][1]).toMatchObject({ publicNotes: 'For the 2027 review.', includeEvidence: true, offerDownloads: false });
   });
 });
 
-// The notes are published as written. A model whose Overview notes ARE an
-// evidence register (one built by a generator script, say) publishes that
-// register with the notes, whatever the evidence switch says — so the
-// panel says so.
+// The visitor's notes are published as written. Text with evidence headings
+// (say, a register pasted in) is shown to visitors even with evidence off —
+// so the panel says so, from the text the owner has written.
 describe('PublishedSimulatorSection — evidence inside the notes', () => {
   const registerNotes = '# Evidence and assumptions register\n\nEvery number is backed.\n\n## Evidence\n\n| ev1 | Ofgem |\n\n## Assumptions\n\n## Basis of every element';
 
@@ -556,21 +546,20 @@ describe('PublishedSimulatorSection — evidence inside the notes', () => {
     expect(notesHeadingsMentioningEvidence('#Evidence without a space is not a heading')).toEqual([]);
   });
 
-  test('notes on and evidence off warns that the register will be published', async () => {
+  test('visitor text with an evidence register warns with evidence off, and not with it on', async () => {
     getSimulatorSettings.mockResolvedValue({ data: null, error: null });
-    render(<PublishedSimulatorSection modelId="m1" model={{ ...model, notes: registerNotes }} />);
-    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
-    expect(screen.getByText(/Your notes contain evidence/)).toBeTruthy();
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.change(await screen.findByLabelText('About this model'), { target: { value: registerNotes } });
+    expect(screen.getByText(/This text contains evidence/)).toBeTruthy();
     expect(screen.getByText(/“Evidence and assumptions register”/)).toBeTruthy();
-    // Sharing the evidence too is a deliberate choice: no warning then.
     fireEvent.click(screen.getByLabelText(/Evidence and assumptions/));
-    expect(screen.queryByText(/Your notes contain evidence/)).toBeNull();
+    expect(screen.queryByText(/This text contains evidence/)).toBeNull();
   });
 
-  test('ordinary notes get no such warning', async () => {
+  test('ordinary text gets no such warning', async () => {
     getSimulatorSettings.mockResolvedValue({ data: null, error: null });
-    render(<PublishedSimulatorSection modelId="m1" model={{ ...model, notes: '## Purpose\nBuilt for the 2027 review.' }} />);
-    fireEvent.click(await screen.findByLabelText(/The Overview notes/));
-    expect(screen.queryByText(/Your notes contain evidence/)).toBeNull();
+    render(<PublishedSimulatorSection modelId="m1" model={model} />);
+    fireEvent.change(await screen.findByLabelText('About this model'), { target: { value: '## Purpose\nBuilt for the 2027 review.' } });
+    expect(screen.queryByText(/This text contains evidence/)).toBeNull();
   });
 });

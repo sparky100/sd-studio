@@ -578,7 +578,7 @@ describe('caseOverridesByRow', () => {
   });
 });
 
-// Migration 014: the notes, when shared, and the two downloads.
+// Migration 017: the publisher's notes, and the two downloads.
 describe('SimulatorPage — notes and downloads', () => {
   let opened;
   const originalOpen = window.open;
@@ -595,7 +595,9 @@ describe('SimulatorPage — notes and downloads', () => {
 
   test('shared notes are under “About this model”, collapsed', async () => {
     getPublishedSimulator.mockResolvedValue({
-      data: payload({ includesNotes: true, model: { ...payload().model, model_json: { ...modelJson, notes: 'Built for the **2027** review.' } } }),
+      // The publisher's visitor text. The Overview notes are never sent, so
+      // a stray `notes` in the model is not shown.
+      data: payload({ publicNotes: 'Built for the **2027** review.', model: { ...payload().model, model_json: { ...modelJson, notes: 'Modeller working notes.' } } }),
       error: null,
     });
     render(<SimulatorPage modelId="m1" />);
@@ -603,6 +605,7 @@ describe('SimulatorPage — notes and downloads', () => {
     expect(screen.queryByText('2027')).toBeNull();
     fireEvent.click(toggle);
     expect(screen.getByText('2027').tagName).toBe('STRONG');
+    expect(screen.queryByText('Modeller working notes.')).toBeNull();
   });
 
   test('no notes, no “About this model”', async () => {
