@@ -5,6 +5,16 @@ import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDel
 // lists, a sub-model's headline and the model's tests — none of them break
 // a run, but a test of a deleted variable checks nothing forever.
 describe('resolveNodesDelete — what else goes with a variable', () => {
+  test('deleting a ghost removes only its instance pin; deleting its primary cleans all associated pins', () => {
+    const m = { auxiliaries: [{ id: 'a' }], stocks: [], flows: [], constants: [], tableFunctions: [],
+      graph: { ghosts: [{ id: 'g', variableId: 'a', x: 0, y: 0 }], pinnedIds: ['a', 'ghost:g', 'other'], structurePinnedIds: ['a', 'other'] } };
+    expect(resolveNodesDelete(m, ['ghost:g']).graph.pinnedIds).toEqual(['a', 'other']);
+    const deleted = resolveNodesDelete(m, ['a']);
+    expect(deleted.graph.pinnedIds).toEqual(['other']);
+    expect(deleted.graph.structurePinnedIds).toEqual(['other']);
+    expect(deleted.graph.ghosts).toEqual([]);
+    expect(m.graph.pinnedIds).toEqual(['a', 'ghost:g', 'other']);
+  });
   const model = () => ({
     stocks: [{ id: 's', name: 'S', initialEquation: '1' }],
     flows: [], auxiliaries: [{ id: 'a', name: 'A', equation: 'S' }], constants: [], tableFunctions: [],

@@ -296,7 +296,10 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       // (below) false on open — the computed layout only actually
       // persists on the user's own next save, same as any other pending
       // edit; a read-only viewer just sees it laid out for that session.
-      const fullModel = ensureImportedModelLayout(normalizeSubModels({ ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked }));
+      const canvasBounds = document.querySelector('[data-testid="design-canvas"]')?.getBoundingClientRect();
+      const canvasAspectRatio = canvasBounds?.width && canvasBounds?.height
+        ? canvasBounds.width / canvasBounds.height : window.innerWidth / window.innerHeight;
+      const fullModel = ensureImportedModelLayout(normalizeSubModels({ ...data.model_json, id: data.id, name: data.name, description: data.description, is_public: data.is_public, is_locked: data.is_locked }), { canvasAspectRatio });
       setRawModel(fullModel);
       setSavedModel(fullModel);
       setRowVersion(data.row_version ?? null);

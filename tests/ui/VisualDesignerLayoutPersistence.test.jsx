@@ -56,7 +56,7 @@ describe('buildMovedNodesGraphPatch', () => {
     const graph = buildMovedNodesGraphPatch(m, [node('subModel:sm_a', 'subModel', 5, 5), node('ghost:g1', 'auxiliary', 70, 80)]);
     expect(graph.nodes['subModel:sm_a']).toBeUndefined();
     expect(graph.ghosts[0]).toMatchObject({ x: 70, y: 80 });
-    expect(graph.pinnedIds).toBeUndefined();
+    expect(graph.pinnedIds).toEqual(['ghost:g1']);
   });
 
   test('Stocks & flows: the first drag starts from the tidied layout, so other stocks/flows keep their place', () => {
@@ -108,6 +108,19 @@ describe('containerMemberMoves', () => {
 });
 
 describe('Tidy while sub-models are hidden', () => {
+  test('Stocks & flows tidy only clears the shown lane pins', () => {
+    localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ structureView: true, visibleTypes: ['stock', 'flow'], hiddenSubModelIds: ['sm_b'] }));
+    const m = model({ graph: { ...model().graph, structureNodes: { ...model().graph.nodes }, structurePinnedIds: ['s1', 'f1', 's2', 'f2'], pinnedIds: ['a1'] } });
+    const onChange = vi.fn();
+    render(<VisualDesigner model={m} onChange={onChange} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Layout' }));
+    fireEvent.click(screen.getByText('Tidy stocks & flows'));
+    const patch = onChange.mock.calls[0][0];
+    expect(patch.graph.structurePinnedIds).toEqual(['s2', 'f2']);
+    expect(patch.graph.structureNodes.s2).toEqual(m.graph.structureNodes.s2);
+    expect(patch.graph.structureNodes.f2).toEqual(m.graph.structureNodes.f2);
+    expect(patch.graph.pinnedIds).toBe(m.graph.pinnedIds);
+  });
   test('a hidden sub-model\'s members keep their exact positions', () => {
     localStorage.setItem(VIEW_PREFS_KEY, JSON.stringify({ visibleTypes: ['stock', 'flow', 'auxiliary'], showCausalLinks: true, hiddenSubModelIds: ['sm_b'] }));
     const onChange = vi.fn();
@@ -139,6 +152,7 @@ describe('Tidy one sub-model', () => {
     const m = model({ graph: { ...model().graph, nodes: { ...model().graph.nodes, a1: { x: 900, y: 900 } }, pinnedIds: ['a1', 's2'] } });
     const { container } = render(<VisualDesigner model={m} onChange={onChange} />);
     fireEvent.contextMenu(container.querySelector('.react-flow__node[data-id="subModel:sm_a"]'));
+    expect(screen.getByText('Tidy this sub-model').title).toContain('clear primary-variable pins');
     fireEvent.click(screen.getByText('Tidy this sub-model'));
     const patch = onChange.mock.calls[0][0];
     expect(patch.graph.nodes.a1).not.toEqual({ x: 900, y: 900 });
@@ -146,4 +160,25 @@ describe('Tidy one sub-model', () => {
     // Unpinning is part of tidying this sub-model — but only this one.
     expect(patch.graph.pinnedIds).toEqual(['s2']);
   });
+});
+
+test('a ghost drag pins its instance independently and preserves its source and metadata', () => {
+  const m = model({ graph: { ...model().graph, pinnedIds: ['s2'], ghosts: [{ id: 'g', variableId: 'a1', x: 1, y: 2, note: 'keep' }] } });
+  const graph = buildMovedNodesGraphPatch(m, [node('ghost:g', 'auxiliary', 400, 500)]);
+  expect(graph.pinnedIds).toEqual(['s2', 'ghost:g']);
+  expect(graph.nodes.a1).toBe(m.graph.nodes.a1);
+  expect(graph.ghosts).toEqual([{ id: 'g', variableId: 'a1', x: 400, y: 500, note: 'keep' }]);
+  expect(m.graph.ghosts[0].x).toBe(1);
+});
+
+test('manual sub-model movement carries relative positions and pins moved primary and ghost instances', () => {
+  const m = model({ graph: { ...model().graph, ghosts: [{ id: 'g', variableId: 'a1', x: 300, y: 100 }] } });
+  const live = [node('subModel:sm_a', 'subModel', 0, 0), node('s1', 'stock', 0, 0, { subModelId: 'sm_a' }),
+    node('a1', 'auxiliary', 0, 100, { subModelId: 'sm_a' }), node('ghost:g', 'auxiliary', 300, 100, { subModelId: 'sm_a' })];
+  const moves = containerMemberMoves(live, new Map(live.map(n => [n.id, n.position])), [node('subModel:sm_a', 'subModel', 50, 70)]);
+  const graph = buildMovedNodesGraphPatch(m, moves);
+  expect(graph.nodes.s1).toEqual({ x: 50, y: 70 });
+  expect(graph.nodes.a1).toEqual({ x: 50, y: 170 });
+  expect(graph.ghosts[0]).toMatchObject({ x: 350, y: 170 });
+  expect(new Set(graph.pinnedIds)).toEqual(new Set(['s1', 'a1', 'ghost:g']));
 });

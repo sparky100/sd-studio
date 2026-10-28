@@ -22,6 +22,8 @@ import { useLoopRanking } from '../shared/useLoopRanking.js';
 import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
+import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
+import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry } from './subModelCollisions.js';
 import RightPanelRail from './panels/RightPanelRail.jsx';
 import ContextMenu from './ContextMenu.jsx';
 import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
@@ -52,13 +54,14 @@ import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.
 import { resolveNodesDelete } from './resolveNodesDelete.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair, primaryInstancesOnly } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
-import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, autoPosition } from './nodeShapes.js';
 import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane, computeStructureLaneLayout } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
+import { balanceInitialSubModels } from './initialSubModelLayout.js';
 import { computeBundlePoints } from './edgeBundling.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -202,15 +205,6 @@ function liveNodeCenter(node) {
 // container is a fixed-size box (SubModelNode sizes itself), so it only
 // takes a position — anchored to its members' top-left the same way the
 // expanded box is, minus the padding it isn't drawing.
-function subModelContainerGeometry({ left, top, right, bottom }, collapsed) {
-  return collapsed
-    ? { position: { x: left, y: top - SUBMODEL_HEADER_HEIGHT }, style: undefined }
-    : {
-        position: { x: left - SUBMODEL_PADDING, y: top - SUBMODEL_PADDING - SUBMODEL_HEADER_HEIGHT },
-        style: { width: (right - left) + SUBMODEL_PADDING * 2, height: (bottom - top) + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT },
-      };
-}
-
 // Sub-model containers — a named, colored visual boundary around a group's
 // member stocks/flows/auxiliaries/constants (ADR-024, "Sectors v2" from
 // docs/roadmap-ideas.md). Bounds are computed live from members' own
@@ -611,9 +605,10 @@ const PERSISTED_POSITION_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constan
 // map has never been saved it starts from the tidied layout the view is
 // showing, so the first drag there doesn't send every other stock/flow back
 // to its Full-diagram position. Exported for direct unit testing.
-export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false } = {}) {
+export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false, pinMovedNodes = true } = {}) {
   const graph = { ...(model.graph || {}) };
-  let ghosts = graph.ghosts || [];
+  const originalGhosts = graph.ghosts || [];
+  let ghosts = originalGhosts;
   const pinnedByKey = {};
   const maps = {};
   const mapFor = key => {
@@ -627,12 +622,14 @@ export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = f
     const pos = { x: n.position.x, y: n.position.y };
     if (isGhostNodeId(n.id)) {
       const entryId = ghostEntryIdFromNodeId(n.id);
+      if (!ghosts.some(g => g.id === entryId)) continue;
       ghosts = ghosts.map(g => (g.id === entryId ? { ...g, x: pos.x, y: pos.y } : g));
+      if (pinMovedNodes) (pinnedByKey[PINS_KEY] = pinnedByKey[PINS_KEY] || []).push(n.id);
       continue;
     }
     if (!PERSISTED_POSITION_KINDS.has(n.type) || n.data?.docked) continue;
     mapFor(structurePositionMapKey(n.type, structureView))[n.id] = pos;
-    if (n.type !== 'annotation') {
+    if (pinMovedNodes && n.type !== 'annotation') {
       const key = pinsKeyFor(n.type, structureView);
       (pinnedByKey[key] = pinnedByKey[key] || []).push(n.id);
     }
@@ -641,7 +638,7 @@ export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = f
   return {
     ...graph,
     ...maps,
-    ...(ghosts !== (graph.ghosts || []) ? { ghosts } : {}),
+    ...(ghosts !== originalGhosts ? { ghosts } : {}),
     ...pins,
   };
 }
@@ -675,6 +672,48 @@ export function containerMemberMoves(liveNodes, startPositions, draggingNodes, {
     moves.push({ ...n, position: { x: start.x + delta.dx, y: start.y + delta.dy } });
   }
   return moves;
+}
+
+// Prepare the fold state and rigid translations before the one onChange.
+// Uses exactly the canvas's build -> satellite docking -> container refit.
+export function applySubModelFoldChanges(model, changes, {
+  structureView = false, measuredSizeByNodeId = null, liveNodes = [], hiddenSubModelIds = null, collapsedSizeById = new Map(),
+} = {}) {
+  const layout = { ...(model.graph?.subModelLayout || {}) };
+  for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
+  const proposed = { ...model, graph: { ...(model.graph || {}), subModelLayout: layout } };
+  const liveById = new Map(liveNodes.map(n => [n.id, n]));
+  const baseNodes = buildGraphForRender(proposed, structureView, measuredSizeByNodeId, false, hiddenSubModelIds).nodes.map(n => {
+    const live = liveById.get(n.id);
+    const measured = n.type === 'subModel'
+      ? (n.data.collapsed ? (collapsedSizeById.get(n.id) || (live?.data.collapsed ? live.measured : undefined)) : undefined)
+      : measuredSizeByNodeId?.get(n.id);
+    return measured ? { ...n, measured } : n;
+  });
+  const drawn = refitSubModelContainers(applySatelliteDocking(baseNodes, classifySatelliteConstants(proposed)), {
+    boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null,
+  });
+  const pins = new Set(model.graph?.[structureView ? STRUCTURE_PINS_KEY : PINS_KEY] || []);
+  const fixed = fixedSubModels(drawn, pins, new Set(model.graph?.pinnedIds || []), { structureView });
+  const rects = containerRects(drawn);
+  const registered = new Set((model.subModels || []).map(sm => sm.id));
+  // The independent unassigned region from initial placement also stays clear
+  // when a group expands later. Docked chips follow their existing consumers.
+  const obstacles = drawn.filter(n => VARIABLE_LIST_KEY[n.type] && n.type !== 'annotation'
+    && !registered.has(n.data.subModelId) && !n.data.docked).map(n => {
+    const b = memberBox(n.type, n.position, n.measured);
+    return { x: b.left, y: b.top, width: b.right - b.left, height: b.bottom - b.top };
+  });
+  const { moves } = resolveContainerCollisions(rects, Object.keys(changes), fixed, { obstacles });
+  if (!moves.size) return proposed;
+  // Use the pre-docking positions for persistence so even a satellite's
+  // stored position keeps its relative offset. Docking follows its consumer.
+  const dragging = baseNodes.filter(n => n.type === 'subModel' && moves.has(n.data.id)).map(n => {
+    const { dx, dy } = moves.get(n.data.id);
+    return { ...n, position: { x: n.position.x + dx, y: n.position.y + dy } };
+  });
+  const memberMoves = containerMemberMoves(baseNodes, new Map(baseNodes.map(n => [n.id, n.position])), dragging, { structureView });
+  return { ...proposed, graph: buildMovedNodesGraphPatch(proposed, memberMoves, { structureView, pinMovedNodes: false }) };
 }
 
 // React Flow calls onReconnect(oldEdge, newConnection) as two positional
@@ -1698,6 +1737,35 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     return refitSubModelContainers(docked, { boundingKinds: structureView ? STRUCTURE_VIEW_KINDS : null });
   }, [nodes, satelliteByConstantId, structureView]);
 
+  // Hidden members lose their RF measurements on a fold. Retain dimensions
+  // already observed in this model for the next prospective fold calculation.
+  const foldSizesRef = useRef({ modelId: model.id, members: new Map(), collapsed: new Map() });
+  const [measuringFold, setMeasuringFold] = useState(false);
+  const pendingFoldRef = useRef(null);
+  const foldFrameRef = useRef(null);
+  if (foldSizesRef.current.modelId !== model.id) foldSizesRef.current = { modelId: model.id, members: new Map(), collapsed: new Map() };
+  useEffect(() => {
+    for (const n of nodes) {
+      if (!n.measured) continue;
+      if (n.type !== 'subModel') foldSizesRef.current.members.set(n.id, n.measured);
+      else if (n.data.collapsed && Math.abs(n.measured.width - NODE_SHAPES.subModelCollapsed.width) < 1) {
+        foldSizesRef.current.collapsed.set(n.id, n.measured);
+      }
+    }
+  }, [nodes]);
+  useEffect(() => () => {
+    if (foldFrameRef.current !== null) cancelAnimationFrame(foldFrameRef.current);
+    pendingFoldRef.current = null;
+  }, []);
+  useEffect(() => {
+    const pending = pendingFoldRef.current;
+    if (!pending || (pending.model === model && pending.structureView === structureView && pending.hiddenSubModelIds === hiddenSubModelIds && !flattenSubModels && !readOnly)) return;
+    if (foldFrameRef.current !== null) cancelAnimationFrame(foldFrameRef.current);
+    pendingFoldRef.current = null;
+    setMeasuringFold(false);
+    setNodes(buildGraphForRender(model, structureView, foldSizesRef.current.members, flattenSubModels, hiddenSubModelIds).nodes);
+  }, [model, structureView, flattenSubModels, hiddenSubModelIds, readOnly, setNodes]);
+
   // 2G2 (ADR-031/UX-02): cloud sources/sinks — a pure function of the
   // flows' CURRENT positions in fittedNodes, recomputed every render
   // exactly like the docking/re-fit transforms above; never fed into
@@ -2388,19 +2456,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // dragging an existing variable out of the Explorer silently created a
   // second, blank one instead of moving the one you dragged.
   function placeExistingNode(kind, id, pos) {
-    let updated = { ...model };
-    // Write into whichever position map the CURRENT view actually reads
-    // (buildGraphFromModel's own useStructureNodes condition) so the drop
-    // lands where you dropped it, not in some other view's map. No
-    // seeded-lockstep nuance to replicate here (unlike addNode's own
-    // structureNodes mirroring) -- that logic exists only to protect a
-    // brand-new variable's first Structure-view seeding, which doesn't
-    // apply to repositioning one that already exists.
-    if (structureView && STRUCTURE_VIEW_KINDS.includes(kind)) {
-      updated.graph = { ...(updated.graph || {}), structureNodes: { ...(updated.graph?.structureNodes || {}), [id]: pos } };
-    } else {
-      updated.graph = { ...(updated.graph || {}), nodes: { ...(updated.graph?.nodes || {}), [id]: pos } };
-    }
+    // Explorer placement uses the same position/pin transaction as a drag,
+    // including seeding the other stocks/flows in a never-saved view.
+    const updated = { ...model, graph: buildMovedNodesGraphPatch(model,
+      [{ id, type: kind, position: pos }], { structureView }) };
     onChange(updated);
     // Select it, matching addNode -- but no pulse: a deliberate drag-drop
     // already IS the "reposition me" action addNode's pulse invites for an
@@ -2454,7 +2513,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // of a bulk selection.
   function restoreDirectEdge(ghostNodeId) {
     const entryId = ghostEntryIdFromNodeId(ghostNodeId);
-    onChange({ ...model, graph: { ...(model.graph || {}), ghosts: removeGhostEntry(model, entryId) } });
+    onChange({ ...model, graph: { ...(model.graph || {}), ghosts: removeGhostEntry(model, entryId), pinnedIds: unpinIds(model, [ghostNodeId]) } });
   }
 
   function duplicateNode(id, kind) {
@@ -2742,7 +2801,54 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   function toggleSubModelCollapsed(subModelId) {
     const layout = model.graph?.subModelLayout || {};
     const current = !!layout[subModelId]?.collapsed;
-    onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: { ...layout, [subModelId]: { ...layout[subModelId], collapsed: !current } } } });
+    changeSubModelFolds({ [subModelId]: !current });
+  }
+
+  function changeSubModelFolds(changes) {
+    if (readOnly || flattenSubModels) {
+      const layout = { ...(model.graph?.subModelLayout || {}) };
+      for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
+      onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } });
+      return;
+    }
+    const finish = (liveNodes = fittedNodes) => {
+      const measuredSizeByNodeId = new Map(foldSizesRef.current.members);
+      const collapsedSizeById = new Map(foldSizesRef.current.collapsed);
+      for (const n of liveNodes) {
+        if (!n.measured) continue;
+        if (n.type !== 'subModel') measuredSizeByNodeId.set(n.id, n.measured);
+        else if (n.data.collapsed && Math.abs(n.measured.width - NODE_SHAPES.subModelCollapsed.width) < 1) collapsedSizeById.set(n.id, n.measured);
+      }
+      pendingFoldRef.current = null;
+      setMeasuringFold(false);
+      onChange(applySubModelFoldChanges(model, changes, { structureView, measuredSizeByNodeId, liveNodes, hiddenSubModelIds, collapsedSizeById }));
+    };
+    // A mounted, measurable canvas can measure newly revealed labels before
+    // saving anything. Headless/unmounted canvases use the normal shape fallback.
+    if (!rfInstance || !wrapperRef.current?.clientWidth) { finish(); return; }
+    if (foldFrameRef.current !== null) cancelAnimationFrame(foldFrameRef.current);
+    const layout = { ...(model.graph?.subModelLayout || {}) };
+    for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
+    const preview = buildGraphForRender({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } }, structureView, foldSizesRef.current.members, false, hiddenSubModelIds).nodes;
+    const required = preview.filter(n => !n.hidden && (n.type === 'subModel' || effectiveVisibleTypes.has(n.type))).map(n => n.id);
+    const pending = { model, structureView, hiddenSubModelIds };
+    pendingFoldRef.current = pending;
+    setMeasuringFold(true);
+    setNodes(preview);
+    let frames = 0;
+    const measure = () => {
+      if (pendingFoldRef.current !== pending) return;
+      const byId = new Map(nodesRef.current.map(n => [n.id, n]));
+      const ready = required.every(id => {
+        const n = byId.get(id);
+        return n?.measured?.width > 0 && n.measured.height > 0
+          && (n.type !== 'subModel' || !n.data.collapsed || Math.abs(n.measured.width - NODE_SHAPES.subModelCollapsed.width) < 1);
+      });
+      // Bounded fallback for nodes a host cannot measure (e.g. hidden tab).
+      if ((ready && frames >= 2) || ++frames >= 12) { foldFrameRef.current = null; finish(nodesRef.current); }
+      else foldFrameRef.current = requestAnimationFrame(measure);
+    };
+    foldFrameRef.current = requestAnimationFrame(measure);
   }
 
   // Which sub-models the View menu shows as folded. Collapse state lives
@@ -2759,9 +2865,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // readOnly, and Design and Run see each other's change, exactly like
   // folding a single box by hand.
   function setAllSubModelsCollapsed(collapsed) {
-    const layout = { ...(model.graph?.subModelLayout || {}) };
-    for (const sm of (model.subModels || [])) layout[sm.id] = { ...layout[sm.id], collapsed };
-    onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } });
+    changeSubModelFolds(Object.fromEntries((model.subModels || []).map(sm => [sm.id, collapsed])));
   }
 
   function renameSubModel(subModelId, newName) {
@@ -2894,17 +2998,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // assignment for no visible benefit.
     // Pinned nodes (ADR-026) are excluded so "Re-layout" never moves what
     // the user (or a prior drag) explicitly fixed in place — dagre has no
-    // concept of a fixed/anchor node, so this is a hard exclude, not a
-    // constraint: an UNPINNED node connected only to pinned neighbors loses
-    // that pull rather than visually flowing around them. A known
-    // limitation, not a bug — see ADR-026 and ADR-008's own note that
-    // constraint-based layout (elkjs) is the upgrade path dagre doesn't
-    // support today.
+    // concept of a fixed/anchor node. The fixed-obstacle repair below
+    // reserves their measured footprints after dagre places the others.
     // Members of a sub-model hidden from the View menu are left exactly
     // where they are: tidying what's on screen must not move what isn't.
     const pinsKey = mapKey === 'structureNodes' ? STRUCTURE_PINS_KEY : PINS_KEY;
     const inHiddenSubModel = n => hiddenSubModelIds.has(n.data?.subModelId || null);
-    const positions = computeAutoLayout(
+    const proposed = computeAutoLayout(
       nodes.filter(n => !isGhostNodeId(n.id) && n.type !== 'subModel' && !satelliteByConstantId.has(n.id) && !inHiddenSubModel(n) && (ignorePins || !isPinned(model, n.id, pinsKey)) && (!onlyKinds || onlyKinds.includes(n.type)))
         // size: a node already rendered taller than its kind's default (a
         // long wrapped name) carries that real size through to dagre, so
@@ -2913,6 +3013,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         .map(n => ({ id: n.id, kind: n.type, size: n.measured ? { width: n.measured.width, height: n.measured.height } : undefined })),
       edges.map(e => ({ source: e.source, target: e.target, weight: e.type === 'causalLink' ? 1 : 3 })),
     );
+    const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    const existingPositions = mapKey === 'structureNodes' ? structureNodesOrSeed(model) : (model.graph?.nodes || {});
+    const pins = new Set(model.graph?.[pinsKey] || []);
+    if (ignorePins) for (const id of Object.keys(proposed)) pins.delete(id);
+    const positions = avoidPinnedObstacles(proposed, modelLayoutNodes(model, { existingPositions, measuredSizeByNodeId, satelliteByConstantId }), pins);
     onChange({
       ...model,
       graph: {
@@ -2920,7 +3025,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         // A never-saved Stocks & flows layout starts from the tidied one the
         // view is showing, so pinned/hidden stocks keep their place.
         [mapKey]: { ...(mapKey === 'structureNodes' ? structureNodesOrSeed(model) : (model.graph?.[mapKey] || {})), ...positions },
-        ...(clearPins ? { [pinsKey]: [] } : {}),
+        ...(clearPins ? { [pinsKey]: unpinIds(model, Object.keys(positions), pinsKey) } : {}),
       },
     });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
@@ -2934,7 +3039,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // "Tidy stocks & flows" in the Stocks & flows diagram: sub-model lanes,
   // like the Full diagram's tidy (computeStructureLaneLayout), so the
   // sub-model boxes don't land on top of each other. Hidden sub-models are
-  // left where they are. Unpinning is part of the action: a whole-diagram
+  // left where they are. Unpinning is part of the action: a shown-diagram
   // tidy unfixes every stock and flow in THIS view, and "Tidy this
   // sub-model" unfixes that sub-model only — otherwise its hand-placed
   // members (every drag implicitly pins) are excluded from the layout and
@@ -2944,11 +3049,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
     const existing = structureNodesOrSeed(model);
     const hadPins = (model.graph?.[STRUCTURE_PINS_KEY] || []).length > 0;
-    const laneMemberIds = onlySubModelId === undefined ? null
-      : allVariablesForLayout(model).filter(v => v.subModelId === onlySubModelId).map(v => v.id);
+    const laneMemberIds = [...(model.stocks || []), ...(model.flows || [])]
+      .filter(v => onlySubModelId !== undefined ? v.subModelId === onlySubModelId : !hiddenSubModelIds.has(v.subModelId || null)).map(v => v.id);
     const pinnedIds = new Set(model.graph?.[STRUCTURE_PINS_KEY] || []);
-    if (laneMemberIds === null) pinnedIds.clear();
-    else for (const id of laneMemberIds) pinnedIds.delete(id);
+    for (const id of laneMemberIds) pinnedIds.delete(id);
     const positions = computeStructureLaneLayout(model, {
       pinnedIds,
       measuredSizeByNodeId,
@@ -2968,7 +3072,6 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // view actually had pins, so an unpinned tidy stays a positions-only
     // change.
     const clearedPins = !hadPins ? null
-      : laneMemberIds === null ? []
       : unpinIds(model, laneMemberIds, STRUCTURE_PINS_KEY);
     onChange({
       ...model,
@@ -3007,7 +3110,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // true by construction, not by two implementations happening to agree.
   function handleSDAwareLayout({ ignorePins = false, clearPins = false, onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const pins = ignorePins ? new Set() : new Set(model.graph?.pinnedIds || []);
+    const pins = new Set(model.graph?.pinnedIds || []);
     // Which lanes to tidy, each in place:
     //  - one sub-model (its context menu / the Layout menu with it
     //    selected): an explicit "tidy this one", so its own hand-placed
@@ -3025,6 +3128,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     } else if (hiddenSubModelIds.size > 0) {
       const used = new Set(allVariablesForLayout(model).map(v => v.subModelId || null));
       laneIds = [...used].filter(id => !hiddenSubModelIds.has(id));
+    }
+    if (ignorePins) {
+      for (const v of allVariablesForLayout(model)) {
+        if (!laneIds || laneIds.includes(v.subModelId || null)) pins.delete(v.id);
+      }
     }
     let working = model;
     const positions = {};
@@ -3050,9 +3158,19 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // above, so the same lane-scoped clear is what gets written back.
     const laneSet = laneIds && new Set(laneIds);
     const clearedPins = (!clearPins && onlySubModelId === undefined) ? null
-      : !laneSet ? []
-      : unpinIds(model, allVariablesForLayout(model).filter(v => laneSet.has(v.subModelId || null)).map(v => v.id));
-    onChange({ ...working, graph: { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) } });
+      : unpinIds(model, allVariablesForLayout(model).filter(v => !laneSet || laneSet.has(v.subModelId || null)).map(v => v.id));
+    let graph = { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) };
+    // Explicit whole-diagram Reset all is the opt-in path for saved models.
+    // A scoped/hidden-lane reset keeps its existing lane-local behaviour.
+    if (ignorePins && clearPins && !laneIds) {
+      const canvas = wrapperRef.current;
+      graph.nodes = balanceInitialSubModels({ ...working, graph }, {
+        canvasAspectRatio: canvas?.clientWidth && canvas?.clientHeight ? canvas.clientWidth / canvas.clientHeight : undefined,
+        measuredSizeByNodeId,
+      });
+      Object.assign(positions, graph.nodes);
+    }
+    onChange({ ...working, graph });
     setNodes(ns => ns.map(n => (positions[n.id] ? { ...n, position: positions[n.id] } : n)));
   }
 
@@ -3377,12 +3495,25 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       ? 'calc(min(220px, 78vw) + 24px)'
       : `${explorerWidth + 24}px`;
 
+  const fixedConflicts = useMemo(() => {
+    const pinnedIds = new Set(model.graph?.[structureView ? STRUCTURE_PINS_KEY : PINS_KEY] || []);
+    if (!pinnedIds.size) return [];
+    const rendered = new Map(nodes.map(n => [n.id, n.position]));
+    const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
+    const layoutNodes = modelLayoutNodes(model, { existingPositions: Object.fromEntries(rendered), measuredSizeByNodeId, satelliteByConstantId });
+    const names = new Map(nodes.map(n => [n.id, `${n.data?.name || 'Unnamed variable'}${isGhostNodeId(n.id) ? ' (ghost)' : ''}`]));
+    return pinnedConflicts(layoutNodes, pinnedIds).map(([a, b]) => [names.get(a) || 'Unnamed variable', names.get(b) || 'Unnamed variable']);
+  }, [model, nodes, structureView, satelliteByConstantId]);
+
+  const subModelConflicts = useMemo(() => containerConflicts(containerRects(fittedNodes))
+    .map(([a, b]) => [a.name || 'Unnamed sub-model', b.name || 'Unnamed sub-model']), [fittedNodes]);
+
   return (
     <LoopRankingContext.Provider value={loopRankingValue}>
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
-      <div ref={wrapperRef} data-testid="design-canvas" style={{ flex: 1, position: 'relative' }}>
+      <div ref={wrapperRef} data-testid="design-canvas" aria-busy={measuringFold || undefined} style={{ flex: 1, position: 'relative', pointerEvents: measuringFold ? 'none' : undefined }}>
         {/* Keep the authoring Flow mounted, including its viewport and Focus. */}
         <div style={{ height: '100%', visibility: dependencyTargetId ? 'hidden' : undefined }} aria-hidden={dependencyTargetId ? true : undefined}>
 
@@ -3554,7 +3685,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               <LayoutMenu
                 compact={isMobile}
                 items={structureView
-                  ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange this Stocks & flows diagram (its own layout — the Full diagram is untouched), unpinning everything in it' }]
+                  ? [{ label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Reset positions and pins for shown stocks and flows in this diagram only; hidden sub-models are preserved' }]
                   : [
                       ...(selectedType === 'subModel' && selectedId ? [{
                         label: `Tidy “${sectors.find(sm => `subModel:${sm.id}` === selectedId)?.name || 'sub-model'}”`,
@@ -3563,7 +3694,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                       }] : []),
                       { label: hiddenSubModelIds.size > 0 ? 'Tidy unpinned (shown sub-models)' : 'Tidy unpinned', onClick: () => handleSDAwareLayout(), title: 'Re-arrange everything you have not dragged by hand. Hidden sub-models are not moved.' },
                       { label: 'Tidy stocks & flows', onClick: handleAutoLayoutAmountsFlows, title: 'Re-arrange only the stocks and flows' },
-                      { label: 'Reset all (includes pinned…)', onClick: handleRelayoutAll, danger: true, title: 'Fresh layout, ignoring and clearing every pin. Hidden sub-models are not moved.' },
+                      { label: 'Reset all (includes pinned…)', onClick: handleRelayoutAll, danger: true, title: 'Reset shown primary-variable positions and pins. Hidden sub-models and ghost pins are preserved.' },
                     ]}
               />
             )}
@@ -3754,6 +3885,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             if (ghostableKind(model, variableId)) {
               items.push({ label: 'Add ghost', onClick: () => duplicateNode(nodeMenu.nodeId, nodeMenu.nodeType) });
             }
+            const pinned = isPinned(model, nodeMenu.nodeId);
+            items.push({ label: pinned ? 'Unpin' : 'Pin', onClick: () => onChange({
+              ...model, graph: { ...(model.graph || {}), [PINS_KEY]: pinned ? unpinIds(model, [nodeMenu.nodeId]) : pinIds(model, [nodeMenu.nodeId]) },
+            }) });
           } else {
             items.push({
               label: nodeMenu.nodeType === 'subModel' ? 'Duplicate sub-model' : 'Duplicate',
@@ -3768,7 +3903,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               // Same map split as the pane menu's Re-layout: this view has
               // its own layout map, so this view's tidy writes (and reads)
               // it — see handleStructureTidy's onlySubModelId passthrough.
-              items.push({ label: 'Tidy this sub-model', onClick: () => (structureView ? handleStructureTidy({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) : handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) })) });
+              items.push({ label: 'Tidy this sub-model', title: 'Reset positions and clear primary-variable pins in this sub-model only; ghost pins are preserved', onClick: () => (structureView ? handleStructureTidy({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) }) : handleSDAwareLayout({ onlySubModelId: nodeMenu.nodeId.slice('subModel:'.length) })) });
               // D1: pin (or unpin) every member at once. Members pin under
               // the same key they would individually, so a later tidy treats
               // them exactly like hand-pinned nodes.
@@ -3802,7 +3937,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               const pinSelection = unpin => {
                 let graph = model.graph || {};
                 for (const key of [PINS_KEY, STRUCTURE_PINS_KEY]) {
-                  const ids = [...new Set(picked.filter(id => pinsKeyFor(nodeTypeById.get(id), structureView) === key).map(id => resolveVariableId(id, model)))];
+                  const ids = [...new Set(picked.filter(id => pinsKeyFor(nodeTypeById.get(id), structureView) === key))];
                   if (ids.length > 0) graph = { ...graph, [key]: unpin ? unpinIds({ graph }, ids, key) : pinIds({ graph }, ids, key) };
                 }
                 onChange({ ...model, graph });
@@ -3871,7 +4006,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             title="Reset all positions?" confirmLabel="Reset all" danger
             onClose={() => setConfirmingRelayoutAll(false)}
             onConfirm={() => handleSDAwareLayout({ ignorePins: true, clearPins: true })}
-          >Clear all pinned positions and re-layout the entire model?</ConfirmDialog>
+          >Reset positions and clear primary-variable pins for shown sub-models? Hidden sub-models and ghost pins are preserved.</ConfirmDialog>
         )}
 
         </div>
@@ -3979,6 +4114,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                   onSelect={selectAndNotify}
                   onAskAboutModel={onAskAboutModel}
                   validation={validation}
+                  fixedConflicts={fixedConflicts}
+                  subModelConflicts={subModelConflicts}
                   onRequestRename={() => setRenameTriggerId(selectedId)}
                   onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
                   focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
