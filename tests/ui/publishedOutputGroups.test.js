@@ -1,4 +1,6 @@
 import { describe, it, expect } from 'vitest';
+import { plainName, plainSeriesLabel } from '../../src/ui/published/plainNames.js';
+import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
 import { publishedOutputGroups } from '../../src/ui/published/PublishedCaseComparison.jsx';
 
 const model = {
@@ -92,7 +94,6 @@ describe('leverGroups', () => {
   });
 });
 
-import { plainName, plainSeriesLabel } from '../../src/ui/published/plainNames.js';
 
 describe('plain names', () => {
   it('reads a modeller name as a visitor reads it', () => {
@@ -103,5 +104,17 @@ describe('plain names', () => {
   it('keeps a segment in brackets, tidied only before it', () => {
     expect(plainSeriesLabel('customers_by_segment[Default]')).toBe('Customers by segment[Default]');
     expect(plainSeriesLabel('Customers[Default, x]')).toBe('Customers[Default, x]');
+  });
+});
+
+
+describe('tableViewLabel', () => {
+  it('calls it a financial table only when the numbers are money', () => {
+    expect(tableViewLabel({ stocks: [{ units: '£' }] })).toBe('Financial table');
+    expect(tableViewLabel({ auxiliaries: [{ units: 'dollars' }] })).toBe('Financial table');
+  });
+  it('calls it a plain table for a model with no money units', () => {
+    expect(tableViewLabel({ stocks: [{ units: 'people' }], flows: [{ units: 'MWh/years' }] })).toBe('Table');
+    expect(tableViewLabel(null)).toBe('Table');
   });
 });
