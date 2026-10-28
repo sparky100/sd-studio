@@ -100,3 +100,45 @@ export function layoutFocusedDependencies(graph, options = {}) {
   const minY = Math.min(0, ...Object.values(positions).map(p => p.y));
   return { positions, nodeWidth, nodeHeight, width: Math.max(0, ...Object.values(positions).map(p => p.x + nodeWidth)) - minX, height: Math.max(0, ...Object.values(positions).map(p => p.y + nodeHeight)) - minY };
 }
+
+// Three-column layout for a sub-model boundary graph: upstream on the left,
+// the sub-model in the centre, downstream on the right.
+export function layoutSubModelBoundary(graph, options = {}) {
+  if (!graph) return null;
+  const nodeWidth = options.nodeWidth ?? 180;
+  const nodeHeight = options.nodeHeight ?? 64;
+  const columnGap = options.columnGap ?? 90;
+  const rowGap = options.rowGap ?? 28;
+  const groupGap = options.groupGap ?? 12;
+  const ordering = focusOrdering(graph, options);
+  const subModelId = graph.targetId;
+  const upstream = graph.nodes.filter(n => n.id !== subModelId && graph.edges.some(e => e.source === n.id && e.target === subModelId));
+  const downstream = graph.nodes.filter(n => n.id !== subModelId && graph.edges.some(e => e.source === subModelId && e.target === n.id));
+  upstream.sort(ordering.compare);
+  downstream.sort(ordering.compare);
+
+  const positions = {};
+  function placeColumn(items, xOffset) {
+    const offsets = [0];
+    for (let row = 1; row < items.length; row++) {
+      offsets[row] = offsets[row - 1] + nodeHeight + rowGap +
+        (ordering.groupOf(items[row].id) !== ordering.groupOf(items[row - 1].id) ? groupGap : 0);
+    }
+    const height = items.length ? offsets[items.length - 1] + nodeHeight : nodeHeight;
+    items.forEach((node, row) => {
+      positions[node.id] = { x: xOffset, y: offsets[row] - height / 2 + nodeHeight / 2 };
+    });
+    return height;
+  }
+
+  const upstreamHeight = placeColumn(upstream, -(nodeWidth + columnGap));
+  const downstreamHeight = placeColumn(downstream, nodeWidth + columnGap);
+  const totalHeight = Math.max(upstreamHeight, downstreamHeight, nodeHeight);
+  positions[subModelId] = { x: 0, y: 0 };
+
+  return {
+    positions, nodeWidth, nodeHeight,
+    width: (nodeWidth + columnGap) * 2 + nodeWidth,
+    height: totalHeight,
+  };
+}

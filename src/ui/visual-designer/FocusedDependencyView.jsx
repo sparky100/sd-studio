@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType, Position } from '@xyflow/react';
-import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph } from './focusedDependencyGraph.js';
-import { layoutFocusedDependencies } from './focusedDependencyLayout.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary } from './focusedDependencyLayout.js';
 import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
 import FocusViewExport from './panels/FocusViewExport.jsx';
 import t from '../shared/tokens.js';
@@ -14,6 +14,7 @@ const NODE_TYPES = {
   auxiliary: { label: 'Auxiliary', Icon: IconKindAux, colorKey: 'sdAux' },
   constant: { label: 'Constant', Icon: IconKindConstant, colorKey: 'sdConstant' },
   tableFunction: { label: 'Table Function', Icon: IconTrendingUp, colorKey: 'sdTable' },
+  subModel: { label: 'Sub-model', Icon: IconKindAux, colorKey: 'sdAux' },
 };
 
 // A separate, temporary Flow store keeps layout and viewport changes away from
@@ -25,7 +26,7 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
   const influenceIndex = useMemo(() => direction === 'influences' ? buildFocusedInfluenceIndex(model) : null, [model, direction]);
   const subModelIndex = useMemo(() => subModelId ? buildFocusedInfluenceIndex(model) : null, [model, subModelId]);
   const buildGraph = useCallback((id, expandedIds = [], mode = direction) => id === subModelId
-    ? buildFocusedSubModelGraph(model, subModelId, expandedIds, subModelIndex) : mode === 'influences'
+    ? buildSubModelBoundaryGraph(model, subModelId, subModelIndex) : mode === 'influences'
     ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds)
     : buildFocusedDependencyGraph(model, id, expandedIds), [model, direction, influenceIndex, subModelId, subModelIndex]);
   // Resolve against the live model: a deleted variable is no longer a destination.
@@ -78,7 +79,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     const valid = new Set(graph?.nodes.filter(node => node.expandable).map(node => node.id));
     setExpandedIds(ids => ids.every(id => valid.has(id)) ? ids : ids.filter(id => valid.has(id)));
   }, [graph]);
-  const layout = useMemo(() => layoutFocusedDependencies(graph, { arrangeBy, model }), [graph, arrangeBy, model]);
+  const layout = useMemo(() => graph?.direction === 'boundary'
+    ? layoutSubModelBoundary(graph, { arrangeBy, model })
+    : layoutFocusedDependencies(graph, { arrangeBy, model }), [graph, arrangeBy, model]);
   useEffect(() => {
     if (!flow) return;
     const frame = requestAnimationFrame(() => {
@@ -103,7 +106,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: colors.text }}>
         <Icon size={13} />{label}
       </span>
-      {expandableIds.has(node.id) && <button type="button" className="nodrag nopan" data-html2canvas-ignore
+      {expandableIds.has(node.id) && node.expandable !== false && <button type="button" className="nodrag nopan" data-html2canvas-ignore
         aria-label={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
         aria-expanded={expandedIds.includes(node.id)}
         title={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
@@ -140,11 +143,13 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         {previousName && <button type="button" style={buttonStyle} onClick={onBack}
           title={`Back to ${previousName}`}>← Back</button>}
         <strong>{graph?.label || `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${target?.name || 'variable'}`}</strong>
-        <select aria-label="Exploration direction" value={direction} style={buttonStyle} disabled={!!graph?.label}
-          onChange={event => onDirectionChange(event.target.value)}>
-          <option value="dependencies">Dependencies</option>
-          <option value="influences">Influences</option>
-        </select>
+        {graph?.direction !== 'boundary' && (
+          <select aria-label="Exploration direction" value={direction} style={buttonStyle} disabled={!!graph?.label}
+            onChange={event => onDirectionChange(event.target.value)}>
+            <option value="dependencies">Dependencies</option>
+            <option value="influences">Influences</option>
+          </select>
+        )}
         <label style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
           Arrange by
           <select aria-label="Arrange by" value={arrangeBy} style={buttonStyle}

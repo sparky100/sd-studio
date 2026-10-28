@@ -17,6 +17,46 @@ export function buildFocusedSubModelGraph(model, subModelId, expandedIds = [], i
     edges: markFeedbackEdges(edges), warnings: index.warnings.filter(warning => visibleIds.has(warning.variableId)) };
 }
 
+// Boundary view for a sub-model: the sub-model itself is a single node in the
+// centre, upstream dependencies on the left, downstream influences on the right.
+// Internal member-to-member edges are hidden so the diagram reads as a boundary.
+export function buildSubModelBoundaryGraph(model, subModelId, index = buildFocusedInfluenceIndex(model)) {
+  const subModel = (model.subModels || []).find(item => item.id === subModelId);
+  if (!subModel) return null;
+  const memberIds = new Set([model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]
+    .flatMap(list => list || []).filter(variable => (variable.subModelId ?? variable.sectorId) === subModelId).map(variable => variable.id));
+  const upstreamEdges = [];
+  const downstreamEdges = [];
+  const visibleIds = new Set([subModelId]);
+  for (const edge of index.edges.values()) {
+    const sourceMember = memberIds.has(edge.source);
+    const targetMember = memberIds.has(edge.target);
+    if (!sourceMember && targetMember) {
+      upstreamEdges.push(edge);
+      visibleIds.add(edge.source);
+    } else if (sourceMember && !targetMember) {
+      downstreamEdges.push(edge);
+      visibleIds.add(edge.target);
+    }
+  }
+  const nodes = [...index.nodes.values()]
+    .filter(node => visibleIds.has(node.id))
+    .map(node => ({ ...node, outsideSubModel: true, expandable: false }));
+  nodes.push({ id: subModelId, kind: 'subModel', name: subModel.name, expandable: false });
+  const edges = [
+    ...upstreamEdges.map(edge => relationshipEdge(edge.source, subModelId, edge.type)),
+    ...downstreamEdges.map(edge => relationshipEdge(subModelId, edge.target, edge.type)),
+  ];
+  return {
+    targetId: subModelId,
+    label: `Sub-model · ${subModel.name}`,
+    direction: 'boundary',
+    nodes,
+    edges: markFeedbackEdges(edges),
+    warnings: index.warnings.filter(warning => memberIds.has(warning.variableId)),
+  };
+}
+
 function relationshipEdge(source, target, type) {
   return { id: JSON.stringify([source, target, type]), source, target, type,
     ...(type === 'inflow' ? { contributionSign: 1 } : type === 'outflow' ? { contributionSign: -1 } : {}) };
