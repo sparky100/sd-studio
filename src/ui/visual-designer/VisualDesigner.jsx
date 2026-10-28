@@ -59,9 +59,9 @@ import { collapsedPinsFor, buildCollapsedPinMap } from './subModelPins.js';
 import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.js';
 import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT, isDockedSatelliteEdge } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
-import { edgeCrossesLane, computeStructureLaneLayout } from './laneLayout.js';
+import { edgeCrossesLane } from './laneLayout.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
-import { balanceInitialSubModels } from './initialSubModelLayout.js';
+import { balanceInitialSubModels, computeBalancedStructureLayout } from './initialSubModelLayout.js';
 import { computeBundlePoints } from './edgeBundling.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -424,7 +424,7 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
 // between both. buildGraphFromModel already reads it for stocks/flows when
 // useStructureLayout is true; the one remaining gap is a model that's
 // never had this view opened (structureNodes empty/absent), which falls
-// back to an ephemeral computeStructureLaneLayout pass purely for this render —
+// back to an ephemeral balanced structure-layout pass purely for this render —
 // it never writes into model.graph.structureNodes (or model.graph.nodes),
 // so nothing is persisted until seedStructureLayout below actually seeds
 // it (Design mode only — read-only has no onChange to persist through, so
@@ -438,31 +438,31 @@ export function buildGraphFromModel(model, { useStructureNodes = false, measured
 function buildGraphForRender(model, useStructureLayout, measuredSizeByNodeId, flattenSubModels = false, hiddenSubModelIds = null) {
   const opts = { useStructureNodes: useStructureLayout, measuredSizeByNodeId, flattenSubModels, hiddenSubModelIds };
   if (!useStructureLayout || Object.keys(model.graph?.structureNodes || {}).length > 0) return buildGraphFromModel(model, opts);
-  const structureNodes = computeStructureLaneLayout(model);
+  const structureNodes = seedStructureLayout(model, { flattenSubModels }) || {};
   return buildGraphFromModel({ ...model, graph: { ...(model.graph || {}), structureNodes } }, opts);
 }
 
 // Returns the one-time auto-tidied stock+flow position map to seed
 // model.graph.structureNodes with, or null if there's nothing to seed
 // (already seeded, or the model has no stock/flow yet). Reuses
-// the same computeStructureLaneLayout pass so the persisted seed is
+// the same computeBalancedStructureLayout pass so the persisted seed is
 // pixel-identical to whatever the ephemeral fallback above would already
 // have shown for this model -- switching to Amounts+Flows view the first
 // time never visibly "jumps" at the moment it seeds. Exported for direct
 // unit testing; deliberately model-aware (unlike
-// computeStructureLaneLayout, which stays pure) since it has to decide WHETHER to
+// computeBalancedStructureLayout, which stays pure) since it has to decide WHETHER to
 // seed by reading model.graph itself.
-export function seedStructureLayout(model) {
+export function seedStructureLayout(model, options = {}) {
   if (Object.keys(model.graph?.structureNodes || {}).length > 0) return null;
   if ((model.stocks || []).length + (model.flows || []).length === 0) return null;
-  return computeStructureLaneLayout(model);
+  return computeBalancedStructureLayout(model, options);
 }
 
 // graph.structureNodes, or — if the Stocks & flows diagram has never been
 // saved — the tidied layout it is currently showing (seedStructureLayout).
-export function structureNodesOrSeed(model) {
+export function structureNodesOrSeed(model, options = {}) {
   const existing = model.graph?.structureNodes || {};
-  return Object.keys(existing).length > 0 ? existing : (seedStructureLayout(model) || {});
+  return Object.keys(existing).length > 0 ? existing : (seedStructureLayout(model, options) || {});
 }
 
 // Scrubbed value per node id at a given recorded time-step index — powers
@@ -543,7 +543,7 @@ const PERSISTED_POSITION_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constan
 // map has never been saved it starts from the tidied layout the view is
 // showing, so the first drag there doesn't send every other stock/flow back
 // to its Full-diagram position. Exported for direct unit testing.
-export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false, pinMovedNodes = true } = {}) {
+export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = false, pinMovedNodes = true, flattenSubModels = false } = {}) {
   const graph = { ...(model.graph || {}) };
   const originalGhosts = graph.ghosts || [];
   let ghosts = originalGhosts;
@@ -551,7 +551,7 @@ export function buildMovedNodesGraphPatch(model, movedNodes, { structureView = f
   const maps = {};
   const mapFor = key => {
     if (!maps[key]) {
-      maps[key] = { ...(key === 'structureNodes' ? structureNodesOrSeed(model) : (graph[key] || {})) };
+      maps[key] = { ...(key === 'structureNodes' ? structureNodesOrSeed(model, { flattenSubModels }) : (graph[key] || {})) };
     }
     return maps[key];
   };
@@ -2127,7 +2127,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   function endGroupDrag() {
     const drag = groupDragRef.current;
     groupDragRef.current = null;
-    if (drag?.moves.length) onChange({ ...model, graph: buildMovedNodesGraphPatch(model, drag.moves, { structureView }) });
+    if (drag?.moves.length) onChange({ ...model, graph: buildMovedNodesGraphPatch(model, drag.moves, { structureView, flattenSubModels }) });
   }
 
   // Persists EVERY node the drag moved (the whole selection, plus the
@@ -2141,8 +2141,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // live node for anything else (type, data) in case it was rebuilt.
     const live = new Map(nodesRef.current.map(n => [n.id, n]));
     const moved = dragged.map(n => ({ ...(live.get(n.id) || n), position: n.position }));
-    onChange({ ...model, graph: buildMovedNodesGraphPatch(model, moved, { structureView }) });
-  }, [model, onChange, structureView]);
+    onChange({ ...model, graph: buildMovedNodesGraphPatch(model, moved, { structureView, flattenSubModels }) });
+  }, [model, onChange, structureView, flattenSubModels]);
   const onSelectionDragStop = useCallback((e, draggingNodes) => onNodeDragStop(e, null, draggingNodes), [onNodeDragStop]);
 
   // Recomputed on every drag frame — a pure visual aid (dashed guide lines)
@@ -2408,7 +2408,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // Explorer placement uses the same position/pin transaction as a drag,
     // including seeding the other stocks/flows in a never-saved view.
     const updated = { ...model, graph: buildMovedNodesGraphPatch(model,
-      [{ id, type: kind, position: pos }], { structureView }) };
+      [{ id, type: kind, position: pos }], { structureView, flattenSubModels }) };
     onChange(updated);
     // Select it, matching addNode -- but no pulse: a deliberate drag-drop
     // already IS the "reposition me" action addNode's pulse invites for an
@@ -2880,7 +2880,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // so the existing rebuild+fit-to-view effects above pick up the freshly
   // seeded layout and fit to it in one motion, same as an ordinary flip.
   function handleSwitchToAmountsFlowsView() {
-    const seeded = seedStructureLayout(model);
+    const seeded = seedStructureLayout(model, { flattenSubModels });
     if (seeded && onChange) {
       onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: seeded } });
     }
@@ -2997,13 +2997,17 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // (PINS_KEY) are a separate map and are never touched from here.
   function handleStructureTidy({ onlySubModelId } = {}) {
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const existing = structureNodesOrSeed(model);
+    const existing = structureNodesOrSeed(model, { flattenSubModels });
     const hadPins = (model.graph?.[STRUCTURE_PINS_KEY] || []).length > 0;
     const laneMemberIds = [...(model.stocks || []), ...(model.flows || [])]
       .filter(v => onlySubModelId !== undefined ? v.subModelId === onlySubModelId : !hiddenSubModelIds.has(v.subModelId || null)).map(v => v.id);
     const pinnedIds = new Set(model.graph?.[STRUCTURE_PINS_KEY] || []);
     for (const id of laneMemberIds) pinnedIds.delete(id);
-    const positions = computeStructureLaneLayout(model, {
+    const canvas = wrapperRef.current;
+    const positions = computeBalancedStructureLayout(model, {
+      flattenSubModels,
+      hiddenElementIds,
+      canvasAspectRatio: canvas?.clientWidth && canvas?.clientHeight ? canvas.clientWidth / canvas.clientHeight : undefined,
       pinnedIds,
       measuredSizeByNodeId,
       // The anchor has to see positions exactly as this view DRAWS them:
@@ -3090,13 +3094,23 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         if (!laneIds || laneIds.includes(v.subModelId || null)) pins.delete(v.id);
       }
     }
+    // Whole-diagram packing treats a pinned group as a fixed obstacle. Keep
+    // that group's internals fixed too; these temporary constraints never
+    // create saved pins. Scoped Tidy and Reset keep their existing reset scope.
+    const layoutPins = new Set(pins);
+    if (!laneIds && !ignorePins) {
+      const fixedGroups = fixedSubModels(fittedNodes, pins);
+      for (const v of allVariablesForLayout(model)) if (fixedGroups.has(v.subModelId)) layoutPins.add(v.id);
+    }
     let working = model;
     const positions = {};
     for (const laneId of (laneIds || [undefined])) {
       const result = runSDAwareLayoutPipeline(working, {
-        pinnedIds: pins,
+        pinnedIds: layoutPins,
         measuredSizeByNodeId,
-        existingPositions: working.graph?.nodes || {},
+        existingPositions: !laneIds && !ignorePins && layoutPins.size
+          ? Object.fromEntries(Object.entries(working.graph?.nodes || {}).filter(([id]) => layoutPins.has(id)))
+          : working.graph?.nodes || {},
         onlySubModelId: laneId,
         anchorIds,
       });
@@ -3117,11 +3131,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const clearedPins = (!clearPins && onlySubModelId === undefined) ? null
       : unpinIds(model, allVariablesForLayout(model).filter(v => !laneSet || laneSet.has(v.subModelId || null)).map(v => v.id));
     let graph = { ...working.graph, ...(clearedPins ? { pinnedIds: clearedPins } : {}) };
-    // Explicit whole-diagram Reset all is the opt-in path for saved models.
-    // A scoped/hidden-lane reset keeps its existing lane-local behaviour.
-    if (ignorePins && clearPins && !laneIds) {
+    // Whole-diagram Tidy and Reset explicitly opt into visible packing.
+    // Scoped/hidden-lane commands keep their existing local behaviour.
+    if (!laneIds) {
       const canvas = wrapperRef.current;
-      graph.nodes = balanceInitialSubModels({ ...working, graph }, {
+      const packingGraph = flattenSubModels ? { ...graph, subModelLayout: Object.fromEntries((model.subModels || []).map(sm => [sm.id, { collapsed: false }])) } : graph;
+      graph.nodes = balanceInitialSubModels({ ...working, graph: packingGraph }, {
+        previousPositions: model.graph?.nodes,
         canvasAspectRatio: canvas?.clientWidth && canvas?.clientHeight ? canvas.clientWidth / canvas.clientHeight : undefined,
         measuredSizeByNodeId, visibleTypes: focusNodeId ? null : effectiveVisibleTypes, hiddenElementIds,
       });

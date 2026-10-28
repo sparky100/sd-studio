@@ -5,6 +5,7 @@ import { containerRects, containerConflicts, containerOverlap, SUBMODEL_CLEARANC
 import { applySatelliteDocking, classifySatelliteConstants } from '../../src/ui/visual-designer/satellites.js';
 import { useModelHistory } from '../../src/ui/shared/useModelHistory.js';
 import { ensureImportedModelLayout } from '../../src/ui/visual-designer/layoutPipeline.js';
+import { selectDiagram } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   global.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} };
@@ -266,6 +267,66 @@ test('UI expansion, collision resolution, Undo and Redo form one persisted actio
   expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(before);
   fireEvent.click(screen.getByText('Redo fold'));
   expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(resolved);
+});
+
+test.each([false, true])('whole-diagram Tidy is balanced, repeatable and undoable with structure view %s', structureView => {
+  const before = model(12);
+  before.graph.structureNodes = Object.fromEntries(before.stocks.map((v, i) => [v.id, { x: (i % 2) * 400, y: Math.floor(i / 2) * 300 }]));
+  before.graph.pinnedIds = ['g2s0'];
+  before.graph.structurePinnedIds = ['g3s0'];
+  const onChange = vi.fn();
+  const mounted = render(<HistoryHarness initial={before} onChange={onChange} />);
+  if (structureView) selectDiagram('Stocks & flows');
+  const tidy = () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Layout', exact: true }));
+    fireEvent.click(screen.getByText(structureView ? 'Tidy stocks & flows' : 'Tidy unpinned'));
+  };
+  tidy();
+  expect(onChange).toHaveBeenCalledTimes(1);
+  const after = JSON.parse(screen.getByTestId('saved-model').textContent);
+  const boxes = clear(after, { structureView });
+  expect(new Set(boxes.map(r => r.x)).size).toBeGreaterThan(1);
+  expect(new Set(boxes.map(r => r.y)).size).toBeGreaterThan(1);
+  if (structureView) {
+    expect(after.graph.nodes).toEqual(before.graph.nodes);
+    expect(after.graph.pinnedIds).toEqual(before.graph.pinnedIds);
+    expect(after.graph.structurePinnedIds).toEqual([]); // explicit structure Tidy retains its reset semantics
+  } else {
+    expect(after.graph.nodes.g2s0).toEqual(before.graph.nodes.g2s0);
+    expect(after.graph.pinnedIds).toEqual(before.graph.pinnedIds);
+    expect(after.graph.structureNodes).toEqual(before.graph.structureNodes);
+    expect(after.graph.structurePinnedIds).toEqual(before.graph.structurePinnedIds);
+  }
+  fireEvent.click(screen.getByText('Undo fold'));
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(before);
+  fireEvent.click(screen.getByText('Redo fold'));
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent)).toEqual(after);
+  tidy();
+  expect(JSON.parse(screen.getByTestId('saved-model').textContent).graph).toEqual(after.graph);
+  mounted.unmount();
+  const reopenedChange = vi.fn();
+  const reopened = render(<VisualDesigner model={JSON.parse(JSON.stringify(after))} onChange={reopenedChange} />);
+  expect(reopenedChange).not.toHaveBeenCalled();
+  const expected = boxes.find(r => r.id === 'g0');
+  const transform = reopened.container.querySelector('[data-id="subModel:g0"]').style.transform;
+  const match = /translate\((-?[\d.]+)px,\s*(-?[\d.]+)px\)/.exec(transform);
+  expect(Number(match[1])).toBeCloseTo(expected.x, 6);
+  expect(Number(match[2])).toBeCloseTo(expected.y, 6);
+});
+
+test.each([false, true])('flattened Tidy packs displayed members without rewriting saved folds in structure view %s', structureView => {
+  const before = model(6);
+  before.graph.structureNodes = { ...before.graph.nodes };
+  localStorage.setItem(`sd.viewPrefs.${before.id}`, JSON.stringify({ structureView, flattenSubModels: true, visibleTypes: ['stock', 'flow'] }));
+  const onChange = vi.fn();
+  const { container } = render(<VisualDesigner model={before} onChange={onChange} />);
+  expect(container.querySelector('[data-id="subModel:g0"]')).toBeNull();
+  fireEvent.click(screen.getByRole('button', { name: 'Layout', exact: true }));
+  fireEvent.click(screen.getByText(structureView ? 'Tidy stocks & flows' : 'Tidy unpinned'));
+  const after = onChange.mock.calls[0][0];
+  expect(after.graph.subModelLayout).toBe(before.graph.subModelLayout);
+  const unfolded = { ...after, graph: { ...after.graph, subModelLayout: Object.fromEntries(before.subModels.map(sm => [sm.id, { collapsed: false }])) } };
+  clear(unfolded, { structureView });
 });
 
 test('cross-owned satellite folding, collision repair and history preserve logical membership and ghosts', () => {

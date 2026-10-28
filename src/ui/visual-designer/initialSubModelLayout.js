@@ -2,7 +2,7 @@ import { nodeDim } from './autoLayout.js';
 import { NODE_SHAPES, autoPosition } from './nodeShapes.js';
 import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from './satellites.js';
 import { buildGhostNodes, isGhostNodeId } from './ghosts.js';
-import { buildCrossLaneWeights, computeLaneOrder } from './laneLayout.js';
+import { buildCrossLaneWeights, computeLaneOrder, computeStructureLaneLayout } from './laneLayout.js';
 import { containerRects, fixedSubModels, resolveContainerCollisions, refitSubModelContainers, SUBMODEL_CLEARANCE } from './subModelCollisions.js';
 
 const KINDS = { stocks: 'stock', flows: 'flow', auxiliaries: 'auxiliary', constants: 'constant', tableFunctions: 'tableFunction' };
@@ -87,11 +87,27 @@ function score(rects, aspect, relationships) {
     + (weight ? 0.05 * distance / weight / Math.sqrt(area) : 0);
 }
 
-// Called only for a genuinely new layout, AFTER the existing SD-aware
-// algorithm has generated the internals. Only whole-group offsets change.
-export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INITIAL_ASPECT_RATIO, measuredSizeByNodeId, visibleTypes = null, hiddenElementIds = new Set() } = {}) {
+// Shared stage AFTER the existing lane internals: new layouts and explicit
+// whole-diagram Tidy/Reset only. Packing changes whole-group offsets.
+export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INITIAL_ASPECT_RATIO, measuredSizeByNodeId, visibleTypes = null, hiddenElementIds = new Set(), previousPositions = null } = {}) {
   const original = model.graph?.nodes || {};
   const { nodes, rects } = initialSubModelGeometry(model, { measuredSizeByNodeId, visibleTypes, hiddenElementIds });
+  // Explicit Tidy regenerates lane internals before packing. Keep its previous
+  // visible anchor (mixed folds have different padding), and translate saved
+  // satellite anchors into the regenerated lane BEFORE applying the pack delta.
+  // Otherwise each Tidy adds that delta again to anchors the lane engine omits.
+  const priorBounds = previousPositions && bounds(initialSubModelGeometry({ ...model,
+    graph: { ...model.graph, nodes: previousPositions } }, { measuredSizeByNodeId, visibleTypes, hiddenElementIds }).rects);
+  const priorPrimaries = new Map(), currentPrimaries = new Map();
+  if (previousPositions) for (const n of nodes) {
+    if (isGhostNodeId(n.id) || n.data?.docked || !previousPositions[n.id]) continue;
+    if (![previousPositions[n.id].x, previousPositions[n.id].y, n.position.x, n.position.y].every(Number.isFinite)) continue;
+    for (const [map, p] of [[priorPrimaries, previousPositions[n.id]], [currentPrimaries, n.position]]) {
+      const owner = n.data?.subModelId;
+      const old = map.get(owner);
+      map.set(owner, old ? { x: Math.min(old.x, p.x), y: Math.min(old.y, p.y) } : p);
+    }
+  }
   // Satellite rows are excluded by the internal SD layout. Persist their
   // primary anchors now, rather than letting a later open backfill them with
   // unrelated dagre coordinates and change collapsed geometry.
@@ -138,7 +154,7 @@ export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INI
     && !registered.has(visualHostId(n, byId)) && freeIds.has(n.data.dockedConsumerId)
     && (!visibleKinds || visibleKinds.has(n.type)) && !hiddenElementIds.has(n.id))).map(nodeRect).filter(Boolean));
   const anchors = [...fixedRects, ...obstacles];
-  const anchorBounds = bounds(anchors) || bounds(rects);
+  const anchorBounds = bounds(anchors) || priorBounds || bounds(rects);
   const origin = { x: anchorBounds?.x ?? 0, y: anchorBounds?.y ?? 0 };
   const candidates = [];
   for (let columns = 1; columns <= Math.max(1, order.length); columns++) {
@@ -172,7 +188,41 @@ export function balanceInitialSubModels(model, { canvasAspectRatio = DEFAULT_INI
     const owner = registered.has(n.data.subModelId) ? n.data.subModelId : null;
     if (fixed.has(owner) || (owner === null && n.data.docked)) continue;
     const a = source.get(owner), b = destination.get(owner);
-    if (a && b) result[n.id] = { x: completed[n.id].x + b.x - a.x, y: completed[n.id].y + b.y - a.y };
+    const oldPrimary = n.data?.docked && priorPrimaries.get(n.data.subModelId);
+    const newPrimary = n.data?.docked && currentPrimaries.get(n.data.subModelId);
+    const dx = oldPrimary && newPrimary ? newPrimary.x - oldPrimary.x : 0;
+    const dy = oldPrimary && newPrimary ? newPrimary.y - oldPrimary.y : 0;
+    if (a && b) result[n.id] = { x: completed[n.id].x + dx + b.x - a.x, y: completed[n.id].y + dy + b.y - a.y };
   }
   return result;
+}
+
+// View adapter only: use the SAME rectangle packer, with the structure map,
+// its own pins and only the topology/objects this diagram actually displays.
+// The derived model is never persisted; the result contains stock/flow IDs only.
+export function balanceStructureSubModels(model, positions = model.graph?.structureNodes || {}, options = {}) {
+  const variables = [...(model.stocks || []), ...(model.flows || [])];
+  const ids = new Set(variables.map(v => v.id));
+  const nodes = Object.fromEntries(variables.flatMap(v => {
+    const p = positions[v.id] || model.graph?.nodes?.[v.id];
+    return p ? [[v.id, p]] : [];
+  }));
+  const structure = {
+    ...model, auxiliaries: [], constants: [], tableFunctions: [],
+    causalLinks: (model.causalLinks || []).filter(l => ids.has(l.fromId) && ids.has(l.toId)),
+    graph: { ...model.graph, nodes, ghosts: [],
+      ...(options.flattenSubModels ? { subModelLayout: Object.fromEntries((model.subModels || []).map(sm => [sm.id, { collapsed: false }])) } : {}),
+      pinnedIds: [...(options.pinnedIds || model.graph?.structurePinnedIds || [])] },
+  };
+  return balanceInitialSubModels(structure, options);
+}
+
+// Existing lane internals first; pack only whole-diagram operations. Scoped
+// and hidden-lane Tidy keep their established in-place behaviour.
+export function computeBalancedStructureLayout(model, options = {}) {
+  const existingPositions = options.existingPositions || { ...model.graph?.nodes, ...model.graph?.structureNodes };
+  const pinnedIds = options.pinnedIds || new Set(model.graph?.structurePinnedIds || []);
+  const positions = computeStructureLaneLayout(model, { ...options, existingPositions, pinnedIds });
+  if (options.onlySubModelId !== undefined || options.hiddenSubModelIds?.size) return positions;
+  return balanceStructureSubModels(model, { ...existingPositions, ...positions }, { ...options, pinnedIds, previousPositions: existingPositions });
 }
