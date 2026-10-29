@@ -5,6 +5,8 @@
 // calendar year with a fraction: 2027.25 reads "Apr 2027", not "2027.25".
 // Anything else is the ordinary number format.
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
+import { plainName } from './plainNames.js';
+import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 const YEAR_UNITS = new Set(['year', 'years', 'yr', 'yrs']);
@@ -39,3 +41,61 @@ export function formatModelValue(value, constant) {
   if (isCalendarYearValue(n, constant?.units)) return formatDecimalYear(n);
   return formatDisplayNumber(n);
 }
+
+// ── Switches (boolean constants) as events ──────────────────────────────
+//
+// A switch that is on reads as an event: "Supplier failed: on, from Aug
+// 2027". Its date comes from a timing constant the model keeps alongside it,
+// found by name: the two share a word, and the timing ends in a time word
+// (supplier_failed ↔ supplier_failure_time). A switch with no timing reads as
+// on or off.
+
+const TIMING_SUFFIXES = ['_time', '_year', '_day', '_date', '_start', '_years'];
+const GENERIC_WORDS = new Set(['c', 'active', 'on', 'off', 'enabled', 'flag', 'switch', 'is', 'has', 'the']);
+
+function wordsOf(id) {
+  return String(id || '').split('_').filter(w => w && !GENERIC_WORDS.has(w.toLowerCase()));
+}
+
+// The timing constant for a switch, or null. Matched by a shared word with
+// the switch, and a name that ends in a time word. The shared word has to be
+// the switch's first word, so "carbon_pricing_active" does not pick up a
+// "carbon_price_time" belonging to another part of the model.
+export function timingForSwitch(switchConst, constants) {
+  const first = wordsOf(switchConst?.id)[0];
+  if (!first) return null;
+  return (constants || []).find(c => {
+    if (c === switchConst || c.isBoolean) return false;
+    if (!TIMING_SUFFIXES.some(sfx => String(c.id).endsWith(sfx))) return false;
+    return wordsOf(String(c.id).replace(/_(time|year|day|date|start|years)$/, ''))
+      .some(w => w.toLowerCase() === first.toLowerCase());
+  }) || null;
+}
+
+// A switch's value as the page reads it. `model` gives the timing constant
+// and the calendar, when the model has a start date.
+export function describeSwitch(switchConst, value, model) {
+  const name = plainName(switchConst.name || switchConst.id);
+  if (!(Number(value) > 0)) return `${name}: off`;
+  const timing = timingForSwitch(switchConst, model?.constants);
+  if (!timing) return `${name}: on`;
+  const when = formatTiming(timing, model);
+  return when ? `${name}: on from ${when}` : `${name}: on`;
+}
+
+// A timing constant's value as a date when the model has a start date (the
+// value is the time since the start), else as the value and its units read.
+// Null when the constant has no value to show.
+function formatTiming(timing, model) {
+  const v = timing.value;
+  if (typeof v !== 'number' || !Number.isFinite(v)) return null;
+  const ed = model?.experimentDefaults;
+  if (ed && isCalendarModeEnabled(ed) && timing.units === ed.timeUnit) {
+    return dateForTime(ed.startDate, v, ed.timeUnit).format('MMM YYYY');
+  }
+  // A bare number needs its units to mean anything: "from 19 months".
+  const units = String(timing.units || '').trim();
+  const text = formatModelValue(v, timing);
+  return units && !isCalendarYearValue(v, timing.units) ? `${text} ${units}` : text;
+}
+
