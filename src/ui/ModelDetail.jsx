@@ -831,14 +831,14 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       ),
       React.createElement(TopBarActions, {
         userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentView: 'model',
-        // Help Assistant's tab vocabulary (draw/define/describe/interview/run)
+        // Help Assistant's tab vocabulary (table/draw/define/describe/interview/ask/run)
         // is coarser than this app's own state: activeView only distinguishes
         // Design from Run/Results/Access/Versions, and authoringMode only
         // applies within Design. Sensitivity/Scenarios/AI Insights (their own
         // local state inside ExecuteShell.jsx) all collapse to 'run' here
         // rather than lifting that state up just for this.
         currentTab: activeView === 'model'
-          ? (authoringMode === 'forms' ? 'define' : authoringMode === 'visual' ? 'draw' : authoringMode === 'ai' ? 'describe' : authoringMode === 'table' ? 'table' : 'interview')
+          ? (authoringMode === 'forms' ? 'define' : authoringMode === 'visual' ? 'draw' : authoringMode === 'ai' ? 'describe' : authoringMode === 'table' ? 'table' : authoringMode === 'ask' ? 'ask' : 'interview')
           : activeView === 'execute' ? 'run' : null,
       }),
     ),
