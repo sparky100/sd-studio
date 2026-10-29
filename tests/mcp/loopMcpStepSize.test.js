@@ -37,6 +37,23 @@ describe('loop_check_step_size', () => {
     expect(await checkStepSize({ model: bass, stopTime: 6000 })).toMatch(/No DT recommendation\. The assessment reached its execution limit\./);
   });
 
+  test('reports each halving with the series that moved most and whether it passed', async () => {
+    const out = JSON.parse(await checkStepSize({ model: predatorPrey, format: 'json' }));
+    expect(out.halvings).toHaveLength(2);
+    expect(out.halvings[0]).toMatchObject({ coarseDt: 0.05, fineDt: 0.025, withinTolerance: false, variable: 'predation' });
+    expect(out.halvings[0].relative).toBeGreaterThan(0.01);
+    expect(out.tolerance).toBe(0.01);
+    expect(out.stoppedAtStepLimit).toBe(false);
+  });
+
+  test('says when it stopped at the step limit, and still reports the halvings it ran', async () => {
+    const out = JSON.parse(await checkStepSize({ model: bass, stopTime: 6000, format: 'json' }));
+    expect(out.stoppedAtStepLimit).toBe(true);
+    expect(out.stepLimit).toBe(DT_STUDY_BUDGET.maxTotalSteps);
+    expect(out.halvings.length).toBeGreaterThan(0);
+    expect(await checkStepSize({ model: bass, stopTime: 6000 })).toMatch(/200,000 steps across its runs/);
+  });
+
   test('a model with errors is not checked', async () => {
     const text = await checkStepSize({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });
     expect(text).toMatch(/error/i);

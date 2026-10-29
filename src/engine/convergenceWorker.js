@@ -1,4 +1,5 @@
 import { studyModelConvergence, DT_STUDY_BUDGET } from './studyModelConvergence.js';
+import { halvingDifferences } from './convergenceStudy.js';
 
 // Dedicated worker: termination interrupts even a long synchronous model run.
 self.onmessage = async ({ data }) => {
@@ -13,6 +14,7 @@ self.onmessage = async ({ data }) => {
     const { runs, ...summary } = report;
     self.postMessage({ type: 'RESULT', report: {
       ...summary, testedDts: (runs || []).map(r => r.dt),
+      differences: halvingDifferences(runs),
     } });
   } catch (error) {
     self.postMessage({ type: 'ERROR', message: String(error?.message || error) });

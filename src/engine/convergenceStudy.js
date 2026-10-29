@@ -106,3 +106,30 @@ export function evaluateConvergenceStudy(runs, options = {}) {
     // pair, not a claim of globally optimal DT.
   };
 }
+
+/**
+ * For each halving (DT → DT/2) of the completed runs, the series that moved
+ * most and by how much, as a share of its largest value. Works with any
+ * number of runs, so a study stopped early still shows what it saw.
+ */
+export function halvingDifferences(runs, options = {}) {
+  const ordered = [...(runs || [])].filter(r => r?.result && r.dt > 0).sort((a, b) => b.dt - a.dt);
+  const out = [];
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const coarseDt = ordered[i].dt, fineDt = ordered[i + 1].dt;
+    const m = compareConvergenceRuns(ordered[i].result, ordered[i + 1].result, options);
+    if (!m.compared) { out.push({ coarseDt, fineDt, compared: false, reason: m.reason }); continue; }
+    const { variable, scale, maxAbsolute } = m.worst;
+    out.push({ coarseDt, fineDt, compared: true, acceptable: m.acceptable, variable,
+      relative: scale > 0 ? maxAbsolute / scale : 0 });
+  }
+  return out;
+}
+
+// A halving's change (a share, 0.02) as the app and the MCP server show it.
+export function formatPercentChange(share) {
+  const p = share * 100;
+  if (!Number.isFinite(p)) return '—';
+  if (p < 0.001) return 'under 0.001%';
+  return `${p < 0.1 ? Number(p.toPrecision(2)) : p.toFixed(1)}%`;
+}

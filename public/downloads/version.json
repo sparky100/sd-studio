@@ -1,5 +1,5 @@
 {
   "version": "0.8.37",
   "notes": "New tool, loop_check_step_size: Loop's DT assessment from Run Settings. It runs the model at progressively smaller time steps, suggests the DT the results need, and says which series were still moving if they never settled.",
-  "serverSha256": "df2c13263a362ff02b78fea781dc889b2a909029d5229152fa852b2f976603c5"
+  "serverSha256": "affbbfb9fd7ac64280a42e39de14cc942ce17dcc43bbcd330d7686e2e433c48d"
 }

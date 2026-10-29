@@ -39301,6 +39301,34 @@ function evaluateConvergenceStudy(runs, options = {}) {
     // pair, not a claim of globally optimal DT.
   };
 }
+function halvingDifferences(runs, options = {}) {
+  const ordered = [...runs || []].filter((r) => r?.result && r.dt > 0).sort((a, b) => b.dt - a.dt);
+  const out = [];
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const coarseDt = ordered[i].dt, fineDt = ordered[i + 1].dt;
+    const m = compareConvergenceRuns(ordered[i].result, ordered[i + 1].result, options);
+    if (!m.compared) {
+      out.push({ coarseDt, fineDt, compared: false, reason: m.reason });
+      continue;
+    }
+    const { variable, scale, maxAbsolute } = m.worst;
+    out.push({
+      coarseDt,
+      fineDt,
+      compared: true,
+      acceptable: m.acceptable,
+      variable,
+      relative: scale > 0 ? maxAbsolute / scale : 0
+    });
+  }
+  return out;
+}
+function formatPercentChange(share) {
+  const p = share * 100;
+  if (!Number.isFinite(p)) return "\u2014";
+  if (p < 1e-3) return "under 0.001%";
+  return `${p < 0.1 ? Number(p.toPrecision(2)) : p.toFixed(1)}%`;
+}
 
 // ../src/engine/runConvergenceStudy.js
 async function runConvergenceStudy({
@@ -43726,7 +43754,8 @@ async function checkStepSize(args, folder) {
     return m ? `${byId.get(m[1])?.name || m[1]}[${m[2]}]` : byId.get(key)?.name || key;
   };
   const share = (v) => v.scale > 0 ? v.maxAbsolute / v.scale : 0;
-  const comparisons = (study.comparisons || []).filter((c) => c.compared);
+  const halvings = halvingDifferences(study.runs);
+  const stoppedAtLimit = study.reason === "step-budget";
   if (args.format === "json") {
     return asJson({
       name: model.name || "model",
@@ -43735,37 +43764,34 @@ async function checkStepSize(args, folder) {
       currentDt: dt,
       recommendedDt: recommended,
       testedDts: tested,
-      comparisons: comparisons.map((c) => ({
-        coarseDt: c.coarseDt,
-        fineDt: c.fineDt,
-        withinTolerance: c.acceptable,
-        worst: { variable: nameOf2(c.worst.variable), maxDifference: c.worst.maxAbsolute, relative: share(c.worst) }
-      })),
+      stoppedAtStepLimit: stoppedAtLimit,
+      stepLimit: DT_STUDY_BUDGET.maxTotalSteps,
+      halvings: halvings.map((c) => c.compared ? { coarseDt: c.coarseDt, fineDt: c.fineDt, withinTolerance: c.acceptable, variable: nameOf2(c.variable), relative: c.relative } : { coarseDt: c.coarseDt, fineDt: c.fineDt, compared: false, reason: CONVERGENCE_REASON_TEXT[c.reason] || c.reason }),
       limitingVariables: (study.limitingVariables || []).map((v) => ({ variable: nameOf2(v.variable), relative: share(v) })),
-      tolerance: comparisons[0]?.relativeTolerance ?? null
+      tolerance: 0.01
     });
   }
   const dtText = (v) => String(Number(v.toPrecision(6)));
-  const pct2 = (v) => {
-    const p = share(v) * 100;
-    return p < 1e-3 ? "under 0.001%" : `${p < 0.1 ? Number(p.toPrecision(2)) : p.toFixed(1)}%`;
-  };
+  const pct2 = (v) => formatPercentChange(share(v));
   const lines = [`Checked the step size of "${model.name || "model"}" (DT ${dtText(dt)}).`, ...changedLine(changes), ""];
   if (recommended !== null) {
     lines.push(`Results stabilised under refinement. Suggested DT: ${dtText(recommended)}.`);
-    const first = comparisons[0];
+    const first = halvings[0];
     if (recommended < dt && first?.coarseDt === dt) {
       lines.push(first.acceptable ? `The run's own DT (${dtText(dt)}) already agrees with half of it within 1%; ${dtText(recommended)} is the largest DT the study could confirm with three step sizes.` : `At the run's own DT (${dtText(dt)}) the results move by more than 1% when it is halved, so they depend on the step size.`);
     }
   } else {
     lines.push(`No DT recommendation. ${reason || "Results did not stabilise."}`);
+    if (stoppedAtLimit) {
+      lines.push(`The check allows ${DT_STUDY_BUDGET.maxTotalSteps.toLocaleString("en-US")} steps across its runs and needs at least three (DT, DT/2, DT/4: 7 times the steps of one run). A shorter stopTime, or a larger starting dt, lets it go further.`);
+    }
   }
   lines.push(`Tested DTs: ${tested.map(dtText).join(", ") || "none"}.`);
-  if (comparisons.length) {
+  if (halvings.length) {
     lines.push(
       "",
-      "Each halving (the series that moved most, as a share of its largest value):",
-      ...comparisons.map((c) => `- DT ${dtText(c.coarseDt)} \u2192 ${dtText(c.fineDt)}: ${nameOf2(c.worst.variable)} moved ${pct2(c.worst)}${c.acceptable ? "" : " (over 1%)"}`)
+      "Largest change at each halving (as a share of that series' largest value; within 1% passes):",
+      ...halvings.map((c) => `- DT ${dtText(c.coarseDt)} \u2192 ${dtText(c.fineDt)}: ${c.compared ? `${nameOf2(c.variable)} ${formatPercentChange(c.relative)}${c.acceptable ? "" : " (over 1%)"}` : `not compared. ${CONVERGENCE_REASON_TEXT[c.reason] || c.reason}`}`)
     );
   }
   const limiting = study.limitingVariables || [];
