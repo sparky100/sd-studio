@@ -13,6 +13,7 @@
 // functions, no MCP, so tests/mcp exercises them directly.
 
 import { buildModelDocumentation, modelDocumentationMarkdown } from '../../src/reports/modelDocumentation.js';
+import { robustnessFor } from '../../src/reports/robustnessSummary.js';
 import { diffModels as structuralDiff } from '../../src/ui/ai-designer/describeHelpers.js';
 import { buildExtremeConditionsRuns, buildSubModelExtremeConditionsRuns, analyzeExtremeConditionsResults } from '../../src/engine/extremeConditions.js';
 import { buildMonteCarloRuns } from '../../src/engine/monteCarlo.js';
@@ -25,7 +26,7 @@ import { parseUnitString, UNKNOWN } from '../../src/engine/units.js';
 import { detectLoops } from '../../src/engine/loops.js';
 import { formatNumber as fmt, timeLabel } from '../../src/llm/resultsDigest.js';
 import {
-  ToolError, resolveSubModel, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig,
+  ToolError, resolveSubModel, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig, runOnce,
   guardTotalSteps, pickOutputs, seriesOf, goalLabel, table, findSettable, resolveInFolder,
 } from './tools.js';
 import { whatWouldBeLost } from './edit.js';
@@ -35,7 +36,19 @@ import { readFile } from 'node:fs/promises';
 
 export async function documentModel(args, folder) {
   const model = await modelFrom(args, folder);
-  return modelDocumentationMarkdown(buildModelDocumentation(model));
+  return modelDocumentationMarkdown(buildModelDocumentation(model, { robustness: documentationRobustness(model) }));
+}
+
+// The documentation is written from the model alone, so its Robustness line
+// comes from one run at the model's own settings. A run that cannot be made
+// (too many steps, a model that blows up) leaves the line out rather than
+// failing the whole document.
+function documentationRobustness(model) {
+  try {
+    return robustnessFor(model, runOnce(model, runConfig(model, {})));
+  } catch {
+    return null;
+  }
 }
 
 // ── What changed ───────────────────────────────────────────────────────────

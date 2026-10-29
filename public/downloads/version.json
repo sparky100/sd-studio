@@ -1,5 +1,5 @@
 {
-  "version": "0.8.40",
-  "notes": "The engine can report a run's progress, which the app uses to show progress and time left for long runs. Results are unchanged.",
-  "serverSha256": "b07ddfa9f1523e00566d45e111f7827a4d7b0ec8068ca4a0b4765c82f39755bf"
+  "version": "0.8.41",
+  "notes": "Model documentation now includes a Robustness section when a run of the model shows ringing near the step size, a clamped stock or non-finite values. Results are unchanged.",
+  "serverSha256": "127ead2078403b886ef217393ad9c00fdc6003c01564bfd3b6c452c30bd7448c"
 }
