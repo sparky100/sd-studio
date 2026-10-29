@@ -108,11 +108,13 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
         </label>
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
           DT
-          <input type="number" step="0.001" min="0.001" value={ed.dt ?? ''} onChange={e => update({ dt: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" step="any" min="0" value={ed.dt ?? ''}
+            ref={input => input?.setCustomValidity(input.value !== '' && Number(input.value) <= 0 ? 'DT must be greater than zero.' : '')}
+            onChange={e => update({ dt: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
         </label>
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }} title="How often results are recorded — a whole multiple of DT. Blank records every DT step.">
           Save interval (blank = every DT)
-          <input type="number" step="0.001" min="0" value={ed.savePer ?? ''} onChange={e => update({ savePer: e.target.value === '' ? undefined : Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" step="any" min="0" value={ed.savePer ?? ''} onChange={e => update({ savePer: e.target.value === '' ? undefined : Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
         </label>
         <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
           Method

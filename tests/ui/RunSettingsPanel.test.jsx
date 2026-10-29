@@ -19,6 +19,27 @@ function baseModel(experimentDefaults = {}) {
   };
 }
 
+describe('RunSettingsPanel — fractional step sizes', () => {
+  test('the corrected supplier DT and save interval satisfy browser validation', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={baseModel({ dt: 1 / 1664, savePer: 1 / 104 })} onChange={onChange} />);
+    const dt = screen.getByLabelText('DT');
+    const save = screen.getByLabelText(/Save interval/);
+    expect(dt.checkValidity()).toBe(true);
+    expect(save.checkValidity()).toBe(true);
+    fireEvent.change(dt, { target: { value: String(1 / 3328) } });
+    expect(onChange.mock.calls[0][0].experimentDefaults.dt).toBe(1 / 3328);
+  });
+  test('zero and negative DTs remain invalid, and a positive refinement clears the error', () => {
+    const { rerender } = render(<RunSettingsPanel model={baseModel({ dt: 0 })} onChange={() => {}} />);
+    expect(screen.getByLabelText('DT').checkValidity()).toBe(false);
+    rerender(<RunSettingsPanel model={baseModel({ dt: -0.0001 })} onChange={() => {}} />);
+    expect(screen.getByLabelText('DT').checkValidity()).toBe(false);
+    rerender(<RunSettingsPanel model={baseModel({ dt: 1 / 3328 })} onChange={() => {}} />);
+    expect(screen.getByLabelText('DT').checkValidity()).toBe(true);
+  });
+});
+
 // Regression: experimentDefaults.startDate only takes effect (calendar
 // dates on charts/tables/CSV) when timeUnit is ALSO a real calendar unit
 // (see engine/calendarTime.js's isCalendarModeEnabled) -- Time unit and
