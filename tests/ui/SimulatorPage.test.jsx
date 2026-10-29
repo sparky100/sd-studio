@@ -623,6 +623,25 @@ describe('SimulatorPage — notes and downloads', () => {
     expect(screen.queryByText('Modeller working notes.')).toBeNull();
   });
 
+  test('with evidence shared, one line counts what stands behind the model', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ includesEvidence: true, model: { ...payload().model, model_json: { ...modelJson, evidence: [{ id: 'e1' }, { id: 'e2' }], assumptions: [{ id: 'a1' }] } } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText(/2 evidence records and 1 assumption stand behind this model/)).toBeTruthy();
+  });
+
+  test('without evidence shared, no evidence line', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ includesEvidence: false, model: { ...payload().model, model_json: { ...modelJson, evidence: [{ id: 'e1' }] } } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Pathways simulator');
+    expect(screen.queryByText(/stand behind this model/)).toBeNull();
+  });
+
   test('no notes, no “About this model”', async () => {
     getPublishedSimulator.mockResolvedValue({ data: payload(), error: null });
     render(<SimulatorPage modelId="m1" />);

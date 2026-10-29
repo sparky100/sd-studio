@@ -472,6 +472,17 @@ export default function SimulatorPage({ modelId }) {
     [outputGroups, visibleSeries, allCharts],
   );
 
+  // When the owner shares the evidence, one line says what stands behind the
+  // model. The documentation lists each record; this is the count.
+  const evidenceLine = useMemo(() => {
+    if (payload?.includesEvidence !== true || !modelJson) return null;
+    const records = (modelJson.evidence || []).length;
+    const assumptions = (modelJson.assumptions || []).length;
+    if (records === 0 && assumptions === 0) return null;
+    const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
+    return `${plural(records, 'evidence record', 'evidence records')} and ${plural(assumptions, 'assumption', 'assumptions')} stand behind this model. The documentation lists what each one backs.`;
+  }, [payload, modelJson]);
+
   // The address bar follows the view, so copying it shares what is on screen.
   useEffect(() => {
     if (typeof window === 'undefined' || !window.history?.replaceState) return;
@@ -597,6 +608,9 @@ export default function SimulatorPage({ modelId }) {
         <div style={{ maxWidth: 1200, margin: '0 auto' }}>
           <h1 style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.semibold, margin: '0 0 4px' }}>{title}</h1>
           {description && <ClampedDescription text={description} isMobile={isMobile} />}
+          {evidenceLine && (
+            <p style={{ margin: '0 0 8px', fontSize: t.fontSize.xs, color: d.textMuted }}>{evidenceLine}</p>
+          )}
           {notes && <AboutThisModel notes={notes} />}
           <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm }}>
             <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
