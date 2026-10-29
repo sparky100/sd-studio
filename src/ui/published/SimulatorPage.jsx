@@ -842,6 +842,7 @@ export default function SimulatorPage({ modelId }) {
                   model={modelJson}
                   cases={cases}
                   exposedOutputIds={exposedOutputIds}
+                  headlineOutputIds={payload?.headlineOutputs}
                   config={config}
                   onBaselineResult={setComparisonBaseline}
                   onResults={setCaseResults}

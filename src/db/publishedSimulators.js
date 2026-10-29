@@ -18,7 +18,7 @@ import { supabase } from './supabase.js';
 //     directly. The RLS policy allows the model's owner and nobody else.
 
 const TABLE = 'sd_published_simulators';
-const SETTINGS_COLUMNS = 'model_id, title, description, exposed_params, exposed_outputs, exposed_scenarios, public_notes, include_evidence, offer_downloads, enabled, created_at, updated_at';
+const SETTINGS_COLUMNS = 'model_id, title, description, exposed_params, exposed_outputs, headline_outputs, exposed_scenarios, public_notes, include_evidence, offer_downloads, enabled, created_at, updated_at';
 
 /**
  * Loads a published simulator's public payload.
@@ -74,6 +74,7 @@ export async function saveSimulatorSettings(modelId, settings = {}) {
     description: settings.description || '',
     exposed_params: settings.exposedParams || [],
     exposed_outputs: settings.exposedOutputs || [],
+    headline_outputs: settings.headlineOutputs || [],
     exposed_scenarios: settings.exposedScenarios || [],
     public_notes: settings.publicNotes || '',
     include_evidence: settings.includeEvidence === true,

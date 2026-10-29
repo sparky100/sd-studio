@@ -157,3 +157,34 @@ describe('saveSimulatorSettings — what is also shared', () => {
     vi.doUnmock('../../src/db/supabase.js');
   });
 });
+
+describe('get_published_simulator payload (018)', () => {
+  const sql = readFileSync(resolve(__dirname, '../../supabase/migrations/018_published_headline_outputs.sql'), 'utf8');
+
+  test('adds the headline column, defaulting to no headlines', () => {
+    expect(sql).toMatch(/add column if not exists headline_outputs jsonb not null default '\[\]'::jsonb/);
+  });
+
+  test('sends the headlines as a top-level field, and keeps the 017 gating', () => {
+    expect(sql).toMatch(/'headlineOutputs', s\.headline_outputs/);
+    expect(sql).not.toMatch(/kv\.key = 'notes'/);
+    expect(sql).toMatch(/s\.include_evidence and kv\.key in \('evidence', 'assumptions', 'backingLinks'\)/);
+  });
+});
+
+describe('saveSimulatorSettings — headline numbers', () => {
+  test('writes the picked headlines, and none by default', async () => {
+    vi.resetModules();
+    const select = vi.fn(() => ({ single: async () => ({ data: {}, error: null }) }));
+    const upsert = vi.fn(() => ({ select }));
+    vi.doMock('../../src/db/supabase.js', () => ({ supabase: { from: () => ({ upsert }) } }));
+    const { saveSimulatorSettings } = await import('../../src/db/publishedSimulators.js');
+
+    await saveSimulatorSettings('m1', {});
+    expect(upsert.mock.calls[0][0]).toMatchObject({ headline_outputs: [] });
+    await saveSimulatorSettings('m1', { headlineOutputs: ['cash', 'accounts'] });
+    expect(upsert.mock.calls[1][0]).toMatchObject({ headline_outputs: ['cash', 'accounts'] });
+    expect(select.mock.calls[0][0]).toContain('headline_outputs');
+    vi.doUnmock('../../src/db/supabase.js');
+  });
+});
