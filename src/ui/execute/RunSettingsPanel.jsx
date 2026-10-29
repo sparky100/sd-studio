@@ -90,6 +90,14 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
   const linkButton = { background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '10px', color: d.accent };
 
   const hiddenSliderCount = sliderParams.filter(p => hiddenSliderParams.includes(p.id)).length;
+  const fieldLabelStyle = { minWidth: 0, fontSize: t.fontSize.xs, color: d.textMuted };
+  const fieldControlStyle = {
+    display: 'block', boxSizing: 'border-box', width: '100%', minWidth: 0,
+    minHeight: 38, marginTop: 4, padding: '5px 8px',
+    border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+    background: d.inputBg, color: d.text, fontFamily: 'inherit',
+    fontSize: t.fontSize.sm, lineHeight: 1.5,
+  };
 
   return (
     <div style={{ maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
@@ -97,35 +105,36 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
         id="run" first title="Run settings" summary={runSettingsSummary(ed)}
         open={openPanels.run} onToggle={() => togglePanel('run')}
       >
-      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? '1fr' : '1fr 1fr', gap: t.space.md }}>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+      <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: t.space.md }}>
+        <label style={fieldLabelStyle}>
           Start time
-          <input type="number" value={ed.startTime ?? 0} onChange={e => update({ startTime: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" value={ed.startTime ?? 0} onChange={e => update({ startTime: Number(e.target.value) })} style={fieldControlStyle} />
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <label style={fieldLabelStyle}>
           Stop time
-          <input type="number" min={1} value={ed.stopTime ?? ''} onChange={e => update({ stopTime: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" min={1} value={ed.stopTime ?? ''} onChange={e => update({ stopTime: Number(e.target.value) })} style={fieldControlStyle} />
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <label style={fieldLabelStyle}>
           DT
           <input type="number" step="any" min="0" value={ed.dt ?? ''}
             ref={input => input?.setCustomValidity(input.value !== '' && Number(input.value) <= 0 ? 'DT must be greater than zero.' : '')}
-            onChange={e => update({ dt: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+            onChange={e => update({ dt: Number(e.target.value) })} style={fieldControlStyle} />
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }} title="How often results are recorded — a whole multiple of DT. Blank records every DT step.">
+        <label style={fieldLabelStyle} title="How often results are recorded — a whole multiple of DT. Blank records every DT step.">
           Save interval (blank = every DT)
-          <input type="number" step="any" min="0" value={ed.savePer ?? ''} onChange={e => update({ savePer: e.target.value === '' ? undefined : Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" step="any" min="0" value={ed.savePer ?? ''} onChange={e => update({ savePer: e.target.value === '' ? undefined : Number(e.target.value) })} style={fieldControlStyle} />
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <DtAssessment model={model} onApply={dt => update({ dt })} />
+        <label style={fieldLabelStyle}>
           Method
-          <select value={ed.integrationMethod || 'rk4'} onChange={e => update({ integrationMethod: e.target.value })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }}>
+          <select value={ed.integrationMethod || 'rk4'} onChange={e => update({ integrationMethod: e.target.value })} style={fieldControlStyle}>
             <option value="rk4">RK4</option>
             <option value="euler">Euler</option>
           </select>
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <label style={fieldLabelStyle}>
           Time unit
-          <select value={ed.timeUnit || 'unitless'} onChange={e => update({ timeUnit: e.target.value })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }}>
+          <select value={ed.timeUnit || 'unitless'} onChange={e => update({ timeUnit: e.target.value })} style={fieldControlStyle}>
             <option value="unitless">Unitless</option>
             <option value="seconds">Seconds</option>
             <option value="days">Days</option>
@@ -135,7 +144,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
             <option value="years">Years</option>
           </select>
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <label style={fieldLabelStyle}>
           Start date <span style={{ opacity: 0.7 }}>(optional)</span>
           <input
             type="date" value={ed.startDate || ''}
@@ -154,7 +163,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
               if (startDate && (!ed.timeUnit || ed.timeUnit === 'unitless')) patch.timeUnit = 'days';
               update(patch);
             }}
-            style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }}
+            style={fieldControlStyle}
           />
         </label>
         {ed.startDate && (!ed.timeUnit || ed.timeUnit === 'unitless') && (
@@ -163,20 +172,19 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
             Calendar dates won't appear in charts, tables, or CSV until Time unit is set to something other than Unitless.
           </div>
         )}
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <label style={fieldLabelStyle}>
           Warmup
-          <input type="number" min={0} value={ed.warmupPeriod ?? ''} onChange={e => update({ warmupPeriod: Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" min={0} value={ed.warmupPeriod ?? ''} onChange={e => update({ warmupPeriod: Number(e.target.value) })} style={fieldControlStyle} />
         </label>
-        <label style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+        <label style={fieldLabelStyle}>
           Seed
-          <input type="number" step="1" value={ed.seed ?? ''} placeholder="Random" onChange={e => update({ seed: e.target.value === '' ? null : Number(e.target.value) })} style={{ display: 'block', width: '100%', marginTop: '2px', padding: '5px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.sm }} />
+          <input type="number" step="1" value={ed.seed ?? ''} placeholder="Random" onChange={e => update({ seed: e.target.value === '' ? null : Number(e.target.value) })} style={fieldControlStyle} />
         </label>
-        <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted, cursor: 'pointer' }}>
+        <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, alignSelf: 'end', minHeight: 38, fontSize: t.fontSize.xs, color: d.textMuted, cursor: 'pointer' }}>
           <input type="checkbox" checked={!!ed.stochasticTerms} onChange={e => update({ stochasticTerms: e.target.checked })} />
           Stochastic terms
         </label>
       </div>
-      <DtAssessment model={model} onApply={dt => update({ dt })} />
       </SettingsGroup>
       <SettingsGroup
         id="outputs" title="Outputs" summary={outputsSummary(tickedCount, allOutputVars.length)}

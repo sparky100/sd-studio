@@ -75,7 +75,7 @@ export default function DtAssessment({ model, onApply, disabled = false }) {
   const latest = busy ? latestComparison : report?.comparisons?.at(-1);
   const worst = worstPercentage(latest);
   return (
-    <div style={{ marginTop: t.space.md, padding: t.space.sm, border: `1px solid ${d.border}`, borderRadius: t.radius.sm }}>
+    <div style={{ gridColumn: '1 / -1', minWidth: 0, padding: t.space.sm, border: `1px solid ${d.border}`, borderRadius: t.radius.sm }}>
       <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>DT assessment</div>
       <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '4px 0 8px' }}>
         Compare results at progressively smaller time steps. This is guidance on numerical stability, not proof of absolute accuracy.
