@@ -10,7 +10,7 @@ import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
 import StatementPanel from '../execute/StatementPanel.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import LiveParameterSliders from '../execute/LiveParameterSliders.jsx';
-import { formatModelValue } from './readableValues.js';
+import { formatModelValue, eventBandsFor } from './readableValues.js';
 import { readShareParams, buildShareSearch, movedValues } from './shareLink.js';
 import { leverGroups } from '../execute/sliderUtils.js';
 import { plainName, plainSeriesLabel, plainModel } from './plainNames.js';
@@ -359,6 +359,11 @@ export default function SimulatorPage({ modelId }) {
   const caseRowOverrides = useMemo(
     () => (selectedCase ? caseOverridesByRow(selectedCase.overrides, overridableRows) : null),
     [selectedCase, overridableRows],
+  );
+  // Switches that are on in the run shade their charts from the event on.
+  const eventBands = useMemo(
+    () => eventBandsFor(modelJson, { ...(caseRowOverrides || {}), ...(sliderValues || {}) }),
+    [modelJson, caseRowOverrides, sliderValues],
   );
   // The slider rows the selected case sets — the ones marked in the list.
   const caseParamIds = useMemo(
@@ -837,6 +842,7 @@ export default function SimulatorPage({ modelId }) {
                   model={modelJson}
                   cases={cases}
                   exposedOutputIds={exposedOutputIds}
+                  headlineOutputIds={payload?.headlineOutputs}
                   config={config}
                   onBaselineResult={setComparisonBaseline}
                   onResults={setCaseResults}
@@ -904,6 +910,7 @@ export default function SimulatorPage({ modelId }) {
                         seriesList={g.items}
                         chartData={visibleChartData}
                         comparisonRuns={baselineRuns}
+                        eventBands={eventBands}
                         hiddenKeys={new Set()}
                         emptyMessage={VISITOR_EMPTY}
                       />
@@ -914,6 +921,7 @@ export default function SimulatorPage({ modelId }) {
                       seriesList={chartLimit.groups[0]?.items ?? []}
                       chartData={visibleChartData}
                       comparisonRuns={baselineRuns}
+                      eventBands={eventBands}
                       hiddenKeys={new Set()}
                       emptyMessage={VISITOR_EMPTY}
                     />

@@ -298,7 +298,7 @@ function OwnerSimulatorSection({ modelId, model }) {
   // are shown from the first render, before the simulator's own settings
   // have loaded.
   const [draft, setDraft] = useState({
-    title: '', description: '', exposedParams: [], exposedOutputs: [], exposedScenarios: [], enabled: true,
+    title: '', description: '', exposedParams: [], exposedOutputs: [], headlineOutputs: [], exposedScenarios: [], enabled: true,
     ...SHARING_DEFAULTS,
   });
   // The model's saved scenarios — the candidates for the published cases.
@@ -471,6 +471,7 @@ function OwnerSimulatorSection({ modelId, model }) {
         description: data.description || '',
         exposedParams: data.exposed_params || [],
         exposedOutputs: data.exposed_outputs || [],
+        headlineOutputs: data.headline_outputs || [],
         exposedScenarios: data.exposed_scenarios || [],
         enabled: data.enabled !== false,
         ...sharingFromRow(data),
@@ -479,6 +480,7 @@ function OwnerSimulatorSection({ modelId, model }) {
         description: mj?.description || '',
         exposedParams: sel.params,
         exposedOutputs: sel.outputs,
+        headlineOutputs: [],
         exposedScenarios: [],
         enabled: true,
         ...SHARING_DEFAULTS,
@@ -520,6 +522,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       description: draft.description,
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
+      headlineOutputs: draft.headlineOutputs,
       exposedScenarios: casesToSave(),
       publicNotes: draft.publicNotes,
       includeEvidence: draft.includeEvidence,
@@ -546,6 +549,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       description: draft.description,
       exposedParams: draft.exposedParams,
       exposedOutputs: draft.exposedOutputs,
+      headlineOutputs: draft.headlineOutputs,
       exposedScenarios: casesToSave(),
       publicNotes: draft.publicNotes,
       includeEvidence: draft.includeEvidence,
@@ -560,6 +564,7 @@ function OwnerSimulatorSection({ modelId, model }) {
       description: data.description || '',
       exposedParams: data.exposed_params || [],
       exposedOutputs: data.exposed_outputs || [],
+      headlineOutputs: data.headline_outputs || [],
       exposedScenarios: data.exposed_scenarios || [],
       enabled: data.enabled !== false,
       ...sharingFromRow(data),
@@ -702,12 +707,21 @@ function OwnerSimulatorSection({ modelId, model }) {
         onChange={ids => setDraft({ ...draft, exposedParams: ids })}
       />
 
+      {/* Dropping an output also drops it as a headline. */}
       <VariablePicker
         label="Outputs to show"
         hint="Charted for the visitor. Ticked by default: the variables ticked in Run → Settings → Outputs — or all of them, if you have not ticked any."
         items={outputChoices}
         selected={draft.exposedOutputs}
-        onChange={ids => setDraft({ ...draft, exposedOutputs: ids })}
+        onChange={ids => setDraft({ ...draft, exposedOutputs: ids, headlineOutputs: draft.headlineOutputs.filter(h => ids.includes(h)) })}
+      />
+
+      <VariablePicker
+        label="Headline numbers"
+        hint="A few of the outputs above, shown as a table at the top of the comparison: each case's value at the end of its run. Leave empty for no table."
+        items={outputChoices.filter(o => draft.exposedOutputs.includes(o.id))}
+        selected={draft.headlineOutputs}
+        onChange={ids => setDraft({ ...draft, headlineOutputs: ids })}
       />
 
       <CasePicker

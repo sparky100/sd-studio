@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { timingForSwitch, describeSwitch } from '../../src/ui/published/readableValues.js';
+import { timingForSwitch, describeSwitch, eventBandsFor } from '../../src/ui/published/readableValues.js';
 import { describeCaseChanges } from '../../src/ui/published/PublishedCaseComparison.jsx';
 
 const sw = { id: 'supplier_failed', name: 'supplier_failed', isBoolean: true, value: 0, units: '' };
@@ -56,5 +56,28 @@ describe('describeCaseChanges with switches', () => {
   it('keeps the name = value form for ordinary constants', () => {
     const model = { ...calendarModel, constants: [...calendarModel.constants, { id: 'carbon_price', name: 'carbon_price', value: 80, units: '' }] };
     expect(describeCaseChanges(model, { carbon_price: 80, supplier_failed: 1 })).toBe('Carbon price = 80, Supplier failed: on from Aug 2027');
+  });
+});
+
+describe('eventBandsFor', () => {
+  it('shades from each switch that is on and has a timing', () => {
+    expect(eventBandsFor(calendarModel, { supplier_failed: 1 })).toEqual([
+      { time: 19, date: expect.any(Number), label: 'Supplier failed' },
+    ]);
+  });
+
+  it('gives no band for a switch that is off, or one with no timing', () => {
+    expect(eventBandsFor(calendarModel, {})).toEqual([]);
+    expect(eventBandsFor(calendarModel, { carbon_pricing_active: 1 })).toEqual([]);
+  });
+
+  it('uses a timing the visitor has moved, not the published one', () => {
+    const [band] = eventBandsFor(calendarModel, { supplier_failed: 1, supplier_failure_time: 30 });
+    expect(band.time).toBe(30);
+  });
+
+  it('leaves the date empty without a calendar, and keeps the time', () => {
+    const noCal = { constants: [sw, failureTime], experimentDefaults: { timeUnit: 'months' } };
+    expect(eventBandsFor(noCal, { supplier_failed: 1 })).toEqual([{ time: 19, date: null, label: 'Supplier failed' }]);
   });
 });

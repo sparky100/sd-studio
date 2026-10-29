@@ -83,6 +83,27 @@ export function describeSwitch(switchConst, value, model) {
   return when ? `${name}: on from ${when}` : `${name}: on`;
 }
 
+// The event bands for a run: one per switch that is on and has a timing, from
+// the timing's time (or date, in calendar mode). `overrides` are the values
+// the run uses, so a timing the visitor moved is the one shown.
+export function eventBandsFor(model, overrides) {
+  const constants = model?.constants || [];
+  const valueOf = c => (overrides && c.id in overrides ? overrides[c.id] : c.value);
+  const ed = model?.experimentDefaults;
+  const calendar = isCalendarModeEnabled(ed);
+  const bands = [];
+  for (const sw of constants) {
+    if (!sw.isBoolean || !(Number(valueOf(sw)) > 0)) continue;
+    const timing = timingForSwitch(sw, constants);
+    if (!timing) continue;
+    const time = Number(valueOf(timing));
+    if (!Number.isFinite(time)) continue;
+    const when = calendar && timing.units === ed.timeUnit ? dateForTime(ed.startDate, time, ed.timeUnit) : null;
+    bands.push({ time, date: when ? when.valueOf() : null, label: plainName(sw.name || sw.id) });
+  }
+  return bands;
+}
+
 // A timing constant's value as a date when the model has a start date (the
 // value is the time since the start), else as the value and its units read.
 // Null when the constant has no value to show.

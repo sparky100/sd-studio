@@ -95,7 +95,7 @@ describe('PublishedSimulatorSection', () => {
   test('lists the model’s stocks and flows as outputs', async () => {
     getSimulatorSettings.mockResolvedValue({ data: published, error: null });
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
-    expect(await screen.findByText('Capacity')).toBeTruthy();
+    expect((await screen.findAllByText('Capacity'))[0]).toBeTruthy();
     expect(screen.getByText('Build rate')).toBeTruthy();
     expect(screen.queryByText('Nothing to choose from.')).toBeNull();
   });
@@ -109,7 +109,8 @@ describe('PublishedSimulatorSection', () => {
     expect(screen.getByText('Parameters they can move')).toBeTruthy();
     expect(screen.getByText('Outputs to show')).toBeTruthy();
     expect(screen.getByText('Base rate')).toBeTruthy();
-    expect(screen.getByText('Capacity')).toBeTruthy();
+    // Listed twice: once under Outputs to show, then under Headline numbers.
+    expect(screen.getAllByText('Capacity')[0]).toBeTruthy();
   });
 
   // The author has already told Loop which parameters matter, in Run →
@@ -396,7 +397,7 @@ describe('PublishedSimulatorSection — the saved selection is respected', () =>
     render(<PublishedSimulatorSection modelId="m1" model={model} />);
     fireEvent.click(await screen.findByText(/use your Run settings/));
     expect(screen.getByText('Base rate').closest('label').querySelector('input').checked).toBe(true);
-    expect(screen.getByText('Capacity').closest('label').querySelector('input').checked).toBe(true);
+    expect(screen.getAllByText('Capacity')[0].closest('label').querySelector('input').checked).toBe(true);
   });
 
   // A model change — the Public/Private toggle on this same tab, an
