@@ -32016,11 +32016,21 @@ function runModel(model, config2) {
     }
     return scope;
   }
+  const sameSubscriptNames = /* @__PURE__ */ new Map();
+  function namesSubscriptedLike(ownerSubscripts) {
+    const key = ownerSubscripts.join("|");
+    let names = sameSubscriptNames.get(key);
+    if (!names) {
+      names = Object.keys(nameToSubscripts).filter((n) => subscriptsEqualOrdered(nameToSubscripts[n], ownerSubscripts));
+      sameSubscriptNames.set(key, names);
+    }
+    return names;
+  }
   function buildElementScope(baseScope, arraysSnapshot, ownerSubscripts, element) {
-    const scope = { ...baseScope };
-    for (const [name, arr] of Object.entries(arraysSnapshot)) {
-      const subs = nameToSubscripts[name];
-      if (subs && subscriptsEqualOrdered(subs, ownerSubscripts)) scope[name] = arr[element] ?? 0;
+    const scope = Object.create(baseScope);
+    for (const name of namesSubscriptedLike(ownerSubscripts)) {
+      const arr = arraysSnapshot[name];
+      if (arr !== void 0) scope[name] = arr[element] ?? 0;
     }
     scope.__ownerSubscripts = ownerSubscripts;
     scope.__ownerElement = element;
@@ -32107,6 +32117,16 @@ function runModel(model, config2) {
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
     const flowValues = {};
+    const elementScopes = /* @__PURE__ */ new Map();
+    const elementScopeFor = (refSubs, element) => {
+      const key = `${refSubs.join("|")}#${element}`;
+      let es = elementScopes.get(key);
+      if (!es) {
+        es = { scope: buildElementScope(scope, arraysSnapshot, refSubs, element), subs: refSubs, element };
+        elementScopes.set(key, es);
+      }
+      return es.scope;
+    };
     for (const id of computeOrder) {
       const entry = computeById[id];
       if (!entry) continue;
@@ -32146,7 +32166,7 @@ function runModel(model, config2) {
       } else {
         const values = {};
         for (const element of elementsOf(refSubs)) {
-          const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
+          const elementScope = elementScopeFor(refSubs, element);
           const elementAst = astForElement(ast, element);
           const tid = `${id}::${element}`;
           const resolvers = !needsResolver ? null : callTrace ? {
@@ -32175,6 +32195,9 @@ function runModel(model, config2) {
           values[element] = value;
         }
         arraysSnapshot[ref.name] = values;
+        for (const es of elementScopes.values()) {
+          if (subscriptsEqualOrdered(refSubs, es.subs)) es.scope[ref.name] = values[es.element] ?? 0;
+        }
         if (kind === "flow") flowValues[id] = values;
       }
     }
@@ -42045,7 +42068,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.38";
+var VERSION = "0.8.39";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

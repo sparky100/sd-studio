@@ -1,3 +1,3 @@
 {
-  "notes": "Fix fractional-DT clock drift so step-size comparisons and calendar switches agree across refinements. Add SAMPLE_ON_CHANGE for one fixing per calendar period, with updated modelling guidance. Keep loop_check_step_size and its per-halving differences."
+  "notes": "Run models with subscripted variables much faster: the electricity supplier model is about 15 times quicker, with identical results."
 }

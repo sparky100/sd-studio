@@ -4,7 +4,8 @@
 // change has to keep: the same model, the same seed, the same numbers —
 // bit for bit.
 //
-// This test runs every reference model and the synthetic stress model and
+// This test runs every reference model, the synthetic stress model and the
+// arrayed electricity supplier model, and
 // compares a digest of the FULL result — every recorded time-series point,
 // every final value — against a committed expectation. A digest, not the
 // raw numbers, so the file stays small; but a digest of everything, so
@@ -23,6 +24,7 @@ import { buildModel } from '../../src/engine/index.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 import { digestRun } from '../../src/engine/runDigest.js';
 import { buildStressModel } from './stressModel.js';
+import { loadSupplierModel, supplierConfig } from './supplierModel.js';
 
 const BASELINE = join(__dirname, 'fixtures', 'results-baseline.json');
 const expected = JSON.parse(readFileSync(BASELINE, 'utf8'));
@@ -58,5 +60,14 @@ describe('the engine produces the same results it always did', () => {
     const model = buildStressModel({ stopTime: 200 });
     const result = buildModel(model, configFor(model)).run();
     expect(digestRun(result)).toBe(expected['__stress__']);
+  }, 60_000);
+
+  test('the arrayed electricity supplier model', () => {
+    // The reference models' only arrayed one is small. This one has 89
+    // subscripted variables over four segments, so it covers the per-element
+    // scope path at a realistic size.
+    const model = loadSupplierModel();
+    const result = buildModel(model, supplierConfig(model)).run();
+    expect(digestRun(result)).toBe(expected['__supplier_v3__']);
   }, 60_000);
 });
