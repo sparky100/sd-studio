@@ -41,3 +41,4 @@ export async function gunzipJson(blob) {
   const body = new Response(bytes).body.pipeThrough(new DecompressionStream('gzip'));
   return JSON.parse(await new Response(body).text());
 }
+

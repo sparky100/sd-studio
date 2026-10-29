@@ -1,4 +1,5 @@
 import { supabase } from './supabase.js';
+import { RESULTS_BUCKET, resultPath, gzipJson, gunzipJson } from '../ui/published/precomputed.js';
 
 // Published simulators — a public, interactive view of one model at a
 // stable URL.
@@ -129,4 +130,44 @@ export function simulatorUrl(modelId, origin) {
 export function simulatorEmbedSnippet(modelId, origin, { width = '100%', height = 640 } = {}) {
   const url = simulatorUrl(modelId, origin);
   return `<iframe src="${url}" width="${width}" height="${height}" style="border:1px solid #ccc;border-radius:6px" title="Loop model simulator" loading="lazy"></iframe>`;
+}
+
+/**
+ * Stores a model's precomputed runs (migration 019): one gzipped file per run
+ * in the results bucket, then the fingerprint they were made from. The page
+ * uses them only while its own fingerprint still matches this one. The
+ * previous set stays in the bucket until the owner publishes again, so an
+ * owner who unpublishes is not left with nothing to fall back on.
+ *
+ * `files` is [{ key, value }], one per run ('baseline' or a case id).
+ */
+export async function savePrecomputedResults(modelId, fingerprint, files) {
+  for (const { key, value } of files) {
+    const blob = await gzipJson(value);
+    const { error } = await supabase.storage
+      .from(RESULTS_BUCKET)
+      .upload(resultPath(modelId, fingerprint, key), blob, { upsert: true, contentType: 'application/gzip' });
+    if (error) return { error };
+  }
+  const { error } = await supabase.from(TABLE).update({ results_fingerprint: fingerprint }).eq('model_id', modelId);
+  return { error: error || null };
+}
+
+/**
+ * The stored runs for a fingerprint, keyed by run, or null when any file is
+ * missing or unreadable — the page then runs the model live.
+ */
+export async function loadPrecomputedResults(modelId, fingerprint, keys) {
+  const out = {};
+  try {
+    for (const key of keys) {
+      const { data } = supabase.storage.from(RESULTS_BUCKET).getPublicUrl(resultPath(modelId, fingerprint, key));
+      const res = await fetch(data.publicUrl);
+      if (!res.ok) return null;
+      out[key] = await gunzipJson(await res.blob());
+    }
+  } catch {
+    return null;
+  }
+  return out;
 }

@@ -12,7 +12,8 @@
 --  - The bucket is public, as published results are public. Only the model's
 --    owner (sd_models.user_id) can write or delete its files.
 --
--- Not applied yet. Apply on the shared Supabase project after review.
+-- Applied to the SD Studio Supabase project (znkknldzdfajcrpabtmg) on
+-- 2026-10-29, after the owner's approval.
 -- The published_models table belongs to another app on this database and is
 -- not touched here.
 

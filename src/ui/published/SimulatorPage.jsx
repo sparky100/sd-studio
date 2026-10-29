@@ -1,7 +1,8 @@
 import { useState, useEffect, useMemo, useRef } from 'react';
-import { getPublishedSimulator, simulatorUrl } from '../../db/publishedSimulators.js';
+import { getPublishedSimulator, loadPrecomputedResults, simulatorUrl } from '../../db/publishedSimulators.js';
+import { publishedFingerprint, publishedRuns } from './precomputedRuns.js';
 import { useSimulation } from '../execute/useSimulation.js';
-import { runConfigFor } from '../execute/FitToDataPanel.jsx';
+import { publishedConfig } from './precomputedRuns.js';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
@@ -171,7 +172,6 @@ function CannotRunNotice({ modelName }) {
 // A random seed would make a client's second visit disagree with their
 // first, which is exactly the sort of thing that loses a model its
 // credibility. The model's own seed still wins.
-const PUBLISHED_SEED = 12345;
 
 // The outputs the page shows: the owner's exposed list, or, when that is
 // empty, the outputs ticked in the model's Run settings. Empty when both are
@@ -218,6 +218,12 @@ export default function SimulatorPage({ modelId }) {
   // when the visitor switches to the table, so its own state would be lost,
   // and re-running six cases to draw a table would be wasteful.
   const [caseResults, setCaseResults] = useState(null);
+  // The owner's precomputed runs (see precomputed.js), used only while the
+  // fingerprint they were made from still matches this page's own.
+  const [stored, setStored] = useState({ status: 'checking' });
+  // Hold the comparison back only while a stored set is being checked, so a
+  // simulator without one mounts its comparison exactly as before.
+  const awaitingStored = !!payload?.resultsFingerprint && stored.status === 'checking';
   const liveResult = sim.status === 'idle' ? comparisonBaseline : sim.result;
   // While a re-run is in flight (a slider moved, a case picked) the last
   // result stays on screen, dimmed, rather than the charts vanishing and
@@ -317,9 +323,35 @@ export default function SimulatorPage({ modelId }) {
   // the cases differ only by their overrides.
   const config = useMemo(() => {
     if (!modelJson) return null;
-    const ed = modelJson.experimentDefaults || {};
-    return { ...runConfigFor(modelJson), seed: ed.seed ?? PUBLISHED_SEED };
+    return publishedConfig(modelJson);
   }, [modelJson]);
+
+  // Use the owner's precomputed runs only when their fingerprint is the one
+  // this page computes now. Anything else (no stored set, a changed model, a
+  // failed read) leaves the stored state at 'none', and the page runs live.
+  useEffect(() => {
+    if (!payload || !modelJson) return undefined;
+    if (!payload.resultsFingerprint) {
+      setStored({ status: 'none' });
+      return undefined;
+    }
+    let cancelled = false;
+    setStored({ status: 'checking' });
+    (async () => {
+      const fingerprint = await publishedFingerprint(modelJson, cases);
+      let runs = null;
+      if (fingerprint === payload.resultsFingerprint) {
+        const keys = ['baseline', ...cases.map(c => c.id)];
+        const files = await loadPrecomputedResults(modelId, fingerprint, keys);
+        if (files) {
+          const labels = publishedRuns(modelJson, cases).map(r => r.label);
+          runs = keys.map((key, i) => ({ label: labels[i], result: files[key] }));
+        }
+      }
+      if (!cancelled) setStored(runs ? { status: 'stored', runs } : { status: 'none' });
+    })();
+    return () => { cancelled = true; };
+  }, [payload, modelJson, cases, modelId]);
 
   // With no cases there is nothing to compare, so the interactive view is
   // the only one on offer.
@@ -838,6 +870,9 @@ export default function SimulatorPage({ modelId }) {
               {cannotRun ? (
                 <CannotRunNotice modelName={payload?.model?.name} />
               ) : (
+                awaitingStored ? (
+                  <p role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Loading the results…</p>
+                ) : (
                 <PublishedCaseComparison
                   model={modelJson}
                   cases={cases}
@@ -846,9 +881,10 @@ export default function SimulatorPage({ modelId }) {
                   config={config}
                   onBaselineResult={setComparisonBaseline}
                   onResults={setCaseResults}
-                  initialResults={caseResults}
+                  initialResults={stored.status === 'stored' ? stored.runs : caseResults}
                   download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
                 />
+                )
               )}
             </>
           ) : (
