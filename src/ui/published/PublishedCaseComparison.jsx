@@ -177,7 +177,56 @@ export function describeRunPeriod(model) {
   return `Runs from ${from} for ${ed.stopTime} ${unit}.`;
 }
 
-export default function PublishedCaseComparison({ model, cases, exposedOutputIds, config, download = null, onBaselineResult = null, onResults = null, initialResults = null }) {
+// A run's value for a series at the end of the run: the last point, or null
+// when the run has none there.
+export function finalValueOf(result, series) {
+  const points = seriesPointsFromResult(result, series);
+  return points.length > 0 ? points[points.length - 1][1] : null;
+}
+
+// The headline table: one row per run (the baseline, then each case), one
+// column per headline output, each cell the value at the end of that run.
+// A run still going is a pending cell.
+function HeadlineNumbers({ runs, results, headlines, model }) {
+  const { C: d } = useTheme();
+  const varById = new Map([...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])].map(v => [v.id, v]));
+  const cell = { padding: `${t.space.xs} ${t.space.sm}`, borderBottom: `1px solid ${d.border}`, textAlign: 'right', whiteSpace: 'nowrap', fontSize: t.fontSize.sm };
+  return (
+    <div style={{ overflowX: 'auto', marginBottom: t.space.md }}>
+      <table style={{ width: '100%', borderCollapse: 'collapse', color: d.text }}>
+        <caption style={{ textAlign: 'left', fontSize: t.fontSize.sm, color: d.textMuted, padding: `0 0 ${t.space.xs}`, captionSide: 'top' }}>
+          Headline numbers, at the end of each run
+        </caption>
+        <thead>
+          <tr>
+            <th style={{ ...cell, textAlign: 'left', color: d.textMuted, fontWeight: 600 }}>Case</th>
+            {headlines.map(s => (
+              <th key={s.key} style={{ ...cell, color: d.textMuted, fontWeight: 600 }}>{s.label}</th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          {runs.map((run, i) => (
+            <tr key={`${i}-${run.label}`}>
+              <td style={{ ...cell, textAlign: 'left' }}>{run.label}</td>
+              {headlines.map(s => {
+                const r = results?.[i]?.result;
+                const v = r ? finalValueOf(r, s) : null;
+                return (
+                  <td key={s.key} style={{ ...cell, fontVariantNumeric: 'tabular-nums' }}>
+                    {!r ? '…' : v == null ? '—' : formatModelValue(v, varById.get(s.id))}
+                  </td>
+                );
+              })}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, headlineOutputIds = [], config, download = null, onBaselineResult = null, onResults = null, initialResults = null }) {
   const { C: d } = useTheme();
   const [downloadNote, setDownloadNote] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -310,6 +359,12 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     [visibleSeries, model],
   );
   const [allCharts, setAllCharts] = useState(false);
+  // The headline numbers: the picked outputs that are exposed, in the
+  // publisher's order. A whole-variable series, not one segment of it.
+  const headlines = useMemo(
+    () => (headlineOutputIds || []).map(id => exposedSeries.find(s => s.id === id && s.element == null)).filter(Boolean),
+    [headlineOutputIds, exposedSeries],
+  );
   const chartLimit = useMemo(
     () => limitChartGroups(outputGroups || [{ subModel: null, items: visibleSeries }], allCharts ? Infinity : FIRST_CHART_COUNT),
     [outputGroups, visibleSeries, allCharts],
@@ -543,6 +598,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
 
       {visibleSeries.length > 0 ? (
         <>
+          {headlines.length > 0 && <HeadlineNumbers runs={runs} results={results} headlines={headlines} model={model} />}
           <ResultsGridToolbar
             comparisonRuns={comparisonRuns}
             currentRunLabel="Baseline"
