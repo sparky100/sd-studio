@@ -214,3 +214,12 @@ function formatPlainNumber(v) {
   if (abs > 0 && abs < 0.01) return v.toLocaleString(undefined, { maximumSignificantDigits: 2 });
   return formatDisplayNumber(v);
 }
+
+// A time step (DT) for display: 3 significant figures, trailing zeros dropped,
+// so a halved step reads "0.00195" rather than "0.001953125". Steps below
+// 0.0001 switch to exponential ("2.44e-5"). Show the exact value in a tooltip.
+export function formatDt(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  if (v !== 0 && Math.abs(v) < 1e-4) return Number(v.toPrecision(3)).toExponential();
+  return String(Number(v.toPrecision(3)));
+}

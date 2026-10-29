@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration, formatGoalValue } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration, formatGoalValue, formatDt } from '../../src/ui/shared/charts/formatValue.js';
 
 describe('formatDateAtStep', () => {
   const DAY = 86400000;
@@ -171,5 +171,27 @@ describe('formatGoalValue', () => {
   test('non-numbers show a dash', () => {
     expect(formatGoalValue(null, '%')).toBe('—');
     expect(formatGoalValue(NaN)).toBe('—');
+  });
+});
+
+describe('formatDt', () => {
+  test('rounds a halved step to 3 significant figures', () => {
+    expect(formatDt(0.00240384615384615384)).toBe('0.0024');
+    expect(formatDt(0.001953125)).toBe('0.00195');
+    expect(formatDt(1 / 3)).toBe('0.333');
+  });
+
+  test('keeps round steps as typed', () => {
+    expect(formatDt(0.25)).toBe('0.25');
+    expect(formatDt(0.125)).toBe('0.125');
+    expect(formatDt(1)).toBe('1');
+  });
+
+  test('very small steps switch to exponential', () => {
+    expect(formatDt(0.0000244140625)).toBe('2.44e-5');
+  });
+
+  test('non-numbers show a dash', () => {
+    expect(formatDt(undefined)).toBe('—');
   });
 });

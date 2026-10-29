@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { formatDt } from '../shared/charts/formatValue.js';
 
 const reasonText = {
   'axes-differ': 'Output timestamps do not align across DT values. Set a save interval that is a whole multiple of each tested DT.',
@@ -72,22 +73,22 @@ export default function DtAssessment({ model, onApply, disabled = false }) {
       </button>
       {busy && <button type="button" onClick={cancelAssessment} style={{ marginLeft: 8, padding: '5px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text }}>Cancel assessment</button>}
       {cancelled && !busy && <p role="status" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Assessment cancelled.</p>}
-      {busy && <span role="status" style={{ marginLeft: 8, fontSize: t.fontSize.xs, color: d.textMuted }}>
-        {progress ? (progress.active ? `Running ${progress.current} of ${progress.maximum} (DT ${progress.dt}); ${progress.completed} completed` : `${progress.completed} of ${progress.maximum} runs completed`) : 'Starting…'}
+      {busy && <span role="status" title={progress?.active ? `DT ${progress.dt}` : undefined} style={{ marginLeft: 8, fontSize: t.fontSize.xs, color: d.textMuted }}>
+        {progress ? (progress.active ? `Running ${progress.current} of ${progress.maximum} (DT ${formatDt(progress.dt)}); ${progress.completed} completed` : `${progress.completed} of ${progress.maximum} runs completed`) : 'Starting…'}
       </span>}
       {error && <p role="alert" style={{ color: d.warning, fontSize: t.fontSize.xs }}>{error}</p>}
       {report && <div role="status" style={{ marginTop: 8, fontSize: t.fontSize.xs, color: d.text }}>
         {recommended !== null ? (
           <>
-            <p>Results stabilised under refinement. Suggested DT: <strong>{recommended}</strong>.</p>
+            <p>Results stabilised under refinement. Suggested DT: <strong title={String(recommended)}>{formatDt(recommended)}</strong>.</p>
             <button type="button" disabled={disabled || busy || dt === recommended} onClick={() => onApply(recommended)}
               style={{ marginTop: 6, padding: '5px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text }}>
               {dt === recommended ? 'Already applied' : 'Apply suggested DT'}
             </button>
           </>
         ) : <p>No DT recommendation available. {reason || 'Results did not stabilise.'}</p>}
-        <p style={{ color: d.textMuted, marginTop: 6 }}>
-          Tested DTs: {(report.testedDts || []).map(dt => dt).join(', ') || 'none'}
+        <p style={{ color: d.textMuted, marginTop: 6 }} title={(report.testedDts || []).join(', ') || undefined}>
+          Tested DTs: {(report.testedDts || []).map(formatDt).join(', ') || 'none'}
         </p>
       </div>}
     </div>
