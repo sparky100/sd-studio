@@ -4,6 +4,14 @@ import { buildAIDesignerPrompt, buildPromptPackText } from '../../src/llm/prompt
 
 const EMPTY_ARRAYS_RULE = 'Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays';
 
+test('calendar fixing guidance reaches both the in-app designer and exported pack', () => {
+  for (const p of [buildAIDesignerPrompt('Model a tariff', {}, []), buildPromptPackText()]) {
+    expect(p).toContain('SAMPLE_ON_CHANGE(period_key, input, initial)');
+    expect(p).toContain('SAMPLE_IF_TRUE samples at EVERY step');
+    expect(p).toContain('a week-long true window does not fix a value once');
+  }
+});
+
 describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
   test('still instructs the LLM to return backing data fields as empty arrays', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);

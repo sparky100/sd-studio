@@ -53,7 +53,7 @@ import { runModel } from './integrator.js';
 import { cachedValidationErrors } from './modelCache.js';
 
 const EXP_DELAYS = new Set(['DELAY1', 'SMOOTH', 'DELAY3', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N']);
-const STATEFUL_CALLS = new Set([...EXP_DELAYS, 'DELAY_FIXED', 'INITIAL', 'TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE',
+const STATEFUL_CALLS = new Set([...EXP_DELAYS, 'DELAY_FIXED', 'INITIAL', 'TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE',
   'NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL', 'POISSON', 'LOGNORMAL']);
 
 // The special run saves every DT step up to this many; beyond it the
@@ -167,7 +167,7 @@ function buildGraph(model, result, ctx) {
     const onCall = call => {
       const key = `${z.id}#${call.callIndex}`;
       const tr = trace[key];
-      const stochastic = !EXP_DELAYS.has(call.name) && !['DELAY_FIXED', 'INITIAL', 'TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE'].includes(call.name);
+      const stochastic = !EXP_DELAYS.has(call.name) && !['DELAY_FIXED', 'INITIAL', 'TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE'].includes(call.name);
       if (!tr && stochastic) return null; // deterministic run: a pure function of its arguments
       const scopeName = `__call__${key}`;
       const idx = addNode({ id: `__call__${key}`, name: `${call.name} in ${z.name}`, kind: 'call', ownerId: z.id, fn: call.name });

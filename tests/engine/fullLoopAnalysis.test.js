@@ -192,6 +192,14 @@ describe('loop search', () => {
 });
 
 describe('runFullLoopAnalysis', () => {
+  test('period sampling is reported as unscored state, rather than reconstructed as a random or pure call', () => {
+    const m = base([stock('s_x', 'x', 1)], [flow('f', 'f', 'sampled - x', null, 's_x', true)],
+      [aux('a', 'sampled', 'SAMPLE_ON_CHANGE(INTEGER(TIME), x, 2)')], [], { stopTime: 2 });
+    const out = runFullLoopAnalysis(m);
+    expect(out.dominance.full.unscoredCalls).toContainEqual({ fn: 'SAMPLE_ON_CHANGE', ownerId: 'a', ownerName: 'sampled' });
+    expect(out.dominance.full.unreadableEquations).toEqual([]);
+  });
+
   test('re-runs at full resolution, whatever the model saves', () => {
     const m = smoothed('SMOOTH');
     m.experimentDefaults.savePer = 1;

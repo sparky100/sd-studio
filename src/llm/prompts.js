@@ -389,6 +389,10 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
 - Logical operators: AND, OR, NOT — operate on 1/0 values; any nonzero value counts as true.
 - Built-in functions (this is the COMPLETE list — do not invent others, e.g. there is no "IF()"):
   ${FUNCTION_CATALOG.map(f => f.signature).join(', ')}
+- For a single calendar fixing, use SAMPLE_ON_CHANGE(period_key, input, initial), with an integer
+  quarter/year key. It keeps the initial value during the starting period and samples once at the first
+  integration step with a new key. SAMPLE_IF_TRUE samples at EVERY step while its condition is true;
+  a week-long true window does not fix a value once. Keep DT small enough to resolve each event.
 - To express a condition, use IF_THEN_ELSE(condition, valueIfTrue, valueIfFalse), where "condition" is
   any expression built from comparison/logical operators. Example (thermostat):
   IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)

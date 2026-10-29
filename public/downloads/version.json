@@ -1,5 +1,5 @@
 {
-  "version": "0.8.37",
-  "notes": "New tool, loop_check_step_size: Loop's DT assessment from Run Settings. It runs the model at progressively smaller time steps, suggests the DT the results need, and says which series were still moving if they never settled.",
-  "serverSha256": "affbbfb9fd7ac64280a42e39de14cc942ce17dcc43bbcd330d7686e2e433c48d"
+  "version": "0.8.38",
+  "notes": "Fix fractional-DT clock drift so step-size comparisons and calendar switches agree across refinements. Add SAMPLE_ON_CHANGE for one fixing per calendar period, with updated modelling guidance. Keep loop_check_step_size and its per-halving differences.",
+  "serverSha256": "d8bb45ceb3d4baba33366ff8fefcca7157de4dc954f8ac723b79bbcb43706760"
 }

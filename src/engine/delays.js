@@ -237,12 +237,34 @@ export function createSampleIfTrueState(cond0, input0, initial) {
   };
 }
 
+// Hold the initial value for the starting key, then capture at the first outer
+// step with a different key. RK4 sub-stages cannot consume a key change.
+export function createSampleOnChangeState(key0, input0, initial) {
+  let previousKey = key0;
+  let held = initial ?? input0;
+  let lastEpoch = null;
+  return {
+    evaluate(args, epoch) {
+      if (epoch !== lastEpoch) {
+        lastEpoch = epoch;
+        if (args[0] !== previousKey) {
+          previousKey = args[0];
+          held = args[1];
+        }
+      }
+      return held;
+    },
+    step() { /* epoch-driven */ },
+  };
+}
+
 export function createStatefulState(fnName, args) {
   switch (fnName) {
     case 'TREND': return createTrendState(args[0] ?? 0, args[1] ?? 1, args[2] ?? 0);
     case 'FORECAST': return createForecastState(args[0] ?? 0, args[1] ?? 1);
     case 'NPV': return createNpvState();
     case 'SAMPLE_IF_TRUE': return createSampleIfTrueState(args[0] ?? 0, args[1] ?? 0, args[2]);
+    case 'SAMPLE_ON_CHANGE': return createSampleOnChangeState(args[0] ?? 0, args[1] ?? 0, args[2]);
     default: throw new Error(`Unknown stateful function: ${fnName}`);
   }
 }

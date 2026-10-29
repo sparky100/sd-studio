@@ -1,7 +1,7 @@
 // Bounded deterministic convergence study orchestration.
 // Caller supplies the runner so this can be used by a worker, CLI or tests.
 // run(dt) may be synchronous or asynchronous. Cancellation is checked between runs.
-import { evaluateConvergenceStudy } from './convergenceStudy.js';
+import { compareConvergenceRuns, evaluateConvergenceStudy } from './convergenceStudy.js';
 
 export async function runConvergenceStudy({
   model,
@@ -46,7 +46,13 @@ export async function runConvergenceStudy({
     if (signal?.aborted) return { status: 'cancelled', runs: completed, totalSteps };
     totalSteps += steps;
     completed.push({ dt, result });
-    onProgress?.({ completed: completed.length, maximum: budget, dt, totalSteps });
+    let comparison = null;
+    if (completed.length >= 2) {
+      const previous = completed.at(-2);
+      const { compared, reason, worst, worstRelative, acceptable } = compareConvergenceRuns(previous.result, result, comparisonOptions);
+      comparison = { coarseDt: previous.dt, fineDt: dt, compared, reason, worst, worstRelative, acceptable };
+    }
+    onProgress?.({ completed: completed.length, maximum: budget, dt, totalSteps, comparison });
     if (completed.length >= 3) {
       const report = evaluateConvergenceStudy(completed, comparisonOptions);
       if (report.status === 'converged')

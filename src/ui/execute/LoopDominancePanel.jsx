@@ -179,7 +179,7 @@ function FullAnalysisBox({ full, model, target, onTarget, needed, showingFull, o
         {f.delaysScored > 0 && `Loops through ${f.delaysScored} delay${f.delaysScored === 1 ? '' : 's'} are scored. `}
         {'Shares are shares of these loops; a loop that never carries any of the behaviour isn’t found. '}
         {f.fullResolution === false && 'The run was too long to record every step, so it was scored at the saved interval. '}
-        {f.unscoredCalls?.length > 0 && `${f.unscoredCalls.length} TREND, FORECAST, NPV, SAMPLE_IF_TRUE or random call${f.unscoredCalls.length === 1 ? '' : 's'} can’t be scored, so loops through them aren’t found. `}
+        {f.unscoredCalls?.length > 0 && `${f.unscoredCalls.length} TREND, FORECAST, NPV, sampling or random call${f.unscoredCalls.length === 1 ? '' : 's'} can’t be scored, so loops through them aren’t found. `}
         {hasQuick && <button type="button" onClick={onShowQuick} style={link}>Show the quick analysis instead</button>}
       </div>
     );

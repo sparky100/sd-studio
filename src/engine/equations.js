@@ -295,7 +295,11 @@ export const FUNCTION_CATALOG = [
   { name: 'SAMPLE_IF_TRUE', signature: 'SAMPLE_IF_TRUE(condition, input, initial)', description: 'Holds its value, resampling to the current input whenever the condition is nonzero',
     category: 'delays', plainName: 'Conditional sample-and-hold',
     example: 'SAMPLE_IF_TRUE(Order_Placed > 0, Price, 100)',
-    whenToUse: 'Use to freeze a value at the moment something happens (the price when an order was placed) and hold it until the condition next fires.' },
+    whenToUse: 'Samples at every step while the condition is true. Use SAMPLE_ON_CHANGE for a single fixing when a calendar period changes.' },
+  { name: 'SAMPLE_ON_CHANGE', signature: 'SAMPLE_ON_CHANGE(key, input, initial)', description: 'Holds the initial value until the key changes, then samples the input once per key change at an integration step',
+    category: 'delays', plainName: 'Sample when a period changes',
+    example: 'SAMPLE_ON_CHANGE(INTEGER(TIME * 4), Price, 100)',
+    whenToUse: 'Use an integer period key for quarterly or annual fixing. Captures at the first integration step with a new key, holds between changes, and keeps the initial value during the starting period. If initial is omitted, starts at the input. Choose DT small enough to resolve every event.' },
   { name: 'SUM', signature: 'SUM(variable) or SUM(variable[Dimension!])', description: "Total of a subscripted variable's elements, or of one dimension",
     category: 'arrays', plainName: 'Total across elements',
     example: 'SUM(population) or SUM(price[Region!])',
@@ -319,7 +323,7 @@ export const FUNCTION_CATALOG = [
 const DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N']);
 // 3E (FN-02): stateful non-delay builtins — per-call-site state in the
 // integrator (createStatefulState in delays.js), advanced alongside delays.
-const STATEFUL_FNS = new Set(['TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE']);
+const STATEFUL_FNS = new Set(['TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE']);
 // 3A (CR-10): stochastic builtins get a parse-time callIndex (see the Call
 // branch in createParser) so the integrator can key its per-outer-step draw
 // cache by call site — the RK4 fix for noise re-drawn inside sub-stages.
