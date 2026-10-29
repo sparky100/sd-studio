@@ -2,16 +2,7 @@ import { useState, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { formatDt } from '../shared/charts/formatValue.js';
-
-const reasonText = {
-  'axes-differ': 'Output timestamps do not align across DT values. Set a save interval that is a whole multiple of each tested DT.',
-  'step-budget': 'The assessment reached its execution limit.',
-  'run-budget': 'Results did not stabilise within the tested DT values.',
-  'run-failed': 'A simulation could not complete.',
-  'need-three-resolutions': 'At least three DT values are needed.',
-  'non-finite': 'One or more results were not finite.',
-  'nothing-comparable': 'No comparable output variables were found.',
-};
+import { CONVERGENCE_REASON_TEXT as reasonText } from '../../engine/convergenceStudy.js';
 
 export default function DtAssessment({ model, onApply, disabled = false }) {
   const { C: d } = useTheme();

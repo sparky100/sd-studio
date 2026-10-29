@@ -1,5 +1,5 @@
 {
-  "version": "0.8.36",
-  "notes": "Brings the bundled server up to date with the current Loop sources. The published page's readable years and percents, the view link, and the evidence line are in the app, and the server's copies of the shared code now match.",
-  "serverSha256": "24651a8f7ecc4aaee7a3d019d93d13bf927d030befcec57f3105a217d99b8c64"
+  "version": "0.8.37",
+  "notes": "New tool, loop_check_step_size: Loop's DT assessment from Run Settings. It runs the model at progressively smaller time steps, suggests the DT the results need, and says which series were still moving if they never settled.",
+  "serverSha256": "df2c13263a362ff02b78fea781dc889b2a909029d5229152fa852b2f976603c5"
 }
