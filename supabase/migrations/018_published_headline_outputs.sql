@@ -11,7 +11,8 @@
 --    headlineOutputs. A simulator with none sends an empty list and shows
 --    no headline table.
 --
--- Not applied yet. Apply on the Supabase project after review.
+-- Applied to the SD Studio Supabase project (znkknldzdfajcrpabtmg) on
+-- 2026-10-29, after the owner's approval.
 
 alter table public.sd_published_simulators
   add column if not exists headline_outputs jsonb not null default '[]'::jsonb;
