@@ -630,11 +630,22 @@ export function runModel(model, config) {
   // locked "strict, no auto-broadcast" semantics (see subscriptUtils.js's
   // subscriptsEqualOrdered doc comment for why this is order-sensitive, not
   // a set comparison). Everything else is unchanged.
+  // EXPERIMENT: prototype-chained scope + per-owner candidate list.
+  const sameSubsNames = new Map();
+  function namesSubscriptedLike(ownerSubscripts) {
+    const key = ownerSubscripts.join('|');
+    let names = sameSubsNames.get(key);
+    if (!names) {
+      names = Object.keys(nameToSubscripts).filter(n => { const subs = nameToSubscripts[n]; return subs && subscriptsEqualOrdered(subs, ownerSubscripts); });
+      sameSubsNames.set(key, names);
+    }
+    return names;
+  }
   function buildElementScope(baseScope, arraysSnapshot, ownerSubscripts, element) {
-    const scope = { ...baseScope };
-    for (const [name, arr] of Object.entries(arraysSnapshot)) {
-      const subs = nameToSubscripts[name];
-      if (subs && subscriptsEqualOrdered(subs, ownerSubscripts)) scope[name] = arr[element] ?? 0;
+    const scope = Object.create(baseScope);
+    for (const name of namesSubscriptedLike(ownerSubscripts)) {
+      const arr = arraysSnapshot[name];
+      if (arr !== undefined) scope[name] = arr[element] ?? 0;
     }
     scope.__ownerSubscripts = ownerSubscripts;
     scope.__ownerElement = element;
@@ -757,6 +768,14 @@ export function runModel(model, config) {
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
     const flowValues = {};
+    // EXPERIMENT stage 2: one scope per (owner subscripts, element) per pass.
+    const elementScopes = new Map();
+    const elementScopeFor = (refSubs, element) => {
+      const key = refSubs.join('|') + '#' + element;
+      let es = elementScopes.get(key);
+      if (!es) { es = { scope: buildElementScope(scope, arraysSnapshot, refSubs, element), subs: refSubs, element }; elementScopes.set(key, es); }
+      return es.scope;
+    };
 
     for (const id of computeOrder) {
       const entry = computeById[id];
@@ -824,7 +843,7 @@ export function runModel(model, config) {
       } else {
         const values = {};
         for (const element of elementsOf(refSubs)) {
-          const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
+          const elementScope = elementScopeFor(refSubs, element);
           const elementAst = astForElement(ast, element);
           // Traced per element under the element's own id ("<id>::<el>",
           // as the element model of subscriptFlatten.js names it — ADR-041).
@@ -857,6 +876,9 @@ export function runModel(model, config) {
           values[element] = value;
         }
         arraysSnapshot[ref.name] = values;
+        for (const es of elementScopes.values()) {
+          if (subscriptsEqualOrdered(refSubs, es.subs)) es.scope[ref.name] = values[es.element] ?? 0;
+        }
         if (kind === 'flow') flowValues[id] = values;
       }
     }
