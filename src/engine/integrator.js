@@ -630,11 +630,29 @@ export function runModel(model, config) {
   // locked "strict, no auto-broadcast" semantics (see subscriptUtils.js's
   // subscriptsEqualOrdered doc comment for why this is order-sensitive, not
   // a set comparison). Everything else is unchanged.
+  //
+  // The element scope inherits from the base scope rather than copying it.
+  // Copying meant every element of every arrayed variable, on every
+  // evaluation, duplicated every constant and every value computed so far;
+  // on the electricity supplier model (89 arrayed variables over 4
+  // segments) that was 89% of a six-minute run. Only the same-subscript
+  // bindings are own properties now, and the names that can need one are
+  // worked out once per run.
+  const sameSubscriptNames = new Map(); // ownerSubscripts key → names subscripted exactly like it
+  function namesSubscriptedLike(ownerSubscripts) {
+    const key = ownerSubscripts.join('|');
+    let names = sameSubscriptNames.get(key);
+    if (!names) {
+      names = Object.keys(nameToSubscripts).filter(n => subscriptsEqualOrdered(nameToSubscripts[n], ownerSubscripts));
+      sameSubscriptNames.set(key, names);
+    }
+    return names;
+  }
   function buildElementScope(baseScope, arraysSnapshot, ownerSubscripts, element) {
-    const scope = { ...baseScope };
-    for (const [name, arr] of Object.entries(arraysSnapshot)) {
-      const subs = nameToSubscripts[name];
-      if (subs && subscriptsEqualOrdered(subs, ownerSubscripts)) scope[name] = arr[element] ?? 0;
+    const scope = Object.create(baseScope);
+    for (const name of namesSubscriptedLike(ownerSubscripts)) {
+      const arr = arraysSnapshot[name];
+      if (arr !== undefined) scope[name] = arr[element] ?? 0;
     }
     scope.__ownerSubscripts = ownerSubscripts;
     scope.__ownerElement = element;
@@ -757,6 +775,21 @@ export function runModel(model, config) {
     for (const s of stocks) if (hasSubscripts(s)) arraysSnapshot[s.name] = stockVals[s.id] || {};
     scope.__arrays = arraysSnapshot;
     const flowValues = {};
+    // One element scope per (subscripts, element) for the whole pass,
+    // shared by every arrayed variable on those subscripts, instead of one
+    // per variable. Each arrayed variable's values are written into the
+    // matching element scopes as soon as it is computed (below), so a later
+    // variable sees exactly what a freshly built scope would have shown it.
+    const elementScopes = new Map();
+    const elementScopeFor = (refSubs, element) => {
+      const key = `${refSubs.join('|')}#${element}`;
+      let es = elementScopes.get(key);
+      if (!es) {
+        es = { scope: buildElementScope(scope, arraysSnapshot, refSubs, element), subs: refSubs, element };
+        elementScopes.set(key, es);
+      }
+      return es.scope;
+    };
 
     for (const id of computeOrder) {
       const entry = computeById[id];
@@ -824,7 +857,7 @@ export function runModel(model, config) {
       } else {
         const values = {};
         for (const element of elementsOf(refSubs)) {
-          const elementScope = buildElementScope(scope, arraysSnapshot, refSubs, element);
+          const elementScope = elementScopeFor(refSubs, element);
           const elementAst = astForElement(ast, element);
           // Traced per element under the element's own id ("<id>::<el>",
           // as the element model of subscriptFlatten.js names it — ADR-041).
@@ -857,6 +890,9 @@ export function runModel(model, config) {
           values[element] = value;
         }
         arraysSnapshot[ref.name] = values;
+        for (const es of elementScopes.values()) {
+          if (subscriptsEqualOrdered(refSubs, es.subs)) es.scope[ref.name] = values[es.element] ?? 0;
+        }
         if (kind === 'flow') flowValues[id] = values;
       }
     }

@@ -127,3 +127,30 @@ as a regression guard proving the array evaluation path is mathematically
 equivalent to running each element as an independent scalar stock. All 9
 original benchmarks (BM-1 through BM-9) re-verified passing after the
 integrator changes required to support arrays.
+
+## Arrayed models (October 2026)
+
+The **electricity supplier v3** model (`models/uk-electricity-supplier/`)
+has 89 of its 203 variables subscripted over four customer segments. At its
+own settings (8,320 Euler steps) one run took **about 6 minutes** (359 s
+measured), against 4-104 ms for every non-arrayed model in the repo.
+
+89% of that run was `buildElementScope` in `src/engine/integrator.js`. To
+evaluate one element of an arrayed variable it copied the whole scope —
+every constant and every value computed so far — and scanned every array
+in the model, for every element of every arrayed variable on every
+evaluation. Cost grew with arrayed variables × elements × model size.
+
+The element scope now inherits from the base scope instead of copying it,
+binds only the same-subscript arrays (listed once per run), and is built
+once per segment per evaluation and shared by every arrayed variable on it.
+
+| Electricity supplier v3 | Per step | Full run (8,320 steps) |
+|---|---|---|
+| Before | 43 ms | about 6 min |
+| After | 2.5-2.9 ms | about 20-25 s |
+
+Results are bit-identical: the results baseline now includes this model
+(a quarter-year, 416 steps), with its digest recorded from the code
+before the change. The benchmark register times a one-year run (1,664
+steps, about 4-5 s) against a 30 s bound; the old code took about 75 s.

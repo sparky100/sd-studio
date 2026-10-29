@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { buildModel } from '../../../src/engine/index.js';
 import { referenceModels } from '../../../src/data/referenceModels.js';
 import { buildStressModel as stressModel } from '../stressModel.js';
+import { loadSupplierModel, supplierConfig } from '../supplierModel.js';
 
 // Helper to build a minimal model
 function model(overrides) {
@@ -301,3 +302,14 @@ test.skipIf(SKIP_PERF_ASSERTIONS)('Performance target: realistic model (Inventor
   // pattern in the per-step snapshot or lookup path still fails it.
   expect(r.meta.wallClockMs).toBeLessThan(250);
 });
+
+test.skipIf(SKIP_PERF_ASSERTIONS)('Performance target: arrayed model (electricity supplier v3, 1,664 steps) < 30s', () => {
+  const supplier = loadSupplierModel();
+  const r = buildModel(supplier, supplierConfig(supplier, 1)).run();
+  console.log(`[performance] arrayed model: ${r.meta.wallClockMs} ms for ${r.meta.stepsTotal} steps`);
+  expect(r.meta.stepsTotal).toBe(1664);
+  // About 4-5s on the reference machine since the element scope stopped
+  // copying the whole scope (October 2026); it was about 75s before. 30s
+  // survives a slow machine and still fails if that copy comes back.
+  expect(r.meta.wallClockMs).toBeLessThan(30000);
+}, 90000);

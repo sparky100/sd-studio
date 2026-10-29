@@ -1,5 +1,5 @@
 {
-  "version": "0.8.38",
-  "notes": "Fix fractional-DT clock drift so step-size comparisons and calendar switches agree across refinements. Add SAMPLE_ON_CHANGE for one fixing per calendar period, with updated modelling guidance. Keep loop_check_step_size and its per-halving differences.",
-  "serverSha256": "2d093ac5d8d154dbc6e0a2aa92fe2bf7fdad3614470ea3f8ba38a1f8f0d6dd6f"
+  "version": "0.8.39",
+  "notes": "Run models with subscripted variables much faster: the electricity supplier model is about 15 times quicker, with identical results.",
+  "serverSha256": "e47c3af997237540acde90b9ca5b5526f2ce00288997785620b65b999ac2a162"
 }
