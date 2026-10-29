@@ -7,6 +7,7 @@ import GoalsPanel, { evaluateGoals } from './GoalsPanel.jsx';
 import RealityChecksPanel from './RealityChecksPanel.jsx';
 import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsCanvas from './ResultsCanvas.jsx';
+import RunRobustNotice from './RunRobustNotice.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
@@ -37,7 +38,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -468,6 +469,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
             </p>
           )}
+
+          {!zenMode && <RunRobustNotice model={model} result={displayResult} onOpenAssess={onOpenAssess} />}
 
           {!zenMode && result && reportRun && !isSliderRun.current && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
