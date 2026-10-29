@@ -208,6 +208,10 @@ export function runModel(model, config) {
     // arguments and (exponential delays) its stage levels — the state a
     // finished run otherwise doesn't keep. Off for every ordinary run.
     traceCalls = false,
+    // Called as onProgress(stepsDone, stepsTotal) about every 1% of the
+    // run, so a worker can report a long run's progress. Reads nothing
+    // back; the run's numbers are the same with or without it.
+    onProgress = null,
   } = config;
 
   // Guard against a bad DT/stopTime reaching the step loop below — the
@@ -1004,6 +1008,10 @@ export function runModel(model, config) {
   const wallClockStart = Date.now(); // renamed from startTime — that name is the model time axis origin now (3D/FN-23)
   const nSteps = Math.round((stopTime - startTime) / dt);
   let t = startTime; // 3D (FN-23): the TIME axis runs [startTime, stopTime]
+  const progressEvery = Math.max(1, Math.floor(nSteps / 100));
+  const reportProgress = typeof onProgress === 'function'
+    ? step => { if (step % progressEvery === 0) onProgress(step, nSteps); }
+    : null;
 
   if (integrationMethod === 'rk4') {
     for (let step = 0; step <= nSteps; step++) {
@@ -1021,6 +1029,7 @@ export function runModel(model, config) {
       if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
 
       if (step === nSteps) break;
+      if (reportProgress) reportProgress(step);
 
       // RK4 on stocks
       // k1 — reuse the snapshot evaluation above (same stockValues, same t)
@@ -1084,6 +1093,7 @@ export function runModel(model, config) {
       if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t); // 3D (FN-01)
 
       if (step === nSteps) break;
+      if (reportProgress) reportProgress(step);
 
       const rates = computeNetRates(fv);
       for (const s of stocks) stockValues[s.id] = advance(stockValues[s.id], rates[s.id], dt, hasSubscripts(s));
@@ -1097,6 +1107,7 @@ export function runModel(model, config) {
   }
 
   const wallClockMs = Date.now() - wallClockStart;
+  if (typeof onProgress === 'function') onProgress(nSteps, nSteps);
 
   // ── Final state ───────────────────────────────────────────────────────────────
   const finalState = {};

@@ -9,6 +9,7 @@ import {
 import { IconAlertTriangle } from '../shared/Icon.jsx';
 import { groupBySubModel, groupSliderParams } from './sliderUtils.js';
 import { runSettingsSummary, outputsSummary, sectionsSummary, slidersSummary } from './runSettingsSummary.js';
+import { runCostNote } from './runTime.js';
 
 // Which panels are open is a per-browser convenience, not part of the model:
 // the run settings start open (they are what most visits are for), the output
@@ -49,8 +50,9 @@ function SettingsGroup({ id, title, summary, open, onToggle, first, children }) 
 // Inline stop-time/dt/integration-method/warmup/seed/stochastic-terms/output-
 // sections settings block, shown/hidden by ExecutePanel's "Settings"
 // toggle. Edits go straight back to the model via onChange (experimentDefaults,
-// plus the model-level output groups).
-export default function RunSettingsPanel({ model, isMobile, onChange }) {
+// plus the model-level output groups). lastRunMeta, the latest run's meta,
+// turns the step count into a time estimate for this device.
+export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMeta = null }) {
   const { C: d } = useTheme();
   const [openPanels, setOpenPanels] = useState(readOpenPanels);
   function togglePanel(key) {
@@ -61,6 +63,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
     });
   }
   const ed = model.experimentDefaults || {};
+  const costNote = runCostNote(model, ed, lastRunMeta);
   function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
   const allOutputVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
   // The modeller's output sections (engine/outputGroups.js). A model that has
@@ -170,6 +173,12 @@ export default function RunSettingsPanel({ model, isMobile, onChange }) {
           <div style={{ gridColumn: isMobile ? undefined : '1 / -1', display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: d.warning }}>
             <IconAlertTriangle size={12} />
             Calendar dates won't appear in charts, tables, or CSV until Time unit is set to something other than Unitless.
+          </div>
+        )}
+        {costNote && (
+          <div style={{ gridColumn: isMobile ? undefined : '1 / -1', display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: costNote.heavy ? d.warning : d.textMuted }}>
+            {costNote.heavy && <IconAlertTriangle size={12} />}
+            {costNote.text}
           </div>
         )}
         <label style={fieldLabelStyle}>
