@@ -71,6 +71,8 @@ function setMobile(isMobile) {
 }
 afterEach(() => {
   cleanup();
+  // The page writes its view into the address bar; each test starts clean.
+  window.history.replaceState(null, '', '/');
   getPublishedSimulator.mockReset();
   run.mockReset();
   batchRun.mockReset();
@@ -549,6 +551,19 @@ describe('SimulatorPage — review fixes', () => {
     expect(await screen.findByText('The model as published.')).toBeTruthy();
   });
 
+  test('a link to a case opens on that case, with its values applied', async () => {
+    window.history.replaceState(null, '', '/?case=sc1&set=c1%3A7');
+    getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: [{ id: 'sc1', name: 'High demand', overrides: { c1: 4 } }] }), error: null });
+    render(<SimulatorPage modelId="m1" />);
+    fireEvent.click(await screen.findByText('Try it'));
+    await new Promise(r => setTimeout(r, 50));
+    expect(run).toHaveBeenCalledTimes(1);
+    // The moved slider (7) wins over the case's own value (4).
+    expect(run.mock.calls[0][0].constants.find(c => c.id === 'c1').value).toBe(7);
+    expect(await screen.findByText(/The model under “High demand”/)).toBeTruthy();
+    expect(window.location.search).toBe('?case=sc1&set=c1%3A7');
+  });
+
   test('a case that sets a stock\u2019s starting value names it', async () => {
     getPublishedSimulator.mockResolvedValue({
       data: payload({ exposedScenarios: [{ id: 'sc2', name: 'Big start', overrides: { s1: 50 } }] }),
@@ -606,6 +621,25 @@ describe('SimulatorPage — notes and downloads', () => {
     fireEvent.click(toggle);
     expect(screen.getByText('2027').tagName).toBe('STRONG');
     expect(screen.queryByText('Modeller working notes.')).toBeNull();
+  });
+
+  test('with evidence shared, one line counts what stands behind the model', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ includesEvidence: true, model: { ...payload().model, model_json: { ...modelJson, evidence: [{ id: 'e1' }, { id: 'e2' }], assumptions: [{ id: 'a1' }] } } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    expect(await screen.findByText(/2 evidence records and 1 assumption stand behind this model/)).toBeTruthy();
+  });
+
+  test('without evidence shared, no evidence line', async () => {
+    getPublishedSimulator.mockResolvedValue({
+      data: payload({ includesEvidence: false, model: { ...payload().model, model_json: { ...modelJson, evidence: [{ id: 'e1' }] } } }),
+      error: null,
+    });
+    render(<SimulatorPage modelId="m1" />);
+    await screen.findByText('Pathways simulator');
+    expect(screen.queryByText(/stand behind this model/)).toBeNull();
   });
 
   test('no notes, no “About this model”', async () => {

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.35",
-  "notes": "Brings the bundled server up to date with the current Loop sources. The published page's plain names, visitor notes field and chart cap are in the app, and the server's copies of the shared code now match.",
-  "serverSha256": "01fd83c4a09063f4864a151cf9a40cf834fa08bab42f319e0ac594cbc6ca0c3c"
+  "version": "0.8.36",
+  "notes": "Brings the bundled server up to date with the current Loop sources. The published page's readable years and percents, the view link, and the evidence line are in the app, and the server's copies of the shared code now match.",
+  "serverSha256": "24651a8f7ecc4aaee7a3d019d93d13bf927d030befcec57f3105a217d99b8c64"
 }

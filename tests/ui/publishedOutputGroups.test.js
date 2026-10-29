@@ -1,3 +1,5 @@
+import { formatDecimalYear, isCalendarYearValue, formatModelValue } from '../../src/ui/published/readableValues.js';
+import { describeCaseChanges as describeChanges } from '../../src/ui/published/PublishedCaseComparison.jsx';
 import { describe, it, expect } from 'vitest';
 import { plainName, plainSeriesLabel } from '../../src/ui/published/plainNames.js';
 import { tableViewLabel } from '../../src/ui/published/SimulatorPage.jsx';
@@ -129,6 +131,33 @@ describe('limitChartGroups — the first charts, then Show all', () => {
   it('hides nothing when everything fits, or the limit is lifted', () => {
     expect(limitChartGroups([group('A', 5)], 12).hidden).toBe(0);
     expect(limitChartGroups([group('A', 30)], Infinity)).toEqual({ groups: [group('A', 30)], hidden: 0 });
+  });
+});
+
+describe('readable values on the published page', () => {
+  it('reads a decimal year as a month and a year', () => {
+    expect(formatDecimalYear(2027.25)).toBe('Apr 2027');
+    expect(formatDecimalYear(2027)).toBe('Jan 2027');
+    expect(formatDecimalYear(2027.99)).toBe('Dec 2027');
+  });
+
+  it('only treats a value as a calendar year when its units say years and it is in range', () => {
+    expect(isCalendarYearValue(2027.25, 'year')).toBe(true);
+    expect(isCalendarYearValue(0.5, 'years')).toBe(false);
+    expect(isCalendarYearValue(2027.25, '£')).toBe(false);
+  });
+
+  it('shows a percent as a percent, and leaves other numbers alone', () => {
+    expect(formatModelValue(0.25, { displayAsPercent: true })).toBe('25%');
+    expect(formatModelValue(80, { units: '£' })).toBe('80');
+  });
+
+  it('case text shows a year and a percent as they read on the page', () => {
+    const model = { constants: [
+      { id: 'shock_year', name: 'Shock year', units: 'year' },
+      { id: 'rate', name: 'Rate', units: '', displayAsPercent: true },
+    ] };
+    expect(describeChanges(model, { shock_year: 2027.25, rate: 0.05 })).toBe('Shock year = Apr 2027, Rate = 5%');
   });
 });
 

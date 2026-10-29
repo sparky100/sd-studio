@@ -35,7 +35,7 @@ import { IconInfo } from '../shared/Icon.jsx';
 // the sliders. The key is what triggers the reset, so it must change when
 // the values do; the values themselves are read from a ref, because a
 // fresh object every render would re-seed on every render.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null, groupOf = null }) {
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null, groupOf = null, valueText = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
@@ -192,7 +192,9 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
         }
         const range = computeSliderRange(p);
         const val = overrides[p.id] ?? p.value;
-        const displayVal = (model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val));
+        const displayVal = valueText
+          ? valueText(p, val)
+          : ((model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val)));
         return (
           <div key={p.id} style={{ marginBottom: t.space.md }}>
             {/* A plain div, not a <label> — see the boolean row's identical
