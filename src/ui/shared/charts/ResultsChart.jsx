@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot, ReferenceLine } from 'recharts';
+import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot, ReferenceLine, ReferenceArea } from 'recharts';
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
@@ -58,6 +58,9 @@ export default function ResultsChart({
   brush = false,
   baselineSeries,
   referenceDots = [], // [{ time, value, color, label? }]
+  // Event bands: [{ time, date, label }]. Each shades from the event's time to
+  // the end of the run, so a switched-on event reads as the period it applies to.
+  eventBands = [],
   // Confidence bands (R33/Phase 2, Monte Carlo) — additive, alongside
   // `series`, not a replacement: [{ key, label, color, outer: [lowKey,
   // highKey], inner?: [lowKey, highKey], median?: medianKey }], where every
@@ -360,6 +363,18 @@ export default function ResultsChart({
                   label={dot.label ? { value: dot.label, position: 'top', fontSize: 10, fill: d.textMuted } : false}
                 />
               ))}
+              {eventBands.length > 0 && (() => {
+                const end = data.reduce((m, row) => Math.max(m, row?.[xKey] ?? -Infinity), -Infinity);
+                const starts = eventBands.map(b => ({ ...b, x: dateMode ? b.date : b.time }));
+                return starts.filter(b => b.x != null && b.x < end).map((b, i) => (
+                  <ReferenceArea
+                    key={`event_${i}`}
+                    x1={b.x} x2={end}
+                    fill={d.accent} fillOpacity={0.08} stroke="none" ifOverflow="extendDomain"
+                    label={{ value: b.label, position: 'insideTopLeft', fontSize: 10, fill: d.textMuted }}
+                  />
+                ));
+              })()}
               {cursorX != null && <ReferenceLine x={cursorX} stroke={d.accent} strokeDasharray="4 3" ifOverflow="extendDomain" />}
               {brush && <Brush dataKey={xKey} tickFormatter={dateMode ? v => formatDateTick(v, timeUnit) : undefined} height={20} stroke={d.accent} fill={d.surfaceAlt} travellerWidth={8} />}
             </LineChart>

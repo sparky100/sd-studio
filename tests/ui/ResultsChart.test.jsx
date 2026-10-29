@@ -414,3 +414,20 @@ describe('ResultsChart dateMode (calendar x-axis)', () => {
     )).not.toThrow();
   });
 });
+
+describe('ResultsChart eventBands prop (switch events)', () => {
+  // jsdom has no layout, so ResponsiveContainer draws nothing here; these only
+  // check the prop takes events in and out of range without crashing. The band
+  // itself is checked by eye in a browser.
+  const rows = [{ time: 0, v: 1 }, { time: 10, v: 2 }, { time: 20, v: 3 }];
+  const series = [{ key: 'v', label: 'Value', color: '#333' }];
+
+  test('renders with a band inside the run and one after it', () => {
+    expect(() => render(
+      <ResultsChart mode="small-multiple" data={rows} series={series} eventBands={[
+        { time: 10, date: null, label: 'Supplier failed' },
+        { time: 99, date: null, label: 'Too late' },
+      ]} />
+    )).not.toThrow();
+  });
+});
