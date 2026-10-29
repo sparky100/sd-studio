@@ -4,9 +4,13 @@ import {
   getSimulatorSettings,
   saveSimulatorSettings,
   deleteSimulatorSettings,
+  savePrecomputedResults,
   simulatorUrl,
   simulatorEmbedSnippet,
 } from '../../db/publishedSimulators.js';
+import { useBatchSimulation } from '../execute/useBatchSimulation.js';
+import { comparisonWorkerCount } from '../published/PublishedCaseComparison.jsx';
+import { publishedRuns, publishedFingerprint } from '../published/precomputedRuns.js';
 import { listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { outputsOf } from '../../engine/outputGroups.js';
 import { MAX_DISTINGUISHABLE_COMPARISONS } from '../execute/resultsSeries.js';
@@ -534,6 +538,59 @@ function OwnerSimulatorSection({ modelId, model }) {
     setSettings(data);
   }
 
+  // Precomputing: the owner's browser runs the baseline and each case once, on
+  // the same payload the page reads, and stores the results. A visitor's page
+  // uses them while the model and settings still match (see precomputed.js).
+  // A failure here leaves the page on live runs; it never blocks publishing.
+  const precomputeBatch = useBatchSimulation();
+  const [precompute, setPrecompute] = useState(null); // { stage, total?, message? }
+  const pendingPrecompute = useRef(null);
+
+  async function startPrecompute() {
+    setPrecompute({ stage: 'running' });
+    try {
+      const { data: payload, error: readError } = (await getPublishedSimulator(modelId)) || {};
+      const publishedModel = payload?.model?.model_json;
+      if (readError || !publishedModel) throw new Error('no published model');
+      const cases = payload.exposedScenarios || [];
+      const runs = publishedRuns(publishedModel, cases);
+      const fingerprint = await publishedFingerprint(publishedModel, cases);
+      pendingPrecompute.current = { runs, fingerprint };
+      setPrecompute({ stage: 'running', total: runs.length });
+      const cores = typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined;
+      precomputeBatch.run(
+        runs.map(({ label, modelJson, config }) => ({ label, modelJson, config })),
+        { workers: comparisonWorkerCount(runs.length, cores) },
+      );
+    } catch {
+      setPrecompute({ stage: 'error', message: 'Could not precompute the results. Visitors will see live runs.' });
+    }
+  }
+
+  useEffect(() => {
+    const pending = pendingPrecompute.current;
+    if (!pending) return;
+    if (precomputeBatch.status === 'error') {
+      pendingPrecompute.current = null;
+      setPrecompute({ stage: 'error', message: 'The runs failed, so no results were stored. Visitors will see live runs.' });
+      return;
+    }
+    if (precomputeBatch.status !== 'complete') return;
+    pendingPrecompute.current = null;
+    if (!precomputeBatch.results || precomputeBatch.results.some(r => r.error || !r.result)) {
+      setPrecompute({ stage: 'error', message: 'A run failed, so no results were stored. Visitors will see live runs.' });
+      return;
+    }
+    setPrecompute({ stage: 'saving', total: pending.runs.length });
+    const files = pending.runs.map((run, i) => ({ key: run.key, value: precomputeBatch.results[i].result }));
+    savePrecomputedResults(modelId, pending.fingerprint, files).then(({ error: saveError }) => {
+      setPrecompute(saveError
+        ? { stage: 'error', message: 'Could not store the results. Visitors will see live runs.' }
+        : { stage: 'done', total: pending.runs.length });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once per finished batch
+  }, [precomputeBatch.status, precomputeBatch.results]);
+
   async function handlePublish() {
     if (blockingErrors.length > 0) {
       setError('This model has validation errors, so it cannot run. Fix them before publishing.');
@@ -559,6 +616,7 @@ function OwnerSimulatorSection({ modelId, model }) {
     setSaving(false);
     if (error) { setError(error.message || 'Could not publish the simulator.'); return; }
     setSettings(data);
+    startPrecompute();
     setDraft({
       title: data.title || '',
       description: data.description || '',
@@ -812,6 +870,17 @@ function OwnerSimulatorSection({ modelId, model }) {
           </>
         )}
       </div>
+
+      {precompute && (
+        <p role="status" style={{ color: precompute.stage === 'error' ? d.danger : d.textMuted, fontSize: t.fontSize.sm, margin: 0 }}>
+          {precompute.stage === 'running' && (precompute.total
+            ? `Precomputing ${precompute.total} runs so visitors see the charts at once…`
+            : 'Preparing the precomputed results…')}
+          {precompute.stage === 'saving' && 'Saving the precomputed results…'}
+          {precompute.stage === 'done' && 'Precomputed results are stored. Visitors see them at once until the model or its settings change.'}
+          {precompute.stage === 'error' && precompute.message}
+        </p>
+      )}
 
       {settings && (
         <>
