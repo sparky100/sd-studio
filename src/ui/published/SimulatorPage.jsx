@@ -24,6 +24,7 @@ import { safeFileStem } from '../../reports/reportDownload.js';
 import DocumentMenu from '../shared/DocumentMenu.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import RunRobustNotice from '../execute/RunRobustNotice.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 // The published simulator — a public, interactive view of one model, at a
@@ -929,6 +930,8 @@ export default function SimulatorPage({ modelId }) {
                   ))}
                 </div>
               )}
+
+              {result && <RunRobustNotice model={modelJson} result={result} />}
 
               {result && visibleSeries.length > 0 ? (
                 <>
