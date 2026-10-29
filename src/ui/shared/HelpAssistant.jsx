@@ -5,12 +5,16 @@ import { streamNarrative, isAiConfigured } from '../../llm/apiClient.js';
 import { buildHelpAssistantSystemPrompt, buildHelpUserMessage } from '../../llm/helpAssistant.js';
 
 // Real shortcuts only — do not invent ones that don't exist. Sources:
-// Ctrl/Cmd+Z / +Y / Shift+Z: src/ui/ModelDetail.jsx lines 84-85.
-// Escape: src/ui/visual-designer/VisualDesigner.jsx lines 454-459.
+// Ctrl/Cmd+Z / +Y / Shift+Z: matchUndoRedoShortcut in src/ui/ModelDetail.jsx.
+// Ctrl+Home / Ctrl+End: the sub-model collapse handler in
+// src/ui/visual-designer/VisualDesigner.jsx.
+// Escape: VisualDesigner.jsx (focus mode, link picking) and
+// src/ui/execute/ResultsFlowReplay.jsx (zen mode).
 const SHORTCUTS = [
   { keys: 'Ctrl/Cmd+Z', desc: 'Undo last change' },
   { keys: 'Ctrl/Cmd+Y', desc: 'Redo (or Shift+Ctrl/Cmd+Z)' },
-  { keys: 'Esc', desc: 'Exit focus mode on the canvas' },
+  { keys: 'Ctrl+Home / Ctrl+End', desc: 'Collapse / expand the selected sub-model' },
+  { keys: 'Esc', desc: 'Exit focus or zen mode, or cancel adding a causal link' },
 ];
 
 const SUGGESTED_QUESTIONS = {
@@ -20,9 +24,9 @@ const SUGGESTED_QUESTIONS = {
     'What\'s the difference between a Model and a Template?',
   ],
   table: [
-    'How is the Inputs column figured out?',
+    'How is the Dependents (Inputs) column figured out?',
     'Why can\'t I edit some Formula/Value cells?',
-    'What does Documented mean here?',
+    'How do I bulk-edit variables with Import CSV?',
   ],
   draw: [
     'What\'s the difference between a Stock and an Auxiliary?',
@@ -42,10 +46,14 @@ const SUGGESTED_QUESTIONS = {
     'How does the Interview tab decide what to ask next?',
     'Can I switch from Interview to Draw partway through?',
   ],
+  ask: [
+    'How is Ask different from AI Insights?',
+    'Can Ask change my model?',
+  ],
   run: [
     'I ran the model and the chart is empty — why?',
     'What\'s the difference between the Overlay and Per variable views?',
-    'What does the Diagram results view actually show?',
+    'What does the Financial table view show?',
   ],
   sensitivity: [
     'What\'s Sensitivity for, and when would I use it?',
@@ -77,7 +85,7 @@ function getWorkflowMode(currentTab, currentView) {
     // renamed to "Edit" on-screen; this is what actually reaches the LLM
     // as "Current workflow mode: ..." and must match helpAssistant.js's
     // WORKFLOW MODES prose exactly.
-    table: 'Edit', draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview',
+    table: 'Edit', draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview', ask: 'Ask',
     run: 'Run', sensitivity: 'Sensitivity', scenarios: 'Scenarios', aiInsights: 'AIInsights',
   };
   return modes[currentTab] || 'Draw';

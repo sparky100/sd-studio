@@ -26,7 +26,7 @@ function StartChecklist({ d }) {
   const steps = [
     `Add ${NODE_LABELS.stock.article} ${NODE_LABELS.stock.singular.toLowerCase()} — something that accumulates over time`,
     `Connect ${NODE_LABELS.flow.article} ${NODE_LABELS.flow.singular.toLowerCase()} to fill or drain it`,
-    'Run it, in the Table or Draw tab, to see it change over time',
+    'Run it, on the Run tab, to see it change over time',
   ];
 
   return (
