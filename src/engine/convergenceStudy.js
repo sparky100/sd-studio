@@ -1,5 +1,18 @@
 // Pure, deterministic convergence analysis. Running simulations belongs to the caller.
 // Each entry is { dt, result } with the same model, horizon and integration method.
+
+// Why a study gave no DT recommendation, in words. Shared by Run Settings'
+// DT assessment and the MCP server's loop_check_step_size.
+export const CONVERGENCE_REASON_TEXT = {
+  'axes-differ': 'Output timestamps do not align across DT values. Set a save interval that is a whole multiple of each tested DT.',
+  'step-budget': 'The assessment reached its execution limit.',
+  'run-budget': 'Results did not stabilise within the tested DT values.',
+  'run-failed': 'A simulation could not complete.',
+  'need-three-resolutions': 'At least three DT values are needed.',
+  'non-finite': 'One or more results were not finite.',
+  'nothing-comparable': 'No comparable output variables were found.',
+};
+
 function flatten(result) {
   const out = new Map();
   for (const [id, rows] of Object.entries(result?.timeSeries || {})) {
@@ -92,4 +105,31 @@ export function evaluateConvergenceStudy(runs, options = {}) {
     // Recommendation is only the largest DT confirmed by this refinement
     // pair, not a claim of globally optimal DT.
   };
+}
+
+/**
+ * For each halving (DT → DT/2) of the completed runs, the series that moved
+ * most and by how much, as a share of its largest value. Works with any
+ * number of runs, so a study stopped early still shows what it saw.
+ */
+export function halvingDifferences(runs, options = {}) {
+  const ordered = [...(runs || [])].filter(r => r?.result && r.dt > 0).sort((a, b) => b.dt - a.dt);
+  const out = [];
+  for (let i = 0; i < ordered.length - 1; i++) {
+    const coarseDt = ordered[i].dt, fineDt = ordered[i + 1].dt;
+    const m = compareConvergenceRuns(ordered[i].result, ordered[i + 1].result, options);
+    if (!m.compared) { out.push({ coarseDt, fineDt, compared: false, reason: m.reason }); continue; }
+    const { variable, scale, maxAbsolute } = m.worst;
+    out.push({ coarseDt, fineDt, compared: true, acceptable: m.acceptable, variable,
+      relative: scale > 0 ? maxAbsolute / scale : 0 });
+  }
+  return out;
+}
+
+// A halving's change (a share, 0.02) as the app and the MCP server show it.
+export function formatPercentChange(share) {
+  const p = share * 100;
+  if (!Number.isFinite(p)) return '—';
+  if (p < 0.001) return 'under 0.001%';
+  return `${p < 0.1 ? Number(p.toPrecision(2)) : p.toFixed(1)}%`;
 }

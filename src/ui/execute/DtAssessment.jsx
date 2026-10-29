@@ -2,16 +2,17 @@ import { useState, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { formatDt } from '../shared/charts/formatValue.js';
+import { CONVERGENCE_REASON_TEXT as reasonText, formatPercentChange } from '../../engine/convergenceStudy.js';
 
-const reasonText = {
-  'axes-differ': 'Output timestamps do not align across DT values. Set a save interval that is a whole multiple of each tested DT.',
-  'step-budget': 'The assessment reached its execution limit.',
-  'run-budget': 'Results did not stabilise within the tested DT values.',
-  'run-failed': 'A simulation could not complete.',
-  'need-three-resolutions': 'At least three DT values are needed.',
-  'non-finite': 'One or more results were not finite.',
-  'nothing-comparable': 'No comparable output variables were found.',
-};
+// A series key from the study ("id" or "id[element]") as the name the
+// modeller knows it by.
+function seriesName(model, key) {
+  const vars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  const m = /^(.*)\[(.*)\]$/.exec(key);
+  const id = m ? m[1] : key;
+  const name = vars.find(v => v.id === id)?.name || id;
+  return m ? `${name}[${m[2]}]` : name;
+}
 
 export default function DtAssessment({ model, onApply, disabled = false }) {
   const { C: d } = useTheme();
@@ -90,6 +91,18 @@ export default function DtAssessment({ model, onApply, disabled = false }) {
         <p style={{ color: d.textMuted, marginTop: 6 }} title={(report.testedDts || []).join(', ') || undefined}>
           Tested DTs: {(report.testedDts || []).map(formatDt).join(', ') || 'none'}
         </p>
+        {report.differences?.length > 0 && <div style={{ marginTop: 6 }}>
+          <p style={{ color: d.textMuted }}>Largest change at each halving (as a share of that series&apos; largest value; within 1% passes):</p>
+          <ul style={{ margin: '2px 0 0', paddingLeft: 16 }}>
+            {report.differences.map(c => (
+              <li key={`${c.coarseDt}-${c.fineDt}`}>
+                DT {formatDt(c.coarseDt)} → {formatDt(c.fineDt)}: {c.compared
+                  ? <>{seriesName(model, c.variable)} {formatPercentChange(c.relative)}{!c.acceptable && <span style={{ color: d.warning }}> (over 1%)</span>}</>
+                  : <>not compared. {reasonText[c.reason] || c.reason}</>}
+              </li>
+            ))}
+          </ul>
+        </div>}
       </div>}
     </div>
   );

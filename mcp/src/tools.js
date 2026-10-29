@@ -20,6 +20,8 @@ import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { promptExampleModel } from '../../src/data/promptExampleModel.js';
 import { assessModel } from '../../src/engine/assessModel.js';
 import { conclusionFlipCandidates } from '../../src/engine/conclusionFlip.js';
+import { studyModelConvergence, DT_STUDY_BUDGET } from '../../src/engine/studyModelConvergence.js';
+import { CONVERGENCE_REASON_TEXT, halvingDifferences, formatPercentChange } from '../../src/engine/convergenceStudy.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
@@ -40,7 +42,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.36';
+export const VERSION = '0.8.37';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1952,5 +1954,87 @@ export async function assess(args, folder) {
   else if (args.conclusionTest) {
     lines.push('', `Moved ${flipVariants.length} unbacked constant${flipVariants.length === 1 ? '' : 's'} by 10% each way and compared the answer with the model as it stands.`);
   }
+  return lines.join('\n');
+}
+
+// The step size check: Run Settings' "DT assessment"
+// (src/engine/studyModelConvergence.js), the same study with the same budget.
+// The model runs at its DT, then at half, a quarter… until the last three
+// agree, and the largest DT confirmed is the suggestion. loop_assess_model's
+// Robust verdict only compares DT with DT/2; this says what DT to use.
+export async function checkStepSize(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+
+  const { model, changes } = withSet(original, args.set);
+  const config = runConfig(model, args);
+  const study = await studyModelConvergence(model, { config, ...DT_STUDY_BUDGET });
+  const ed = model.experimentDefaults || {};
+  const dt = num(config.dt ?? ed.dt, 0.25);
+  const tested = (study.runs || []).map(r => r.dt);
+  const recommended = study.status === 'converged' && Number.isFinite(study.recommendedDt) ? study.recommendedDt : null;
+  const reason = study.error || CONVERGENCE_REASON_TEXT[study.reason]
+    || (study.status === 'not-converged' ? 'Halving DT again still moved the results by more than 1%.' : study.reason);
+
+  const byId = variableIndex(model);
+  const nameOf = key => {
+    const m = /^(.*)\[(.*)\]$/.exec(key);
+    return m ? `${byId.get(m[1])?.name || m[1]}[${m[2]}]` : byId.get(key)?.name || key;
+  };
+  // How far a series moved between two DTs, as a share of its largest value.
+  const share = v => (v.scale > 0 ? v.maxAbsolute / v.scale : 0);
+  // Every halving the study ran, even one it stopped after at the step limit.
+  const halvings = halvingDifferences(study.runs);
+  const stoppedAtLimit = study.reason === 'step-budget';
+
+  if (args.format === 'json') {
+    return asJson({
+      name: model.name || 'model',
+      status: study.status,
+      reason: study.status === 'converged' ? null : reason,
+      currentDt: dt,
+      recommendedDt: recommended,
+      testedDts: tested,
+      stoppedAtStepLimit: stoppedAtLimit,
+      stepLimit: DT_STUDY_BUDGET.maxTotalSteps,
+      halvings: halvings.map(c => (c.compared
+        ? { coarseDt: c.coarseDt, fineDt: c.fineDt, withinTolerance: c.acceptable, variable: nameOf(c.variable), relative: c.relative }
+        : { coarseDt: c.coarseDt, fineDt: c.fineDt, compared: false, reason: CONVERGENCE_REASON_TEXT[c.reason] || c.reason })),
+      limitingVariables: (study.limitingVariables || []).map(v => ({ variable: nameOf(v.variable), relative: share(v) })),
+      tolerance: 0.01,
+    });
+  }
+
+  // DTs are halvings (0.03125…): exact, not rounded like a result.
+  const dtText = v => String(Number(v.toPrecision(6)));
+  const pct = v => formatPercentChange(share(v));
+  const lines = [`Checked the step size of "${model.name || 'model'}" (DT ${dtText(dt)}).`, ...changedLine(changes), ''];
+  if (recommended !== null) {
+    lines.push(`Results stabilised under refinement. Suggested DT: ${dtText(recommended)}.`);
+    const first = halvings[0];
+    if (recommended < dt && first?.coarseDt === dt) {
+      lines.push(first.acceptable
+        ? `The run's own DT (${dtText(dt)}) already agrees with half of it within 1%; ${dtText(recommended)} is the largest DT the study could confirm with three step sizes.`
+        : `At the run's own DT (${dtText(dt)}) the results move by more than 1% when it is halved, so they depend on the step size.`);
+    }
+  } else {
+    lines.push(`No DT recommendation. ${reason || 'Results did not stabilise.'}`);
+    if (stoppedAtLimit) {
+      lines.push(`The check allows ${DT_STUDY_BUDGET.maxTotalSteps.toLocaleString('en-US')} steps across its runs and needs at least three (DT, DT/2, DT/4: 7 times the steps of one run). A shorter stopTime, or a larger starting dt, lets it go further.`);
+    }
+  }
+  lines.push(`Tested DTs: ${tested.map(dtText).join(', ') || 'none'}.`);
+  if (halvings.length) {
+    lines.push('', 'Largest change at each halving (as a share of that series\' largest value; within 1% passes):',
+      ...halvings.map(c => `- DT ${dtText(c.coarseDt)} → ${dtText(c.fineDt)}: ${c.compared
+        ? `${nameOf(c.variable)} ${formatPercentChange(c.relative)}${c.acceptable ? '' : ' (over 1%)'}`
+        : `not compared. ${CONVERGENCE_REASON_TEXT[c.reason] || c.reason}`}`));
+  }
+  const limiting = study.limitingVariables || [];
+  if (recommended === null && limiting.length) {
+    lines.push('', `Still moving at the smallest DT: ${limiting.map(v => `${nameOf(v.variable)} (${pct(v)})`).join(', ')}.`);
+  }
+  lines.push('', 'This is guidance on numerical stability, not proof of absolute accuracy. Change the model\'s DT with loop_edit_model (set_run) if the person agrees.');
   return lines.join('\n');
 }
