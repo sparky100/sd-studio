@@ -154,6 +154,31 @@ describe('SAMPLE_IF_TRUE — conditional sample-and-hold', () => {
   });
 });
 
+describe('SAMPLE_ON_CHANGE — period fixing', () => {
+  for (const integrationMethod of ['euler', 'rk4']) {
+    test(`${integrationMethod}: samples once per period, including a key returning to an old value`, () => {
+      const r = run({ auxiliaries: [{ id: 'a1', name: 's', equation: 'SAMPLE_ON_CHANGE(MODULO(INTEGER(TIME / 2), 2), TIME * 10, 99)' }] }, { stopTime: 6, integrationMethod });
+      expect(r.timeSeries.a1).toEqual([99, 99, 20, 20, 40, 40, 60]);
+    });
+    test(`${integrationMethod}: a boundary reached by an RK sub-stage is captured at the next outer step`, () => {
+      const r = run({ auxiliaries: [{ id: 'a1', name: 's', equation: 'SAMPLE_ON_CHANGE(INTEGER(TIME / 1.5), TIME * 10, 0)' }] }, { stopTime: 3, integrationMethod });
+      expect(r.timeSeries.a1).toEqual([0, 0, 20, 30]);
+    });
+  }
+  test('without an initial value, starts at the input', () => {
+    const r = run({ auxiliaries: [{ id: 'a1', name: 's', equation: 'SAMPLE_ON_CHANGE(INTEGER(TIME / 2), 7 + TIME)' }] }, { stopTime: 3 });
+    expect(r.timeSeries.a1).toEqual([7, 7, 9, 9]);
+  });
+  test('each subscript element has its own period state', () => {
+    const r = run({
+      subscriptRanges: [{ id: 'seg', name: 'seg', elements: ['A', 'B'] }],
+      constants: [{ id: 'offset', name: 'offset', subscript: 'seg', subscripts: ['seg'], value: { A: 0, B: 1 } }],
+      auxiliaries: [{ id: 'a1', name: 's', subscript: 'seg', subscripts: ['seg'], equation: 'SAMPLE_ON_CHANGE(INTEGER((TIME + offset) / 2), TIME, 99)' }],
+    }, { stopTime: 3 });
+    expect(r.timeSeries.a1).toEqual([{ A: 99, B: 99 }, { A: 99, B: 1 }, { A: 2, B: 1 }, { A: 2, B: 3 }]);
+  });
+});
+
 describe('new samplers — seeded, in-range, sane moments', () => {
   const N = 4000;
   function draws(fn) {

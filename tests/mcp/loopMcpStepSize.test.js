@@ -30,17 +30,21 @@ describe('loop_check_step_size', () => {
     expect(out.currentDt).toBe(0.05);
   });
 
+  // Each call intentionally executes 180,000 steps before reaching the budget;
+  // checking both text and JSON is a long functional test, not a speed gate.
   test('a run too long to refine within the budget gets no recommendation, and says why', async () => {
     const out = JSON.parse(await checkStepSize({ model: bass, stopTime: 6000, format: 'json' }));
     expect(out.recommendedDt).toBeNull();
     expect(out.reason).toMatch(/execution limit/);
     expect(await checkStepSize({ model: bass, stopTime: 6000 })).toMatch(/No DT recommendation\. The assessment reached its execution limit\./);
-  });
+  }, 30_000);
 
   test('reports each halving with the series that moved most and whether it passed', async () => {
     const out = JSON.parse(await checkStepSize({ model: predatorPrey, format: 'json' }));
     expect(out.halvings).toHaveLength(2);
-    expect(out.halvings[0]).toMatchObject({ coarseDt: 0.05, fineDt: 0.025, withinTolerance: false, variable: 'predation' });
+    // Largest percentage is distinct from the absolute-plus-relative tolerance
+    // ranking: the smaller net growth output moves proportionately more.
+    expect(out.halvings[0]).toMatchObject({ coarseDt: 0.05, fineDt: 0.025, withinTolerance: false, variable: 'predatorGrowth' });
     expect(out.halvings[0].relative).toBeGreaterThan(0.01);
     expect(out.tolerance).toBe(0.01);
     expect(out.stoppedAtStepLimit).toBe(false);
@@ -52,7 +56,7 @@ describe('loop_check_step_size', () => {
     expect(out.stepLimit).toBe(DT_STUDY_BUDGET.maxTotalSteps);
     expect(out.halvings.length).toBeGreaterThan(0);
     expect(await checkStepSize({ model: bass, stopTime: 6000 })).toMatch(/200,000 steps across its runs/);
-  });
+  }, 30_000);
 
   test('a model with errors is not checked', async () => {
     const text = await checkStepSize({ model: { name: 'bad', stocks: [{ id: 's', name: 'S', initialEquation: 'foo' }] } });

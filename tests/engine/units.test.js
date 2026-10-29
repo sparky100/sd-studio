@@ -2,6 +2,12 @@ import { describe, test, expect } from 'vitest';
 import { parseUnitString, unitsEqual, formatUnit, inferUnits, UNKNOWN, canonicalTimeSymbol } from '../../src/engine/units.js';
 import { parseEquation } from '../../src/engine/equations.js';
 
+test('period sampling returns the input units rather than the calendar key units', () => {
+  const ast = parseEquation('SAMPLE_ON_CHANGE(period, price, 100)', new Set(['period', 'price'])).ast;
+  const inferred = inferUnits(ast, { period: {}, price: parseUnitString('GBP/MWh') });
+  expect(inferred.unit).toEqual(parseUnitString('GBP/MWh'));
+});
+
 describe('parseUnitString', () => {
   test('a single symbol', () => {
     expect(parseUnitString('people')).toEqual({ people: 1 });

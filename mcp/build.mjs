@@ -15,6 +15,9 @@ await build({
   // `node mcp/check.mjs` from the repo root would disagree with a `pack`
   // run from inside mcp/, purely on those path labels.
   absWorkingDir: fileURLToPath(new URL('.', import.meta.url)),
+  // Keep dependency paths local to the checkout when node_modules is a
+  // worktree junction; machine-specific real paths must not enter downloads.
+  preserveSymlinks: true,
   entryPoints: [fileURLToPath(new URL('./src/server.js', import.meta.url))],
   outfile,
   bundle: true,

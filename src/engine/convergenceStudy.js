@@ -49,10 +49,13 @@ export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01,
     }
     const scale = Math.max(...x.map(Math.abs), ...y.map(Math.abs), 0);
     const maxAbsolute = x.reduce((m, v, i) => Math.max(m, Math.abs(v - y[i])), 0);
+    const maxIndex = x.findIndex((v, i) => Math.abs(v - y[i]) === maxAbsolute);
     const rmsAbsolute = Math.sqrt(x.reduce((s, v, i) => s + (v - y[i]) ** 2, 0) / x.length);
     const threshold = absoluteTolerance + relativeTolerance * scale;
     variables.push({
       variable: key, scale, maxAbsolute, rmsAbsolute,
+      relativeDifference: scale > 0 ? maxAbsolute / scale : 0,
+      time: coarse.timeAxis[maxIndex], coarseValue: x[maxIndex], fineValue: y[maxIndex],
       normalizedError: threshold > 0 ? maxAbsolute / threshold : (maxAbsolute === 0 ? 0 : Infinity),
       acceptable: maxAbsolute <= threshold,
     });
@@ -65,6 +68,9 @@ export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01,
     compared: true,
     acceptable: missing.length === 0 && variables.every(v => v.acceptable),
     worst: variables[0],
+    // Percentage ranking is separate from tolerance ranking: an absolute
+    // tolerance can legitimately accept a large percentage of a tiny output.
+    worstRelative: variables.reduce((a, b) => b.relativeDifference > a.relativeDifference ? b : a),
     variables,
     missing,
     relativeTolerance,
@@ -112,14 +118,21 @@ export function evaluateConvergenceStudy(runs, options = {}) {
  * most and by how much, as a share of its largest value. Works with any
  * number of runs, so a study stopped early still shows what it saw.
  */
-export function halvingDifferences(runs, options = {}) {
+export function halvingComparisons(runs, options = {}) {
   const ordered = [...(runs || [])].filter(r => r?.result && r.dt > 0).sort((a, b) => b.dt - a.dt);
+  return ordered.slice(1).map((fine, i) => {
+    const coarse = ordered[i];
+    const { variables, ...metrics } = compareConvergenceRuns(coarse.result, fine.result, options);
+    return { coarseDt: coarse.dt, fineDt: fine.dt, ...metrics };
+  });
+}
+
+export function halvingDifferences(runs, options = {}) {
   const out = [];
-  for (let i = 0; i < ordered.length - 1; i++) {
-    const coarseDt = ordered[i].dt, fineDt = ordered[i + 1].dt;
-    const m = compareConvergenceRuns(ordered[i].result, ordered[i + 1].result, options);
+  for (const m of halvingComparisons(runs, options)) {
+    const { coarseDt, fineDt } = m;
     if (!m.compared) { out.push({ coarseDt, fineDt, compared: false, reason: m.reason }); continue; }
-    const { variable, scale, maxAbsolute } = m.worst;
+    const { variable, scale, maxAbsolute } = m.worstRelative;
     out.push({ coarseDt, fineDt, compared: true, acceptable: m.acceptable, variable,
       relative: scale > 0 ? maxAbsolute / scale : 0 });
   }

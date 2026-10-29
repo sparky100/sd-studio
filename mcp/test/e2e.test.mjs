@@ -263,6 +263,19 @@ test('sensitivity sweeps one parameter, or two as a grid', async () => {
   assert.match(two.text, /adopters at the end \(people\) — rows p, columns q:/);
 });
 
+test('the bundled engine uses period sampling and an indexed clock for fractional steps', async () => {
+  const model = {
+    name: 'Calendar fixing', loopFormat: 3, stocks: [], flows: [], constants: [], tableFunctions: [], causalLinks: [],
+    auxiliaries: [{ id: 'fixing', name: 'fixing', equation: 'SAMPLE_ON_CHANGE(INTEGER(TIME * 4), TIME, 99)' }],
+    experimentDefaults: { startTime: 0, stopTime: 204 / 416, dt: 1 / 416, integrationMethod: 'euler' },
+  };
+  const response = await call('loop_run_model', { model, format: 'json' });
+  assert.equal(response.isError, false, response.text);
+  const data = JSON.parse(response.text);
+  assert.ok(Math.abs(data.range.end - 204 / 416) < 1e-14, 'fractional DT must not accumulate rounded clock error');
+  assert.equal(data.series.find(s => s.name === 'fixing').end, .25);
+});
+
 test('format: json returns structured data from every analytic tool', async () => {
   const json = async (name, args) => {
     const res = await call(name, { ...args, format: 'json' });

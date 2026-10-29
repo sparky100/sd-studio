@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { halvingDifferences, formatPercentChange } from '../../src/engine/convergenceStudy.js';
+import { halvingComparisons, halvingDifferences, formatPercentChange } from '../../src/engine/convergenceStudy.js';
 import { studyModelConvergence } from '../../src/engine/studyModelConvergence.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
@@ -7,6 +7,11 @@ const predatorPrey = referenceModels.find(m => m.id === 'ref-predator-prey');
 const run = (dt, values) => ({ dt, result: { timeAxis: [0, 1, 2], timeSeries: { s: values } } });
 
 describe('halvingDifferences', () => {
+  it('retains detailed comparisons for a two-run report stopped at the budget', () => {
+    const [comparison] = halvingComparisons([run(1, [0, 48, 100]), run(.5, [0, 50, 100])]);
+    expect(comparison).toMatchObject({ compared: true, coarseDt: 1, fineDt: .5, worstRelative: { time: 1, maxAbsolute: 2, relativeDifference: .02 } });
+    expect(comparison.variables).toBeUndefined();
+  });
   it('gives the largest change at each halving as a share of the series\' largest value', () => {
     const out = halvingDifferences([run(0.5, [0, 50, 100]), run(1, [0, 48, 100])]);
     expect(out).toEqual([{ coarseDt: 1, fineDt: 0.5, compared: true, acceptable: false, variable: 's', relative: 0.02 }]);

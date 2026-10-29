@@ -30096,7 +30096,16 @@ var FUNCTION_CATALOG = [
     category: "delays",
     plainName: "Conditional sample-and-hold",
     example: "SAMPLE_IF_TRUE(Order_Placed > 0, Price, 100)",
-    whenToUse: "Use to freeze a value at the moment something happens (the price when an order was placed) and hold it until the condition next fires."
+    whenToUse: "Samples at every step while the condition is true. Use SAMPLE_ON_CHANGE for a single fixing when a calendar period changes."
+  },
+  {
+    name: "SAMPLE_ON_CHANGE",
+    signature: "SAMPLE_ON_CHANGE(key, input, initial)",
+    description: "Holds the initial value until the key changes, then samples the input once per key change at an integration step",
+    category: "delays",
+    plainName: "Sample when a period changes",
+    example: "SAMPLE_ON_CHANGE(INTEGER(TIME * 4), Price, 100)",
+    whenToUse: "Use an integer period key for quarterly or annual fixing. Captures at the first integration step with a new key, holds between changes, and keeps the initial value during the starting period. If initial is omitted, starts at the input. Choose DT small enough to resolve every event."
   },
   {
     name: "SUM",
@@ -30144,7 +30153,7 @@ var FUNCTION_CATALOG = [
   }
 ];
 var DELAY_FNS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "SMOOTH", "DELAY_FIXED", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
-var STATEFUL_FNS = /* @__PURE__ */ new Set(["TREND", "FORECAST", "NPV", "SAMPLE_IF_TRUE"]);
+var STATEFUL_FNS = /* @__PURE__ */ new Set(["TREND", "FORECAST", "NPV", "SAMPLE_IF_TRUE", "SAMPLE_ON_CHANGE"]);
 var STOCHASTIC_FNS = /* @__PURE__ */ new Set(["NORMAL", "UNIFORM", "TRIANGULAR", "EXPONENTIAL", "POISSON", "LOGNORMAL"]);
 var FN_ALIASES = { DELAY1I: "DELAY1", DELAY3I: "DELAY3", SMOOTHI: "SMOOTH", SMOOTH3I: "SMOOTH3" };
 var AGGREGATION_FNS = /* @__PURE__ */ new Set(["SUM", "MEAN", "VMAX", "VMIN"]);
@@ -31499,6 +31508,25 @@ function createSampleIfTrueState(cond0, input0, initial) {
     }
   };
 }
+function createSampleOnChangeState(key0, input0, initial) {
+  let previousKey = key0;
+  let held = initial ?? input0;
+  let lastEpoch = null;
+  return {
+    evaluate(args, epoch) {
+      if (epoch !== lastEpoch) {
+        lastEpoch = epoch;
+        if (args[0] !== previousKey) {
+          previousKey = args[0];
+          held = args[1];
+        }
+      }
+      return held;
+    },
+    step() {
+    }
+  };
+}
 function createStatefulState(fnName, args) {
   switch (fnName) {
     case "TREND":
@@ -31509,6 +31537,8 @@ function createStatefulState(fnName, args) {
       return createNpvState();
     case "SAMPLE_IF_TRUE":
       return createSampleIfTrueState(args[0] ?? 0, args[1] ?? 0, args[2]);
+    case "SAMPLE_ON_CHANGE":
+      return createSampleOnChangeState(args[0] ?? 0, args[1] ?? 0, args[2]);
     default:
       throw new Error(`Unknown stateful function: ${fnName}`);
   }
@@ -32287,7 +32317,7 @@ function runModel(model, config2) {
       applyClamps(stockValues);
       for (const ds of Object.values(delayStates)) ds.step(dt);
       for (const ss of Object.values(statefulStates)) ss.step(dt);
-      t = Math.round((t + dt) * 1e10) / 1e10;
+      t = startTime + (step + 1) * dt;
     }
   } else {
     for (let step = 0; step <= nSteps; step++) {
@@ -32301,7 +32331,7 @@ function runModel(model, config2) {
       applyClamps(stockValues);
       for (const ds of Object.values(delayStates)) ds.step(dt);
       for (const ss of Object.values(statefulStates)) ss.step(dt);
-      t = Math.round((t + dt) * 1e10) / 1e10;
+      t = startTime + (step + 1) * dt;
     }
   }
   const wallClockMs = Date.now() - wallClockStart;
@@ -32758,7 +32788,7 @@ var PASSTHROUGH_FNS = /* @__PURE__ */ new Set([
   "VMAX",
   "VMIN"
 ]);
-var RESULT_ARG_FNS = { STEP: 0, PULSE: 0, PULSE_TRAIN: 0 };
+var RESULT_ARG_FNS = { STEP: 0, PULSE: 0, PULSE_TRAIN: 0, SAMPLE_ON_CHANGE: 1 };
 var RATIO_ARG_FNS = { XIDZ: [0, 1], ZIDZ: [0, 1] };
 function inferUnits(ast, unitScope) {
   const mismatches = [];
@@ -36369,6 +36399,10 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
 - Logical operators: AND, OR, NOT \u2014 operate on 1/0 values; any nonzero value counts as true.
 - Built-in functions (this is the COMPLETE list \u2014 do not invent others, e.g. there is no "IF()"):
   ${FUNCTION_CATALOG.map((f) => f.signature).join(", ")}
+- For a single calendar fixing, use SAMPLE_ON_CHANGE(period_key, input, initial), with an integer
+  quarter/year key. It keeps the initial value during the starting period and samples once at the first
+  integration step with a new key. SAMPLE_IF_TRUE samples at EVERY step while its condition is true;
+  a week-long true window does not fix a value once. Keep DT small enough to resolve each event.
 - To express a condition, use IF_THEN_ELSE(condition, valueIfTrue, valueIfFalse), where "condition" is
   any expression built from comparison/logical operators. Example (thermostat):
   IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)
@@ -39251,6 +39285,7 @@ function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absolu
     }
     const scale = Math.max(...x.map(Math.abs), ...y.map(Math.abs), 0);
     const maxAbsolute = x.reduce((m, v, i) => Math.max(m, Math.abs(v - y[i])), 0);
+    const maxIndex = x.findIndex((v, i) => Math.abs(v - y[i]) === maxAbsolute);
     const rmsAbsolute = Math.sqrt(x.reduce((s, v, i) => s + (v - y[i]) ** 2, 0) / x.length);
     const threshold = absoluteTolerance + relativeTolerance * scale;
     variables.push({
@@ -39258,6 +39293,10 @@ function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absolu
       scale,
       maxAbsolute,
       rmsAbsolute,
+      relativeDifference: scale > 0 ? maxAbsolute / scale : 0,
+      time: coarse.timeAxis[maxIndex],
+      coarseValue: x[maxIndex],
+      fineValue: y[maxIndex],
       normalizedError: threshold > 0 ? maxAbsolute / threshold : maxAbsolute === 0 ? 0 : Infinity,
       acceptable: maxAbsolute <= threshold
     });
@@ -39269,6 +39308,9 @@ function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absolu
     compared: true,
     acceptable: missing.length === 0 && variables.every((v) => v.acceptable),
     worst: variables[0],
+    // Percentage ranking is separate from tolerance ranking: an absolute
+    // tolerance can legitimately accept a large percentage of a tiny output.
+    worstRelative: variables.reduce((a2, b2) => b2.relativeDifference > a2.relativeDifference ? b2 : a2),
     variables,
     missing,
     relativeTolerance,
@@ -39301,17 +39343,23 @@ function evaluateConvergenceStudy(runs, options = {}) {
     // pair, not a claim of globally optimal DT.
   };
 }
-function halvingDifferences(runs, options = {}) {
+function halvingComparisons(runs, options = {}) {
   const ordered = [...runs || []].filter((r) => r?.result && r.dt > 0).sort((a, b) => b.dt - a.dt);
+  return ordered.slice(1).map((fine, i) => {
+    const coarse = ordered[i];
+    const { variables, ...metrics } = compareConvergenceRuns(coarse.result, fine.result, options);
+    return { coarseDt: coarse.dt, fineDt: fine.dt, ...metrics };
+  });
+}
+function halvingDifferences(runs, options = {}) {
   const out = [];
-  for (let i = 0; i < ordered.length - 1; i++) {
-    const coarseDt = ordered[i].dt, fineDt = ordered[i + 1].dt;
-    const m = compareConvergenceRuns(ordered[i].result, ordered[i + 1].result, options);
+  for (const m of halvingComparisons(runs, options)) {
+    const { coarseDt, fineDt } = m;
     if (!m.compared) {
       out.push({ coarseDt, fineDt, compared: false, reason: m.reason });
       continue;
     }
-    const { variable, scale, maxAbsolute } = m.worst;
+    const { variable, scale, maxAbsolute } = m.worstRelative;
     out.push({
       coarseDt,
       fineDt,
@@ -39382,7 +39430,13 @@ async function runConvergenceStudy({
     if (signal?.aborted) return { status: "cancelled", runs: completed, totalSteps };
     totalSteps += steps;
     completed.push({ dt, result });
-    onProgress?.({ completed: completed.length, maximum: budget, dt, totalSteps });
+    let comparison = null;
+    if (completed.length >= 2) {
+      const previous = completed.at(-2);
+      const { compared, reason, worst, worstRelative, acceptable } = compareConvergenceRuns(previous.result, result, comparisonOptions);
+      comparison = { coarseDt: previous.dt, fineDt: dt, compared, reason, worst, worstRelative, acceptable };
+    }
+    onProgress?.({ completed: completed.length, maximum: budget, dt, totalSteps, comparison });
     if (completed.length >= 3) {
       const report2 = evaluateConvergenceStudy(completed, comparisonOptions);
       if (report2.status === "converged")
@@ -39438,6 +39492,7 @@ var STATEFUL_CALLS = /* @__PURE__ */ new Set([
   "FORECAST",
   "NPV",
   "SAMPLE_IF_TRUE",
+  "SAMPLE_ON_CHANGE",
   "NORMAL",
   "UNIFORM",
   "TRIANGULAR",
@@ -39563,7 +39618,7 @@ function buildGraph(model, result, ctx) {
     const onCall = (call) => {
       const key = `${z.id}#${call.callIndex}`;
       const tr = trace[key];
-      const stochastic = !EXP_DELAYS.has(call.name) && !["DELAY_FIXED", "INITIAL", "TREND", "FORECAST", "NPV", "SAMPLE_IF_TRUE"].includes(call.name);
+      const stochastic = !EXP_DELAYS.has(call.name) && !["DELAY_FIXED", "INITIAL", "TREND", "FORECAST", "NPV", "SAMPLE_IF_TRUE", "SAMPLE_ON_CHANGE"].includes(call.name);
       if (!tr && stochastic) return null;
       const scopeName = `__call__${key}`;
       const idx = addNode({ id: `__call__${key}`, name: `${call.name} in ${z.name}`, kind: "call", ownerId: z.id, fn: call.name });
@@ -41954,7 +42009,7 @@ function whatWouldBeLost(previous, next) {
 }
 
 // ../src/engine/modelFormat.js
-var MODEL_FORMAT_VERSION = 2;
+var MODEL_FORMAT_VERSION = 3;
 var FORMAT_FIELD = "loopFormat";
 function fileFormatVersion(model) {
   const v = Number(model?.[FORMAT_FIELD]);
@@ -41990,7 +42045,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.37";
+var VERSION = "0.8.38";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

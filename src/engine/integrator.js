@@ -1033,7 +1033,9 @@ export function runModel(model, config) {
       for (const ds of Object.values(delayStates)) ds.step(dt);
       for (const ss of Object.values(statefulStates)) ss.step(dt); // 3E: TREND/FORECAST/NPV advance with the delays
 
-      t = Math.round((t + dt) * 1e10) / 1e10; // avoid float drift
+      // Accumulated rounding drifts across calendar boundaries and gives
+      // refinements different save axes. Compute each time from its index.
+      t = startTime + (step + 1) * dt;
     }
   } else {
     // Euler
@@ -1054,7 +1056,7 @@ export function runModel(model, config) {
       for (const ds of Object.values(delayStates)) ds.step(dt);
       for (const ss of Object.values(statefulStates)) ss.step(dt); // 3E: TREND/FORECAST/NPV advance with the delays
 
-      t = Math.round((t + dt) * 1e10) / 1e10;
+      t = startTime + (step + 1) * dt;
     }
   }
 

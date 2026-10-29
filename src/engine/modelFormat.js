@@ -17,7 +17,7 @@
 
 import { FUNCTION_CATALOG } from './equations.js';
 
-export const MODEL_FORMAT_VERSION = 2;
+export const MODEL_FORMAT_VERSION = 3;
 
 // The field a model file carries its format version in. A file-level
 // field, like `scenarios`: it is stripped on import and never stored in
@@ -26,7 +26,7 @@ export const FORMAT_FIELD = 'loopFormat';
 
 // What MODEL_FORMAT_VERSION currently covers: the functions an equation
 // may call, and syntax an older engine cannot read (v2: the marked-dimension
-// partial reduction `SUM(x[Region!])`). (The model's sections are covered
+// partial reduction `SUM(x[Region!])`; v3: SAMPLE_ON_CHANGE). (The model's sections are covered
 // too, but new sections are ignored safely by older readers, so they do not
 // need a bump.)
 export function formatFingerprint() {
