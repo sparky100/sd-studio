@@ -5,7 +5,7 @@ import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSer
 import { groupItemsBySections, hasAuthoredSections } from '../../engine/outputGroups.js';
 import ResultsPerVariableGrid, { ResultsGridToolbar } from '../execute/ResultsPerVariableGrid.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
-import { formatModelValue } from './readableValues.js';
+import { formatModelValue, describeSwitch } from './readableValues.js';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { caseComparisonHtml, seriesPointsFromResult } from '../../reports/caseComparisonReport.js';
 import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
@@ -81,8 +81,11 @@ export function describeCaseChanges(model, overrides) {
   const constantById = new Map((model?.constants || []).map(c => [c.id, c]));
   return Object.entries(overrides || {}).map(([key, value]) => {
     const { id, element } = parseOverrideKey(key);
+    const constant = constantById.get(id);
+    // A switch reads as an event ("Supplier failed: on from Aug 2027").
+    if (constant?.isBoolean && !element) return describeSwitch(constant, value, model);
     const name = nameById.get(id) || plainName(id);
-    return `${element ? `${name}[${element.split('|').join(', ')}]` : name} = ${formatModelValue(value, constantById.get(id))}`;
+    return `${element ? `${name}[${element.split('|').join(', ')}]` : name} = ${formatModelValue(value, constant)}`;
   }).join(', ');
 }
 
