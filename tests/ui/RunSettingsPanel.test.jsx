@@ -232,3 +232,21 @@ describe('RunSettingsPanel — collapsible panels', () => {
     expect(screen.getByLabelText('Expand Slider parameters')).toBeTruthy();
   });
 });
+
+describe('RunSettingsPanel — run length', () => {
+  const model = experimentDefaults => ({
+    ...baseModel(experimentDefaults),
+    stocks: [{ id: 's1', name: 'S' }],
+  });
+
+  test('says how many steps a run takes', () => {
+    render(<RunSettingsPanel model={model({ stopTime: 10, dt: 0.25 })} onChange={() => {}} />);
+    expect(screen.getByText('40 steps per run.')).toBeTruthy();
+  });
+
+  test('with a timed run, estimates the new settings on this device and warns when long', () => {
+    const lastRunMeta = { stepsTotal: 40, integrationMethod: 'rk4', wallClockMs: 3000 };
+    render(<RunSettingsPanel model={model({ stopTime: 10, dt: 0.025 })} onChange={() => {}} lastRunMeta={lastRunMeta} />);
+    expect(screen.getByText(/^400 steps per run, about 30 s a run on this device\. Each slider change re-runs it/)).toBeTruthy();
+  });
+});

@@ -24,6 +24,7 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { labelFor } from '../../shared/nodeLabels.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
+import { runCostNote } from './runTime.js';
 
 // View options — include Flow when a result exists. Per variable first:
 // small-multiple, one-scale-per-variable charts are the more generally
@@ -40,7 +41,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // `simulationResult` from the parent.
 export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess }) {
   const { C: d } = useTheme();
-  const { run, cancel, status, result, error } = useSimulation();
+  const { run, cancel, status, result, error, progress } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
   const [snapshotRef, setSnapshotRef] = useState(null);
   const [view, setView] = useState('Per variable'); // 'Overlay' | 'Per variable' | 'Table' | 'Flow' -- Per variable is the default landing view (see VIEW_OPTIONS above)
@@ -104,6 +105,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
+  // The run's cost on this device, for the long-run hint beside Run & Save.
+  const costNote = runCostNote(model, model.experimentDefaults || {}, displayResult?.meta);
 
   // Axis toggle for the results views below — shared by every surface
   // (Overlay / Per variable / Table / Flow replay) so switching it on the
@@ -400,6 +403,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       {!zenMode && (
         <RunControls
           status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
+          progress={progress} costNote={costNote}
           isMobile={isMobile}
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
           showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
@@ -438,7 +442,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         );
       })()}
 
-      {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} />}
+      {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} lastRunMeta={displayResult?.meta} />}
 
       {showGoals && <GoalsPanel model={model} onChange={onChange} goalsEval={goalsEval} />}
 

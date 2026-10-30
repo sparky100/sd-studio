@@ -1,5 +1,5 @@
 {
-  "version": "0.8.39",
-  "notes": "Run models with subscripted variables much faster: the electricity supplier model is about 15 times quicker, with identical results.",
-  "serverSha256": "e47c3af997237540acde90b9ca5b5526f2ce00288997785620b65b999ac2a162"
+  "version": "0.8.40",
+  "notes": "The engine can report a run's progress, which the app uses to show progress and time left for long runs. Results are unchanged.",
+  "serverSha256": "b07ddfa9f1523e00566d45e111f7827a4d7b0ec8068ca4a0b4765c82f39755bf"
 }

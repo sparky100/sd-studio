@@ -4,6 +4,7 @@ import RunComparisonPicker from './RunComparisonPicker.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
+import { progressText, heavyRunHint } from './runTime.js';
 
 // 4E: Reality Checks reuses the alert-triangle glyph (no dedicated icon in
 // Icon.jsx) — fitting for "stress-test the model at its edges", and
@@ -37,6 +38,9 @@ function IconSliders({ size = 12 }) {
 const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram', Statement: 'Financial table' };
 export default function RunControls({
   status, onRun, onCancel, validationErrors,
+  // progress: the running run's { done, total, elapsedMs } (useSimulation);
+  // costNote: runCostNote() for the current settings, for the long-run hint.
+  progress, costNote,
   isMobile,
   showSettings, onToggleSettings,
   showGoals, onToggleGoals,
@@ -72,6 +76,19 @@ export default function RunControls({
           opacity: validationErrors.length > 0 && status !== 'running' ? 0.5 : 1,
         }}
       >{status === 'running' ? '⏹ Running…' : '▶ Run & Save'}</button>
+      {status === 'running' && progressText(progress) && (
+        <span role="status" style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, color: d.textMuted }}>
+          <span aria-hidden="true" style={{ width: 80, height: 4, borderRadius: 2, background: d.border, overflow: 'hidden', flexShrink: 0 }}>
+            <span style={{ display: 'block', height: '100%', width: `${Math.round(100 * progress.done / progress.total)}%`, background: d.accent }} />
+          </span>
+          {progressText(progress)}
+        </span>
+      )}
+      {status !== 'running' && heavyRunHint(costNote) && (
+        <span title={costNote.text} style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.warning }}>
+          <IconAlertTriangle size={12} />{heavyRunHint(costNote)}
+        </span>
+      )}
       <ValidationPanel errors={validationErrors} warnings={[]} compact />
       {isMobile ? (
         <Fragment>

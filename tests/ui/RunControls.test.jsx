@@ -172,3 +172,25 @@ describe('RunControls — comparison picker gating', () => {
     expect(screen.getByText('Compare saved runs ▾')).toBeTruthy();
   });
 });
+
+describe('RunControls — long runs', () => {
+  test('while running, shows the progress and time left', () => {
+    renderControls(false, { status: 'running', progress: { done: 2080, total: 8320, elapsedMs: 6000 } });
+    expect(screen.getByRole('status').textContent).toBe('Step 2,080 of 8,320 · about 18 s left');
+  });
+
+  test('a quick run that has posted no progress shows nothing extra', () => {
+    renderControls(false, { status: 'running', progress: null });
+    expect(screen.queryByRole('status')).toBeNull();
+  });
+
+  test('before a heavy run, warns how long it will take', () => {
+    renderControls(false, { costNote: { heavy: true, estimateMs: 25_000, text: 'details' } });
+    expect(screen.getByText('Long run: about 25 s')).toBeTruthy();
+  });
+
+  test('no warning for a run that is not heavy', () => {
+    renderControls(false, { costNote: { heavy: false, estimateMs: 50, text: 'details' } });
+    expect(screen.queryByText(/Long run/)).toBeNull();
+  });
+});

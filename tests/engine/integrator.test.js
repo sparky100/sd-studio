@@ -663,3 +663,25 @@ describe('Integrator — a model using LOOKUP(...) does not falsely reject as ci
     expect(result.timeSeries['s1'].at(-1)).toBeCloseTo(36, 6);
   });
 });
+
+describe('runModel onProgress', () => {
+  const model = {
+    stocks: [{ id: 's', name: 'S', initialEquation: '1', nonNegative: false }],
+    flows: [{ id: 'g', name: 'Growth', equation: 'S * 0.1', destStockId: 's', sourceStockId: null, biflow: false }],
+    auxiliaries: [], constants: [], tableFunctions: [],
+  };
+  for (const integrationMethod of ['rk4', 'euler']) {
+    test(`${integrationMethod}: reports about every 1% and ends at the total, results unchanged`, () => {
+      const calls = [];
+      const config = { stopTime: 10, dt: 0.01, integrationMethod };
+      const withProgress = runModel(model, { ...config, onProgress: (done, total) => calls.push([done, total]) });
+      const without = runModel(model, config);
+      expect(withProgress.timeSeries).toEqual(without.timeSeries);
+      expect(calls.length).toBeGreaterThanOrEqual(100);
+      expect(calls.length).toBeLessThanOrEqual(102);
+      expect(calls.every(([, total]) => total === 1000)).toBe(true);
+      expect(calls.at(-1)).toEqual([1000, 1000]);
+      for (let i = 1; i < calls.length; i++) expect(calls[i][0]).toBeGreaterThanOrEqual(calls[i - 1][0]);
+    });
+  }
+});

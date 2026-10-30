@@ -25,7 +25,18 @@ self.onmessage = async function (event) {
 
   if (type === 'RUN') {
     try {
-      const engine = buildModel(modelSnapshot, config);
+      // RUN_PROGRESS lets the page show a long run's progress and time
+      // left. At most every 200 ms: a quick run posts none before its
+      // RESULT.
+      const startedAt = Date.now();
+      let last = startedAt;
+      const onProgress = (done, total) => {
+        const now = Date.now();
+        if (now - last < 200 || done >= total) return;
+        last = now;
+        self.postMessage({ type: 'RUN_PROGRESS', done, total, elapsedMs: now - startedAt });
+      };
+      const engine = buildModel(modelSnapshot, { ...config, onProgress });
       const result = engine.run();
       self.postMessage({ type: 'RESULT', result });
     } catch (e) {

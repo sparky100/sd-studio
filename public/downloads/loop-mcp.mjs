@@ -31738,7 +31738,11 @@ function runModel(model, config2) {
     // scalar DELAY/SMOOTH/INITIAL/TREND/random call returned, its
     // arguments and (exponential delays) its stage levels — the state a
     // finished run otherwise doesn't keep. Off for every ordinary run.
-    traceCalls = false
+    traceCalls = false,
+    // Called as onProgress(stepsDone, stepsTotal) about every 1% of the
+    // run, so a worker can report a long run's progress. Reads nothing
+    // back; the run's numbers are the same with or without it.
+    onProgress = null
   } = config2;
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new Error(`DT must be a positive, finite number (got ${dt}).`);
@@ -32311,6 +32315,10 @@ function runModel(model, config2) {
   const wallClockStart = Date.now();
   const nSteps = Math.round((stopTime - startTime) / dt);
   let t = startTime;
+  const progressEvery = Math.max(1, Math.floor(nSteps / 100));
+  const reportProgress = typeof onProgress === "function" ? (step) => {
+    if (step % progressEvery === 0) onProgress(step, nSteps);
+  } : null;
   if (integrationMethod === "rk4") {
     for (let step = 0; step <= nSteps; step++) {
       drawEpoch++;
@@ -32318,6 +32326,7 @@ function runModel(model, config2) {
       constrainOutflowsForNonNegative(stockValues, fv, dt);
       if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
       if (step === nSteps) break;
+      if (reportProgress) reportProgress(step);
       const r1 = computeNetRates(fv);
       const sv2 = {};
       for (const s of stocks) sv2[s.id] = advance(stockValues[s.id], r1[s.id], dt / 2, hasSubscripts(s));
@@ -32349,6 +32358,7 @@ function runModel(model, config2) {
       constrainOutflowsForNonNegative(stockValues, fv, dt);
       if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
       if (step === nSteps) break;
+      if (reportProgress) reportProgress(step);
       const rates = computeNetRates(fv);
       for (const s of stocks) stockValues[s.id] = advance(stockValues[s.id], rates[s.id], dt, hasSubscripts(s));
       applyClamps(stockValues);
@@ -32358,6 +32368,7 @@ function runModel(model, config2) {
     }
   }
   const wallClockMs = Date.now() - wallClockStart;
+  if (typeof onProgress === "function") onProgress(nSteps, nSteps);
   const finalState = {};
   for (const s of stocks) finalState[s.id] = hasSubscripts(s) ? { ...stockValues[s.id] } : stockValues[s.id];
   return {
@@ -42068,7 +42079,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.39";
+var VERSION = "0.8.40";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
