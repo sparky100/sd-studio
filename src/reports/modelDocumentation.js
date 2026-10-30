@@ -131,7 +131,7 @@ function backingDetail(record, recordType) {
  * recorded" line are left out: they would say the model has no backing,
  * when the truth is that the reader has not been shown it.
  */
-export function buildModelDocumentation(model, { includeEvidence = true } = {}) {
+export function buildModelDocumentation(model, { includeEvidence = true, robustness = null } = {}) {
   const m = model || {};
   const stocks = m.stocks || [];
   const flows = m.flows || [];
@@ -333,6 +333,9 @@ export function buildModelDocumentation(model, { includeEvidence = true } = {}) 
     description: m.description || '',
     notes: m.notes || '',
     includesEvidence: includeEvidence,
+    // The single-run Robust verdict (from robustnessFor), when the caller has a
+    // run to check. Null means nothing is flagged, or no run was available.
+    robustness,
     generatedAt: new Date().toISOString(),
     counts: {
       stocks: stocks.length,
@@ -420,6 +423,13 @@ export function modelDocumentationMarkdown(doc) {
     if (doc.segmentCoverage?.total > 0) out.push(`| Segments with backing evidence | ${doc.segmentCoverage.backed} of ${doc.segmentCoverage.total} (${segPct}%) |`);
   }
   out.push('');
+
+  if (doc.robustness) {
+    out.push('## Robustness', '', `**${doc.robustness.stateLabel}.** ${doc.robustness.headline}`, '');
+    for (const message of doc.robustness.messages.slice(0, 3)) out.push(`- ${message}`);
+    if (doc.robustness.messages.length) out.push('');
+    out.push('_Checked on a single run of the model. This is not the step-size comparison._', '');
+  }
 
   if (doc.outputSections?.length > 0) {
     out.push('## Outputs');
@@ -729,6 +739,8 @@ export function modelDocumentationHtml(doc) {
   ${ev ? `<tr><th>Evidence records</th><td>${doc.counts.evidence}</td><th>Assumptions</th><td>${doc.counts.assumptions}</td></tr>
   <tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th>Variables backed</th><td>${doc.coverage.backed} of ${doc.coverage.total} (${pct}%)</td></tr>${doc.segmentCoverage?.total > 0 ? `<tr><th>Segments backed</th><td>${doc.segmentCoverage.backed} of ${doc.segmentCoverage.total} (${segPct}%)</td></tr>` : ''}` : `<tr><th>Sub-models</th><td>${doc.counts.subModels}</td><th></th><td></td></tr>`}
 </table>
+
+${doc.robustness ? `<h2>Robustness</h2><div style="border-left:4px solid ${doc.robustness.state === 'problem' ? '#b91c1c' : '#b7791f'};padding:6px 10px;margin:8px 0;"><strong>${esc(doc.robustness.stateLabel)}.</strong> ${esc(doc.robustness.headline)}${doc.robustness.messages.slice(0, 3).map(m => `<div class="sub">${esc(m)}</div>`).join('')}<div class="sub">Checked on a single run of the model. This is not the step-size comparison.</div></div>` : ''}
 
 ${doc.outputSections?.length > 0 ? `<h2>Outputs</h2>${doc.outputSections.map(section => `
   <div class="var">

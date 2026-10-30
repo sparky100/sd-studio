@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import { robustnessFor } from '../../src/reports/robustnessSummary.js';
 import { caseComparisonHtml } from '../../src/reports/caseComparisonReport.js';
 import { runReportHtml, runReportMarkdown } from '../../src/reports/reportGenerator.js';
+import { buildModelDocumentation, modelDocumentationHtml, modelDocumentationMarkdown } from '../../src/reports/modelDocumentation.js';
 
 const axis = Array.from({ length: 13 }, (_, i) => i);
 const model = {
@@ -62,5 +63,21 @@ describe('run report — robustness', () => {
     const clean = report(null);
     expect(runReportHtml(clean)).not.toMatch(/Robustness/);
     expect(runReportMarkdown(clean)).not.toMatch(/### Robustness/);
+  });
+});
+
+describe('model documentation — robustness', () => {
+  test('a flagged run adds a Robustness section to both formats', () => {
+    const doc = buildModelDocumentation(model, { robustness: robustnessFor(model, ringing) });
+    expect(modelDocumentationMarkdown(doc)).toMatch(/## Robustness[\s\S]*worth a look[\s\S]*reverses direction/);
+    expect(modelDocumentationHtml(doc)).toMatch(/<h2>Robustness<\/h2>[\s\S]*worth a look/);
+  });
+
+  test('no run, or a clean run, adds nothing', () => {
+    for (const robustness of [null, robustnessFor(model, smooth)]) {
+      const doc = buildModelDocumentation(model, { robustness });
+      expect(modelDocumentationMarkdown(doc)).not.toMatch(/Robustness/);
+      expect(modelDocumentationHtml(doc)).not.toMatch(/Robustness/);
+    }
   });
 });
