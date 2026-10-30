@@ -1,5 +1,5 @@
 {
-  "version": "0.8.41",
+  "version": "0.8.42",
   "notes": "Engine runs build their constants once per run instead of on every step, so long runs are faster. Results are unchanged.",
-  "serverSha256": "48da2af57f2c0e25c816ff3aa2740898ccac5d5b0493d48ebd74cd514c03fba8"
+  "serverSha256": "4ed12ab20d9e99060787718d0c6d2efd43385bec258a00f772c43ce3a82c862b"
 }

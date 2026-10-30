@@ -25,6 +25,8 @@ import { labelFor } from '../../shared/nodeLabels.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { runCostNote } from './runTime.js';
+import { simulationSignature } from '../../engine/modelTests.js';
+import { formatSavedRunTime } from './lastSavedRun.js';
 
 // View options — include Flow when a result exists. Per variable first:
 // small-multiple, one-scale-per-variable charts are the more generally
@@ -39,7 +41,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error, progress } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -105,6 +107,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const [hiddenKeys, setHiddenKeys] = useState(new Set());
 
   const displayResult = result || simulationResult;
+  // Set when the results on screen are the last saved run, loaded on open
+  // (ModelDetail), rather than a run made this session.
+  const savedRun = resultContext?.savedRun || null;
+  const savedRunTime = savedRun ? formatSavedRunTime(savedRun.runAt) : '';
+  const savedRunOutdated = !!savedRun && resultContext.signature !== simulationSignature(model);
   // The run's cost on this device, for the long-run hint beside Run & Save.
   const costNote = runCostNote(model, model.experimentDefaults || {}, displayResult?.meta);
 
@@ -469,8 +476,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               already ran" with no indication it's stale relative to any
               settings changes made since. */}
           {!result && simulationResult && (
-            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm, fontStyle: 'italic' }}>
-              Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.
+            <p data-testid="last-run-note" style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm, fontStyle: 'italic' }}>
+              {savedRun
+                ? <>Showing your last saved run{savedRunTime ? ` from ${savedRunTime}` : ''}.{savedRunOutdated ? ' The model has changed since then.' : ''} Click ▶ Run &amp; Save above to run again with the current settings.</>
+                : <>Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.</>}
             </p>
           )}
 

@@ -36716,7 +36716,7 @@ function backingDetail(record2, recordType2) {
   if (record2.source) bits.push(`\u2014 ${record2.source}`);
   return bits.filter(Boolean).join(" ");
 }
-function buildModelDocumentation(model, { includeEvidence = true } = {}) {
+function buildModelDocumentation(model, { includeEvidence = true, robustness = null } = {}) {
   const m = model || {};
   const stocks = m.stocks || [];
   const flows = m.flows || [];
@@ -36896,6 +36896,9 @@ function buildModelDocumentation(model, { includeEvidence = true } = {}) {
     description: m.description || "",
     notes: m.notes || "",
     includesEvidence: includeEvidence,
+    // The single-run Robust verdict (from robustnessFor), when the caller has a
+    // run to check. Null means nothing is flagged, or no run was available.
+    robustness,
     generatedAt: (/* @__PURE__ */ new Date()).toISOString(),
     counts: {
       stocks: stocks.length,
@@ -36970,6 +36973,12 @@ function modelDocumentationMarkdown(doc) {
     if (doc.segmentCoverage?.total > 0) out.push(`| Segments with backing evidence | ${doc.segmentCoverage.backed} of ${doc.segmentCoverage.total} (${segPct}%) |`);
   }
   out.push("");
+  if (doc.robustness) {
+    out.push("## Robustness", "", `**${doc.robustness.stateLabel}.** ${doc.robustness.headline}`, "");
+    for (const message of doc.robustness.messages.slice(0, 3)) out.push(`- ${message}`);
+    if (doc.robustness.messages.length) out.push("");
+    out.push("_Checked on a single run of the model. This is not the step-size comparison._", "");
+  }
   if (doc.outputSections?.length > 0) {
     out.push("## Outputs");
     out.push("");
@@ -37156,6 +37165,698 @@ function modelDocumentationMarkdown(doc) {
   return out.join("\n");
 }
 
+// ../src/engine/warningDimensions.js
+var WARNING_DIMENSIONS = [
+  { key: "units", label: "Units", patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
+  { key: "structure", label: "Structure & orphans", patterns: [/not referenced by any other variable/, /has no /, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
+  // W24/W25 (src/engine/formulaShape.js): notes for a reader, not defects.
+  { key: "readability", label: "Readability", patterns: [/nests \d+ levels deep/, /only restates/] },
+  { key: "drift", label: "Diagram \u2194 equation drift", patterns: [/the arrow is stale/, /polarity.*may be out of date/] },
+  { key: "evidence", label: "Evidence & assumptions", patterns: [/^Evidence /, /^Assumption /, /^Backing link/, /feedback loops/] },
+  { key: "data", label: "Data & reference modes", patterns: [/^Reference mode/, /dataPoints|sketchData/] },
+  { key: "simulation", label: "Simulation settings", patterns: [/^DT=/, /duplicate element/, /before startTime|exceeds stopTime/] }
+];
+function warningDimension(text2) {
+  const found = WARNING_DIMENSIONS.find((c) => c.patterns.some((p) => p.test(String(text2 ?? ""))));
+  return found ? found.key : "other";
+}
+function warningCounts(validation) {
+  const counts = { units: 0, structure: 0, readability: 0, drift: 0, evidence: 0, data: 0, simulation: 0, other: 0 };
+  for (const w of validation?.warnings || []) counts[warningDimension(w)] += 1;
+  return counts;
+}
+
+// ../src/engine/behaviourChecks.js
+var MAX_LISTED = 5;
+function variableIndex2(model) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const list of [model?.stocks, model?.flows, model?.auxiliaries, model?.constants]) {
+    for (const v of list || []) if (v && v.id) byId.set(v.id, v);
+  }
+  return byId;
+}
+function eachSeries(model, result, visit) {
+  const byId = variableIndex2(model);
+  const series = result?.timeSeries || {};
+  for (const [id, raw] of Object.entries(series)) {
+    if (!Array.isArray(raw) || raw.length === 0) continue;
+    const name = byId.get(id)?.name || id;
+    const first = raw[0];
+    if (first && typeof first === "object") {
+      for (const element of Object.keys(first)) {
+        visit({ id, name, element, values: raw.map((row) => Number(row?.[element])) });
+      }
+    } else {
+      visit({ id, name, element: null, values: raw.map(Number) });
+    }
+  }
+}
+function nonFiniteSeries(model, result) {
+  const found = [];
+  eachSeries(model, result, ({ id, name, element, values }) => {
+    let count = 0;
+    let firstIndex = -1;
+    values.forEach((v, i) => {
+      if (!Number.isFinite(v)) {
+        count++;
+        if (firstIndex < 0) firstIndex = i;
+      }
+    });
+    if (count > 0) found.push({ variableId: id, name, element, count, firstIndex });
+  });
+  return found.slice(0, MAX_LISTED);
+}
+function clampWarnings(result) {
+  return (result?.warnings || []).filter((w) => /negative|clamp/i.test(String(w)));
+}
+function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt = 8 } = {}) {
+  if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
+  if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
+  const turning = [];
+  let previousSign = 0;
+  for (let i = 1; i < values.length; i++) {
+    const diff = values[i] - values[i - 1];
+    if (!Number.isFinite(diff) || diff === 0) continue;
+    const sign = Math.sign(diff);
+    if (previousSign !== 0 && sign !== previousSign) turning.push(i);
+    previousSign = sign;
+  }
+  if (turning.length < minTurningPoints) return null;
+  const gaps = [];
+  for (let i = 1; i < turning.length; i++) gaps.push(turning[i] - turning[i - 1]);
+  const meanGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
+  const stepTime = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
+  const periodTime = 2 * meanGap * stepTime;
+  if (!(periodTime > 0) || periodTime > maxPeriodInDt * dt) return null;
+  return { periodTime, inDt: periodTime / dt, turningPoints: turning.length };
+}
+function oscillationArtifacts(model, result, dt) {
+  const out = [];
+  const axis = result?.timeAxis || [];
+  eachSeries(model, result, (entry) => {
+    const found = fastOscillation(entry.values, axis, dt);
+    if (found) out.push({ variableId: entry.id, name: entry.name, element: entry.element, ...found });
+  });
+  return out.slice(0, MAX_LISTED);
+}
+function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
+  if (!base?.timeSeries || !halved?.timeSeries) {
+    return { compared: false, reason: "no-run" };
+  }
+  const baseAxis = base.timeAxis || [];
+  const halfAxis = halved.timeAxis || [];
+  if (baseAxis.length !== halfAxis.length || baseAxis.some((t, i) => Math.abs(t - halfAxis[i]) > 1e-9)) {
+    return { compared: false, reason: "axes-differ" };
+  }
+  const differences = [];
+  for (const [id, a] of Object.entries(base.timeSeries)) {
+    const b = halved.timeSeries[id];
+    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;
+    const first = a[0];
+    if (first && typeof first === "object") {
+      for (const element of Object.keys(first)) {
+        const diffs = relativeDifference(
+          a.map((row) => Number(row?.[element])),
+          b.map((row) => Number(row?.[element]))
+        );
+        if (diffs) differences.push({ variableId: id, element, ...diffs });
+      }
+    } else {
+      const diffs = relativeDifference(a.map(Number), b.map(Number));
+      if (diffs) differences.push({ variableId: id, element: null, ...diffs });
+    }
+  }
+  if (differences.length === 0) return { compared: false, reason: "nothing-comparable" };
+  differences.sort((x, y) => y.relative - x.relative);
+  return {
+    compared: true,
+    tolerance,
+    worst: differences[0],
+    over: differences.filter((d) => d.relative > tolerance).slice(0, MAX_LISTED),
+    series: differences.length
+  };
+}
+function relativeDifference(a, b) {
+  let scale = 0;
+  let maxDiff = 0;
+  for (let i = 0; i < a.length; i++) {
+    const x = a[i];
+    const y = b[i];
+    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
+    scale = Math.max(scale, Math.abs(x), Math.abs(y));
+    maxDiff = Math.max(maxDiff, Math.abs(x - y));
+  }
+  if (scale === 0) return { relative: 0, maxDiff: 0, scale: 0 };
+  return { relative: maxDiff / scale, maxDiff, scale };
+}
+
+// ../src/engine/fitSummary.js
+function typicalGap(comparison) {
+  const obs = (comparison?.points || []).map((p) => p.observed).filter(Number.isFinite);
+  if (obs.length && obs.every((v) => v !== 0) && Number.isFinite(comparison.mape)) return comparison.mape;
+  const meanAbs = obs.length ? obs.reduce((a, v) => a + Math.abs(v), 0) / obs.length : 0;
+  if (meanAbs > 0 && Number.isFinite(comparison?.rmse)) return comparison.rmse / meanAbs;
+  return null;
+}
+function gapVerdict(gap) {
+  if (gap == null) return null;
+  if (gap <= 0.1) return "close";
+  if (gap <= 0.25) return "fair";
+  return "far";
+}
+var VERDICT_WORDS = { close: "a close fit", fair: "a fair fit, with room to improve", far: "not a good fit yet" };
+function formatGap(gap) {
+  if (gap == null) return "\u2014";
+  const pct2 = gap * 100;
+  return pct2 < 1 ? "<1%" : `${pct2 < 10 ? pct2.toFixed(1).replace(/\.0$/, "") : Math.round(pct2)}%`;
+}
+function shapeWords(r2) {
+  if (r2 == null || !Number.isFinite(r2)) return null;
+  if (r2 >= 0.9) return "follows the ups and downs closely";
+  if (r2 >= 0.6) return "follows the general shape";
+  if (r2 >= 0) return "only loosely follows the shape";
+  return "doesn\u2019t follow the shape";
+}
+function variableFitWords(comparison) {
+  const gap = typicalGap(comparison);
+  const parts = [gap == null ? "gap can\u2019t be expressed as a %" : `typically ${formatGap(gap)} off`];
+  const shape = gapVerdict(gap) === "far" && comparison?.r2 >= 0.6 ? "roughly the right shape, but off in size or timing" : shapeWords(comparison?.r2);
+  if (shape) parts.push(shape);
+  return parts.join(" \xB7 ");
+}
+function overallFit(comparisons) {
+  const gaps = (comparisons || []).map(typicalGap).filter((g) => g != null);
+  const gap = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : null;
+  const points = (comparisons || []).reduce((n2, c) => n2 + (c.count || 0), 0);
+  const n = (comparisons || []).length;
+  const scope = `${n} variable${n === 1 ? "" : "s"}, ${points} data point${points === 1 ? "" : "s"}`;
+  const verdict2 = gapVerdict(gap);
+  const sentence = gap == null ? `Compared against ${scope}. The data is all zero, so the gap can\u2019t be shown as a percentage \u2014 see the numbers below.` : `Across ${scope}, the model is typically ${formatGap(gap)} away from the data \u2014 ${VERDICT_WORDS[verdict2]}.`;
+  return { gap, verdict: verdict2, sentence };
+}
+
+// ../src/engine/applyOverrides.js
+var OVERRIDE_ELEMENT_SEP = "::";
+function parseOverrideKey(key) {
+  const i = key.indexOf(OVERRIDE_ELEMENT_SEP);
+  return i === -1 ? { id: key, element: null } : { id: key.slice(0, i), element: key.slice(i + OVERRIDE_ELEMENT_SEP.length) };
+}
+function applyOverrides(modelJson, overrides = {}) {
+  const entries = Object.entries(overrides || {});
+  if (entries.length === 0) {
+    return { model: modelJson, skipped: [] };
+  }
+  const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map((r) => [r.id, r]));
+  const constants = [...modelJson.constants || []];
+  const stocks = [...modelJson.stocks || []];
+  const skipped = [];
+  for (const [key, value] of entries) {
+    const { id, element } = parseOverrideKey(key);
+    const cIdx = constants.findIndex((c) => c.id === id);
+    if (cIdx !== -1) {
+      const c = constants[cIdx];
+      if (!hasSubscripts(c)) {
+        if (element) {
+          skipped.push(key);
+          continue;
+        }
+        constants[cIdx] = { ...c, value };
+        continue;
+      }
+      const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
+      if (elements.length === 0) {
+        skipped.push(key);
+        continue;
+      }
+      if (element) {
+        if (!elements.includes(element)) {
+          skipped.push(key);
+          continue;
+        }
+        constants[cIdx] = { ...c, value: { ...c.value || {}, [element]: value } };
+      } else {
+        constants[cIdx] = { ...c, value: Object.fromEntries(elements.map((e) => [e, value])) };
+      }
+      continue;
+    }
+    const sIdx = stocks.findIndex((s) => s.id === id);
+    if (sIdx !== -1) {
+      const s = stocks[sIdx];
+      if (!hasSubscripts(s)) {
+        if (element) {
+          skipped.push(key);
+          continue;
+        }
+        stocks[sIdx] = { ...s, initialEquation: String(value) };
+        continue;
+      }
+      const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
+      if (elements.length === 0) {
+        skipped.push(key);
+        continue;
+      }
+      if (element) {
+        if (!elements.includes(element)) {
+          skipped.push(key);
+          continue;
+        }
+        stocks[sIdx] = { ...s, exceptEquations: { ...s.exceptEquations || {}, [element]: String(value) } };
+      } else {
+        stocks[sIdx] = { ...s, initialEquation: String(value), exceptEquations: {} };
+      }
+      continue;
+    }
+    skipped.push(key);
+  }
+  return { model: { ...modelJson, constants, stocks }, skipped };
+}
+var EXPAND_ELEMENT_LIMIT = 12;
+function withDescription(row, description) {
+  if (description) row.description = description;
+  return row;
+}
+function withBounds(row, c, element = null) {
+  const per = element != null ? c.elementBounds?.[element] : null;
+  const min = per?.min ?? c.min;
+  const max = per?.max ?? c.max;
+  const percent = per?.displayAsPercent ?? c.displayAsPercent;
+  if (min != null) row.min = min;
+  if (max != null) row.max = max;
+  if (percent) row.displayAsPercent = percent;
+  return row;
+}
+function listOverridableVariables(modelJson) {
+  const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map((r) => [r.id, r]));
+  const out = [];
+  for (const c of modelJson.constants || []) {
+    if (!hasSubscripts(c)) {
+      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: c.name, kind: "constant", value: Number(c.value ?? 0) }, c.description), c));
+      continue;
+    }
+    const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
+    if (elements.length === 0) continue;
+    if (elements.length <= EXPAND_ELEMENT_LIMIT) {
+      for (const e of elements) {
+        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: "constant", value: Number(c.value?.[e] ?? 0) }, c.elementDescriptions?.[e] ?? c.description), c, e));
+      }
+    } else {
+      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all ${elements.length} elements)`, kind: "constant", value: Number(Object.values(c.value || {})[0] ?? 0), uniform: true, elementCount: elements.length }, c.description), c));
+    }
+  }
+  for (const s of modelJson.stocks || []) {
+    if (!hasSubscripts(s)) {
+      out.push(withDescription({ id: s.id, baseId: s.id, name: s.name, kind: "stock-initial", value: Number(s.initialEquation) || 0 }, s.description));
+      continue;
+    }
+    const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
+    if (elements.length === 0) continue;
+    if (elements.length <= EXPAND_ELEMENT_LIMIT) {
+      for (const e of elements) {
+        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: "stock-initial", value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.elementDescriptions?.[e] ?? s.description));
+      }
+    } else {
+      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all ${elements.length} elements)`, kind: "stock-initial", value: Number(s.initialEquation) || 0, uniform: true, elementCount: elements.length }, s.description));
+    }
+  }
+  return out;
+}
+
+// ../src/engine/conclusionFlip.js
+var MAX_OUTPUTS = 4;
+function outputIds(model) {
+  const chosen = (model?.experimentDefaults?.outputVariables || []).filter((id) => (model?.stocks || []).some((s) => s.id === id) || (model?.auxiliaries || []).some((a) => a.id === id));
+  if (chosen.length > 0) return chosen.slice(0, MAX_OUTPUTS);
+  return (model?.stocks || []).slice(0, MAX_OUTPUTS).map((s) => s.id);
+}
+function nameOf(model, id) {
+  for (const list of [model?.stocks, model?.flows, model?.auxiliaries, model?.constants]) {
+    const hit = (list || []).find((v) => v.id === id);
+    if (hit) return hit.name;
+  }
+  return id;
+}
+function conclusionFlipCandidates(model, { relative = 0.1, maxRuns = 8 } = {}) {
+  const backed = new Set(
+    (model?.backingLinks || []).filter((b) => b.targetType === "variable").map((b) => b.targetId)
+  );
+  const unbacked = (model?.constants || []).filter((c) => c && !backed.has(c.id) && Number.isFinite(Number(c.value)) && !(c.subscripts && c.subscripts.length > 0));
+  const runs = [];
+  for (const constant of unbacked) {
+    for (const direction of [1, -1]) {
+      if (runs.length >= maxRuns) return runs;
+      const value = Number(constant.value) * (1 + direction * relative);
+      const applied = applyOverrides(model, { [constant.id]: value });
+      if (applied.skipped.length > 0) continue;
+      runs.push({
+        id: `flip:${constant.id}:${direction > 0 ? "up" : "down"}`,
+        variableId: constant.id,
+        name: constant.name,
+        direction: direction > 0 ? "up" : "down",
+        relative,
+        overrides: { [constant.id]: value },
+        model: applied.model
+      });
+    }
+  }
+  return runs;
+}
+function seriesOf(result, id) {
+  const raw = result?.timeSeries?.[id];
+  if (!Array.isArray(raw) || raw.length < 2) return null;
+  if (raw[0] && typeof raw[0] === "object") {
+    const element = Object.keys(raw[0])[0];
+    return raw.map((row) => Number(row?.[element]));
+  }
+  return raw.map(Number);
+}
+function shapeOf(values) {
+  if (!values || values.length < 2) return null;
+  const finite3 = values.filter(Number.isFinite);
+  if (finite3.length < 2) return null;
+  const start = finite3[0];
+  const end = finite3[finite3.length - 1];
+  const range = Math.max(...finite3) - Math.min(...finite3);
+  const change = end - start;
+  const direction = Math.abs(change) <= range * 0.1 ? "flat" : change > 0 ? "rising" : "falling";
+  return { start, end, range, direction };
+}
+function conclusionFlipFindings(model, baseline, variants, { tolerance = 0.25 } = {}) {
+  if (!baseline?.timeSeries || !Array.isArray(variants) || variants.length === 0) {
+    return { checked: 0, outputs: [], findings: [] };
+  }
+  const findings = [];
+  const outputs = outputIds(model).map((id) => ({ id, name: nameOf(model, id), base: shapeOf(seriesOf(baseline, id)) })).filter((o) => o.base);
+  for (const output of outputs) {
+    for (const variant of variants) {
+      const shape = shapeOf(seriesOf(variant.result, output.id));
+      if (!shape) continue;
+      const scale = Math.max(output.base.range, Math.abs(output.base.end), 1e-9);
+      const moved = Math.abs(shape.end - output.base.end) / scale;
+      const flipped = output.base.direction !== shape.direction && output.base.direction !== "flat" && shape.direction !== "flat";
+      if (!flipped && moved <= tolerance) continue;
+      findings.push({
+        id: `substantiated:flip:${variant.variableId}:${output.id}`,
+        dimension: "substantiated",
+        severity: "attention",
+        scope: { variableId: variant.variableId },
+        message: flipped ? `${output.name} is ${output.base.direction === "rising" ? "rising" : "falling"} in the model as it stands, but ${shape.direction} when ${variant.name} moves ${variant.direction === "up" ? "up" : "down"} ${Math.round(variant.relative * 100)}% \u2014 the conclusion rests on a number with nothing behind it.` : `${output.name} ends ${Math.round(moved * 100)}% away when ${variant.name} moves ${variant.direction === "up" ? "up" : "down"} ${Math.round(variant.relative * 100)}%.`,
+        variables: [variant.variableId, output.id],
+        detail: {
+          parameter: variant.name,
+          parameterId: variant.variableId,
+          direction: variant.direction,
+          relative: variant.relative,
+          output: output.name,
+          outputId: output.id,
+          baselineEnd: output.base.end,
+          variantEnd: shape.end,
+          moved,
+          flipped
+        }
+      });
+    }
+  }
+  return { checked: variants.length, outputs: outputs.map((o) => o.name), findings };
+}
+
+// ../src/engine/assessModel.js
+var MAX_FINDINGS = 20;
+function stateWords(state) {
+  switch (state) {
+    case "good":
+      return "holds up";
+    case "attention":
+      return "worth a look";
+    case "problem":
+      return "problem";
+    default:
+      return "not checked";
+  }
+}
+function verdict(state, headline, findings = [], detail = {}) {
+  return { state, headline, findings: findings.slice(0, MAX_FINDINGS), detail };
+}
+function hasVariables(model) {
+  return ["stocks", "flows", "auxiliaries", "constants", "tableFunctions"].some((k) => (model?.[k] || []).length > 0);
+}
+function backingCoverage(model) {
+  const targets = [
+    ...(model?.stocks || []).map((v) => `stock:${v.id}`),
+    ...(model?.flows || []).map((v) => `flow:${v.id}`),
+    ...(model?.auxiliaries || []).map((v) => `variable:${v.id}`),
+    ...(model?.causalLinks || []).map((l) => `causal_link:${l.id}`)
+  ];
+  const backed = new Set((model?.backingLinks || []).map((b) => `${b.targetType}:${b.targetId}`));
+  const count = targets.filter((t) => backed.has(t)).length;
+  return { total: targets.length, backed: count, ratio: targets.length === 0 ? 1 : count / targets.length };
+}
+function soundVerdict(model, validation) {
+  const errors = validation?.errors || [];
+  if (errors.length > 0) {
+    const findings = errors.map((message, i) => ({
+      id: `sound:error:${i}`,
+      dimension: "sound",
+      severity: "problem",
+      scope: {},
+      message,
+      variables: [],
+      detail: {}
+    }));
+    return verdict("problem", `Cannot run: ${errors.length} validation error${errors.length === 1 ? "" : "s"}.`, findings);
+  }
+  const counts = warningCounts(validation);
+  const relevant = counts.units + counts.structure + counts.simulation;
+  const detail = { units: counts.units, structure: counts.structure, simulation: counts.simulation };
+  if (relevant === 0) return verdict("good", "Runs, with coherent units and no structural dead ends.", [], detail);
+  const parts = [
+    counts.units > 0 ? `${counts.units} unit${counts.units === 1 ? "" : "s"}` : null,
+    counts.structure > 0 ? `${counts.structure} structural` : null,
+    counts.simulation > 0 ? `${counts.simulation} simulation setting${counts.simulation === 1 ? "" : "s"}` : null
+  ].filter(Boolean).join(", ");
+  return verdict("attention", `Runs, but ${parts} warning${relevant === 1 ? "" : "s"} to look at.`, [], detail);
+}
+function summarise(findings, labelOf) {
+  const labels = [...new Set(findings.map(labelOf).filter(Boolean))];
+  const count = findings.length;
+  return labels.length === 0 ? `${count} finding${count === 1 ? "" : "s"} to look at.` : `${count} thing${count === 1 ? "" : "s"} to look at: ${labels.join("; ")}.`;
+}
+function robustArea(id) {
+  if (id.startsWith("robust:clamp")) return "a clamped stock";
+  if (id.startsWith("robust:oscillation")) return "ringing near the step size";
+  if (id.startsWith("robust:dt-convergence")) return "a result that moves with the step size";
+  if (id.startsWith("robust:non-finite")) return "non-finite values";
+  return null;
+}
+function substantiatedArea(finding) {
+  if (finding.id === "substantiated:coverage") {
+    return finding.detail?.backed === 0 ? "nothing is backed" : "thin coverage";
+  }
+  if (finding.id === "substantiated:evidence-warnings") {
+    return `${finding.detail?.warningCount ?? 0} evidence warnings`;
+  }
+  if (finding.id === "substantiated:goals") return "a goal this run misses";
+  if (finding.id === "substantiated:fit") return "the fit against the data";
+  if (finding.id.startsWith("substantiated:flip")) return "a conclusion that moves with an unbacked number";
+  return null;
+}
+function robustVerdict(model, result, halvedResult) {
+  if (!result?.timeSeries) {
+    return verdict("unknown", "Run the model to check its behaviour.", [], {});
+  }
+  const findings = [];
+  const nonFinite = nonFiniteSeries(model, result);
+  for (const entry of nonFinite) {
+    findings.push({
+      id: `robust:non-finite:${entry.variableId}${entry.element ? `:${entry.element}` : ""}`,
+      dimension: "robust",
+      severity: "problem",
+      scope: { variableId: entry.variableId },
+      message: `${entry.name}${entry.element ? `[${entry.element}]` : ""} has ${entry.count} non-finite value${entry.count === 1 ? "" : "s"} \u2014 the run produced ${entry.count === 1 ? "a value" : "values"} that are not a number.`,
+      variables: [entry.variableId],
+      detail: entry
+    });
+  }
+  if (findings.length > 0) {
+    return verdict("problem", `${findings.length} series produced NaN or Infinity.`, findings);
+  }
+  const clamped = clampWarnings(result);
+  if (clamped.length > 0) {
+    findings.push({
+      id: "robust:clamp",
+      dimension: "robust",
+      severity: "attention",
+      scope: {},
+      message: `${clamped.length === 1 ? "A stock was" : `${clamped.length} stocks were`} held at zero by the non-negative clamp \u2014 a clamped plateau is not an equilibrium, so the model may be draining more than it has.`,
+      variables: [],
+      detail: { warnings: clamped }
+    });
+  }
+  const dt = model?.experimentDefaults?.dt;
+  const ringing = oscillationArtifacts(model, result, dt);
+  for (const entry of ringing.slice(0, 3)) {
+    findings.push({
+      id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ""}`,
+      dimension: "robust",
+      severity: "attention",
+      scope: { variableId: entry.variableId },
+      message: `${entry.name}${entry.element ? `[${entry.element}]` : ""} reverses direction every ${entry.inDt.toFixed(1)} steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
+      variables: [entry.variableId],
+      detail: entry
+    });
+  }
+  let convergence = { compared: false, reason: "not-run" };
+  if (halvedResult) {
+    convergence = dtConvergence(result, halvedResult);
+    if (convergence.compared && convergence.over.length > 0) {
+      const worst = convergence.over[0];
+      findings.push({
+        id: "robust:dt-convergence",
+        dimension: "robust",
+        severity: "attention",
+        scope: { variableId: worst.variableId },
+        message: `Halving DT moves ${convergence.over.length === 1 ? "one series" : `${convergence.over.length} series`} by more than ${Math.round(convergence.tolerance * 100)}% (worst: ${(worst.relative * 100).toFixed(1)}%) \u2014 the run is sensitive to the step size.`,
+        variables: convergence.over.map((d) => d.variableId),
+        detail: convergence
+      });
+    }
+  }
+  if (findings.length === 0) {
+    return verdict("good", convergence.compared ? "No non-finite values, no clamped stocks, and halving DT changes nothing material." : "No non-finite values and no clamped stocks.", [], { convergence });
+  }
+  return verdict("attention", summarise(findings, (f) => robustArea(f.id)), findings, { convergence });
+}
+function substantiatedVerdict(model, result, comparison, validation, flipVariants) {
+  if (!hasVariables(model)) return verdict("unknown", "Nothing to assess yet.", [], {});
+  const coverage = backingCoverage(model);
+  const counts = warningCounts(validation);
+  const findings = [];
+  let flip2 = { checked: 0, outputs: [], findings: [] };
+  if (coverage.backed === 0) {
+    findings.push({
+      id: "substantiated:coverage",
+      dimension: "substantiated",
+      severity: "attention",
+      scope: {},
+      message: `Nothing in the model is backed \u2014 none of its ${coverage.total} stocks, flows, calculations or links has evidence or an assumption behind it.`,
+      variables: [],
+      detail: coverage
+    });
+  } else if (coverage.ratio < 0.2) {
+    findings.push({
+      id: "substantiated:coverage",
+      dimension: "substantiated",
+      severity: "attention",
+      scope: {},
+      message: `Only ${coverage.backed} of ${coverage.total} elements are backed by evidence or an assumption.`,
+      variables: [],
+      detail: coverage
+    });
+  }
+  if (counts.evidence > 0) {
+    findings.push({
+      id: "substantiated:evidence-warnings",
+      dimension: "substantiated",
+      severity: "attention",
+      scope: {},
+      message: (() => {
+        const first = (validation?.warnings || []).find((w) => warningDimension(w) === "evidence");
+        const example = first ? first.length > 110 ? `${first.slice(0, 109)}\u2026` : first : null;
+        return `${counts.evidence} evidence warning${counts.evidence === 1 ? "" : "s"}${example ? `, e.g. "${example}"` : ""}.`;
+      })(),
+      variables: [],
+      detail: { warningCount: counts.evidence }
+    });
+  }
+  if (result) {
+    const outcomes = evaluateGoals(model.goals || [], result, model);
+    const failed = outcomes.filter((g) => g.evaluated && !g.pass);
+    if (failed.length > 0) {
+      findings.push({
+        id: "substantiated:goals",
+        dimension: "substantiated",
+        severity: "attention",
+        scope: {},
+        message: `${failed.length} goal${failed.length === 1 ? "" : "s"} not met by this run: ${failed.slice(0, 3).map((g) => g.label || "goal").join("; ")}.`,
+        variables: failed.map((g) => g.variableId).filter(Boolean),
+        detail: { failed: failed.length, evaluated: outcomes.length }
+      });
+    }
+  }
+  if (comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0) {
+    const fit = overallFit(comparison.comparisons);
+    if (fit && fit.verdict && fit.verdict !== "close") {
+      findings.push({
+        id: "substantiated:fit",
+        dimension: "substantiated",
+        severity: "attention",
+        scope: {},
+        message: fit.sentence,
+        variables: [],
+        detail: { gap: fit.gap, verdict: fit.verdict }
+      });
+    }
+  }
+  if (result && Array.isArray(flipVariants) && flipVariants.length > 0) {
+    flip2 = conclusionFlipFindings(model, result, flipVariants);
+    findings.push(...flip2.findings);
+  }
+  if (findings.length === 0) {
+    return verdict("good", "The numbers are backed, and the run holds up against its goals and data.", [], { coverage, flip: flip2 });
+  }
+  return verdict("attention", summarise(findings, substantiatedArea), findings, { coverage, flip: flip2 });
+}
+function assessModel(model, { validation, result, halvedResult, comparison, flipVariants } = {}) {
+  if (!model) return { verdicts: {}, findings: [], facts: {} };
+  const checked = validation || validateModel(model);
+  if (!hasVariables(model)) {
+    const nothing = verdict("unknown", "Nothing to assess yet \u2014 add a stock, flow or calculation first.", [], {});
+    return {
+      verdicts: { sound: nothing, robust: nothing, substantiated: nothing, readable: nothing },
+      findings: [],
+      facts: { errors: 0, warnings: 0, hasRun: false }
+    };
+  }
+  const readability = readabilityFindings(model);
+  const readable = verdict(
+    readability.findings.length === 0 ? "good" : "attention",
+    readability.findings.length === 0 ? "Every formula reads in blocks, and every variable says what it is." : [
+      `${readability.findings.length} readability note${readability.findings.length === 1 ? "" : "s"}`,
+      readability.coverage.described < readability.coverage.total ? `${readability.coverage.described} of ${readability.coverage.total} variables have a description` : null
+    ].filter(Boolean).join(" - ") + ".",
+    readability.findings,
+    { coverage: readability.coverage }
+  );
+  const verdicts = {
+    sound: soundVerdict(model, checked),
+    robust: robustVerdict(model, result, halvedResult),
+    substantiated: substantiatedVerdict(model, result, comparison, checked, flipVariants),
+    readable
+  };
+  return {
+    verdicts,
+    findings: Object.values(verdicts).flatMap((v) => v.findings),
+    facts: {
+      errors: (checked.errors || []).length,
+      warnings: (checked.warnings || []).length,
+      hasRun: !!result?.timeSeries,
+      readabilityCoverage: readability.coverage
+    }
+  };
+}
+
+// ../src/reports/robustnessSummary.js
+function robustnessFor(model, result) {
+  if (!model || !result?.timeSeries) return null;
+  const verdict2 = assessModel(model, { result }).verdicts.robust;
+  if (!verdict2 || verdict2.state !== "attention" && verdict2.state !== "problem") return null;
+  return {
+    state: verdict2.state,
+    stateLabel: stateWords(verdict2.state),
+    headline: verdict2.headline,
+    messages: verdict2.findings.map((f) => f.message)
+  };
+}
+
 // ../src/engine/index.js
 function buildModel(modelJson, config2 = {}) {
   const { experimentDefaults = {} } = modelJson || {};
@@ -37285,132 +37986,6 @@ function diffModels(current, candidate) {
     removed: t.removed + k.removed.length
   }), { added: 0, changed: 0, removed: 0 });
   return { kinds, totals, modelChanges: modelChanges2 };
-}
-
-// ../src/engine/applyOverrides.js
-var OVERRIDE_ELEMENT_SEP = "::";
-function parseOverrideKey(key) {
-  const i = key.indexOf(OVERRIDE_ELEMENT_SEP);
-  return i === -1 ? { id: key, element: null } : { id: key.slice(0, i), element: key.slice(i + OVERRIDE_ELEMENT_SEP.length) };
-}
-function applyOverrides(modelJson, overrides = {}) {
-  const entries = Object.entries(overrides || {});
-  if (entries.length === 0) {
-    return { model: modelJson, skipped: [] };
-  }
-  const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map((r) => [r.id, r]));
-  const constants = [...modelJson.constants || []];
-  const stocks = [...modelJson.stocks || []];
-  const skipped = [];
-  for (const [key, value] of entries) {
-    const { id, element } = parseOverrideKey(key);
-    const cIdx = constants.findIndex((c) => c.id === id);
-    if (cIdx !== -1) {
-      const c = constants[cIdx];
-      if (!hasSubscripts(c)) {
-        if (element) {
-          skipped.push(key);
-          continue;
-        }
-        constants[cIdx] = { ...c, value };
-        continue;
-      }
-      const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
-      if (elements.length === 0) {
-        skipped.push(key);
-        continue;
-      }
-      if (element) {
-        if (!elements.includes(element)) {
-          skipped.push(key);
-          continue;
-        }
-        constants[cIdx] = { ...c, value: { ...c.value || {}, [element]: value } };
-      } else {
-        constants[cIdx] = { ...c, value: Object.fromEntries(elements.map((e) => [e, value])) };
-      }
-      continue;
-    }
-    const sIdx = stocks.findIndex((s) => s.id === id);
-    if (sIdx !== -1) {
-      const s = stocks[sIdx];
-      if (!hasSubscripts(s)) {
-        if (element) {
-          skipped.push(key);
-          continue;
-        }
-        stocks[sIdx] = { ...s, initialEquation: String(value) };
-        continue;
-      }
-      const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
-      if (elements.length === 0) {
-        skipped.push(key);
-        continue;
-      }
-      if (element) {
-        if (!elements.includes(element)) {
-          skipped.push(key);
-          continue;
-        }
-        stocks[sIdx] = { ...s, exceptEquations: { ...s.exceptEquations || {}, [element]: String(value) } };
-      } else {
-        stocks[sIdx] = { ...s, initialEquation: String(value), exceptEquations: {} };
-      }
-      continue;
-    }
-    skipped.push(key);
-  }
-  return { model: { ...modelJson, constants, stocks }, skipped };
-}
-var EXPAND_ELEMENT_LIMIT = 12;
-function withDescription(row, description) {
-  if (description) row.description = description;
-  return row;
-}
-function withBounds(row, c, element = null) {
-  const per = element != null ? c.elementBounds?.[element] : null;
-  const min = per?.min ?? c.min;
-  const max = per?.max ?? c.max;
-  const percent = per?.displayAsPercent ?? c.displayAsPercent;
-  if (min != null) row.min = min;
-  if (max != null) row.max = max;
-  if (percent) row.displayAsPercent = percent;
-  return row;
-}
-function listOverridableVariables(modelJson) {
-  const rangeById = Object.fromEntries((modelJson.subscriptRanges || []).map((r) => [r.id, r]));
-  const out = [];
-  for (const c of modelJson.constants || []) {
-    if (!hasSubscripts(c)) {
-      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: c.name, kind: "constant", value: Number(c.value ?? 0) }, c.description), c));
-      continue;
-    }
-    const elements = elementsOfSubscripts(getSubscripts(c), rangeById);
-    if (elements.length === 0) continue;
-    if (elements.length <= EXPAND_ELEMENT_LIMIT) {
-      for (const e of elements) {
-        out.push(withBounds(withDescription({ id: `${c.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: c.id, name: `${c.name}[${e}]`, kind: "constant", value: Number(c.value?.[e] ?? 0) }, c.elementDescriptions?.[e] ?? c.description), c, e));
-      }
-    } else {
-      out.push(withBounds(withDescription({ id: c.id, baseId: c.id, name: `${c.name} (all ${elements.length} elements)`, kind: "constant", value: Number(Object.values(c.value || {})[0] ?? 0), uniform: true, elementCount: elements.length }, c.description), c));
-    }
-  }
-  for (const s of modelJson.stocks || []) {
-    if (!hasSubscripts(s)) {
-      out.push(withDescription({ id: s.id, baseId: s.id, name: s.name, kind: "stock-initial", value: Number(s.initialEquation) || 0 }, s.description));
-      continue;
-    }
-    const elements = elementsOfSubscripts(getSubscripts(s), rangeById);
-    if (elements.length === 0) continue;
-    if (elements.length <= EXPAND_ELEMENT_LIMIT) {
-      for (const e of elements) {
-        out.push(withDescription({ id: `${s.id}${OVERRIDE_ELEMENT_SEP}${e}`, baseId: s.id, name: `${s.name}[${e}]`, kind: "stock-initial", value: Number(s.exceptEquations?.[e] ?? s.initialEquation) || 0 }, s.elementDescriptions?.[e] ?? s.description));
-      }
-    } else {
-      out.push(withDescription({ id: s.id, baseId: s.id, name: `${s.name} (all ${elements.length} elements)`, kind: "stock-initial", value: Number(s.initialEquation) || 0, uniform: true, elementCount: elements.length }, s.description));
-    }
-  }
-  return out;
 }
 
 // ../src/engine/subModelHarness.js
@@ -38739,547 +39314,6 @@ var promptExampleModel = {
   },
   graph: { nodes: {}, edges: [] }
 };
-
-// ../src/engine/warningDimensions.js
-var WARNING_DIMENSIONS = [
-  { key: "units", label: "Units", patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
-  { key: "structure", label: "Structure & orphans", patterns: [/not referenced by any other variable/, /has no /, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
-  // W24/W25 (src/engine/formulaShape.js): notes for a reader, not defects.
-  { key: "readability", label: "Readability", patterns: [/nests \d+ levels deep/, /only restates/] },
-  { key: "drift", label: "Diagram \u2194 equation drift", patterns: [/the arrow is stale/, /polarity.*may be out of date/] },
-  { key: "evidence", label: "Evidence & assumptions", patterns: [/^Evidence /, /^Assumption /, /^Backing link/, /feedback loops/] },
-  { key: "data", label: "Data & reference modes", patterns: [/^Reference mode/, /dataPoints|sketchData/] },
-  { key: "simulation", label: "Simulation settings", patterns: [/^DT=/, /duplicate element/, /before startTime|exceeds stopTime/] }
-];
-function warningDimension(text2) {
-  const found = WARNING_DIMENSIONS.find((c) => c.patterns.some((p) => p.test(String(text2 ?? ""))));
-  return found ? found.key : "other";
-}
-function warningCounts(validation) {
-  const counts = { units: 0, structure: 0, readability: 0, drift: 0, evidence: 0, data: 0, simulation: 0, other: 0 };
-  for (const w of validation?.warnings || []) counts[warningDimension(w)] += 1;
-  return counts;
-}
-
-// ../src/engine/behaviourChecks.js
-var MAX_LISTED = 5;
-function variableIndex2(model) {
-  const byId = /* @__PURE__ */ new Map();
-  for (const list of [model?.stocks, model?.flows, model?.auxiliaries, model?.constants]) {
-    for (const v of list || []) if (v && v.id) byId.set(v.id, v);
-  }
-  return byId;
-}
-function eachSeries(model, result, visit) {
-  const byId = variableIndex2(model);
-  const series = result?.timeSeries || {};
-  for (const [id, raw] of Object.entries(series)) {
-    if (!Array.isArray(raw) || raw.length === 0) continue;
-    const name = byId.get(id)?.name || id;
-    const first = raw[0];
-    if (first && typeof first === "object") {
-      for (const element of Object.keys(first)) {
-        visit({ id, name, element, values: raw.map((row) => Number(row?.[element])) });
-      }
-    } else {
-      visit({ id, name, element: null, values: raw.map(Number) });
-    }
-  }
-}
-function nonFiniteSeries(model, result) {
-  const found = [];
-  eachSeries(model, result, ({ id, name, element, values }) => {
-    let count = 0;
-    let firstIndex = -1;
-    values.forEach((v, i) => {
-      if (!Number.isFinite(v)) {
-        count++;
-        if (firstIndex < 0) firstIndex = i;
-      }
-    });
-    if (count > 0) found.push({ variableId: id, name, element, count, firstIndex });
-  });
-  return found.slice(0, MAX_LISTED);
-}
-function clampWarnings(result) {
-  return (result?.warnings || []).filter((w) => /negative|clamp/i.test(String(w)));
-}
-function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt = 8 } = {}) {
-  if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
-  if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
-  const turning = [];
-  let previousSign = 0;
-  for (let i = 1; i < values.length; i++) {
-    const diff = values[i] - values[i - 1];
-    if (!Number.isFinite(diff) || diff === 0) continue;
-    const sign = Math.sign(diff);
-    if (previousSign !== 0 && sign !== previousSign) turning.push(i);
-    previousSign = sign;
-  }
-  if (turning.length < minTurningPoints) return null;
-  const gaps = [];
-  for (let i = 1; i < turning.length; i++) gaps.push(turning[i] - turning[i - 1]);
-  const meanGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-  const stepTime = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
-  const periodTime = 2 * meanGap * stepTime;
-  if (!(periodTime > 0) || periodTime > maxPeriodInDt * dt) return null;
-  return { periodTime, inDt: periodTime / dt, turningPoints: turning.length };
-}
-function oscillationArtifacts(model, result, dt) {
-  const out = [];
-  const axis = result?.timeAxis || [];
-  eachSeries(model, result, (entry) => {
-    const found = fastOscillation(entry.values, axis, dt);
-    if (found) out.push({ variableId: entry.id, name: entry.name, element: entry.element, ...found });
-  });
-  return out.slice(0, MAX_LISTED);
-}
-function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
-  if (!base?.timeSeries || !halved?.timeSeries) {
-    return { compared: false, reason: "no-run" };
-  }
-  const baseAxis = base.timeAxis || [];
-  const halfAxis = halved.timeAxis || [];
-  if (baseAxis.length !== halfAxis.length || baseAxis.some((t, i) => Math.abs(t - halfAxis[i]) > 1e-9)) {
-    return { compared: false, reason: "axes-differ" };
-  }
-  const differences = [];
-  for (const [id, a] of Object.entries(base.timeSeries)) {
-    const b = halved.timeSeries[id];
-    if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;
-    const first = a[0];
-    if (first && typeof first === "object") {
-      for (const element of Object.keys(first)) {
-        const diffs = relativeDifference(
-          a.map((row) => Number(row?.[element])),
-          b.map((row) => Number(row?.[element]))
-        );
-        if (diffs) differences.push({ variableId: id, element, ...diffs });
-      }
-    } else {
-      const diffs = relativeDifference(a.map(Number), b.map(Number));
-      if (diffs) differences.push({ variableId: id, element: null, ...diffs });
-    }
-  }
-  if (differences.length === 0) return { compared: false, reason: "nothing-comparable" };
-  differences.sort((x, y) => y.relative - x.relative);
-  return {
-    compared: true,
-    tolerance,
-    worst: differences[0],
-    over: differences.filter((d) => d.relative > tolerance).slice(0, MAX_LISTED),
-    series: differences.length
-  };
-}
-function relativeDifference(a, b) {
-  let scale = 0;
-  let maxDiff = 0;
-  for (let i = 0; i < a.length; i++) {
-    const x = a[i];
-    const y = b[i];
-    if (!Number.isFinite(x) || !Number.isFinite(y)) return null;
-    scale = Math.max(scale, Math.abs(x), Math.abs(y));
-    maxDiff = Math.max(maxDiff, Math.abs(x - y));
-  }
-  if (scale === 0) return { relative: 0, maxDiff: 0, scale: 0 };
-  return { relative: maxDiff / scale, maxDiff, scale };
-}
-
-// ../src/engine/fitSummary.js
-function typicalGap(comparison) {
-  const obs = (comparison?.points || []).map((p) => p.observed).filter(Number.isFinite);
-  if (obs.length && obs.every((v) => v !== 0) && Number.isFinite(comparison.mape)) return comparison.mape;
-  const meanAbs = obs.length ? obs.reduce((a, v) => a + Math.abs(v), 0) / obs.length : 0;
-  if (meanAbs > 0 && Number.isFinite(comparison?.rmse)) return comparison.rmse / meanAbs;
-  return null;
-}
-function gapVerdict(gap) {
-  if (gap == null) return null;
-  if (gap <= 0.1) return "close";
-  if (gap <= 0.25) return "fair";
-  return "far";
-}
-var VERDICT_WORDS = { close: "a close fit", fair: "a fair fit, with room to improve", far: "not a good fit yet" };
-function formatGap(gap) {
-  if (gap == null) return "\u2014";
-  const pct2 = gap * 100;
-  return pct2 < 1 ? "<1%" : `${pct2 < 10 ? pct2.toFixed(1).replace(/\.0$/, "") : Math.round(pct2)}%`;
-}
-function shapeWords(r2) {
-  if (r2 == null || !Number.isFinite(r2)) return null;
-  if (r2 >= 0.9) return "follows the ups and downs closely";
-  if (r2 >= 0.6) return "follows the general shape";
-  if (r2 >= 0) return "only loosely follows the shape";
-  return "doesn\u2019t follow the shape";
-}
-function variableFitWords(comparison) {
-  const gap = typicalGap(comparison);
-  const parts = [gap == null ? "gap can\u2019t be expressed as a %" : `typically ${formatGap(gap)} off`];
-  const shape = gapVerdict(gap) === "far" && comparison?.r2 >= 0.6 ? "roughly the right shape, but off in size or timing" : shapeWords(comparison?.r2);
-  if (shape) parts.push(shape);
-  return parts.join(" \xB7 ");
-}
-function overallFit(comparisons) {
-  const gaps = (comparisons || []).map(typicalGap).filter((g) => g != null);
-  const gap = gaps.length ? gaps.reduce((a, b) => a + b, 0) / gaps.length : null;
-  const points = (comparisons || []).reduce((n2, c) => n2 + (c.count || 0), 0);
-  const n = (comparisons || []).length;
-  const scope = `${n} variable${n === 1 ? "" : "s"}, ${points} data point${points === 1 ? "" : "s"}`;
-  const verdict2 = gapVerdict(gap);
-  const sentence = gap == null ? `Compared against ${scope}. The data is all zero, so the gap can\u2019t be shown as a percentage \u2014 see the numbers below.` : `Across ${scope}, the model is typically ${formatGap(gap)} away from the data \u2014 ${VERDICT_WORDS[verdict2]}.`;
-  return { gap, verdict: verdict2, sentence };
-}
-
-// ../src/engine/conclusionFlip.js
-var MAX_OUTPUTS = 4;
-function outputIds(model) {
-  const chosen = (model?.experimentDefaults?.outputVariables || []).filter((id) => (model?.stocks || []).some((s) => s.id === id) || (model?.auxiliaries || []).some((a) => a.id === id));
-  if (chosen.length > 0) return chosen.slice(0, MAX_OUTPUTS);
-  return (model?.stocks || []).slice(0, MAX_OUTPUTS).map((s) => s.id);
-}
-function nameOf(model, id) {
-  for (const list of [model?.stocks, model?.flows, model?.auxiliaries, model?.constants]) {
-    const hit = (list || []).find((v) => v.id === id);
-    if (hit) return hit.name;
-  }
-  return id;
-}
-function conclusionFlipCandidates(model, { relative = 0.1, maxRuns = 8 } = {}) {
-  const backed = new Set(
-    (model?.backingLinks || []).filter((b) => b.targetType === "variable").map((b) => b.targetId)
-  );
-  const unbacked = (model?.constants || []).filter((c) => c && !backed.has(c.id) && Number.isFinite(Number(c.value)) && !(c.subscripts && c.subscripts.length > 0));
-  const runs = [];
-  for (const constant of unbacked) {
-    for (const direction of [1, -1]) {
-      if (runs.length >= maxRuns) return runs;
-      const value = Number(constant.value) * (1 + direction * relative);
-      const applied = applyOverrides(model, { [constant.id]: value });
-      if (applied.skipped.length > 0) continue;
-      runs.push({
-        id: `flip:${constant.id}:${direction > 0 ? "up" : "down"}`,
-        variableId: constant.id,
-        name: constant.name,
-        direction: direction > 0 ? "up" : "down",
-        relative,
-        overrides: { [constant.id]: value },
-        model: applied.model
-      });
-    }
-  }
-  return runs;
-}
-function seriesOf(result, id) {
-  const raw = result?.timeSeries?.[id];
-  if (!Array.isArray(raw) || raw.length < 2) return null;
-  if (raw[0] && typeof raw[0] === "object") {
-    const element = Object.keys(raw[0])[0];
-    return raw.map((row) => Number(row?.[element]));
-  }
-  return raw.map(Number);
-}
-function shapeOf(values) {
-  if (!values || values.length < 2) return null;
-  const finite3 = values.filter(Number.isFinite);
-  if (finite3.length < 2) return null;
-  const start = finite3[0];
-  const end = finite3[finite3.length - 1];
-  const range = Math.max(...finite3) - Math.min(...finite3);
-  const change = end - start;
-  const direction = Math.abs(change) <= range * 0.1 ? "flat" : change > 0 ? "rising" : "falling";
-  return { start, end, range, direction };
-}
-function conclusionFlipFindings(model, baseline, variants, { tolerance = 0.25 } = {}) {
-  if (!baseline?.timeSeries || !Array.isArray(variants) || variants.length === 0) {
-    return { checked: 0, outputs: [], findings: [] };
-  }
-  const findings = [];
-  const outputs = outputIds(model).map((id) => ({ id, name: nameOf(model, id), base: shapeOf(seriesOf(baseline, id)) })).filter((o) => o.base);
-  for (const output of outputs) {
-    for (const variant of variants) {
-      const shape = shapeOf(seriesOf(variant.result, output.id));
-      if (!shape) continue;
-      const scale = Math.max(output.base.range, Math.abs(output.base.end), 1e-9);
-      const moved = Math.abs(shape.end - output.base.end) / scale;
-      const flipped = output.base.direction !== shape.direction && output.base.direction !== "flat" && shape.direction !== "flat";
-      if (!flipped && moved <= tolerance) continue;
-      findings.push({
-        id: `substantiated:flip:${variant.variableId}:${output.id}`,
-        dimension: "substantiated",
-        severity: "attention",
-        scope: { variableId: variant.variableId },
-        message: flipped ? `${output.name} is ${output.base.direction === "rising" ? "rising" : "falling"} in the model as it stands, but ${shape.direction} when ${variant.name} moves ${variant.direction === "up" ? "up" : "down"} ${Math.round(variant.relative * 100)}% \u2014 the conclusion rests on a number with nothing behind it.` : `${output.name} ends ${Math.round(moved * 100)}% away when ${variant.name} moves ${variant.direction === "up" ? "up" : "down"} ${Math.round(variant.relative * 100)}%.`,
-        variables: [variant.variableId, output.id],
-        detail: {
-          parameter: variant.name,
-          parameterId: variant.variableId,
-          direction: variant.direction,
-          relative: variant.relative,
-          output: output.name,
-          outputId: output.id,
-          baselineEnd: output.base.end,
-          variantEnd: shape.end,
-          moved,
-          flipped
-        }
-      });
-    }
-  }
-  return { checked: variants.length, outputs: outputs.map((o) => o.name), findings };
-}
-
-// ../src/engine/assessModel.js
-var MAX_FINDINGS = 20;
-function verdict(state, headline, findings = [], detail = {}) {
-  return { state, headline, findings: findings.slice(0, MAX_FINDINGS), detail };
-}
-function hasVariables(model) {
-  return ["stocks", "flows", "auxiliaries", "constants", "tableFunctions"].some((k) => (model?.[k] || []).length > 0);
-}
-function backingCoverage(model) {
-  const targets = [
-    ...(model?.stocks || []).map((v) => `stock:${v.id}`),
-    ...(model?.flows || []).map((v) => `flow:${v.id}`),
-    ...(model?.auxiliaries || []).map((v) => `variable:${v.id}`),
-    ...(model?.causalLinks || []).map((l) => `causal_link:${l.id}`)
-  ];
-  const backed = new Set((model?.backingLinks || []).map((b) => `${b.targetType}:${b.targetId}`));
-  const count = targets.filter((t) => backed.has(t)).length;
-  return { total: targets.length, backed: count, ratio: targets.length === 0 ? 1 : count / targets.length };
-}
-function soundVerdict(model, validation) {
-  const errors = validation?.errors || [];
-  if (errors.length > 0) {
-    const findings = errors.map((message, i) => ({
-      id: `sound:error:${i}`,
-      dimension: "sound",
-      severity: "problem",
-      scope: {},
-      message,
-      variables: [],
-      detail: {}
-    }));
-    return verdict("problem", `Cannot run: ${errors.length} validation error${errors.length === 1 ? "" : "s"}.`, findings);
-  }
-  const counts = warningCounts(validation);
-  const relevant = counts.units + counts.structure + counts.simulation;
-  const detail = { units: counts.units, structure: counts.structure, simulation: counts.simulation };
-  if (relevant === 0) return verdict("good", "Runs, with coherent units and no structural dead ends.", [], detail);
-  const parts = [
-    counts.units > 0 ? `${counts.units} unit${counts.units === 1 ? "" : "s"}` : null,
-    counts.structure > 0 ? `${counts.structure} structural` : null,
-    counts.simulation > 0 ? `${counts.simulation} simulation setting${counts.simulation === 1 ? "" : "s"}` : null
-  ].filter(Boolean).join(", ");
-  return verdict("attention", `Runs, but ${parts} warning${relevant === 1 ? "" : "s"} to look at.`, [], detail);
-}
-function summarise(findings, labelOf) {
-  const labels = [...new Set(findings.map(labelOf).filter(Boolean))];
-  const count = findings.length;
-  return labels.length === 0 ? `${count} finding${count === 1 ? "" : "s"} to look at.` : `${count} thing${count === 1 ? "" : "s"} to look at: ${labels.join("; ")}.`;
-}
-function robustArea(id) {
-  if (id.startsWith("robust:clamp")) return "a clamped stock";
-  if (id.startsWith("robust:oscillation")) return "ringing near the step size";
-  if (id.startsWith("robust:dt-convergence")) return "a result that moves with the step size";
-  if (id.startsWith("robust:non-finite")) return "non-finite values";
-  return null;
-}
-function substantiatedArea(finding) {
-  if (finding.id === "substantiated:coverage") {
-    return finding.detail?.backed === 0 ? "nothing is backed" : "thin coverage";
-  }
-  if (finding.id === "substantiated:evidence-warnings") {
-    return `${finding.detail?.warningCount ?? 0} evidence warnings`;
-  }
-  if (finding.id === "substantiated:goals") return "a goal this run misses";
-  if (finding.id === "substantiated:fit") return "the fit against the data";
-  if (finding.id.startsWith("substantiated:flip")) return "a conclusion that moves with an unbacked number";
-  return null;
-}
-function robustVerdict(model, result, halvedResult) {
-  if (!result?.timeSeries) {
-    return verdict("unknown", "Run the model to check its behaviour.", [], {});
-  }
-  const findings = [];
-  const nonFinite = nonFiniteSeries(model, result);
-  for (const entry of nonFinite) {
-    findings.push({
-      id: `robust:non-finite:${entry.variableId}${entry.element ? `:${entry.element}` : ""}`,
-      dimension: "robust",
-      severity: "problem",
-      scope: { variableId: entry.variableId },
-      message: `${entry.name}${entry.element ? `[${entry.element}]` : ""} has ${entry.count} non-finite value${entry.count === 1 ? "" : "s"} \u2014 the run produced ${entry.count === 1 ? "a value" : "values"} that are not a number.`,
-      variables: [entry.variableId],
-      detail: entry
-    });
-  }
-  if (findings.length > 0) {
-    return verdict("problem", `${findings.length} series produced NaN or Infinity.`, findings);
-  }
-  const clamped = clampWarnings(result);
-  if (clamped.length > 0) {
-    findings.push({
-      id: "robust:clamp",
-      dimension: "robust",
-      severity: "attention",
-      scope: {},
-      message: `${clamped.length === 1 ? "A stock was" : `${clamped.length} stocks were`} held at zero by the non-negative clamp \u2014 a clamped plateau is not an equilibrium, so the model may be draining more than it has.`,
-      variables: [],
-      detail: { warnings: clamped }
-    });
-  }
-  const dt = model?.experimentDefaults?.dt;
-  const ringing = oscillationArtifacts(model, result, dt);
-  for (const entry of ringing.slice(0, 3)) {
-    findings.push({
-      id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ""}`,
-      dimension: "robust",
-      severity: "attention",
-      scope: { variableId: entry.variableId },
-      message: `${entry.name}${entry.element ? `[${entry.element}]` : ""} reverses direction every ${entry.inDt.toFixed(1)} steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
-      variables: [entry.variableId],
-      detail: entry
-    });
-  }
-  let convergence = { compared: false, reason: "not-run" };
-  if (halvedResult) {
-    convergence = dtConvergence(result, halvedResult);
-    if (convergence.compared && convergence.over.length > 0) {
-      const worst = convergence.over[0];
-      findings.push({
-        id: "robust:dt-convergence",
-        dimension: "robust",
-        severity: "attention",
-        scope: { variableId: worst.variableId },
-        message: `Halving DT moves ${convergence.over.length === 1 ? "one series" : `${convergence.over.length} series`} by more than ${Math.round(convergence.tolerance * 100)}% (worst: ${(worst.relative * 100).toFixed(1)}%) \u2014 the run is sensitive to the step size.`,
-        variables: convergence.over.map((d) => d.variableId),
-        detail: convergence
-      });
-    }
-  }
-  if (findings.length === 0) {
-    return verdict("good", convergence.compared ? "No non-finite values, no clamped stocks, and halving DT changes nothing material." : "No non-finite values and no clamped stocks.", [], { convergence });
-  }
-  return verdict("attention", summarise(findings, (f) => robustArea(f.id)), findings, { convergence });
-}
-function substantiatedVerdict(model, result, comparison, validation, flipVariants) {
-  if (!hasVariables(model)) return verdict("unknown", "Nothing to assess yet.", [], {});
-  const coverage = backingCoverage(model);
-  const counts = warningCounts(validation);
-  const findings = [];
-  let flip2 = { checked: 0, outputs: [], findings: [] };
-  if (coverage.backed === 0) {
-    findings.push({
-      id: "substantiated:coverage",
-      dimension: "substantiated",
-      severity: "attention",
-      scope: {},
-      message: `Nothing in the model is backed \u2014 none of its ${coverage.total} stocks, flows, calculations or links has evidence or an assumption behind it.`,
-      variables: [],
-      detail: coverage
-    });
-  } else if (coverage.ratio < 0.2) {
-    findings.push({
-      id: "substantiated:coverage",
-      dimension: "substantiated",
-      severity: "attention",
-      scope: {},
-      message: `Only ${coverage.backed} of ${coverage.total} elements are backed by evidence or an assumption.`,
-      variables: [],
-      detail: coverage
-    });
-  }
-  if (counts.evidence > 0) {
-    findings.push({
-      id: "substantiated:evidence-warnings",
-      dimension: "substantiated",
-      severity: "attention",
-      scope: {},
-      message: (() => {
-        const first = (validation?.warnings || []).find((w) => warningDimension(w) === "evidence");
-        const example = first ? first.length > 110 ? `${first.slice(0, 109)}\u2026` : first : null;
-        return `${counts.evidence} evidence warning${counts.evidence === 1 ? "" : "s"}${example ? `, e.g. "${example}"` : ""}.`;
-      })(),
-      variables: [],
-      detail: { warningCount: counts.evidence }
-    });
-  }
-  if (result) {
-    const outcomes = evaluateGoals(model.goals || [], result, model);
-    const failed = outcomes.filter((g) => g.evaluated && !g.pass);
-    if (failed.length > 0) {
-      findings.push({
-        id: "substantiated:goals",
-        dimension: "substantiated",
-        severity: "attention",
-        scope: {},
-        message: `${failed.length} goal${failed.length === 1 ? "" : "s"} not met by this run: ${failed.slice(0, 3).map((g) => g.label || "goal").join("; ")}.`,
-        variables: failed.map((g) => g.variableId).filter(Boolean),
-        detail: { failed: failed.length, evaluated: outcomes.length }
-      });
-    }
-  }
-  if (comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0) {
-    const fit = overallFit(comparison.comparisons);
-    if (fit && fit.verdict && fit.verdict !== "close") {
-      findings.push({
-        id: "substantiated:fit",
-        dimension: "substantiated",
-        severity: "attention",
-        scope: {},
-        message: fit.sentence,
-        variables: [],
-        detail: { gap: fit.gap, verdict: fit.verdict }
-      });
-    }
-  }
-  if (result && Array.isArray(flipVariants) && flipVariants.length > 0) {
-    flip2 = conclusionFlipFindings(model, result, flipVariants);
-    findings.push(...flip2.findings);
-  }
-  if (findings.length === 0) {
-    return verdict("good", "The numbers are backed, and the run holds up against its goals and data.", [], { coverage, flip: flip2 });
-  }
-  return verdict("attention", summarise(findings, substantiatedArea), findings, { coverage, flip: flip2 });
-}
-function assessModel(model, { validation, result, halvedResult, comparison, flipVariants } = {}) {
-  if (!model) return { verdicts: {}, findings: [], facts: {} };
-  const checked = validation || validateModel(model);
-  if (!hasVariables(model)) {
-    const nothing = verdict("unknown", "Nothing to assess yet \u2014 add a stock, flow or calculation first.", [], {});
-    return {
-      verdicts: { sound: nothing, robust: nothing, substantiated: nothing, readable: nothing },
-      findings: [],
-      facts: { errors: 0, warnings: 0, hasRun: false }
-    };
-  }
-  const readability = readabilityFindings(model);
-  const readable = verdict(
-    readability.findings.length === 0 ? "good" : "attention",
-    readability.findings.length === 0 ? "Every formula reads in blocks, and every variable says what it is." : [
-      `${readability.findings.length} readability note${readability.findings.length === 1 ? "" : "s"}`,
-      readability.coverage.described < readability.coverage.total ? `${readability.coverage.described} of ${readability.coverage.total} variables have a description` : null
-    ].filter(Boolean).join(" - ") + ".",
-    readability.findings,
-    { coverage: readability.coverage }
-  );
-  const verdicts = {
-    sound: soundVerdict(model, checked),
-    robust: robustVerdict(model, result, halvedResult),
-    substantiated: substantiatedVerdict(model, result, comparison, checked, flipVariants),
-    readable
-  };
-  return {
-    verdicts,
-    findings: Object.values(verdicts).flatMap((v) => v.findings),
-    facts: {
-      errors: (checked.errors || []).length,
-      warnings: (checked.warnings || []).length,
-      hasRun: !!result?.timeSeries,
-      readabilityCoverage: readability.coverage
-    }
-  };
-}
 
 // ../src/engine/convergenceStudy.js
 var CONVERGENCE_REASON_TEXT = {
@@ -42082,7 +42116,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.41";
+var VERSION = "0.8.42";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -43898,7 +43932,14 @@ async function checkStepSize(args, folder) {
 import { readFile as readFile2 } from "node:fs/promises";
 async function documentModel(args, folder) {
   const model = await modelFrom(args, folder);
-  return modelDocumentationMarkdown(buildModelDocumentation(model));
+  return modelDocumentationMarkdown(buildModelDocumentation(model, { robustness: documentationRobustness(model) }));
+}
+function documentationRobustness(model) {
+  try {
+    return robustnessFor(model, runOnce(model, runConfig(model, {})));
+  } catch {
+    return null;
+  }
 }
 async function versionFrom(value, folder, label) {
   if (value == null) throw new ToolError(`Give \`${label}\`: a model file name or a model JSON object.`);
