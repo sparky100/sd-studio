@@ -8,6 +8,8 @@ import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
 import { formatModelValue, describeSwitch } from './readableValues.js';
 import { applyOverrides, parseOverrideKey } from '../../engine/applyOverrides.js';
 import { caseComparisonHtml, seriesPointsFromResult } from '../../reports/caseComparisonReport.js';
+import { robustnessFor } from '../../reports/robustnessSummary.js';
+import RunRobustNotice from '../execute/RunRobustNotice.jsx';
 import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/reportDownload.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
@@ -408,6 +410,13 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     [runs],
   );
 
+  // Cases whose run shows ringing, clamping or non-finite values. Shared with
+  // the comparison PDF, so the page and the download say the same thing.
+  const flaggedCases = useMemo(() => (results || []).flatMap((r, i) => {
+    const flagged = robustnessFor(model, r?.result);
+    return flagged ? [{ label: variantLabels[i] ?? `Case ${i + 1}`, flagged }] : [];
+  }), [results, model, variantLabels]);
+
   if (batch.status === 'error') {
     return (
       <p role="alert" style={{ color: d.danger, fontSize: t.fontSize.sm, margin: 0 }}>
@@ -462,6 +471,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
         lines: (results || []).map(r => (r?.result ? seriesPointsFromResult(r.result, s) : [])),
       }))),
       goals: goalRows,
+      robustness: flaggedCases.map(c => ({ label: c.label, ...c.flagged })),
       xLabel: `Time${timeUnit ? ` (${timeUnit})` : ''}`,
     });
     const title = `${download.title} — Case comparison`;
@@ -496,6 +506,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
           {`${failed.length} case${failed.length === 1 ? '' : 's'} could not be run: ${failed.map(f => f.label).join(', ')}.`}
         </p>
       )}
+      {flaggedCases.map(c => <RunRobustNotice key={c.label} flagged={c.flagged} label={c.label} />)}
 
       {/* The scorecard: the verdict a client came for, so it comes before
           the charts. A case still running is a pending cell, which fills in

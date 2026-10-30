@@ -1,0 +1,66 @@
+import { describe, test, expect } from 'vitest';
+import { robustnessFor } from '../../src/reports/robustnessSummary.js';
+import { caseComparisonHtml } from '../../src/reports/caseComparisonReport.js';
+import { runReportHtml, runReportMarkdown } from '../../src/reports/reportGenerator.js';
+
+const axis = Array.from({ length: 13 }, (_, i) => i);
+const model = {
+  name: 'Prepay',
+  stocks: [{ id: 's', name: 'balance', initialEquation: '10' }],
+  flows: [], auxiliaries: [], constants: [],
+  experimentDefaults: { startTime: 0, stopTime: 12, dt: 1, outputVariables: ['s'] },
+};
+const ringing = { timeAxis: axis, timeSeries: { s: axis.map(i => (i % 2 ? 0 : 10)) } };
+const smooth = { timeAxis: axis, timeSeries: { s: axis.map(i => 10 - i * 0.5) } };
+
+describe('robustnessFor — the one rule every shared output uses', () => {
+  test('a run that rings near DT is flagged with its findings', () => {
+    const flagged = robustnessFor(model, ringing);
+    expect(flagged.state).toBe('attention');
+    expect(flagged.stateLabel).toBe('worth a look');
+    expect(flagged.messages.some(m => /reverses direction/.test(m))).toBe(true);
+  });
+
+  test('a smooth run, a missing run and a run-less model are not flagged', () => {
+    expect(robustnessFor(model, smooth)).toBeNull();
+    expect(robustnessFor(model, null)).toBeNull();
+    expect(robustnessFor(model, { timeAxis: axis })).toBeNull();
+  });
+});
+
+describe('comparison PDF — robustness section', () => {
+  const base = { variants: ['Baseline', 'Case A'], charts: [], goals: [], cases: [] };
+
+  test('a flagged case is printed under its own heading', () => {
+    const html = caseComparisonHtml({
+      ...base,
+      robustness: [{ label: 'Case A', ...robustnessFor(model, ringing) }],
+    });
+    expect(html).toMatch(/<h2>Robustness<\/h2>/);
+    expect(html).toMatch(/Case A: worth a look/);
+    expect(html).toMatch(/reverses direction/);
+  });
+
+  test('nothing is added when no case is flagged', () => {
+    expect(caseComparisonHtml({ ...base, robustness: [] })).not.toMatch(/Robustness/);
+    expect(caseComparisonHtml(base)).not.toMatch(/Robustness/);
+  });
+});
+
+describe('run report — robustness', () => {
+  const report = (robustness) => ({
+    model, experimentConfig: {}, runId: 'r', runLabel: 'Run', engineVersion: 'e', seed: 1, prnAlgorithm: 'mulberry32',
+    narrativeText: '', modelDescriptionText: '', dateStr: 'today', imageDataUrl: null,
+    loopCounts: { reinforcing: 0, balancing: 0 }, subModels: [], varStats: [], hasSections: false,
+    statement: null, goalRows: [], recommendations: [], robustness,
+  });
+
+  test('HTML and Markdown both state a flagged run, and say nothing for a clean one', () => {
+    const flagged = report(robustnessFor(model, ringing));
+    expect(runReportHtml(flagged)).toMatch(/Robustness: worth a look/);
+    expect(runReportMarkdown(flagged)).toMatch(/### Robustness/);
+    const clean = report(null);
+    expect(runReportHtml(clean)).not.toMatch(/Robustness/);
+    expect(runReportMarkdown(clean)).not.toMatch(/### Robustness/);
+  });
+});

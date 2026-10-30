@@ -209,6 +209,11 @@ export function caseComparisonHtml(report) {
   const goals = r.goals || [];
   const cases = r.cases || [];
   const generated = r.generatedAt ? new Date(r.generatedAt).toLocaleString('en-GB') : '';
+  // Printed next to the goals and charts it qualifies, not in a footnote: a
+  // reader of a chart needs to know it may be ringing before they read it.
+  const robustnessHtml = (r.robustness || []).length ? `<h2>Robustness</h2>
+<p class="sub">Checked on each run's saved results alone. This is not the step-size comparison, which is run from the model's Assess tab.</p>
+${(r.robustness || []).map(c => `<div style="border-left:4px solid ${c.state === 'problem' ? '#b91c1c' : '#b7791f'};padding:6px 10px;margin:8px 0;"><strong>${esc(c.label)}: ${esc(c.stateLabel)}</strong><div>${esc(c.headline)}</div>${(c.messages || []).slice(0, 3).map(m => `<div class="sub">${esc(m)}</div>`).join('')}</div>`).join('')}` : '';
 
   const casesHtml = cases.length ? `<h2>The cases</h2>
 <p class="sub">Each case is a set of parameter values. The baseline is the model as published.</p>
@@ -269,6 +274,7 @@ ${sections.map(sec => `${grouped ? `<h3 class="group">${esc(sec.group || 'Ungrou
 <p class="sub">Case comparison${generated ? ` · generated ${esc(generated)}` : ''}${r.sourceUrl ? ` · ${esc(r.sourceUrl)}` : ''}</p>
 ${r.description ? `<p class="lead">${esc(r.description)}</p>` : ''}
 ${casesHtml}
+${robustnessHtml}
 ${goalsHtml}
 ${endHtml}
 ${chartsHtml}

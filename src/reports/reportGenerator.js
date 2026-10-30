@@ -21,6 +21,7 @@ import { buildStatement } from '../engine/statementTable.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
 import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 import { explainSubModel } from '../engine/modelExplanation.js';
+import { robustnessFor } from './robustnessSummary.js';
 
 // Every number in the report goes through here, so the statement, the results
 // table and the goal table agree with each other and with the Run tab. The
@@ -183,6 +184,7 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     // slices would be noise). Annual, because print has a column budget.
     statement: (result && statementTable && statementTable.calendar && statementTable.rows.some(r => r.kind === 'line')) ? statementTable : null,
     goalRows, recommendations,
+    robustness: robustnessFor(model, result),
   };
 }
 
@@ -250,7 +252,7 @@ function loopCountsText({ reinforcing, balancing }) {
 export function runReportHtml(report) {
   const {
     model, experimentConfig, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, imageDataUrl, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, imageDataUrl, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations, robustness,
   } = report;
 
   return `<!DOCTYPE html>
@@ -317,6 +319,7 @@ ${loopCountsText(loopCounts) ? `<h3>Feedback Loops</h3><p>${esc(loopCountsText(l
 <h2>3. Results</h2>
 ${varStats.length > 0 ? `<table><tr>${hasSections ? '<th>Section</th>' : ''}<th>Variable</th><th>Units</th><th>Mean</th><th>Final</th></tr>${varStats.map(v => `<tr>${hasSections ? `<td>${esc(v.section)}</td>` : ''}<td>${esc(v.name)}</td><td>${esc(v.units)}</td><td>${reportNumber(v.mean)}</td><td>${reportNumber(v.final)}</td></tr>`).join('')}</table>` : '<p><em>No output variables recorded.</em></p>'}
 ${statement ? statementHtml(statement) : ''}
+${robustness ? `<div class="provenance"><strong>Robustness: ${esc(robustness.stateLabel)}.</strong> ${esc(robustness.headline)}${robustness.messages.length ? `<ul>${robustness.messages.slice(0, 3).map(m => `<li>${esc(m)}</li>`).join('')}</ul>` : ''}</div>` : ''}
 ${goalRows.length > 0 ? `<h3>Goal Status</h3><table><tr><th>Goal</th><th>Target</th><th>Actual</th><th>Status</th></tr>${goalRows.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.target)}</td><td>${esc(g.actual)}</td><td class="${g.met === null ? 'goal-na' : g.met ? 'goal-met' : 'goal-miss'}">${g.met === null ? '— Not evaluated' : g.met ? '✓ Met' : '✗ Missed'}</td></tr>`).join('')}</table>` : ''}
 
 <h2>4. Narrative</h2>
@@ -369,7 +372,7 @@ function mdTable(headers, rows) {
 export function runReportMarkdown(report) {
   const {
     model, experimentConfig: cfg, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations,
+    narrativeText, modelDescriptionText, dateStr, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations, robustness,
   } = report;
   const out = [];
   out.push(`# ${md(model.name)}`, '', '**Simulation Analysis Report**', '',
@@ -405,6 +408,9 @@ export function runReportMarkdown(report) {
     )
     : '_No output variables recorded._', '');
   if (statement) out.push(statementMarkdown(statement), '');
+  if (robustness) {
+    out.push('### Robustness', '', `**${md(robustness.stateLabel)}.** ${md(robustness.headline)}`, '', ...robustness.messages.slice(0, 3).map(m => `- ${md(m)}`), '');
+  }
   if (goalRows.length > 0) {
     out.push('### Goal Status', '', mdTable(['Goal', 'Target', 'Actual', 'Status'], goalRows.map(g => [g.label, g.target, g.actual, g.met === null ? '— Not evaluated' : g.met ? '✓ Met' : '✗ Missed'])), '');
   }

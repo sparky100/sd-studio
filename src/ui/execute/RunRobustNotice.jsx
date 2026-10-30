@@ -1,22 +1,21 @@
 import { useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { assessModel, stateWords } from '../../engine/assessModel.js';
+import { robustnessFor } from '../../reports/robustnessSummary.js';
 
-// The Robust verdict from Assess, shown where the run's charts are. Its
-// single-run checks (non-finite values, clamped stocks, ringing near DT) cost
-// nothing, yet they only appeared if the user opened Assess, so a run could
-// show integrator ringing as if it were behaviour. Renders nothing when the
-// run holds up; the half-step comparison stays a button in Assess.
-export default function RunRobustNotice({ model, result, onOpenAssess }) {
+// The Robust verdict shown with a run's charts. Its single-run checks (non-finite
+// values, clamped stocks, ringing near DT) cost nothing, yet they used to appear
+// only in Run → Assess, so a run could show integrator ringing with nothing to
+// say so. Renders nothing when the run holds up. Pass `model` and `result`, or a
+// `flagged` summary already worked out by robustnessFor. `label` names the case
+// when several runs share one page; `onOpenAssess` adds the link into Assess.
+export default function RunRobustNotice({ model, result, flagged: given, label, onOpenAssess }) {
   const { C: d } = useTheme();
-  const robust = useMemo(
-    () => (result?.timeSeries ? assessModel(model, { result }).verdicts.robust : null),
-    [model, result],
-  );
-  if (!robust || (robust.state !== 'attention' && robust.state !== 'problem')) return null;
-  const tone = robust.state === 'problem' ? d.danger : d.warning;
-  const shown = robust.findings.slice(0, 3);
+  const computed = useMemo(() => (given === undefined ? robustnessFor(model, result) : null), [given, model, result]);
+  const flagged = given === undefined ? computed : given;
+  if (!flagged) return null;
+  const tone = flagged.state === 'problem' ? d.danger : d.warning;
+  const shown = flagged.messages.slice(0, 3);
   return (
     <div
       role="status"
@@ -27,8 +26,8 @@ export default function RunRobustNotice({ model, result, onOpenAssess }) {
       }}
     >
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
-        <strong style={{ color: tone }}>{`Robustness: ${stateWords(robust.state)}`}</strong>
-        <span style={{ flex: 1, minWidth: 160 }}>{robust.headline}</span>
+        <strong style={{ color: tone }}>{`${label ? `${label} · ` : ''}Robustness: ${flagged.stateLabel}`}</strong>
+        <span style={{ flex: 1, minWidth: 160 }}>{flagged.headline}</span>
         {onOpenAssess && (
           <button
             type="button"
@@ -43,11 +42,11 @@ export default function RunRobustNotice({ model, result, onOpenAssess }) {
       {shown.length > 0 && (
         <details style={{ marginTop: 4 }}>
           <summary style={{ cursor: 'pointer', color: d.textMuted }}>Details</summary>
-          {shown.map(f => (
-            <div key={f.id} style={{ color: d.textMuted, paddingLeft: t.space.sm, marginTop: 2 }}>{f.message}</div>
+          {shown.map((message, i) => (
+            <div key={i} style={{ color: d.textMuted, paddingLeft: t.space.sm, marginTop: 2 }}>{message}</div>
           ))}
-          {robust.findings.length > shown.length && (
-            <div style={{ color: d.textMuted, paddingLeft: t.space.sm }}>{`and ${robust.findings.length - shown.length} more`}</div>
+          {flagged.messages.length > shown.length && (
+            <div style={{ color: d.textMuted, paddingLeft: t.space.sm }}>{`and ${flagged.messages.length - shown.length} more`}</div>
           )}
         </details>
       )}
