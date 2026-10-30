@@ -47,6 +47,7 @@ export default function RunControls({
   showRealityChecks, onToggleRealityChecks,
   showSliders, onToggleSliders,
   canSaveRun, onSaveRun, runSaved,
+  canProposeValues = false, onProposeValues,
   resolvedSeed,
   hasBaseline, showBaseline, onShowBaselineChange,
   // 4A: additional saved-run comparisons, alongside the existing baseline
@@ -154,6 +155,15 @@ export default function RunControls({
           title="Slider previews aren't saved automatically — click to keep this result in Run History."
           style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: d.accent + '14', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
         ><IconSave size={12} style={{ marginRight: 4 }} />Save this preview</button>
+      )}
+      {/* ADR-046: someone who cannot change the model can suggest these slider
+          values to its owner, with a reason, instead. */}
+      {canProposeValues && (
+        <button
+          onClick={onProposeValues}
+          title="Suggest these parameter values to the model's owner, with your reason."
+          style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.accent}44`, borderRadius: t.radius.md, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold }}
+        >Propose these values</button>
       )}
       {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Run saved</span>}
       {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save run</span>}

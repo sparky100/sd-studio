@@ -14,6 +14,9 @@ import { expandSeries, buildChartData, computeDefaultHiddenKeys, isBooleanConsta
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import CommentsSection from '../shared/CommentsSection.jsx';
+import { useComments } from '../shared/CommentsContext.jsx';
+import { createProposal, withdrawProposal } from '../../db/proposals.js';
+import { isProposal, isStaleProposal, proposalSummary, PROPOSAL_STATUS_LABELS } from '../../engine/proposals.js';
 
 const BASELINE_LABEL = 'Baseline';
 // Per variable first, matching the Run tab / Run History's own default —
@@ -78,7 +81,7 @@ const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fo
 // `initialValues` (optional): { name, overrides, description } pre-fills
 // the form and switches the submit button's label; `onSubmit(name,
 // overrides, description)` either way.
-function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
+function ScenarioForm({ model, initialValues, onSubmit, onCancel, proposal = false }) {
   const { C: d } = useTheme();
   const selectStyle = { width: '100%', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text, boxSizing: 'border-box' };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
@@ -86,6 +89,7 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
   const initOverrides = initialValues?.overrides || {};
   const [name, setName] = useState(initialValues?.name || '');
   const [description, setDescription] = useState(initialValues?.description || '');
+  const [needsReason, setNeedsReason] = useState(false);
   const [checked, setChecked] = useState(() => Object.fromEntries(Object.keys(initOverrides).map(id => [id, true])));
   const [values, setValues] = useState(() => ({ ...initOverrides }));
   // A display-only filter over which rows are shown — never touches
@@ -108,6 +112,9 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
       if (checked[id] && values[id] !== undefined && values[id] !== '') overrides[id] = Number(values[id]);
     }
     if (!name.trim() || Object.keys(overrides).length === 0) return;
+    // A proposal without a reason is a bare diff; the reason is what the
+    // owner reads first.
+    if (proposal && !description.trim()) { setNeedsReason(true); return; }
     onSubmit(name.trim(), overrides, description.trim());
   }
 
@@ -115,12 +122,14 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
     <div style={{ border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: t.space.md, marginBottom: t.space.lg }}>
       <span style={{ ...labelStyle, color: d.textMuted }}>Scenario name</span>
       <input type="text" value={name} onChange={e => setName(e.target.value)} placeholder="e.g. Aggressive expansion" style={{ ...selectStyle, marginBottom: t.space.md }} />
-      <span style={{ ...labelStyle, color: d.textMuted }}>Description (optional)</span>
+      <span style={{ ...labelStyle, color: d.textMuted }}>{proposal ? 'Why do you propose this? (required)' : 'Description (optional)'}</span>
       <textarea
-        value={description} onChange={e => setDescription(e.target.value)} rows={2}
-        placeholder="What does this scenario represent, and why?"
-        style={{ ...selectStyle, resize: 'vertical', fontFamily: t.fontFamily, marginBottom: t.space.md }}
+        value={description} onChange={e => { setDescription(e.target.value); setNeedsReason(false); }} rows={proposal ? 3 : 2}
+        placeholder={proposal ? 'e.g. ICE asks 20% in stress, and 15% looks low next to that' : 'What does this scenario represent, and why?'}
+        aria-label={proposal ? 'Reason for the proposal' : 'Description'}
+        style={{ ...selectStyle, resize: 'vertical', fontFamily: t.fontFamily, marginBottom: needsReason ? t.space.xs : t.space.md }}
       />
+      {needsReason && <div role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, marginBottom: t.space.md }}>Say why you are proposing this change.</div>}
       <span style={{ ...labelStyle, color: d.textMuted }}>Parameter overrides</span>
       <div style={{ marginBottom: t.space.md }}>
         {/* Filter — shown only once the list is long enough to need one,
@@ -173,7 +182,7 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel }) {
         })}
       </div>
       <div style={{ display: 'flex', gap: t.space.sm }}>
-        <button onClick={submit} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>{initialValues ? 'Save Changes' : 'Save Scenario'}</button>
+        <button onClick={submit} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>{proposal ? (initialValues?.id ? 'Save proposal' : 'Submit proposal') : initialValues ? 'Save Changes' : 'Save Scenario'}</button>
         <button onClick={onCancel} style={btnStyle}>Cancel</button>
       </div>
     </div>
@@ -191,6 +200,13 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   const [selected, setSelected] = useState({});
   const [showForm, setShowForm] = useState(false);
   const [editingScenario, setEditingScenario] = useState(null); // the scenario row being edited, or null
+  // ADR-046: the form is saving a proposal (a scenario for the owner to
+  // decide), not a private scenario. Offered to everyone but the owner.
+  const comments = useComments();
+  const role = comments?.role ?? null;
+  const canPropose = !!role && role !== 'owner';
+  const [proposalMode, setProposalMode] = useState(false);
+  const [proposalError, setProposalError] = useState(null);
   // A: snapshot of {id, name} for the scenarios actually included in the
   // LAST run — see buildComparisonRuns' own comment for why this can't just
   // be derived from the live `selected` state.
@@ -229,6 +245,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
     if (!initialScenario || initialScenario === initialScenarioRef.current) return;
     initialScenarioRef.current = initialScenario;
     setEditingScenario(null);
+    setProposalMode(!!initialScenario.proposal);
     setShowForm(true);
     onScenarioApplied?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -239,8 +256,22 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
     : null;
 
   async function handleCreate(name, overrides, description) {
-    await createScenario(modelId, userId, name, overrides, description);
+    if (proposalMode) {
+      const { error: err } = await createProposal(modelId, userId, { name, overrides, reason: description, baseRowVersion: comments?.rowVersion });
+      if (err) { setProposalError(err.message || 'Could not send the proposal.'); return; }
+      setProposalError(null);
+      setProposalMode(false);
+    } else {
+      await createScenario(modelId, userId, name, overrides, description);
+    }
     setShowForm(false);
+    reload();
+  }
+
+  async function handleWithdraw(id) {
+    const { error: err } = await withdrawProposal(id);
+    if (err) { setProposalError(err.message || 'Could not withdraw the proposal.'); return; }
+    setProposalError(null);
     reload();
   }
 
@@ -384,7 +415,12 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, justifyContent: 'space-between', alignItems: 'center', marginBottom: t.space.xs }}>
           <h3 style={{ margin: 0, fontSize: t.fontSize.lg, color: d.text }}>Scenarios</h3>
           {!showForm && !editingScenario && (
-            <button onClick={() => setShowForm(true)} disabled={overridables.length === 0 || viewOnly} title={viewOnly ? 'Make a copy of this model to save your own scenarios' : undefined} style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none', opacity: viewOnly ? 0.5 : 1 }}>+ New Scenario</button>
+            <div style={{ display: 'flex', gap: t.space.xs }}>
+              {canPropose && (
+                <button onClick={() => { setProposalMode(true); setShowForm(true); }} disabled={overridables.length === 0} title="Suggest different values to the model's owner, with your reason" style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>Propose a change</button>
+              )}
+              <button onClick={() => { setProposalMode(false); setShowForm(true); }} disabled={overridables.length === 0 || viewOnly} title={viewOnly ? 'Make a copy of this model to save your own scenarios' : undefined} style={{ ...btnStyle, ...(canPropose ? {} : { background: d.accent, color: d.accentText, border: 'none' }), opacity: viewOnly ? 0.5 : 1 }}>+ New Scenario</button>
+            </div>
           )}
         </div>
         {/* B1: always visible (not just the empty state below) — the
@@ -397,10 +433,11 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
         {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to override. Add a constant to the model first.`}</p>}
 
-        {showForm && <ScenarioForm key={seedScenario ? `${seedScenario.name}|${JSON.stringify(seedScenario.overrides)}` : 'new'} model={model} initialValues={seedScenario || undefined} onSubmit={handleCreate} onCancel={() => { setShowForm(false); initialScenarioRef.current = null; }} />}
+        {proposalError && <div role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, marginBottom: t.space.sm }}>{proposalError}</div>}
+        {showForm && <ScenarioForm key={`${proposalMode ? 'proposal|' : ''}${seedScenario ? `${seedScenario.name}|${JSON.stringify(seedScenario.overrides)}` : 'new'}`} model={model} proposal={proposalMode} initialValues={seedScenario || undefined} onSubmit={handleCreate} onCancel={() => { setShowForm(false); setProposalMode(false); setProposalError(null); initialScenarioRef.current = null; }} />}
         {editingScenario && (
           <ScenarioForm
-            model={model} initialValues={editingScenario}
+            model={model} initialValues={editingScenario} proposal={isProposal(editingScenario)}
             onSubmit={handleUpdate} onCancel={() => setEditingScenario(null)}
           />
         )}
@@ -420,6 +457,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
               // 4th+ simultaneous scenario would silently collide with an
               // existing one's dash/opacity on every tile.
               const disabled = !checked && selectedCount >= MAX_COMPARISON_RUNS;
+              const proposal = isProposal(s);
+              const mineOpen = proposal && s.proposed_by === userId && s.proposal_status === 'open';
               return (
                 <div key={s.id}>
                 <div style={rowStyle}>
@@ -431,13 +470,29 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
                     <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text }}>{s.name}</div>
                     {s.description && <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, fontStyle: 'italic', marginTop: '1px' }}>{s.description}</div>}
                     <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{`${Object.keys(s.overrides || {}).length} override(s)`}</div>
+                    {proposal && (
+                      <div data-testid="proposal-line" style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: '2px' }}>
+                        <span style={{ fontWeight: t.fontWeight.bold, color: s.proposal_status === 'open' ? d.accent : s.proposal_status === 'adopted' ? d.success : d.textMuted }}>{PROPOSAL_STATUS_LABELS[s.proposal_status] || s.proposal_status}</span>
+                        {` proposal by ${s.proposed_by === userId ? 'you' : (s.proposed_by_email || 'someone').split('@')[0]} · ${proposalSummary(model, s.overrides)}`}
+                        {s.proposal_status === 'open' && isStaleProposal(s, comments?.rowVersion) && ' · written against an earlier version of the model'}
+                        {s.decision_note && <div style={{ fontStyle: 'italic' }}>{`Owner's note: ${s.decision_note}`}</div>}
+                      </div>
+                    )}
                     {stale.length > 0 && <div style={{ fontSize: t.fontSize.xs, color: d.warning }}>{`${stale.length} override(s) reference a deleted variable and will be ignored.`}</div>}
                   </div>
-                  <button
-                    onClick={() => { setShowForm(false); setEditingScenario(s); }}
-                    title="Edit scenario" aria-label={`Edit ${s.name}`} style={iconBtnStyle}
-                  ><IconPencil size={13} /></button>
-                  <button onClick={() => handleDelete(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Delete</button>
+                  {/* Someone else's proposal is the owner's to decide, not to
+                      edit or delete; the author can change or withdraw it
+                      while it is open. */}
+                  {(!proposal || mineOpen) && (
+                    <button
+                      onClick={() => { setShowForm(false); setEditingScenario(s); }}
+                      title={proposal ? 'Edit proposal' : 'Edit scenario'} aria-label={`Edit ${s.name}`} style={iconBtnStyle}
+                    ><IconPencil size={13} /></button>
+                  )}
+                  {mineOpen && <button onClick={() => handleWithdraw(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Withdraw</button>}
+                  {(!proposal || (s.proposed_by === userId && s.proposal_status !== 'adopted' && s.proposal_status !== 'declined')) && (
+                    <button onClick={() => handleDelete(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Delete</button>
+                  )}
                 </div>
                 <CommentsSection anchorType="scenario" anchorId={s.id} anchorLabel={s.name} />
                 </div>
