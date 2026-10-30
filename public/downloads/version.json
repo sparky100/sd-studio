@@ -1,5 +1,5 @@
 {
-  "version": "0.8.41",
-  "notes": "Model documentation now includes a Robustness section when a run of the model shows ringing near the step size, a clamped stock or non-finite values. Results are unchanged.",
-  "serverSha256": "127ead2078403b886ef217393ad9c00fdc6003c01564bfd3b6c452c30bd7448c"
+  "version": "0.8.42",
+  "notes": "Equations are evaluated through compiled closures instead of re-reading each parse tree, so runs are a little faster (most on models with subscripted variables). Results are unchanged.",
+  "serverSha256": "d5e4e59f75170b1c818661b3914a6d45ac30e159f44f7bba964e89c84ee25e38"
 }

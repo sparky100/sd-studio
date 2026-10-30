@@ -960,6 +960,211 @@ function evalNode(node, scope, rng, resolvers) {
   }
 }
 
+// ── Compiled evaluation (Phase 5d) ────────────────────────────────────────────
+// compileEquation(ast) turns a parsed equation into a closure that computes
+// exactly what evaluateEquation(ast, …) computes, without walking the tree
+// on every call. Closures, not generated source: the site's CSP forbids
+// eval and new Function.
+//
+// Every closure mirrors its evalNode case line for line: the same operands
+// evaluated in the same order, the same Number() conversions, the same
+// errors thrown at the same moment (never at compile time, so an error in an
+// untaken IF_THEN_ELSE branch still never fires). Anything rare or unusual
+// (aggregations, malformed calls, unknown node types) is not compiled at all:
+// its closure just calls evalNode, so it is identical by construction.
+// tests/engine/compileEquation.test.js checks both paths give the same bits.
+const compiledCache = new WeakMap();
+
+export function compileEquation(ast) {
+  if (ast === null || typeof ast !== 'object') return (scope, rng, resolvers) => evalNode(ast, scope, rng, resolvers);
+  let fn = compiledCache.get(ast);
+  if (!fn) {
+    fn = compileNode(ast);
+    compiledCache.set(ast, fn);
+  }
+  return fn;
+}
+
+export function evaluateCompiled(ast, scope = {}, rng = null, resolvers = null) {
+  return compileEquation(ast)(scope, rng, resolvers);
+}
+
+const DIVISION_BY_ZERO = 'Division by zero — the value on the right of \'/\' worked out to 0 during this run. Guard it, e.g. IF_THEN_ELSE(denominator = 0, 0, numerator / denominator).';
+
+function interpreted(node) {
+  return (scope, rng, resolvers) => evalNode(node, scope, rng, resolvers);
+}
+
+function compileNode(node) {
+  if (node === null || typeof node !== 'object') return interpreted(node);
+  switch (node.type) {
+    case 'Num': {
+      const value = node.value;
+      return () => value;
+    }
+
+    case 'Var': {
+      const name = node.name;
+      return scope => {
+        const v = scope[name];
+        if (v === undefined) throw new Error(`Variable '${name}' not found in scope`);
+        return Number(v);
+      };
+    }
+
+    case 'IndexedVar': {
+      if (node.marked?.some(Boolean) || !Array.isArray(node.indices)) return interpreted(node);
+      const name = node.name;
+      const label = node.indices.join(', ');
+      const key = node.indices.join('|');
+      return scope => {
+        const arr = scope.__arrays?.[name];
+        if (arr === undefined) throw new Error(`'${name}' isn't a subscripted variable, so it can't be indexed with [${label}].`);
+        const v = arr[key];
+        if (v === undefined) throw new Error(`'${name}' doesn't have an element named '${label}'.`);
+        return Number(v);
+      };
+    }
+
+    case 'Unary': {
+      const operand = compileNode(node.operand);
+      return (scope, rng, resolvers) => -operand(scope, rng, resolvers);
+    }
+
+    case 'Not': {
+      const operand = compileNode(node.operand);
+      return (scope, rng, resolvers) => operand(scope, rng, resolvers) === 0 ? 1 : 0;
+    }
+
+    case 'BinOp':
+      return compileBinOp(node);
+
+    case 'Call':
+      return compileCall(node);
+
+    default:
+      return interpreted(node);
+  }
+}
+
+function compileBinOp(node) {
+  const L = compileNode(node.left);
+  const R = compileNode(node.right);
+  switch (node.op) {
+    case '+': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l + r; };
+    case '-': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l - r; };
+    case '*': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l * r; };
+    case '/': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); if (r === 0) throw new Error(DIVISION_BY_ZERO); return l / r; };
+    case '^': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return Math.pow(l, r); };
+    case '<': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l < r ? 1 : 0; };
+    case '>': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l > r ? 1 : 0; };
+    case '<=': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l <= r ? 1 : 0; };
+    case '>=': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l >= r ? 1 : 0; };
+    case '=': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l === r ? 1 : 0; };
+    case '<>': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return l !== r ? 1 : 0; };
+    case 'AND': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return (l !== 0 && r !== 0) ? 1 : 0; };
+    case 'OR': return (s, g, v) => { const l = L(s, g, v); const r = R(s, g, v); return (l !== 0 || r !== 0) ? 1 : 0; };
+    default: return interpreted(node);
+  }
+}
+
+// The value of every argument, in order — evalNode's `args.map(...)`.
+function compileArgs(args) {
+  const fns = args.map(compileNode);
+  return (s, g, v) => fns.map(f => f(s, g, v));
+}
+
+function compileCall(node) {
+  const { name, args, callIndex } = node;
+  if (!Array.isArray(args)) return interpreted(node);
+
+  if (DELAY_FNS.has(name)) {
+    const evalArgs = compileArgs(args);
+    return (s, g, v) => {
+      const evArgs = evalArgs(s, g, v);
+      if (v?.resolveDelay) return v.resolveDelay(name, evArgs, callIndex);
+      return { __delayRef: true, fnName: name, args: evArgs };
+    };
+  }
+  if (AGGREGATION_FNS.has(name)) return interpreted(node);
+  if (STATEFUL_FNS.has(name)) {
+    const evalArgs = compileArgs(args);
+    return (s, g, v) => {
+      const evArgs = evalArgs(s, g, v);
+      if (v?.resolveStateful) return v.resolveStateful(name, evArgs, callIndex);
+      return { __statefulRef: true, fnName: name, args: evArgs };
+    };
+  }
+  if (name === 'INITIAL') {
+    if (args[0] === undefined) return interpreted(node);
+    const arg = compileNode(args[0]);
+    return (s, g, v) => {
+      if (v?.resolveInitial) return v.resolveInitial(() => arg(s, g, v), callIndex);
+      return { __initialRef: true, value: arg(s, g, v) };
+    };
+  }
+  if (name === 'LOOKUP') {
+    if (!args[0] || args[0].type !== 'Var' || args[1] === undefined) return interpreted(node);
+    const tfName = args[0].name;
+    const X = compileNode(args[1]);
+    return (s, g, v) => {
+      const tableFns = s.__tableFunctions;
+      const tf = tableFns?.[tfName];
+      if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
+      const x = X(s, g, v);
+      return interpolateTable(tableCurveFor(tf, s), x);
+    };
+  }
+  if (name === 'IF_THEN_ELSE') {
+    if (args[0] === undefined || args[1] === undefined || args[2] === undefined) return interpreted(node);
+    const C = compileNode(args[0]);
+    const T = compileNode(args[1]);
+    const E = compileNode(args[2]);
+    return (s, g, v) => (C(s, g, v) !== 0 ? T(s, g, v) : E(s, g, v));
+  }
+
+  const evalArgs = compileArgs(args);
+  const pick = builtin(name, callIndex);
+  if (!pick) return interpreted(node);
+  return (s, g, v) => {
+    const a = evalArgs(s, g, v);
+    const TIME = s.TIME ?? 0;
+    return pick(a, TIME, g, v);
+  };
+}
+
+// The generic built-ins' arithmetic, exactly as evalNode's switch has it.
+function builtin(name, callIndex) {
+  switch (name) {
+    case 'MAX': return a => Math.max(a[0], a[1]);
+    case 'MIN': return a => Math.min(a[0], a[1]);
+    case 'ABS': return a => Math.abs(a[0]);
+    case 'STEP': return (a, TIME) => TIME >= a[1] ? a[0] : 0;
+    case 'RAMP': return (a, TIME) => TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+    case 'PULSE': return (a, TIME) => (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
+    case 'NORMAL': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('NORMAL', a, callIndex) : sampleNormalInline(a[0], a[1], rng)) : a[0];
+    case 'UNIFORM': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('UNIFORM', a, callIndex) : sampleUniformInline(a[0], a[1], rng)) : (a[0] + a[1]) / 2;
+    case 'TRIANGULAR': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('TRIANGULAR', a, callIndex) : sampleTriangular(a[0], a[1], a[2], rng)) : a[1];
+    case 'EXPONENTIAL': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('EXPONENTIAL', a, callIndex) : sampleExponential(a[0], rng)) : a[0];
+    case 'POISSON': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('POISSON', a, callIndex) : samplePoisson(a[0], rng)) : a[0];
+    case 'LOGNORMAL': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('LOGNORMAL', a, callIndex) : sampleLognormal(a[0], a[1], rng)) : Math.exp(a[0]);
+    case 'SQRT': return a => Math.sqrt(a[0]);
+    case 'EXP': return a => Math.exp(a[0]);
+    case 'LN': return a => Math.log(a[0]);
+    case 'LOG': return a => Math.log10(a[0]);
+    case 'SIN': return a => Math.sin(a[0]);
+    case 'COS': return a => Math.cos(a[0]);
+    case 'TAN': return a => Math.tan(a[0]);
+    case 'MODULO': return a => ((a[0] % a[1]) + a[1]) % a[1];
+    case 'ROUND': return a => Math.round(a[0]);
+    case 'INTEGER': return a => Math.trunc(a[0]);
+    case 'XIDZ': return a => a[1] === 0 ? a[2] : a[0] / a[1];
+    case 'ZIDZ': return a => a[1] === 0 ? 0 : a[0] / a[1];
+    case 'PULSE_TRAIN': return (a, TIME) => (TIME >= a[1] && ((TIME - a[1]) % a[3]) < a[2]) ? a[0] : 0;
+    default: return null; // unknown: interpreted, so its error is evalNode's own
+  }
+}
+
 // ── Helper: variable names referenced in an AST ───────────────────────────────
 export function getReferencedVariables(ast) {
   const refs = new Set();

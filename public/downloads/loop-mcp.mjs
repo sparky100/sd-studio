@@ -30615,6 +30615,270 @@ function evalNode(node, scope, rng, resolvers) {
       throw new Error(`Unknown AST node type '${node.type}'`);
   }
 }
+var compiledCache = /* @__PURE__ */ new WeakMap();
+function compileEquation(ast) {
+  if (ast === null || typeof ast !== "object") return (scope, rng, resolvers) => evalNode(ast, scope, rng, resolvers);
+  let fn = compiledCache.get(ast);
+  if (!fn) {
+    fn = compileNode(ast);
+    compiledCache.set(ast, fn);
+  }
+  return fn;
+}
+function evaluateCompiled(ast, scope = {}, rng = null, resolvers = null) {
+  return compileEquation(ast)(scope, rng, resolvers);
+}
+var DIVISION_BY_ZERO = "Division by zero \u2014 the value on the right of '/' worked out to 0 during this run. Guard it, e.g. IF_THEN_ELSE(denominator = 0, 0, numerator / denominator).";
+function interpreted(node) {
+  return (scope, rng, resolvers) => evalNode(node, scope, rng, resolvers);
+}
+function compileNode(node) {
+  if (node === null || typeof node !== "object") return interpreted(node);
+  switch (node.type) {
+    case "Num": {
+      const value = node.value;
+      return () => value;
+    }
+    case "Var": {
+      const name = node.name;
+      return (scope) => {
+        const v = scope[name];
+        if (v === void 0) throw new Error(`Variable '${name}' not found in scope`);
+        return Number(v);
+      };
+    }
+    case "IndexedVar": {
+      if (node.marked?.some(Boolean) || !Array.isArray(node.indices)) return interpreted(node);
+      const name = node.name;
+      const label = node.indices.join(", ");
+      const key = node.indices.join("|");
+      return (scope) => {
+        const arr = scope.__arrays?.[name];
+        if (arr === void 0) throw new Error(`'${name}' isn't a subscripted variable, so it can't be indexed with [${label}].`);
+        const v = arr[key];
+        if (v === void 0) throw new Error(`'${name}' doesn't have an element named '${label}'.`);
+        return Number(v);
+      };
+    }
+    case "Unary": {
+      const operand = compileNode(node.operand);
+      return (scope, rng, resolvers) => -operand(scope, rng, resolvers);
+    }
+    case "Not": {
+      const operand = compileNode(node.operand);
+      return (scope, rng, resolvers) => operand(scope, rng, resolvers) === 0 ? 1 : 0;
+    }
+    case "BinOp":
+      return compileBinOp(node);
+    case "Call":
+      return compileCall(node);
+    default:
+      return interpreted(node);
+  }
+}
+function compileBinOp(node) {
+  const L = compileNode(node.left);
+  const R = compileNode(node.right);
+  switch (node.op) {
+    case "+":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l + r;
+      };
+    case "-":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l - r;
+      };
+    case "*":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l * r;
+      };
+    case "/":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        if (r === 0) throw new Error(DIVISION_BY_ZERO);
+        return l / r;
+      };
+    case "^":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return Math.pow(l, r);
+      };
+    case "<":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l < r ? 1 : 0;
+      };
+    case ">":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l > r ? 1 : 0;
+      };
+    case "<=":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l <= r ? 1 : 0;
+      };
+    case ">=":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l >= r ? 1 : 0;
+      };
+    case "=":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l === r ? 1 : 0;
+      };
+    case "<>":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l !== r ? 1 : 0;
+      };
+    case "AND":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l !== 0 && r !== 0 ? 1 : 0;
+      };
+    case "OR":
+      return (s, g, v) => {
+        const l = L(s, g, v);
+        const r = R(s, g, v);
+        return l !== 0 || r !== 0 ? 1 : 0;
+      };
+    default:
+      return interpreted(node);
+  }
+}
+function compileArgs(args) {
+  const fns = args.map(compileNode);
+  return (s, g, v) => fns.map((f) => f(s, g, v));
+}
+function compileCall(node) {
+  const { name, args, callIndex } = node;
+  if (!Array.isArray(args)) return interpreted(node);
+  if (DELAY_FNS.has(name)) {
+    const evalArgs2 = compileArgs(args);
+    return (s, g, v) => {
+      const evArgs = evalArgs2(s, g, v);
+      if (v?.resolveDelay) return v.resolveDelay(name, evArgs, callIndex);
+      return { __delayRef: true, fnName: name, args: evArgs };
+    };
+  }
+  if (AGGREGATION_FNS.has(name)) return interpreted(node);
+  if (STATEFUL_FNS.has(name)) {
+    const evalArgs2 = compileArgs(args);
+    return (s, g, v) => {
+      const evArgs = evalArgs2(s, g, v);
+      if (v?.resolveStateful) return v.resolveStateful(name, evArgs, callIndex);
+      return { __statefulRef: true, fnName: name, args: evArgs };
+    };
+  }
+  if (name === "INITIAL") {
+    if (args[0] === void 0) return interpreted(node);
+    const arg = compileNode(args[0]);
+    return (s, g, v) => {
+      if (v?.resolveInitial) return v.resolveInitial(() => arg(s, g, v), callIndex);
+      return { __initialRef: true, value: arg(s, g, v) };
+    };
+  }
+  if (name === "LOOKUP") {
+    if (!args[0] || args[0].type !== "Var" || args[1] === void 0) return interpreted(node);
+    const tfName = args[0].name;
+    const X = compileNode(args[1]);
+    return (s, g, v) => {
+      const tableFns = s.__tableFunctions;
+      const tf = tableFns?.[tfName];
+      if (!tf) throw new Error(`LOOKUP: unknown table function '${tfName}'.`);
+      const x = X(s, g, v);
+      return interpolateTable(tableCurveFor(tf, s), x);
+    };
+  }
+  if (name === "IF_THEN_ELSE") {
+    if (args[0] === void 0 || args[1] === void 0 || args[2] === void 0) return interpreted(node);
+    const C = compileNode(args[0]);
+    const T = compileNode(args[1]);
+    const E = compileNode(args[2]);
+    return (s, g, v) => C(s, g, v) !== 0 ? T(s, g, v) : E(s, g, v);
+  }
+  const evalArgs = compileArgs(args);
+  const pick2 = builtin(name, callIndex);
+  if (!pick2) return interpreted(node);
+  return (s, g, v) => {
+    const a = evalArgs(s, g, v);
+    const TIME = s.TIME ?? 0;
+    return pick2(a, TIME, g, v);
+  };
+}
+function builtin(name, callIndex) {
+  switch (name) {
+    case "MAX":
+      return (a) => Math.max(a[0], a[1]);
+    case "MIN":
+      return (a) => Math.min(a[0], a[1]);
+    case "ABS":
+      return (a) => Math.abs(a[0]);
+    case "STEP":
+      return (a, TIME) => TIME >= a[1] ? a[0] : 0;
+    case "RAMP":
+      return (a, TIME) => TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+    case "PULSE":
+      return (a, TIME) => TIME >= a[1] && TIME < a[1] + a[2] ? a[0] : 0;
+    case "NORMAL":
+      return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("NORMAL", a, callIndex) : sampleNormalInline(a[0], a[1], rng) : a[0];
+    case "UNIFORM":
+      return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("UNIFORM", a, callIndex) : sampleUniformInline(a[0], a[1], rng) : (a[0] + a[1]) / 2;
+    case "TRIANGULAR":
+      return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("TRIANGULAR", a, callIndex) : sampleTriangular(a[0], a[1], a[2], rng) : a[1];
+    case "EXPONENTIAL":
+      return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("EXPONENTIAL", a, callIndex) : sampleExponential(a[0], rng) : a[0];
+    case "POISSON":
+      return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("POISSON", a, callIndex) : samplePoisson(a[0], rng) : a[0];
+    case "LOGNORMAL":
+      return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("LOGNORMAL", a, callIndex) : sampleLognormal(a[0], a[1], rng) : Math.exp(a[0]);
+    case "SQRT":
+      return (a) => Math.sqrt(a[0]);
+    case "EXP":
+      return (a) => Math.exp(a[0]);
+    case "LN":
+      return (a) => Math.log(a[0]);
+    case "LOG":
+      return (a) => Math.log10(a[0]);
+    case "SIN":
+      return (a) => Math.sin(a[0]);
+    case "COS":
+      return (a) => Math.cos(a[0]);
+    case "TAN":
+      return (a) => Math.tan(a[0]);
+    case "MODULO":
+      return (a) => (a[0] % a[1] + a[1]) % a[1];
+    case "ROUND":
+      return (a) => Math.round(a[0]);
+    case "INTEGER":
+      return (a) => Math.trunc(a[0]);
+    case "XIDZ":
+      return (a) => a[1] === 0 ? a[2] : a[0] / a[1];
+    case "ZIDZ":
+      return (a) => a[1] === 0 ? 0 : a[0] / a[1];
+    case "PULSE_TRAIN":
+      return (a, TIME) => TIME >= a[1] && (TIME - a[1]) % a[3] < a[2] ? a[0] : 0;
+    default:
+      return null;
+  }
+}
 function getReferencedVariables(ast) {
   const refs = /* @__PURE__ */ new Set();
   function walk(node) {
@@ -31742,8 +32006,14 @@ function runModel(model, config2) {
     // Called as onProgress(stepsDone, stepsTotal) about every 1% of the
     // run, so a worker can report a long run's progress. Reads nothing
     // back; the run's numbers are the same with or without it.
-    onProgress = null
+    onProgress = null,
+    // Phase 5d: evaluate equations through compiled closures
+    // (compileEquation in equations.js) instead of walking each parse tree.
+    // The numbers are the same either way — tests/engine/compileEquation.test.js
+    // runs every model both ways — so false is only for that comparison.
+    compiledEquations = true
   } = config2;
+  const evaluate = compiledEquations ? evaluateCompiled : evaluateEquation;
   if (!Number.isFinite(dt) || dt <= 0) {
     throw new Error(`DT must be a positive, finite number (got ${dt}).`);
   }
@@ -32056,13 +32326,13 @@ function runModel(model, config2) {
         if (!entry || entry.kind !== "aux" || !initialAuxNames.has(entry.ref.name)) continue;
         const refSubs = getSubscripts(entry.ref);
         if (refSubs.length === 0) {
-          const v = evaluateEquation(entry.ast.default, initialScope, null);
+          const v = evaluate(entry.ast.default, initialScope, null);
           initialScope[entry.ref.name] = typeof v === "number" ? v : 0;
         } else {
           const values = {};
           for (const element of elementsOf(refSubs)) {
             const elementScope = buildElementScope(initialScope, initialArrays, refSubs, element);
-            const v = evaluateEquation(astForElement(entry.ast, element), elementScope, null);
+            const v = evaluate(astForElement(entry.ast, element), elementScope, null);
             const value = typeof v === "number" ? v : 0;
             if (!Number.isFinite(value)) {
               throw new Error(`Auxiliary '${entry.ref.name}[${element}]' initial equation evaluated to ${value} \u2014 check for a division that can hit zero or a negative input to SQRT/LN.`);
@@ -32076,7 +32346,7 @@ function runModel(model, config2) {
     for (const s of stocks) {
       const sSubs = getSubscripts(s);
       if (sSubs.length === 0) {
-        const v = evaluateEquation(stockASTs[s.id].initial.default, initialScope, null);
+        const v = evaluate(stockASTs[s.id].initial.default, initialScope, null);
         const value = typeof v === "number" ? v : 0;
         if (!Number.isFinite(value)) {
           throw new Error(`Stock '${s.name}' initial equation evaluated to ${value} \u2014 check for a division that can hit zero or a negative input to SQRT/LN.`);
@@ -32087,7 +32357,7 @@ function runModel(model, config2) {
         for (const element of elementsOf(sSubs)) {
           const elementScope = buildElementScope(initialScope, initialArrays, sSubs, element);
           const ast = astForElement(stockASTs[s.id].initial, element);
-          const v = evaluateEquation(ast, elementScope, null);
+          const v = evaluate(ast, elementScope, null);
           const value = typeof v === "number" ? v : 0;
           if (!Number.isFinite(value)) {
             throw new Error(`Stock '${s.name}[${element}]' initial equation evaluated to ${value} \u2014 check for a division that can hit zero or a negative input to SQRT/LN.`);
@@ -32156,7 +32426,7 @@ function runModel(model, config2) {
           sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
           resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs)
         };
-        const result = evaluateEquation(ast.default, scope, rng, resolvers);
+        const result = evaluate(ast.default, scope, rng, resolvers);
         let value = typeof result === "number" ? result : 0;
         if (!Number.isFinite(value)) {
           throw new Error(`Variable '${ref.name}' evaluated to ${value} at TIME=${t2} \u2014 check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
@@ -32187,7 +32457,7 @@ function runModel(model, config2) {
             sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
             resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs)
           };
-          const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
+          const result = evaluate(elementAst, elementScope, rng, resolvers);
           let value = typeof result === "number" ? result : 0;
           if (!Number.isFinite(value)) {
             throw new Error(`Variable '${ref.name}[${element}]' evaluated to ${value} at TIME=${t2} \u2014 check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
@@ -42113,7 +42383,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.41";
+var VERSION = "0.8.42";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
