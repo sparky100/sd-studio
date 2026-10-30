@@ -16,6 +16,7 @@ import { referenceModels } from '../src/data/referenceModels.js';
 import { digestRun } from '../src/engine/runDigest.js';
 import { buildStressModel } from '../tests/engine/stressModel.js';
 import { loadSupplierModel, supplierConfig } from '../tests/engine/supplierModel.js';
+import { fixtureBaselineEntries } from '../tests/engine/baselineFixtures.js';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const out = join(here, '..', 'tests', 'engine', 'fixtures', 'results-baseline.json');
@@ -47,6 +48,10 @@ console.log(`__stress__: ${digest.__stress__}`);
 const supplier = loadSupplierModel();
 digest.__supplier_v3__ = digestRun(buildModel(supplier, supplierConfig(supplier)).run());
 console.log(`__supplier_v3__: ${digest.__supplier_v3__}`);
+for (const { key, model: fixture, config } of fixtureBaselineEntries(configFor)) {
+  digest[key] = digestRun(buildModel(fixture, config).run());
+  console.log(`${key}: ${digest[key]}`);
+}
 
 mkdirSync(dirname(out), { recursive: true });
 writeFileSync(out, `${JSON.stringify(digest, null, 2)}\n`);
