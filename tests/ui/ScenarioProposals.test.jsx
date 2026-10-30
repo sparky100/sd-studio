@@ -140,6 +140,17 @@ describe('proposals in the list', () => {
     expect(screen.queryByRole('button', { name: 'Delete' })).toBeNull();
   });
 
+  test('only the owner is offered a review, and only of an open proposal', async () => {
+    api.scenarios = [proposal({}), proposal({ id: 'p2', name: 'Old', proposal_status: 'declined' })];
+    renderPanel({ role: 'owner', extra: { onAdoptProposal: vi.fn() } });
+    await screen.findByText('Higher collateral');
+    expect(screen.getAllByRole('button', { name: 'Review' })).toHaveLength(1);
+    cleanup();
+    renderPanel({ role: 'viewer', extra: { onAdoptProposal: vi.fn() } });
+    await screen.findByText('Higher collateral');
+    expect(screen.queryByRole('button', { name: 'Review' })).toBeNull();
+  });
+
   test('ordinary scenarios look and behave as before', async () => {
     api.scenarios = [{ id: 's1', model_id: 'm1', user_id: 'me', name: 'High', overrides: { c1: 0.3 }, description: '' }];
     renderPanel({ role: 'owner' });

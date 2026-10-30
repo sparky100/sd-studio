@@ -16,6 +16,7 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import CommentsSection from '../shared/CommentsSection.jsx';
 import { useComments } from '../shared/CommentsContext.jsx';
 import { createProposal, withdrawProposal } from '../../db/proposals.js';
+import ProposalReview from './ProposalReview.jsx';
 import { isProposal, isStaleProposal, proposalSummary, PROPOSAL_STATUS_LABELS } from '../../engine/proposals.js';
 
 const BASELINE_LABEL = 'Baseline';
@@ -189,7 +190,7 @@ function ScenarioForm({ model, initialValues, onSubmit, onCancel, proposal = fal
   );
 }
 
-export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory, viewOnly = false, initialScenario = null, onScenarioApplied }) {
+export default function ScenarioPanel({ model, modelId, userId, onResults, onOpenRunHistory, viewOnly = false, initialScenario = null, onScenarioApplied, onAdoptProposal }) {
   const { C: d } = useTheme();
   const rowStyle = { display: 'flex', alignItems: 'center', gap: t.space.sm, padding: '8px 0', borderBottom: `1px solid ${d.border}` };
   const btnStyle = { padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text };
@@ -206,6 +207,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   const role = comments?.role ?? null;
   const canPropose = !!role && role !== 'owner';
   const [proposalMode, setProposalMode] = useState(false);
+  const [reviewingId, setReviewingId] = useState(null); // the proposal the owner has open for review
+  const reviewing = scenarios.find(x => x.id === reviewingId) || null;
   const [proposalError, setProposalError] = useState(null);
   // A: snapshot of {id, name} for the scenarios actually included in the
   // LAST run — see buildComparisonRuns' own comment for why this can't just
@@ -288,8 +291,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
     reload();
   }
 
-  function handleRunComparison() {
-    const chosen = scenarios.filter(s => selected[s.id]);
+  function handleRunComparison(extraIds = []) {
+    const chosen = scenarios.filter(s => selected[s.id] || extraIds.includes(s.id)).slice(0, MAX_COMPARISON_RUNS);
     const ed = model.experimentDefaults || {};
     const config = {
       stopTime: ed.stopTime || 100, dt: ed.dt || 0.25,
@@ -435,6 +438,15 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
         {proposalError && <div role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, marginBottom: t.space.sm }}>{proposalError}</div>}
         {showForm && <ScenarioForm key={`${proposalMode ? 'proposal|' : ''}${seedScenario ? `${seedScenario.name}|${JSON.stringify(seedScenario.overrides)}` : 'new'}`} model={model} proposal={proposalMode} initialValues={seedScenario || undefined} onSubmit={handleCreate} onCancel={() => { setShowForm(false); setProposalMode(false); setProposalError(null); initialScenarioRef.current = null; }} />}
+        {reviewing && isProposal(reviewing) && (
+          <ProposalReview
+            key={reviewing.id} model={model} proposal={reviewing} userId={userId} rowVersion={comments?.rowVersion}
+            onAdopt={onAdoptProposal}
+            onCompare={() => { setSelected(sel => ({ ...sel, [reviewing.id]: true })); handleRunComparison([reviewing.id]); }}
+            onDecided={() => { setReviewingId(null); reload(); }}
+            onClose={() => setReviewingId(null)}
+          />
+        )}
         {editingScenario && (
           <ScenarioForm
             model={model} initialValues={editingScenario} proposal={isProposal(editingScenario)}
@@ -489,6 +501,9 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
                       title={proposal ? 'Edit proposal' : 'Edit scenario'} aria-label={`Edit ${s.name}`} style={iconBtnStyle}
                     ><IconPencil size={13} /></button>
                   )}
+                  {proposal && role === 'owner' && s.proposal_status === 'open' && onAdoptProposal && (
+                    <button onClick={() => setReviewingId(s.id)} style={{ ...btnStyle, flexShrink: 0, color: d.accent }}>Review</button>
+                  )}
                   {mineOpen && <button onClick={() => handleWithdraw(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Withdraw</button>}
                   {(!proposal || (s.proposed_by === userId && s.proposal_status !== 'adopted' && s.proposal_status !== 'declined')) && (
                     <button onClick={() => handleDelete(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Delete</button>
@@ -513,7 +528,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
         {scenarios.length > 0 && (
           <div style={{ display: 'flex', gap: t.space.md, alignItems: 'center', marginBottom: t.space.lg, flexWrap: 'wrap' }}>
             <button
-              onClick={handleRunComparison} disabled={status === 'running'}
+              onClick={() => handleRunComparison()} disabled={status === 'running'}
               style={{
                 padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
                 cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,

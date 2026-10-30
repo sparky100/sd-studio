@@ -594,6 +594,33 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     return { ...model_json, name, description };
   }
 
+  // ADR-046: adopting a proposal. Checkpoint the model as it is, then save the
+  // adopted values with the same compare-and-swap as any save, and only then
+  // show them in the editor. A conflict opens no dialog and overwrites
+  // nothing: the owner reloads and adopts again. The proposal is marked
+  // adopted by the caller, after this returns without an error.
+  async function handleAdoptProposal(adopted, label) {
+    if (!isOwner || viewOnly || model?.is_locked) return { error: 'Only the owner can adopt a proposal, and not while the model is locked.' };
+    if (saveInFlightRef.current) return { error: 'A save is in progress. Try again in a moment.' };
+    saveInFlightRef.current = true;
+    try {
+      const backup = await createModelVersion(modelId, userId, label, checkpointJsonFor(model, false));
+      if (backup.error) return { error: 'Could not save a checkpoint of the model, so nothing was changed. Try again.' };
+      const { data, error } = await persistModel(adopted, rowVersion);
+      if (error?.code === 'SD_VERSION_CONFLICT') return { error: 'The model was saved by someone else since you opened it. Reload it, then adopt again; nothing was changed.' };
+      if (error) return { error: `Could not save the model: ${error.message || 'unknown error'}` };
+      historyHook.pushChange(adopted);
+      setSavedModel(adopted);
+      setRowVersion(data.row_version);
+      setAutoSaveState('saved');
+      setAutoSaveRetryCount(0);
+      setLastSavedAt(Date.now());
+      return { error: null };
+    } finally {
+      saveInFlightRef.current = false;
+    }
+  }
+
   // "Keep mine": their about-to-be-overwritten save is checkpointed first —
   // if that fails, abort without touching either side's data (silently
   // proceeding here would be strictly worse than the old silent-LWW bug,
@@ -1120,6 +1147,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         // thread-a-navigation-callback pattern as handleFocusVariable above.
         onOpenRunHistory: () => changeActiveView('history'),
         viewOnly,
+        onAdoptProposal: isOwner ? handleAdoptProposal : undefined,
       }),
       activeView === 'history' && React.createElement(ResultsShell, { modelId, model, userId, zenMode, onZenModeChange: setZenMode, runComparison }),
       activeView === 'access' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(CollaboratorsPanel, { modelId, userId, model, isOwner, onChange: handleModelChange, onExportXmile: handleExportXmile, onExportJson: handleExportJson, inline: true, rowVersion, onVersionChange: setRowVersion }))),
