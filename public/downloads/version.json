@@ -1,5 +1,5 @@
 {
-  "version": "0.8.40",
-  "notes": "The engine can report a run's progress, which the app uses to show progress and time left for long runs. Results are unchanged.",
-  "serverSha256": "b07ddfa9f1523e00566d45e111f7827a4d7b0ec8068ca4a0b4765c82f39755bf"
+  "version": "0.8.42",
+  "notes": "Equations are evaluated through compiled closures instead of re-reading each parse tree, so runs are a little faster (most on models with subscripted variables). Results are unchanged.",
+  "serverSha256": "daf1af10dcfa93412e9fdeba5e3a8c543a384624955689ccb66749b2ab8cfc86"
 }
