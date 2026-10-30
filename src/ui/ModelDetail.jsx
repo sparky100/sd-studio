@@ -7,6 +7,7 @@ import { scenariosForExport, SOURCE_MODEL_FIELD } from '../db/scenarioTransfer.j
 import { validateModel } from '../engine/validator.js';
 import { MODEL_FORMAT_VERSION, FORMAT_FIELD } from '../engine/modelFormat.js';
 import { simulationSignature } from '../engine/modelTests.js';
+import { loadLastSavedRun } from './execute/lastSavedRun.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
 import { modelJsonToXmile } from '../engine/xmile.js';
@@ -320,6 +321,22 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   }, [modelId]);
 
   const model = historyHook.model || rawModel;
+
+  // Open on the last saved run: once the model has loaded, fetch its most
+  // recent saved run so the Run screen (and Assess, Tests, Loops, Design's
+  // replay) show it instead of an empty state. A run made this session
+  // before the fetch returns wins — the prev ?? guards keep it.
+  const modelLoaded = !loading && !!rawModel;
+  useEffect(() => {
+    if (!modelLoaded) return;
+    let cancelled = false;
+    loadLastSavedRun(modelId).then(saved => {
+      if (cancelled || !saved) return;
+      setSimulationResult(prev => prev ?? saved.result);
+      setResultContext(prev => prev ?? saved.context);
+    });
+    return () => { cancelled = true; };
+  }, [modelId, modelLoaded]);
 
   // Keyboard undo/redo
   useEffect(() => {
