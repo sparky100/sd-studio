@@ -60,3 +60,11 @@ Migration 021 fixes both, since proposals cannot work without them:
 
 3. This ADR, migration 021, `src/engine/proposals.js`, `src/db/proposals.js`, "Propose a change" in the Scenarios tab and "Propose these values" after a slider preview.
 4. The review screen: change table, both runs overlaid, goals and conclusion-flip verdict, adopt with checkpoint, decline with a reply.
+
+## Addendum — the review screen (build step 4)
+
+The owner's "Review" on an open proposal (`ProposalReview.jsx`) shows the reason, a table of each changed value (current, proposed, change), both runs made at that moment, the goals' answers before and after ("1 of 3 goals changes its answer"), the final values of the output variables, a button to open both runs side by side in the existing comparison, the comment thread for that proposal, and Adopt or Decline with an optional note.
+
+- Parameters are shown exactly as stored, not through the metric formatter, which rounds 0.15 to 0.2.
+- The verdict is the goals' answers and the outputs. The conclusion-flip test (`conclusionFlip.js`) asks something different — whether nudging unbacked constants flips the conclusion — so it is not used here.
+- Adopting is `handleAdoptProposal` in `ModelDetail.jsx`: checkpoint the model as it is, save the adopted values with the ADR-023 compare-and-swap, show them in the editor, and only then record the decision. A version conflict opens no dialog and overwrites nothing; the owner reloads and adopts again. It is available to the owner of an unlocked model only.
