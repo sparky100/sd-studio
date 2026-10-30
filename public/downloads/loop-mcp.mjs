@@ -32009,8 +32009,11 @@ function runModel(model, config2) {
       }
     }
   }
+  const constScope = { ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+  const timeIsConstant = Object.prototype.hasOwnProperty.call(constValues, "TIME");
   function buildScope2(stockVals, t2) {
-    const scope = { TIME: t2, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+    const scope = Object.create(constScope);
+    if (!timeIsConstant) scope.TIME = t2;
     if (startDate) {
       const dateVal = wholeDayCountForTime(t2 - startTime, timeUnit);
       if (dateVal != null) scope.DATE = dateVal;
@@ -42079,7 +42082,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.40";
+var VERSION = "0.8.41";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

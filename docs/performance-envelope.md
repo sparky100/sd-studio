@@ -154,3 +154,31 @@ Results are bit-identical: the results baseline now includes this model
 (a quarter-year, 416 steps), with its digest recorded from the code
 before the change. The benchmark register times a one-year run (1,664
 steps, about 4-5 s) against a 30 s bound; the old code took about 75 s.
+
+## Constants scope built once per run (Phase 5c, October 2026)
+
+`buildScope` in `src/engine/integrator.js` used to copy every constant and
+every lookup table into a fresh object on every equation pass: once per Euler
+step and four times per RK4 step. It now builds that object once per run,
+and each pass's scope inherits from it. A pass writes only `TIME` (unless a
+constant is named `TIME`, which keeps winning as before), `DATE` and the
+scalar stock bindings.
+
+Nothing enumerates a scope object (`Object.keys`, spread, `for...in`,
+`JSON.stringify`), so inherited constants are read the same way as own ones.
+The initial-value scope and the arrays snapshot are unchanged.
+
+Timing on the same machine, back to back, median of five runs after a
+warm-up (sandbox numbers, so treat them as indicative):
+
+| Model | Main, µs per step | Phase 5c, µs per step | Change |
+|---|---|---|---|
+| Supplier v3 (quarter-year, Euler, 416 steps) | 1,966 | 1,060 | about 46% faster |
+| Twelve-sector city (RK4, 400 steps) | 118 | 98 | about 17% faster |
+| UK power (RK4, 100 steps) | 119 | 105 | about 12% faster |
+| COVID SEIR (RK4, 2,160 steps) | 43 | 39 | about 9% faster |
+
+Results are unchanged. The results baseline passes with no change to its
+expectation file, and `scripts/compareEngines.mjs` reports identical output
+against main for every fixture, the ten reference models, and the supplier
+model at its full stop time.
