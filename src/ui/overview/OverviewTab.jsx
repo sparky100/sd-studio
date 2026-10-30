@@ -5,6 +5,8 @@ import Markdown from '../shared/Markdown.jsx';
 import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import AssessmentCard from './AssessmentCard.jsx';
+import DiscussionCard from './DiscussionCard.jsx';
+import { useComments } from '../shared/CommentsContext.jsx';
 
 // R12: a freshly created, still-empty model has no guided entry point —
 // HelpAssistant is reactive-only (the user has to know to open it), and
@@ -43,6 +45,19 @@ function StartChecklist({ d }) {
         {steps.map((s, i) => <li key={i}>{s}</li>)}
       </ol>
       <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.xs }}>Stuck? The Help button in the top bar can walk you through it.</div>
+    </div>
+  );
+}
+
+// The heading is drawn only when comments are available, so a model without
+// them looks exactly as it did.
+function DiscussionSection({ labelStyle }) {
+  const c = useComments();
+  if (!c) return null;
+  return (
+    <div>
+      <h2 style={{ ...labelStyle, marginTop: 0 }}>Discussion</h2>
+      <DiscussionCard />
     </div>
   );
 }
@@ -120,6 +135,8 @@ export default function OverviewTab({ model, onChange, onNavigateToTab, validati
           <h2 style={{ ...labelStyle, marginTop: 0 }}>Model Assessment</h2>
           <AssessmentCard model={model} validation={validation} result={result} resultContext={resultContext} stepRun={stepRun} onNavigateToTab={onNavigateToTab} onReviewHealth={onReviewHealth} />
         </div>}
+
+        <DiscussionSection labelStyle={labelStyle} />
 
         <div>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: t.space.sm }}>

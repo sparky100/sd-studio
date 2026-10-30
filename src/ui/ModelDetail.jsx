@@ -34,6 +34,7 @@ import { useTheme } from './shared/ThemeContext.jsx';
 import { IconLock, IconUndo, IconRedo } from './shared/Icon.jsx';
 import DismissibleHint from './shared/DismissibleHint.jsx';
 import ConfirmDialog from './shared/ConfirmDialog.jsx';
+import { CommentsProvider } from './shared/CommentsContext.jsx';
 
 // Recursively finds every non-finite number (NaN/Infinity) in a model,
 // reporting its path — JSON.stringify silently turns any of these into
@@ -1028,6 +1029,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     ),
 
     // ── Content area ───────────────────────────────────────────────────────
+    // ADR-045: one comment store for everything in the content area.
+    React.createElement(CommentsProvider, { modelId, userId, role: isOwner ? 'owner' : viewOnly ? 'viewer' : 'editor', rowVersion, model },
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'overview' && React.createElement(OverviewTab, {
         model, onChange: handleModelChange,
@@ -1123,7 +1126,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       activeView === 'versions' && React.createElement('div', { style: { flex: 1, overflowY: 'auto', display: 'flex', justifyContent: 'center' } }, React.createElement('div', { style: { width: '100%', maxWidth: '800px' } }, React.createElement(VersionHistoryPanel, { modelId, userId, model,
         onRestore: restored => handleModelChange(rehydrateRestoredModel(restored, model)),
       }))),
-    ),
+    )),
 
     // ADR-023: someone else saved this model since it was loaded.
     conflict && React.createElement(SaveConflictDialog, {

@@ -13,6 +13,7 @@ import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys, isBooleanConstant } from './resultsSeries.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
+import CommentsSection from '../shared/CommentsSection.jsx';
 
 const BASELINE_LABEL = 'Baseline';
 // Per variable first, matching the Run tab / Run History's own default —
@@ -420,7 +421,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
               // existing one's dash/opacity on every tile.
               const disabled = !checked && selectedCount >= MAX_COMPARISON_RUNS;
               return (
-                <div key={s.id} style={rowStyle}>
+                <div key={s.id}>
+                <div style={rowStyle}>
                   <input
                     type="checkbox" checked={checked} disabled={disabled} aria-label={s.name}
                     onChange={() => setSelected(sel => ({ ...sel, [s.id]: !sel[s.id] }))}
@@ -436,6 +438,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
                     title="Edit scenario" aria-label={`Edit ${s.name}`} style={iconBtnStyle}
                   ><IconPencil size={13} /></button>
                   <button onClick={() => handleDelete(s.id)} style={{ ...btnStyle, flexShrink: 0 }}>Delete</button>
+                </div>
+                <CommentsSection anchorType="scenario" anchorId={s.id} anchorLabel={s.name} />
                 </div>
               );
             })}
