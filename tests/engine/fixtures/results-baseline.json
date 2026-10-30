@@ -10,5 +10,16 @@
   "ref-population-collapse": "9071649f1963ce91f932b4bf9d6742ac",
   "ref-two-segment-customers": "1ffbe750b5e2f0c140b93834ff1f55a6",
   "__stress__": "4f4944a04a9d262a6b46c2cb54b9adb3",
-  "__supplier_v3__": "055ee7d140f4d61c13f4d97c21ed80af"
+  "__supplier_v3__": "055ee7d140f4d61c13f4d97c21ed80af",
+  "fx-covid-seir-distancing": "46f3aeffd95885d4b3d27919f6bf69cb",
+  "fx-mid-saas-support": "d645cc3d95d729b7346053a288a895be",
+  "fx-sir-minimal": "715236ce74f51032a858db4abf67833d",
+  "fx-sir-minimal__rk4": "364c63e2d29c11cdf9b87c9667c3e178",
+  "fx-small-predator-prey": "719749eac7a8438ad20c009f8da79cf9",
+  "fx-small-predator-prey__euler": "634c1f3501b99e30252169058590bd9c",
+  "fx-stochastic-noise-stock": "028cde4fd5be87fa0d44ecb642f5351b",
+  "fx-table-fn-clinic": "82088455ea3ac5d96e33421a4c9f304d",
+  "fx-table-fn-clinic__euler": "fb88694b90821e91347e6f3fb8a351c1",
+  "fx-twelve-sector-city": "e0de8618b36810292fcb488bcbcb6695",
+  "fx-uk-power": "97274f3e45382bae0c9f127eb71d48f6"
 }

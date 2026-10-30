@@ -1,0 +1,50 @@
+{
+  "name": "Stochastic noise stock (results baseline)",
+  "description": "One stock fed by a NORMAL noise inflow and drained at a fixed fraction. Purpose-built so the results baseline covers the seeded random-draw path (stochasticTerms: true, seed 12345), which no other fixture or reference model exercises.",
+  "stocks": [
+    {
+      "id": "level",
+      "name": "level",
+      "initialEquation": "100",
+      "nonNegative": true
+    }
+  ],
+  "flows": [
+    {
+      "id": "noise_in",
+      "name": "noise_in",
+      "equation": "NORMAL(1, 0.5)",
+      "sourceStockId": null,
+      "destStockId": "level",
+      "biflow": false
+    },
+    {
+      "id": "drain",
+      "name": "drain",
+      "equation": "0.1*level",
+      "sourceStockId": "level",
+      "destStockId": null,
+      "biflow": false
+    }
+  ],
+  "auxiliaries": [],
+  "constants": [],
+  "tableFunctions": [],
+  "subModels": [],
+  "causalLinks": [],
+  "goals": [],
+  "tests": [],
+  "graph": {},
+  "experimentDefaults": {
+    "dt": 0.25,
+    "startTime": 0,
+    "stopTime": 50,
+    "timeUnit": "days",
+    "integrationMethod": "rk4",
+    "warmupPeriod": 0,
+    "seed": 12345,
+    "stochasticTerms": true,
+    "outputVariables": ["level"]
+  },
+  "loopFormat": 1
+}

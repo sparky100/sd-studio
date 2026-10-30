@@ -1,5 +1,5 @@
 {
   "version": "0.8.42",
   "notes": "Equations are evaluated through compiled closures instead of re-reading each parse tree, so runs are a little faster (most on models with subscripted variables). Results are unchanged.",
-  "serverSha256": "daf1af10dcfa93412e9fdeba5e3a8c543a384624955689ccb66749b2ab8cfc86"
+  "serverSha256": "d5e4e59f75170b1c818661b3914a6d45ac30e159f44f7bba964e89c84ee25e38"
 }

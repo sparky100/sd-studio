@@ -25,6 +25,7 @@ import { referenceModels } from '../../src/data/referenceModels.js';
 import { digestRun } from '../../src/engine/runDigest.js';
 import { buildStressModel } from './stressModel.js';
 import { loadSupplierModel, supplierConfig } from './supplierModel.js';
+import { fixtureBaselineEntries } from './baselineFixtures.js';
 
 const BASELINE = join(__dirname, 'fixtures', 'results-baseline.json');
 const expected = JSON.parse(readFileSync(BASELINE, 'utf8'));
@@ -70,4 +71,14 @@ describe('the engine produces the same results it always did', () => {
     const result = buildModel(model, supplierConfig(model)).run();
     expect(digestRun(result)).toBe(expected['__supplier_v3__']);
   }, 60_000);
+
+  // Every runnable tests/fixtures/*.json model, plus the other integration
+  // method for three of them, and a seeded stochastic model
+  // (fx-stochastic-noise-stock), which covers the random-draw path.
+  for (const { key, model, config } of fixtureBaselineEntries(configFor)) {
+    test(key, () => {
+      const result = buildModel(model, config).run();
+      expect(digestRun(result)).toBe(expected[key]);
+    });
+  }
 });
