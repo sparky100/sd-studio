@@ -1,5 +1,5 @@
 {
-  "version": "0.8.39",
-  "notes": "Run models with subscripted variables much faster: the electricity supplier model is about 15 times quicker, with identical results.",
-  "serverSha256": "e47c3af997237540acde90b9ca5b5526f2ce00288997785620b65b999ac2a162"
+  "version": "0.8.41",
+  "notes": "Model documentation now includes a Robustness section when a run of the model shows ringing near the step size, a clamped stock or non-finite values. Results are unchanged.",
+  "serverSha256": "a1ffcffb58c2ad141aec776ad7ab9fe9fa06cecb065d89b2a06dad12b13f4dcd"
 }

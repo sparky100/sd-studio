@@ -20,6 +20,7 @@ import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
 import Markdown from '../shared/Markdown.jsx';
 import { buildModelDocumentation, modelDocumentationHtml, modelDocumentationMarkdown } from '../../reports/modelDocumentation.js';
+import { robustnessFor } from '../../reports/robustnessSummary.js';
 import { safeFileStem } from '../../reports/reportDownload.js';
 import DocumentMenu from '../shared/DocumentMenu.jsx';
 import t from '../shared/tokens.js';
@@ -551,7 +552,8 @@ export default function SimulatorPage({ modelId }) {
     return buildModelDocumentation(
       // The documentation's Notes section is the publisher's text too.
       { ...modelJson, name: title, description, notes },
-      { includeEvidence: payload?.includesEvidence === true },
+      // The run on screen, so a reader of the documentation sees the same caveat as the page.
+      { includeEvidence: payload?.includesEvidence === true, robustness: robustnessFor(modelJson, result) },
     );
   }
 
