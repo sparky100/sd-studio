@@ -1,5 +1,5 @@
 {
-  "version": "0.8.40",
-  "notes": "The engine can report a run's progress, which the app uses to show progress and time left for long runs. Results are unchanged.",
-  "serverSha256": "b07ddfa9f1523e00566d45e111f7827a4d7b0ec8068ca4a0b4765c82f39755bf"
+  "version": "0.8.42",
+  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged.",
+  "serverSha256": "f5cb50679aa9bc5f62bd521199544521270d896b60835be36ffb5d0e6a83f209"
 }

@@ -27,8 +27,10 @@ class FakeWorker {
   postMessage(message) {
     FakeWorker.messages.push(message);
     const result = FakeWorker.nextResult;
+    // The engine worker echoes each run's id, and the hook ignores replies without the latest id.
+    const id = message.id;
     setTimeout(() => {
-      if (this.onmessage) this.onmessage({ data: { type: 'RESULT', result } });
+      if (this.onmessage) this.onmessage({ data: { type: 'RESULT', id, result } });
     }, 0);
   }
   terminate() { this.terminated = true; }

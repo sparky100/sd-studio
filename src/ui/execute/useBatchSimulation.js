@@ -25,6 +25,7 @@ export function useBatchSimulation() {
   const [progress, setProgress] = useState({ done: 0, total: 0, label: null });
   const [error, setError] = useState(null);
   const workersRef = useRef([]);
+  const busyRef = useRef(false); // a batch is sent and not yet finished
 
   function terminateAll() {
     for (const w of workersRef.current) w.terminate();
@@ -35,7 +36,10 @@ export function useBatchSimulation() {
 
   // runs: [{ label, modelJson, config }]
   function run(runs, { progressive = false, workers = 1 } = {}) {
-    terminateAll();
+    // A batch still in flight is stopped, as before. Idle workers are kept
+    // for the next batch, so their per-model caches survive.
+    if (busyRef.current) terminateAll();
+    busyRef.current = true;
     setStatus('running');
     setResults(null);
     setPartial(progressive ? new Array(runs.length).fill(null) : null);
@@ -43,6 +47,8 @@ export function useBatchSimulation() {
     setProgress({ done: 0, total: runs.length, label: null });
 
     const count = Math.max(1, Math.min(Math.floor(workers) || 1, runs.length));
+    // The pool is this batch's size: surplus workers stop, missing ones start.
+    while (workersRef.current.length > count) workersRef.current.pop().terminate();
     // Which runs each worker takes, by their index in `runs`.
     const shares = Array.from({ length: count }, () => []);
     runs.forEach((_, i) => shares[i % count].push(i));
@@ -55,14 +61,18 @@ export function useBatchSimulation() {
     function fail(message) {
       if (failed) return;
       failed = true;
+      busyRef.current = false;
       terminateAll();
       setError(message);
       setStatus('error');
     }
 
-    shares.forEach((indices) => {
-      const worker = new Worker(new URL('../../engine/worker.js', import.meta.url), { type: 'module' });
-      workersRef.current.push(worker);
+    shares.forEach((indices, k) => {
+      let worker = workersRef.current[k];
+      if (!worker) {
+        worker = new Worker(new URL('../../engine/worker.js', import.meta.url), { type: 'module' });
+        workersRef.current[k] = worker;
+      }
 
       worker.onmessage = (e) => {
         if (failed) return;
@@ -77,10 +87,9 @@ export function useBatchSimulation() {
         } else if (msg.type === 'BATCH_RESULT') {
           // A streamed batch has already delivered every entry.
           if (msg.results) msg.results.forEach((entry, k) => { collected[indices[k]] = entry; });
-          worker.terminate();
-          workersRef.current = workersRef.current.filter(w => w !== worker);
           finishedWorkers += 1;
           if (finishedWorkers === count) {
+            busyRef.current = false;
             setResults(collected.slice());
             setStatus('complete');
           }
@@ -103,6 +112,7 @@ export function useBatchSimulation() {
   }
 
   function cancel() {
+    busyRef.current = false;
     terminateAll();
     setStatus('idle');
     setResults(null);
