@@ -214,21 +214,24 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
   {
     id: 'ref-thermostat',
     name: 'Thermostat',
-    description: 'Threshold-controlled heating model over a 24-hour day: a heater switches on whenever room temperature drops below the setpoint, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. Exercises comparison operators (<, >, etc.) via IF_THEN_ELSE and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).',
+    description: 'Thermostat-controlled heating model over a 24-hour day. The heater is off at the setpoint, turns up in proportion as the room cools below it, and runs flat out one proportional band (1 degC) below it, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. A proportional thermostat, rather than an on/off switch, means the heater does not flip on and off every time step: the room settles just under the setpoint and the results do not depend on the step size. Narrow the proportional band towards zero to see an on/off switch chatter. Exercises clamping with MIN and MAX and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).',
     stocks: [
       { id: 'room_temperature', name: 'room_temperature', units: 'degC', initialEquation: '18', nonNegative: false, description: 'Current room temperature' },
     ],
     flows: [
-      { id: 'heating_flow', name: 'heating_flow', units: 'degC/hr', equation: 'IF_THEN_ELSE(room_temperature < setpoint, heater_power, 0)', sourceStockId: null, destStockId: 'room_temperature', biflow: false },
+      { id: 'heating_flow', name: 'heating_flow', units: 'degC/hr', equation: 'heater_power * heater_output', sourceStockId: null, destStockId: 'room_temperature', biflow: false, description: 'Heat the heater adds: its full power scaled by how far it is turned up' },
       { id: 'heat_loss_flow', name: 'heat_loss_flow', units: 'degC/hr', equation: 'heat_loss_rate * (room_temperature - ambient_temperature)', sourceStockId: 'room_temperature', destStockId: null, biflow: false },
     ],
     auxiliaries: [
       { id: 'ambient_temperature', name: 'ambient_temperature', units: 'degC', equation: 'LOOKUP(ambient_temp_table, TIME)', description: 'Outside temperature over the day — coldest before dawn, warmest mid-afternoon' },
+      { id: 'heater_demand', name: 'heater_demand', units: '1', equation: '(setpoint - room_temperature) / proportional_band', description: 'How far the room is below the setpoint, measured in proportional bands: 0 at the setpoint, 1 a full band below it. Negative when the room is warmer than the setpoint' },
+      { id: 'heater_output', name: 'heater_output', units: '1', equation: 'MIN(1, MAX(0, heater_demand))', description: 'How far the heater is turned up, from 0 (off) to 1 (full power): the demand, kept within what the heater can do' },
     ],
     constants: [
-      { id: 'setpoint', name: 'setpoint', units: 'degC', value: 20, description: 'Desired room temperature' },
+      { id: 'setpoint', name: 'setpoint', units: 'degC', value: 20, description: 'Desired room temperature; the heater is off at or above it' },
       { id: 'heater_power', name: 'heater_power', units: 'degC/hr', value: 3, description: 'Heating rate when the heater is on' },
       { id: 'heat_loss_rate', name: 'heat_loss_rate', units: '1/hr', value: 0.15, description: 'Fractional heat loss to ambient' },
+      { id: 'proportional_band', name: 'proportional_band', units: 'degC', value: 1, min: 0.01, max: 4, description: 'How many degrees below the setpoint the heater reaches full power; it turns down in proportion as the room warms and is off at the setpoint. A narrower band controls more tightly; a band close to zero brings back an on/off switch that chatters at the step size' },
     ],
     tableFunctions: [
       {
