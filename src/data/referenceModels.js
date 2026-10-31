@@ -407,10 +407,10 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
   {
     id: 'ref-population-collapse',
     name: 'Population Collapse',
-    description: 'Overshoot-and-collapse world population model, calibrated to real 1950–2026 data (2.48B → ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base — which drags Carrying Capacity down until population overshoots it and collapses around the 2070s. Two sub-models (Pop and Resources) linked by the Effect of Resources table and an XIDZ carrying-capacity ratio.',
+    description: 'Overshoot-and-collapse world population model, calibrated to real 1950–2026 data (2.48B → ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base. Once about a fifth of the resource base is gone, a tipping point (the Effect of Depletion on Carrying Capacity table) drags Carrying Capacity down fast: population peaks at about 9.7B in the late 2060s, overshoots, and collapses through the 2070s and 2080s to about 6.2B by 2100. Two sub-models (Pop and Resources) linked by two resource lookup tables and an XIDZ carrying-capacity ratio.',
     notes: `## What this model shows
 
-An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is calibrated to real 1950-2026 data (2.48B to ~8.1B people, within ~1% of actual at every checkpoint); under the default settings the peak and collapse land around the 2070s.
+An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is calibrated to real 1950-2026 data (2.48B to ~8.1B people, within ~1% of actual at every checkpoint); under the default settings population peaks at about 9.7 billion in the late 2060s and then collapses, to about 9.3 billion by 2080 and 6.2 billion by 2100.
 
 ## How it works
 
@@ -419,43 +419,45 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
 **Pop sub-model**
 
 - **Population** grows through **Net Growth**, the product of population and a growth rate that shrinks as the ecosystem fills up.
-- **Fractional net growth rate** = *Baseline Fractional Growth Rate* x *Adequacy of the Ecosystem to Support Continued Growth*. The adequacy term is 1 - (Population / Carrying Capacity): with lots of headroom it sits near 1 and growth runs near its baseline; once population meets or exceeds carrying capacity it turns zero and then negative, so growth stalls and then reverses.
+- **Fractional net growth rate** = *Baseline Fractional Growth Rate* x *Adequacy of the Ecosystem to Support Continued Growth*. The adequacy term is 1 - (Population / Carrying Capacity): with lots of headroom it sits near 1 and growth runs near its baseline; once population meets or exceeds carrying capacity it turns zero and then negative, so growth stalls and then reverses. **Net Growth** is a two-way flow, so a negative rate really does shrink the population.
 
 **Resources sub-model**
 
 - **Actual Resource Base** is drained by **Resource Consumption** = Population x *Effect of Resources* x *Baseline Annual Consumption per Person*.
-- **Carrying Capacity** is not a stock - it is derived from the resource base: XIDZ(Resource Base, Desired Consumption per Person, 0), i.e. "how many people can the remaining resources support at the current per-person drawdown?".
+- **Carrying Capacity** is not a stock - it is derived from the resource base: XIDZ(Resource Base, Desired Consumption per Person, 0), i.e. "how many people can the remaining resources support at the current per-person drawdown?", multiplied by the **Effect of Depletion on Carrying Capacity**.
+- **Effect of Depletion on Carrying Capacity** is the tipping point. It is a lookup on the same depletion ratio: 1 while at least 80% of the resource base remains, then falling steeply (0.9 at 77%, 0.4 at 72%, 0.1 at 65%). The base drops through that range in the late 2060s and 2070s, and that is what turns overshoot into collapse. Without it, population would only track a slowly shrinking carrying capacity and ease down.
 - **Effect of Resources** is a lookup table on **Ratio of Actual to Initial Resource Base** (the fraction of the original resource base still remaining). The curve stays near 1 while resources are abundant and only drops sharply once the base is severely depleted - a soft rationing or conservation response.
 
 ## The underlying thinking
 
-**Why it collapses.** Carrying capacity is not fixed; it moves with the resource stock. Population can grow far faster than the resource base can shrink, so the system is set up to overshoot: the population keeps growing while the resources that set the ceiling quietly drain away. The moment the resource base falls below what the current population needs, carrying capacity drops below population, and the same growth engine that built the peak now drives it down - far faster than it rose.
+**Why it collapses.** Carrying capacity is not fixed; it moves with the resource stock. Population can grow far faster than the resource base can shrink, so the system is set up to overshoot: the population keeps growing while the resources that set the ceiling quietly drain away. Once depletion passes the tipping point, carrying capacity drops below population, and the same growth engine that built the peak now drives it down - far faster than it rose.
 
 **Two feedback loops fight over the run.**
 
 - A **balancing loop**: population growth fills the headroom below carrying capacity, which slows further growth (classic logistic-style stabilisation). This dominates early on.
 - A **reinforcing loop**: consumption depletes resources, carrying capacity falls, headroom turns negative, and population declines even while depletion continues. This wins late in the run and produces the characteristic peak-then-collapse shape.
 
-**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites.
+**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites. The tipping point sits at 80% remaining because the base is still above that in 2026, so the historical run is untouched; where it sits after that is a judgment, not data.
 
 ## Things to try
 
 - Raise or lower **Desired Years of Resources** and watch when (or whether) the collapse arrives - it directly sets the sustainable ceiling.
 - Edit the **Effect of Resources** curve to model aggressive conservation and see how late an intervention still avoids collapse.
+- Move or soften the **Effect of Depletion on Carrying Capacity** curve: the later or gentler the tipping point, the later and slower the collapse. Flatten it to 1 everywhere and population just eases down.
 - Extend **stopTime** past 150 years to see how the system settles after the crash.`,
     stocks: [
       { id: 'population', name: 'Population', units: 'people', initialEquation: '"Initial Population"', nonNegative: false, subModelId: 'pop', description: 'World population, starting at the real 1950 value (2.48B)' },
       { id: 'resource_base', name: 'Actual Resource Base', units: 'resources', initialEquation: '"Initial Resource Base"', nonNegative: false, subModelId: 'resources', description: 'Stock of available resources, drained by per-person consumption' },
     ],
     flows: [
-      { id: 'net_growth', name: 'Net Growth', units: 'people/year', equation: 'Population*"Fractional net growth rate"', sourceStockId: null, destStockId: 'population', biflow: false, subModelId: 'pop', description: 'Population change driven by the ecosystem-constrained growth rate' },
+      { id: 'net_growth', name: 'Net Growth', units: 'people/year', equation: 'Population*"Fractional net growth rate"', sourceStockId: null, destStockId: 'population', biflow: true, subModelId: 'pop', description: 'Population change driven by the ecosystem-constrained growth rate. Two-way: it turns negative, shrinking the population, once population exceeds carrying capacity' },
       { id: 'resource_consumption', name: 'Resource Consumption', units: 'resources/year', equation: 'Population*"Effect of Resources"*"Baseline Annual Consumption per Person"', sourceStockId: 'resource_base', destStockId: null, biflow: false, subModelId: 'resources', description: 'Depletion of the resource base by the whole population' },
     ],
     auxiliaries: [
       { id: 'fractional_net_growth_rate', name: 'Fractional net growth rate', units: '1/year', equation: '"Baseline Fractional Growth Rate"*"Adequacy of  the Ecosystem to Support Continued Growth"', subModelId: 'pop', description: 'Per-person annual growth, damped as population approaches carrying capacity' },
       { id: 'ratio_population_carrying', name: 'Ratio of Population to Carrying Capacity', units: '1', equation: 'Population/"Carrying Capacity"', subModelId: 'pop', description: 'How full the ecosystem is: >1 means overshoot' },
       { id: 'adequacy_ecosystem', name: 'Adequacy of  the Ecosystem to Support Continued Growth', units: '1', equation: '1-"Ratio of Population to Carrying Capacity"', subModelId: 'pop', description: 'Remaining headroom below carrying capacity; negative past the peak' },
-      { id: 'carrying_capacity', name: 'Carrying Capacity', units: 'people', equation: 'XIDZ("Actual Resource Base","Desired Resource Consumption Per Person",0)', subModelId: 'resources', description: 'Population the current resource base can sustain' },
+      { id: 'carrying_capacity', name: 'Carrying Capacity', units: 'people', equation: 'XIDZ("Actual Resource Base","Desired Resource Consumption Per Person",0)*"Effect of Depletion on Carrying Capacity"', subModelId: 'resources', description: 'Population the current resource base can sustain, cut back sharply once depletion passes a tipping point' },
       { id: 'ratio_resource_base', name: 'Ratio of Actual to Initial Resource Base', units: '1', equation: '"Actual Resource Base"/"Initial Resource Base"', subModelId: 'resources', description: 'Resource depletion ratio feeding the Effect of Resources table' },
       { id: 'desired_consumption_per_person', name: 'Desired Resource Consumption Per Person', units: 'resources/person', equation: '"Baseline Annual Consumption per Person"*"Desired Years of Resources"', subModelId: 'resources', description: 'Per-person resource demand; dividing the resource base by this yields carrying capacity' },
     ],
@@ -475,6 +477,13 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
           { x: 0.5, y: 0.99 }, { x: 0.6, y: 0.997 }, { x: 0.7, y: 0.999 }, { x: 0.8, y: 0.999 }, { x: 0.9, y: 0.999 }, { x: 1, y: 1 },
         ],
       },
+      {
+        id: 'effect_of_depletion', name: 'Effect of Depletion on Carrying Capacity', inputVariableId: 'ratio_resource_base', outputUnits: '1', interpolation: 'linear',
+        description: 'Tipping point: carrying capacity is unaffected while at least 80% of the initial resource base remains, then falls steeply - to 90% at 77% remaining, 40% at 72% and 10% at 65%. Illustrative and contested: no source.',
+        xyData: [
+          { x: 0, y: 0 }, { x: 0.65, y: 0.1 }, { x: 0.72, y: 0.4 }, { x: 0.77, y: 0.9 }, { x: 0.8, y: 1 }, { x: 1, y: 1 },
+        ],
+      },
     ],
     causalLinks: [], goals: [],
     subModels: [
@@ -483,8 +492,9 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
     ],
     assumptions: [
       { id: 'as-pc-growth', name: 'Growth slows as population nears carrying capacity', text: 'Net growth is population x a baseline rate of 2.7% a year x (1 - population / carrying capacity), so growth falls to zero when population reaches carrying capacity.' },
-      { id: 'as-pc-carrying-capacity', name: 'Carrying capacity set by the remaining resources', text: 'Carrying capacity is the resource base divided by what each person wants in reserve: annual consumption per person x 275 desired years of resources.' },
+      { id: 'as-pc-carrying-capacity', name: 'Carrying capacity set by the remaining resources', text: 'Carrying capacity is the resource base divided by what each person wants in reserve: annual consumption per person x 275 desired years of resources, then cut back by the depletion tipping point.' },
       { id: 'as-pc-resources', name: 'One non-renewable resource base', text: 'All resources are one aggregate stock on an arbitrary scale (25 billion units) that never regenerates. Each person uses 0.007 units a year, scaled down by the Effect of Resources curve, which is a judgment: flat until the base falls below about a third of its starting size.' },
+      { id: 'as-pc-tipping-point', name: 'Carrying capacity tips once a fifth of resources are gone', text: 'Carrying capacity is unaffected while at least 80% of the initial resource base remains, then falls steeply: to 90% of its value at 77% remaining, 40% at 72% and 10% at 65%. These points were chosen so the 1950-2026 run is unchanged and the collapse comes in the 2070s, as the model sets out to show. They are illustrative, with no source.', contested: true },
       { id: 'as-pc-calibration', name: 'Calibration to real population is stated, not attached', text: 'The model states it is calibrated to world population from 1950 to 2026 (2.48 billion to about 8.1 billion, within about 1% at every checkpoint): the starting value 2,477,674,732 is given as the real 1950 population, the 2.7% growth rate is said to reproduce the 1960s peak of about 2% a year, and 275 years is said to place carrying capacity near 13 billion in line with UN projections. No population data or source is attached, so these remain assumptions until evidence is added.', contested: true },
     ],
     backingLinks: [
@@ -500,6 +510,7 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
       { id: 'bl-pc-resources-10', recordType: 'assumption', recordId: 'as-pc-resources', targetType: 'variable', targetId: 'initial_resource_base' },
       { id: 'bl-pc-resources-11', recordType: 'assumption', recordId: 'as-pc-resources', targetType: 'variable', targetId: 'baseline_annual_consumption' },
       { id: 'bl-pc-resources-12', recordType: 'assumption', recordId: 'as-pc-resources', targetType: 'variable', targetId: 'ratio_resource_base' },
+      { id: 'bl-pc-tipping-point-1', recordType: 'assumption', recordId: 'as-pc-tipping-point', targetType: 'variable', targetId: 'carrying_capacity' },
       { id: 'bl-pc-calibration-13', recordType: 'assumption', recordId: 'as-pc-calibration', targetType: 'variable', targetId: 'initial_population' },
       { id: 'bl-pc-calibration-14', recordType: 'assumption', recordId: 'as-pc-calibration', targetType: 'variable', targetId: 'baseline_fractional_growth_rate' },
       { id: 'bl-pc-calibration-15', recordType: 'assumption', recordId: 'as-pc-calibration', targetType: 'stock', targetId: 'population' },
@@ -522,6 +533,7 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
         desired_years_of_resources: { x: 39.01873551217161, y: -302.82363259756517 },
         initial_population: { x: 298.516636971488, y: 153.47885217152407 },
         effect_of_resources: { x: 393.45557583702987, y: -521.1868832109601 },
+        effect_of_depletion: { x: -279.28207322426647, y: -440 },
       },
       structureNodes: {
         population: { x: 285.5, y: 45.5 },
