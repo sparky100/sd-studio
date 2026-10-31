@@ -40978,6 +40978,21 @@ var referenceModels = [
     goals: [
       { id: "goal-peak", label: "Peak infected < 5000", metric: "stock peak", variableId: "infected", operator: "<", target: 5e3 }
     ],
+    assumptions: [
+      { id: "as-sir-mixing", name: "Closed, well-mixed population", text: "One population of 10,100 people (10,000 susceptible, 100 infected) with no births, deaths or migration, so the total stays constant. Everyone mixes equally, so new infections are proportional to Susceptible x Infected / total population (mass action)." },
+      { id: "as-sir-immunity", name: "Recovery gives lasting immunity", text: "Infected people recover at a constant fractional rate (gamma), an average infectious period of 1/gamma = 10 weeks, and recovered people never become susceptible again." },
+      { id: "as-sir-values", name: "Illustrative rates", text: "beta = 0.3 and gamma = 0.1 per week (a basic reproduction number of 3), starting from 100 infected. These are teaching values, not estimates for any real disease; no evidence is attached." }
+    ],
+    backingLinks: [
+      { id: "bl-sir-mixing-1", recordType: "assumption", recordId: "as-sir-mixing", targetType: "flow", targetId: "infection_rate" },
+      { id: "bl-sir-mixing-2", recordType: "assumption", recordId: "as-sir-mixing", targetType: "variable", targetId: "total_population" },
+      { id: "bl-sir-mixing-3", recordType: "assumption", recordId: "as-sir-mixing", targetType: "stock", targetId: "susceptible" },
+      { id: "bl-sir-immunity-4", recordType: "assumption", recordId: "as-sir-immunity", targetType: "flow", targetId: "recovery_rate" },
+      { id: "bl-sir-immunity-5", recordType: "assumption", recordId: "as-sir-immunity", targetType: "stock", targetId: "recovered" },
+      { id: "bl-sir-values-6", recordType: "assumption", recordId: "as-sir-values", targetType: "variable", targetId: "beta" },
+      { id: "bl-sir-values-7", recordType: "assumption", recordId: "as-sir-values", targetType: "variable", targetId: "gamma" },
+      { id: "bl-sir-values-8", recordType: "assumption", recordId: "as-sir-values", targetType: "stock", targetId: "infected" }
+    ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 100, dt: 0.1, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["susceptible", "infected", "recovered"] }
   },
@@ -41002,6 +41017,18 @@ var referenceModels = [
     causalLinks: [],
     goals: [
       { id: "goal-sat", label: "Saturation \u226595% by period 20", metric: "stock final value", variableId: "adopters", operator: ">=", target: 9500 }
+    ],
+    assumptions: [
+      { id: "as-bass-structure", name: "Bass adoption structure", text: "Each remaining potential adopter adopts at a rate p (external influence, such as advertising) plus q times the share of the market that has already adopted (imitation), as in Bass (1969). Adoption happens once: no one abandons the product, and the market size is fixed." },
+      { id: "as-bass-values", name: "Benchmark parameter values", text: "p = 0.03 and q = 0.38 per period, in a market of 10,000 people with no adopters at the start. These are the parameters the engine's Bass benchmark (BM-7) is checked against, not estimates for a real product; no evidence is attached." }
+    ],
+    backingLinks: [
+      { id: "bl-bass-structure-1", recordType: "assumption", recordId: "as-bass-structure", targetType: "flow", targetId: "adoptionRate" },
+      { id: "bl-bass-structure-2", recordType: "assumption", recordId: "as-bass-structure", targetType: "stock", targetId: "adopters" },
+      { id: "bl-bass-structure-3", recordType: "assumption", recordId: "as-bass-structure", targetType: "stock", targetId: "non_adopters" },
+      { id: "bl-bass-values-4", recordType: "assumption", recordId: "as-bass-values", targetType: "variable", targetId: "p" },
+      { id: "bl-bass-values-5", recordType: "assumption", recordId: "as-bass-values", targetType: "variable", targetId: "q" },
+      { id: "bl-bass-values-6", recordType: "assumption", recordId: "as-bass-values", targetType: "variable", targetId: "MSize" }
     ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 30, dt: 0.1, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["adopters", "non_adopters", "adoptionRate"] }
@@ -41092,9 +41119,18 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
         ]
       }
     ],
-    assumptions: [],
+    assumptions: [
+      { id: "as-fit-structure", name: "Bass diffusion, no cancellations", text: "Households sign up from advertising, plus word of mouth in proportion to the share of the region already signed up. Once signed up they stay customers: the model has no cancellations." },
+      { id: "as-fit-market-size", name: "Market size is known", text: "The launch region has 50,000 households, treated as known and held fixed during calibration. The model states this as known; no source record is attached." },
+      { id: "as-fit-starting-guesses", name: "Adoption rates start as rough guesses", text: "advertising_effect = 0.015 and word_of_mouth = 0.1 per month are deliberately rough starting guesses for the walkthrough to calibrate against the quarterly sales records. Expect them to be wrong until calibrated.", contested: true }
+    ],
     backingLinks: [
-      { id: "bl-quarterly-sales", recordType: "evidence", recordId: "ev-quarterly-sales", targetType: "stock", targetId: "customers" }
+      { id: "bl-quarterly-sales", recordType: "evidence", recordId: "ev-quarterly-sales", targetType: "stock", targetId: "customers" },
+      { id: "bl-fit-structure-1", recordType: "assumption", recordId: "as-fit-structure", targetType: "flow", targetId: "adoption" },
+      { id: "bl-fit-structure-2", recordType: "assumption", recordId: "as-fit-structure", targetType: "stock", targetId: "potential_customers" },
+      { id: "bl-fit-market-size-3", recordType: "assumption", recordId: "as-fit-market-size", targetType: "variable", targetId: "market_size" },
+      { id: "bl-fit-starting-guesses-4", recordType: "assumption", recordId: "as-fit-starting-guesses", targetType: "variable", targetId: "advertising_effect" },
+      { id: "bl-fit-starting-guesses-5", recordType: "assumption", recordId: "as-fit-starting-guesses", targetType: "variable", targetId: "word_of_mouth" }
     ],
     referenceModes: [],
     graph: { nodes: {}, edges: [] },
@@ -41124,6 +41160,22 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     tableFunctions: [],
     causalLinks: [],
     goals: [],
+    assumptions: [
+      { id: "as-lv-structure", name: "Lotka-Volterra interactions", text: "Without predators, prey grow exponentially (there is no carrying capacity). Predation and predator births are both proportional to prey x predator (encounters at random), and predators die at a constant fractional rate." },
+      { id: "as-lv-values", name: "Benchmark parameter values", text: "alpha = 1.0, beta = 0.1, delta = 0.075 and gamma = 1.5, starting from 100 prey and 20 predators, in abstract time units. These are the parameters of the engine's predator-prey benchmark (BM-6), not fitted to a real population; no evidence is attached." }
+    ],
+    backingLinks: [
+      { id: "bl-lv-structure-1", recordType: "assumption", recordId: "as-lv-structure", targetType: "flow", targetId: "preyGrowth" },
+      { id: "bl-lv-structure-2", recordType: "assumption", recordId: "as-lv-structure", targetType: "flow", targetId: "predation" },
+      { id: "bl-lv-structure-3", recordType: "assumption", recordId: "as-lv-structure", targetType: "flow", targetId: "predatorGrowth" },
+      { id: "bl-lv-structure-4", recordType: "assumption", recordId: "as-lv-structure", targetType: "flow", targetId: "predatorDeath" },
+      { id: "bl-lv-values-5", recordType: "assumption", recordId: "as-lv-values", targetType: "variable", targetId: "alpha" },
+      { id: "bl-lv-values-6", recordType: "assumption", recordId: "as-lv-values", targetType: "variable", targetId: "beta" },
+      { id: "bl-lv-values-7", recordType: "assumption", recordId: "as-lv-values", targetType: "variable", targetId: "delta" },
+      { id: "bl-lv-values-8", recordType: "assumption", recordId: "as-lv-values", targetType: "variable", targetId: "gamma" },
+      { id: "bl-lv-values-9", recordType: "assumption", recordId: "as-lv-values", targetType: "stock", targetId: "prey" },
+      { id: "bl-lv-values-10", recordType: "assumption", recordId: "as-lv-values", targetType: "stock", targetId: "predator" }
+    ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 200, dt: 0.05, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["prey", "predator"] }
   },
@@ -41151,6 +41203,23 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     tableFunctions: [],
     causalLinks: [],
     goals: [],
+    assumptions: [
+      { id: "as-inv-demand", name: "Constant demand forecast", text: "The demand forecast is fixed at 10 units a week for the whole run; the model has no separate customer demand input." },
+      { id: "as-inv-ordering", name: "Ordering rule", text: "Each week production orders the forecast, plus the gap between desired inventory (100 units) and inventory closed over 8 weeks, minus the supply line's delivery rate. Orders are never negative." },
+      { id: "as-inv-delivery", name: "First-order delivery delay", text: "Units on order arrive at supply_line / delivery_delay, an average delay of 5 weeks with arrivals spread out (first-order). Shipments out of inventory run at the same rate, limited by the inventory on hand." },
+      { id: "as-inv-values", name: "Illustrative values", text: "The starting stocks (100 in inventory, 50 on order), delays and targets are illustrative teaching values, not taken from the Beer Game or any real supply chain; no evidence is attached." }
+    ],
+    backingLinks: [
+      { id: "bl-inv-demand-1", recordType: "assumption", recordId: "as-inv-demand", targetType: "variable", targetId: "expected_demand" },
+      { id: "bl-inv-ordering-2", recordType: "assumption", recordId: "as-inv-ordering", targetType: "flow", targetId: "production" },
+      { id: "bl-inv-ordering-3", recordType: "assumption", recordId: "as-inv-ordering", targetType: "variable", targetId: "desired_inventory" },
+      { id: "bl-inv-ordering-4", recordType: "assumption", recordId: "as-inv-ordering", targetType: "variable", targetId: "adjustment_time" },
+      { id: "bl-inv-delivery-5", recordType: "assumption", recordId: "as-inv-delivery", targetType: "flow", targetId: "receipts" },
+      { id: "bl-inv-delivery-6", recordType: "assumption", recordId: "as-inv-delivery", targetType: "flow", targetId: "shipment_rate" },
+      { id: "bl-inv-delivery-7", recordType: "assumption", recordId: "as-inv-delivery", targetType: "variable", targetId: "delivery_delay" },
+      { id: "bl-inv-delivery-8", recordType: "assumption", recordId: "as-inv-delivery", targetType: "stock", targetId: "supply_line" },
+      { id: "bl-inv-values-9", recordType: "assumption", recordId: "as-inv-values", targetType: "stock", targetId: "inventory" }
+    ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["inventory", "supply_line"] }
   },
@@ -41177,27 +41246,46 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     tableFunctions: [],
     causalLinks: [],
     goals: [],
+    assumptions: [
+      { id: "as-wf-hiring", name: "Hiring closes the workforce gap", text: "Hiring each year is 10% of the gap between the desired workforce (1,000) and the experienced workforce, never negative. Trainees do not count towards the gap." },
+      { id: "as-wf-training", name: "Training takes two years, with no dropouts", text: "Trainees become experienced after an average of 2 years (a first-order delay). Every trainee graduates; none leave during training." },
+      { id: "as-wf-retirement", name: "Retirement is the only way out", text: "5% of the experienced workforce leaves each year. The model has no other quits, layoffs or direct hiring of experienced staff." }
+    ],
+    backingLinks: [
+      { id: "bl-wf-hiring-1", recordType: "assumption", recordId: "as-wf-hiring", targetType: "flow", targetId: "hiring" },
+      { id: "bl-wf-hiring-2", recordType: "assumption", recordId: "as-wf-hiring", targetType: "variable", targetId: "desired_workforce" },
+      { id: "bl-wf-hiring-3", recordType: "assumption", recordId: "as-wf-hiring", targetType: "variable", targetId: "hiring_fraction" },
+      { id: "bl-wf-training-4", recordType: "assumption", recordId: "as-wf-training", targetType: "flow", targetId: "graduation" },
+      { id: "bl-wf-training-5", recordType: "assumption", recordId: "as-wf-training", targetType: "stock", targetId: "trainees" },
+      { id: "bl-wf-training-6", recordType: "assumption", recordId: "as-wf-training", targetType: "variable", targetId: "training_time" },
+      { id: "bl-wf-retirement-7", recordType: "assumption", recordId: "as-wf-retirement", targetType: "flow", targetId: "retirement" },
+      { id: "bl-wf-retirement-8", recordType: "assumption", recordId: "as-wf-retirement", targetType: "stock", targetId: "workforce" },
+      { id: "bl-wf-retirement-9", recordType: "assumption", recordId: "as-wf-retirement", targetType: "variable", targetId: "retirement_rate" }
+    ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 50, dt: 0.5, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["workforce", "trainees"] }
   },
   {
     id: "ref-thermostat",
     name: "Thermostat",
-    description: "Threshold-controlled heating model over a 24-hour day: a heater switches on whenever room temperature drops below the setpoint, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. Exercises comparison operators (<, >, etc.) via IF_THEN_ELSE and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).",
+    description: "Thermostat-controlled heating model over a 24-hour day. The heater is off at the setpoint, turns up in proportion as the room cools below it, and runs flat out one proportional band (1 degC) below it, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. A proportional thermostat, rather than an on/off switch, means the heater does not flip on and off every time step: the room settles just under the setpoint and the results do not depend on the step size. Narrow the proportional band towards zero to see an on/off switch chatter. Exercises clamping with MIN and MAX and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).",
     stocks: [
       { id: "room_temperature", name: "room_temperature", units: "degC", initialEquation: "18", nonNegative: false, description: "Current room temperature" }
     ],
     flows: [
-      { id: "heating_flow", name: "heating_flow", units: "degC/hr", equation: "IF_THEN_ELSE(room_temperature < setpoint, heater_power, 0)", sourceStockId: null, destStockId: "room_temperature", biflow: false },
+      { id: "heating_flow", name: "heating_flow", units: "degC/hr", equation: "heater_power * heater_output", sourceStockId: null, destStockId: "room_temperature", biflow: false, description: "Heat the heater adds: its full power scaled by how far it is turned up" },
       { id: "heat_loss_flow", name: "heat_loss_flow", units: "degC/hr", equation: "heat_loss_rate * (room_temperature - ambient_temperature)", sourceStockId: "room_temperature", destStockId: null, biflow: false }
     ],
     auxiliaries: [
-      { id: "ambient_temperature", name: "ambient_temperature", units: "degC", equation: "LOOKUP(ambient_temp_table, TIME)", description: "Outside temperature over the day \u2014 coldest before dawn, warmest mid-afternoon" }
+      { id: "ambient_temperature", name: "ambient_temperature", units: "degC", equation: "LOOKUP(ambient_temp_table, TIME)", description: "Outside temperature over the day \u2014 coldest before dawn, warmest mid-afternoon" },
+      { id: "heater_demand", name: "heater_demand", units: "1", equation: "(setpoint - room_temperature) / proportional_band", description: "How far the room is below the setpoint, measured in proportional bands: 0 at the setpoint, 1 a full band below it. Negative when the room is warmer than the setpoint" },
+      { id: "heater_output", name: "heater_output", units: "1", equation: "MIN(1, MAX(0, heater_demand))", description: "How far the heater is turned up, from 0 (off) to 1 (full power): the demand, kept within what the heater can do" }
     ],
     constants: [
-      { id: "setpoint", name: "setpoint", units: "degC", value: 20, description: "Desired room temperature" },
+      { id: "setpoint", name: "setpoint", units: "degC", value: 20, description: "Desired room temperature; the heater is off at or above it" },
       { id: "heater_power", name: "heater_power", units: "degC/hr", value: 3, description: "Heating rate when the heater is on" },
-      { id: "heat_loss_rate", name: "heat_loss_rate", units: "1/hr", value: 0.15, description: "Fractional heat loss to ambient" }
+      { id: "heat_loss_rate", name: "heat_loss_rate", units: "1/hr", value: 0.15, description: "Fractional heat loss to ambient" },
+      { id: "proportional_band", name: "proportional_band", units: "degC", value: 1, min: 0.01, max: 4, description: "How many degrees below the setpoint the heater reaches full power; it turns down in proportion as the room warms and is off at the setpoint. A narrower band controls more tightly; a band close to zero brings back an on/off switch that chatters at the step size" }
     ],
     tableFunctions: [
       {
@@ -41238,6 +41326,23 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     ],
     causalLinks: [],
     goals: [],
+    assumptions: [
+      { id: "as-th-heat-balance", name: "One room temperature, heat loss in proportion to the gap", text: "The room is a single, well-mixed temperature starting at 18 degC. It loses 15% of the gap to the outdoor temperature each hour, and the heater at full power warms it by 3 degC an hour. Both rates are illustrative, not measured for a real building." },
+      { id: "as-th-control", name: "Proportional thermostat", text: "The heater is off at the 20 degC setpoint, runs at full power 1 degC below it, and turns up in proportion in between. This is a modelling choice so the room settles instead of switching every time step; many real thermostats are on/off with a hysteresis gap instead." },
+      { id: "as-th-ambient", name: "Illustrative outdoor temperature", text: "The outdoor temperature follows a made-up cool day, from 6.5 degC before dawn to 19 degC mid-afternoon. It is not measured weather data." }
+    ],
+    backingLinks: [
+      { id: "bl-th-heat-balance-1", recordType: "assumption", recordId: "as-th-heat-balance", targetType: "stock", targetId: "room_temperature" },
+      { id: "bl-th-heat-balance-2", recordType: "assumption", recordId: "as-th-heat-balance", targetType: "flow", targetId: "heat_loss_flow" },
+      { id: "bl-th-heat-balance-3", recordType: "assumption", recordId: "as-th-heat-balance", targetType: "flow", targetId: "heating_flow" },
+      { id: "bl-th-heat-balance-4", recordType: "assumption", recordId: "as-th-heat-balance", targetType: "variable", targetId: "heat_loss_rate" },
+      { id: "bl-th-heat-balance-5", recordType: "assumption", recordId: "as-th-heat-balance", targetType: "variable", targetId: "heater_power" },
+      { id: "bl-th-control-6", recordType: "assumption", recordId: "as-th-control", targetType: "variable", targetId: "heater_demand" },
+      { id: "bl-th-control-7", recordType: "assumption", recordId: "as-th-control", targetType: "variable", targetId: "heater_output" },
+      { id: "bl-th-control-8", recordType: "assumption", recordId: "as-th-control", targetType: "variable", targetId: "setpoint" },
+      { id: "bl-th-control-9", recordType: "assumption", recordId: "as-th-control", targetType: "variable", targetId: "proportional_band" },
+      { id: "bl-th-ambient-10", recordType: "assumption", recordId: "as-th-ambient", targetType: "variable", targetId: "ambient_temperature" }
+    ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 24, dt: 0.1, integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["room_temperature", "ambient_temperature"] }
   },
@@ -41269,16 +41374,38 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     tableFunctions: [],
     causalLinks: [],
     goals: [],
+    assumptions: [
+      { id: "as-of-demand", name: "Step in demand as a test input", text: "Demand is 100 units a week and steps up by 50 at week 30. This is a test input to show the delays, not a forecast." },
+      { id: "as-of-forecast", name: "Forecast by exponential smoothing", text: "The demand forecast is first-order exponential smoothing of actual demand over 4 weeks (an information delay)." },
+      { id: "as-of-ordering", name: "Ordering rule ignores the supply line", text: "Orders are the forecast plus the gap to the 600-unit inventory target closed over 8 weeks, never negative. Orders already in transit are not counted, which is what makes inventory overshoot." },
+      { id: "as-of-shipping", name: "Six-week third-order shipping delay", text: "Orders arrive through a third-order material delay averaging 6 weeks, and the supplier can always ship everything ordered." },
+      { id: "as-of-backlog", name: "Unmet demand becomes backlog", text: "Sales always equal demand. When demand outruns stock, inventory goes negative, which stands for a backlog of orders still to be filled." }
+    ],
+    backingLinks: [
+      { id: "bl-of-demand-1", recordType: "assumption", recordId: "as-of-demand", targetType: "variable", targetId: "customer_demand" },
+      { id: "bl-of-demand-2", recordType: "assumption", recordId: "as-of-demand", targetType: "variable", targetId: "base_demand" },
+      { id: "bl-of-demand-3", recordType: "assumption", recordId: "as-of-demand", targetType: "variable", targetId: "demand_increase" },
+      { id: "bl-of-demand-4", recordType: "assumption", recordId: "as-of-demand", targetType: "variable", targetId: "step_time" },
+      { id: "bl-of-forecast-5", recordType: "assumption", recordId: "as-of-forecast", targetType: "variable", targetId: "perceived_demand" },
+      { id: "bl-of-forecast-6", recordType: "assumption", recordId: "as-of-forecast", targetType: "variable", targetId: "demand_smoothing_time" },
+      { id: "bl-of-ordering-7", recordType: "assumption", recordId: "as-of-ordering", targetType: "variable", targetId: "orders_placed" },
+      { id: "bl-of-ordering-8", recordType: "assumption", recordId: "as-of-ordering", targetType: "variable", targetId: "desired_inventory" },
+      { id: "bl-of-ordering-9", recordType: "assumption", recordId: "as-of-ordering", targetType: "variable", targetId: "adjustment_time" },
+      { id: "bl-of-shipping-10", recordType: "assumption", recordId: "as-of-shipping", targetType: "flow", targetId: "shipments_received" },
+      { id: "bl-of-shipping-11", recordType: "assumption", recordId: "as-of-shipping", targetType: "variable", targetId: "shipping_delay" },
+      { id: "bl-of-backlog-12", recordType: "assumption", recordId: "as-of-backlog", targetType: "flow", targetId: "sales" },
+      { id: "bl-of-backlog-13", recordType: "assumption", recordId: "as-of-backlog", targetType: "stock", targetId: "inventory" }
+    ],
     graph: { nodes: {}, edges: [] },
     experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: "rk4", warmupPeriod: 20, seed: null, stochasticTerms: false, outputVariables: ["inventory", "customer_demand", "perceived_demand", "orders_placed", "shipments_received"] }
   },
   {
     id: "ref-population-collapse",
     name: "Population Collapse",
-    description: 'Overshoot-and-collapse world population model, calibrated to real 1950\u20132026 data (2.48B \u2192 ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base \u2014 which drags Carrying Capacity down until population overshoots it and collapses around the 2070s. Two sub-models (Pop and Resources) linked by the Effect of Resources table and an XIDZ carrying-capacity ratio.',
+    description: 'Overshoot-and-collapse world population model, calibrated to real 1950\u20132026 data (2.48B \u2192 ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base. Once about a fifth of the resource base is gone, a tipping point (the Effect of Depletion on Carrying Capacity table) drags Carrying Capacity down fast: population peaks at about 9.7B in the late 2060s, overshoots, and collapses through the 2070s and 2080s to about 6.2B by 2100. Two sub-models (Pop and Resources) linked by two resource lookup tables and an XIDZ carrying-capacity ratio.',
     notes: `## What this model shows
 
-An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is calibrated to real 1950-2026 data (2.48B to ~8.1B people, within ~1% of actual at every checkpoint); under the default settings the peak and collapse land around the 2070s.
+An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is calibrated to real 1950-2026 data (2.48B to ~8.1B people, within ~1% of actual at every checkpoint); under the default settings population peaks at about 9.7 billion in the late 2060s and then collapses, to about 9.3 billion by 2080 and 6.2 billion by 2100.
 
 ## How it works
 
@@ -41287,43 +41414,45 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
 **Pop sub-model**
 
 - **Population** grows through **Net Growth**, the product of population and a growth rate that shrinks as the ecosystem fills up.
-- **Fractional net growth rate** = *Baseline Fractional Growth Rate* x *Adequacy of the Ecosystem to Support Continued Growth*. The adequacy term is 1 - (Population / Carrying Capacity): with lots of headroom it sits near 1 and growth runs near its baseline; once population meets or exceeds carrying capacity it turns zero and then negative, so growth stalls and then reverses.
+- **Fractional net growth rate** = *Baseline Fractional Growth Rate* x *Adequacy of the Ecosystem to Support Continued Growth*. The adequacy term is 1 - (Population / Carrying Capacity): with lots of headroom it sits near 1 and growth runs near its baseline; once population meets or exceeds carrying capacity it turns zero and then negative, so growth stalls and then reverses. **Net Growth** is a two-way flow, so a negative rate really does shrink the population.
 
 **Resources sub-model**
 
 - **Actual Resource Base** is drained by **Resource Consumption** = Population x *Effect of Resources* x *Baseline Annual Consumption per Person*.
-- **Carrying Capacity** is not a stock - it is derived from the resource base: XIDZ(Resource Base, Desired Consumption per Person, 0), i.e. "how many people can the remaining resources support at the current per-person drawdown?".
+- **Carrying Capacity** is not a stock - it is derived from the resource base: XIDZ(Resource Base, Desired Consumption per Person, 0), i.e. "how many people can the remaining resources support at the current per-person drawdown?", multiplied by the **Effect of Depletion on Carrying Capacity**.
+- **Effect of Depletion on Carrying Capacity** is the tipping point. It is a lookup on the same depletion ratio: 1 while at least 80% of the resource base remains, then falling steeply (0.9 at 77%, 0.4 at 72%, 0.1 at 65%). The base drops through that range in the late 2060s and 2070s, and that is what turns overshoot into collapse. Without it, population would only track a slowly shrinking carrying capacity and ease down.
 - **Effect of Resources** is a lookup table on **Ratio of Actual to Initial Resource Base** (the fraction of the original resource base still remaining). The curve stays near 1 while resources are abundant and only drops sharply once the base is severely depleted - a soft rationing or conservation response.
 
 ## The underlying thinking
 
-**Why it collapses.** Carrying capacity is not fixed; it moves with the resource stock. Population can grow far faster than the resource base can shrink, so the system is set up to overshoot: the population keeps growing while the resources that set the ceiling quietly drain away. The moment the resource base falls below what the current population needs, carrying capacity drops below population, and the same growth engine that built the peak now drives it down - far faster than it rose.
+**Why it collapses.** Carrying capacity is not fixed; it moves with the resource stock. Population can grow far faster than the resource base can shrink, so the system is set up to overshoot: the population keeps growing while the resources that set the ceiling quietly drain away. Once depletion passes the tipping point, carrying capacity drops below population, and the same growth engine that built the peak now drives it down - far faster than it rose.
 
 **Two feedback loops fight over the run.**
 
 - A **balancing loop**: population growth fills the headroom below carrying capacity, which slows further growth (classic logistic-style stabilisation). This dominates early on.
 - A **reinforcing loop**: consumption depletes resources, carrying capacity falls, headroom turns negative, and population declines even while depletion continues. This wins late in the run and produces the characteristic peak-then-collapse shape.
 
-**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites.
+**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites. The tipping point sits at 80% remaining because the base is still above that in 2026, so the historical run is untouched; where it sits after that is a judgment, not data.
 
 ## Things to try
 
 - Raise or lower **Desired Years of Resources** and watch when (or whether) the collapse arrives - it directly sets the sustainable ceiling.
 - Edit the **Effect of Resources** curve to model aggressive conservation and see how late an intervention still avoids collapse.
+- Move or soften the **Effect of Depletion on Carrying Capacity** curve: the later or gentler the tipping point, the later and slower the collapse. Flatten it to 1 everywhere and population just eases down.
 - Extend **stopTime** past 150 years to see how the system settles after the crash.`,
     stocks: [
       { id: "population", name: "Population", units: "people", initialEquation: '"Initial Population"', nonNegative: false, subModelId: "pop", description: "World population, starting at the real 1950 value (2.48B)" },
       { id: "resource_base", name: "Actual Resource Base", units: "resources", initialEquation: '"Initial Resource Base"', nonNegative: false, subModelId: "resources", description: "Stock of available resources, drained by per-person consumption" }
     ],
     flows: [
-      { id: "net_growth", name: "Net Growth", units: "people/year", equation: 'Population*"Fractional net growth rate"', sourceStockId: null, destStockId: "population", biflow: false, subModelId: "pop", description: "Population change driven by the ecosystem-constrained growth rate" },
+      { id: "net_growth", name: "Net Growth", units: "people/year", equation: 'Population*"Fractional net growth rate"', sourceStockId: null, destStockId: "population", biflow: true, subModelId: "pop", description: "Population change driven by the ecosystem-constrained growth rate. Two-way: it turns negative, shrinking the population, once population exceeds carrying capacity" },
       { id: "resource_consumption", name: "Resource Consumption", units: "resources/year", equation: 'Population*"Effect of Resources"*"Baseline Annual Consumption per Person"', sourceStockId: "resource_base", destStockId: null, biflow: false, subModelId: "resources", description: "Depletion of the resource base by the whole population" }
     ],
     auxiliaries: [
       { id: "fractional_net_growth_rate", name: "Fractional net growth rate", units: "1/year", equation: '"Baseline Fractional Growth Rate"*"Adequacy of  the Ecosystem to Support Continued Growth"', subModelId: "pop", description: "Per-person annual growth, damped as population approaches carrying capacity" },
       { id: "ratio_population_carrying", name: "Ratio of Population to Carrying Capacity", units: "1", equation: 'Population/"Carrying Capacity"', subModelId: "pop", description: "How full the ecosystem is: >1 means overshoot" },
       { id: "adequacy_ecosystem", name: "Adequacy of  the Ecosystem to Support Continued Growth", units: "1", equation: '1-"Ratio of Population to Carrying Capacity"', subModelId: "pop", description: "Remaining headroom below carrying capacity; negative past the peak" },
-      { id: "carrying_capacity", name: "Carrying Capacity", units: "people", equation: 'XIDZ("Actual Resource Base","Desired Resource Consumption Per Person",0)', subModelId: "resources", description: "Population the current resource base can sustain" },
+      { id: "carrying_capacity", name: "Carrying Capacity", units: "people", equation: 'XIDZ("Actual Resource Base","Desired Resource Consumption Per Person",0)*"Effect of Depletion on Carrying Capacity"', subModelId: "resources", description: "Population the current resource base can sustain, cut back sharply once depletion passes a tipping point" },
       { id: "ratio_resource_base", name: "Ratio of Actual to Initial Resource Base", units: "1", equation: '"Actual Resource Base"/"Initial Resource Base"', subModelId: "resources", description: "Resource depletion ratio feeding the Effect of Resources table" },
       { id: "desired_consumption_per_person", name: "Desired Resource Consumption Per Person", units: "resources/person", equation: '"Baseline Annual Consumption per Person"*"Desired Years of Resources"', subModelId: "resources", description: "Per-person resource demand; dividing the resource base by this yields carrying capacity" }
     ],
@@ -41355,6 +41484,22 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
           { x: 0.9, y: 0.999 },
           { x: 1, y: 1 }
         ]
+      },
+      {
+        id: "effect_of_depletion",
+        name: "Effect of Depletion on Carrying Capacity",
+        inputVariableId: "ratio_resource_base",
+        outputUnits: "1",
+        interpolation: "linear",
+        description: "Tipping point: carrying capacity is unaffected while at least 80% of the initial resource base remains, then falls steeply - to 90% at 77% remaining, 40% at 72% and 10% at 65%. Illustrative and contested: no source.",
+        xyData: [
+          { x: 0, y: 0 },
+          { x: 0.65, y: 0.1 },
+          { x: 0.72, y: 0.4 },
+          { x: 0.77, y: 0.9 },
+          { x: 0.8, y: 1 },
+          { x: 1, y: 1 }
+        ]
       }
     ],
     causalLinks: [],
@@ -41362,6 +41507,31 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
     subModels: [
       { id: "pop", name: "Pop", color: "#3498DB", headlineVariableId: null },
       { id: "resources", name: "Resources", color: "#1ABC9C", headlineVariableId: null }
+    ],
+    assumptions: [
+      { id: "as-pc-growth", name: "Growth slows as population nears carrying capacity", text: "Net growth is population x a baseline rate of 2.7% a year x (1 - population / carrying capacity), so growth falls to zero when population reaches carrying capacity." },
+      { id: "as-pc-carrying-capacity", name: "Carrying capacity set by the remaining resources", text: "Carrying capacity is the resource base divided by what each person wants in reserve: annual consumption per person x 275 desired years of resources, then cut back by the depletion tipping point." },
+      { id: "as-pc-resources", name: "One non-renewable resource base", text: "All resources are one aggregate stock on an arbitrary scale (25 billion units) that never regenerates. Each person uses 0.007 units a year, scaled down by the Effect of Resources curve, which is a judgment: flat until the base falls below about a third of its starting size." },
+      { id: "as-pc-tipping-point", name: "Carrying capacity tips once a fifth of resources are gone", text: "Carrying capacity is unaffected while at least 80% of the initial resource base remains, then falls steeply: to 90% of its value at 77% remaining, 40% at 72% and 10% at 65%. These points were chosen so the 1950-2026 run is unchanged and the collapse comes in the 2070s, as the model sets out to show. They are illustrative, with no source.", contested: true },
+      { id: "as-pc-calibration", name: "Calibration to real population is stated, not attached", text: "The model states it is calibrated to world population from 1950 to 2026 (2.48 billion to about 8.1 billion, within about 1% at every checkpoint): the starting value 2,477,674,732 is given as the real 1950 population, the 2.7% growth rate is said to reproduce the 1960s peak of about 2% a year, and 275 years is said to place carrying capacity near 13 billion in line with UN projections. No population data or source is attached, so these remain assumptions until evidence is added.", contested: true }
+    ],
+    backingLinks: [
+      { id: "bl-pc-growth-1", recordType: "assumption", recordId: "as-pc-growth", targetType: "flow", targetId: "net_growth" },
+      { id: "bl-pc-growth-2", recordType: "assumption", recordId: "as-pc-growth", targetType: "variable", targetId: "fractional_net_growth_rate" },
+      { id: "bl-pc-growth-3", recordType: "assumption", recordId: "as-pc-growth", targetType: "variable", targetId: "adequacy_ecosystem" },
+      { id: "bl-pc-growth-4", recordType: "assumption", recordId: "as-pc-growth", targetType: "variable", targetId: "ratio_population_carrying" },
+      { id: "bl-pc-carrying-capacity-5", recordType: "assumption", recordId: "as-pc-carrying-capacity", targetType: "variable", targetId: "carrying_capacity" },
+      { id: "bl-pc-carrying-capacity-6", recordType: "assumption", recordId: "as-pc-carrying-capacity", targetType: "variable", targetId: "desired_consumption_per_person" },
+      { id: "bl-pc-carrying-capacity-7", recordType: "assumption", recordId: "as-pc-carrying-capacity", targetType: "variable", targetId: "desired_years_of_resources" },
+      { id: "bl-pc-resources-8", recordType: "assumption", recordId: "as-pc-resources", targetType: "stock", targetId: "resource_base" },
+      { id: "bl-pc-resources-9", recordType: "assumption", recordId: "as-pc-resources", targetType: "flow", targetId: "resource_consumption" },
+      { id: "bl-pc-resources-10", recordType: "assumption", recordId: "as-pc-resources", targetType: "variable", targetId: "initial_resource_base" },
+      { id: "bl-pc-resources-11", recordType: "assumption", recordId: "as-pc-resources", targetType: "variable", targetId: "baseline_annual_consumption" },
+      { id: "bl-pc-resources-12", recordType: "assumption", recordId: "as-pc-resources", targetType: "variable", targetId: "ratio_resource_base" },
+      { id: "bl-pc-tipping-point-1", recordType: "assumption", recordId: "as-pc-tipping-point", targetType: "variable", targetId: "carrying_capacity" },
+      { id: "bl-pc-calibration-13", recordType: "assumption", recordId: "as-pc-calibration", targetType: "variable", targetId: "initial_population" },
+      { id: "bl-pc-calibration-14", recordType: "assumption", recordId: "as-pc-calibration", targetType: "variable", targetId: "baseline_fractional_growth_rate" },
+      { id: "bl-pc-calibration-15", recordType: "assumption", recordId: "as-pc-calibration", targetType: "stock", targetId: "population" }
     ],
     graph: {
       nodes: {
@@ -41380,7 +41550,8 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
         baseline_annual_consumption: { x: 197.21163121333672, y: -537.8992745506507 },
         desired_years_of_resources: { x: 39.01873551217161, y: -302.82363259756517 },
         initial_population: { x: 298.516636971488, y: 153.47885217152407 },
-        effect_of_resources: { x: 393.45557583702987, y: -521.1868832109601 }
+        effect_of_resources: { x: 393.45557583702987, y: -521.1868832109601 },
+        effect_of_depletion: { x: -279.28207322426647, y: -440 }
       },
       structureNodes: {
         population: { x: 285.5, y: 45.5 },
