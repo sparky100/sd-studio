@@ -60,8 +60,7 @@ describe('InspectorPanel — How this works', () => {
 
 describe('InspectorPanel — formula explanation', () => {
   // "How this works" now sits where the formula section used to be: under
-  // the equation, with the formula reading folded into it. These tests pin
-  // that wiring; the reader itself is covered by FormulaReader.test.jsx.
+  // the equation, replacing it. These tests pin that wiring.
   const model = {
     ...baseModel,
     stocks: [{ id: 's1', name: 'Population', units: 'people', initialEquation: '100 * 1.2' }],
