@@ -67,6 +67,28 @@ describe('oscillationArtifacts', () => {
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ variableId: 's', element: null });
   });
+
+  test('a series that is zero by design and only jitters with float noise is not ringing', () => {
+    const noise = Array.from({ length: 40 }, (_, i) => (i % 2 ? 8e-10 : -3e-10));
+    const axis = noise.map((_, i) => i * 0.25);
+    expect(oscillationArtifacts(model, run({ s: noise }, axis), 0.25)).toEqual([]);
+  });
+
+  test('an element that is negligible beside its siblings is skipped; a real ringing sibling is not', () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({
+      Prepay: i % 2 ? 8e-10 : 0,
+      Default: 1.2e7 + (i % 2 ? 5e4 : -5e4),
+    }));
+    const axis = rows.map((_, i) => i * 0.25);
+    const found = oscillationArtifacts(model, run({ s: rows }, axis), 0.25);
+    expect(found.map(f => f.element)).toEqual(['Default']);
+  });
+
+  test('a small but real ringing on a unit-scale variable is still reported', () => {
+    const ringing = Array.from({ length: 40 }, (_, i) => 0.5 + (i % 2 ? 1e-3 : -1e-3));
+    const axis = ringing.map((_, i) => i * 0.25);
+    expect(oscillationArtifacts(model, run({ s: ringing }, axis), 0.25)).toHaveLength(1);
+  });
 });
 
 describe('dtConvergence', () => {
