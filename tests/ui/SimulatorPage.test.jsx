@@ -397,7 +397,7 @@ describe('SimulatorPage — on a phone', () => {
     expect(aside.style.gridRow).toBe('2');
     expect(blocks[2].style.gridRow).toBe('3');
     // And they open on request.
-    fireEvent.click(screen.getByText('Show'));
+    fireEvent.click(screen.getAllByText('Show')[0]);
     expect(aside.querySelectorAll('input[type=range]').length).toBe(1);
   });
 });
@@ -507,7 +507,7 @@ describe('SimulatorPage — review fixes', () => {
     getPublishedSimulator.mockResolvedValue({ data: payload({ exposedScenarios: cases }), error: null });
     const { container } = render(<SimulatorPage modelId="m1" />);
     expect(await screen.findByText('Capacity above 40')).toBeTruthy();
-    expect(container.querySelector('table')).toBeNull();
+    expect([...container.querySelectorAll('table')].some(t => t.textContent.includes('Capacity above 40'))).toBe(false);
     expect(screen.getAllByText('How each case meets its goals')).toHaveLength(1);
   });
 
@@ -777,8 +777,7 @@ describe('SimulatorPage — financial table', () => {
   test('shows the section, the exposed line and a period picker', async () => {
     getPublishedSimulator.mockResolvedValue({ data: withSections(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
-    expect(await screen.findByText('The numbers, by period')).toBeTruthy();
+    expect(await screen.findByText('See the data')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
     expect(screen.getAllByText(/Capacity/).length).toBeGreaterThan(0);
     expect(screen.getByRole('button', { name: 'Equal slices' })).toBeTruthy();
@@ -787,8 +786,7 @@ describe('SimulatorPage — financial table', () => {
   test('a line the owner did not expose is not shown', async () => {
     getPublishedSimulator.mockResolvedValue({ data: withSections(), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
-    await screen.findByText('The numbers, by period');
+    await screen.findByText('See the data');
     expect(screen.queryByText(/Internal/)).toBeNull();
     // The section still shows, because Capacity in it is exposed.
     expect(screen.getByText('Plant')).toBeTruthy();
@@ -797,14 +795,12 @@ describe('SimulatorPage — financial table', () => {
   test('the CSV is offered with downloads, and withheld when the owner turns them off', async () => {
     getPublishedSimulator.mockResolvedValue({ data: withSections({ offerDownloads: true }), error: null });
     const first = render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
     expect(await screen.findByRole('button', { name: /Download CSV/ })).toBeTruthy();
     first.unmount();
 
     getPublishedSimulator.mockResolvedValue({ data: withSections({ offerDownloads: false }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
-    await screen.findByText('The numbers, by period');
+    await screen.findByText('See the data');
     expect(screen.queryByRole('button', { name: /Download CSV/ })).toBeNull();
   });
 
@@ -812,8 +808,7 @@ describe('SimulatorPage — financial table', () => {
     const caseFixture = [{ id: 'sc1', name: 'High demand', description: 'Demand grows.', overrides: { c1: 4 } }];
     getPublishedSimulator.mockResolvedValue({ data: withSections({ exposedScenarios: caseFixture }), error: null });
     render(<SimulatorPage modelId="m1" />);
-    fireEvent.click(await screen.findByRole('button', { name: /^(Financial table|Table)$/ }));
-    await screen.findByText('The numbers, by period');
+    await screen.findByText('See the data');
     const picker = await screen.findByLabelText('Run to show');
     // The comparison view reported its batch before the tab was opened.
     await waitFor(() => expect(picker.querySelectorAll('option').length).toBeGreaterThan(1));

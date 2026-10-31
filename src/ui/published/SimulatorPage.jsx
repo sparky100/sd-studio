@@ -107,7 +107,7 @@ function ClampedDescription({ text, isMobile }) {
       <p
         ref={ref}
         style={{
-          margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted, maxWidth: 720,
+          margin: '0 0 8px', fontSize: t.fontSize.sm, color: d.textMuted,
           display: '-webkit-box', WebkitLineClamp: expanded ? 'unset' : lines,
           WebkitBoxOrient: 'vertical', overflow: expanded ? 'visible' : 'hidden',
         }}
@@ -358,7 +358,7 @@ export default function SimulatorPage({ modelId }) {
   // With no cases there is nothing to compare, so the interactive view is
   // the only one on offer.
   const hasCases = cases.length > 0;
-  const activeView = hasCases ? view : (view === 'table' ? 'table' : 'try');
+  const activeView = hasCases ? view : 'try';
 
   // What the selected case changes, by name. A visitor should be able to
   // see WHY the results differ from the baseline — including a parameter
@@ -436,7 +436,7 @@ export default function SimulatorPage({ modelId }) {
   // explanation.
   const ranInitial = useRef(false);
   useEffect(() => {
-    if (!modelJson || cannotRun || (activeView !== 'try' && activeView !== 'table') || ranInitial.current) return;
+    if (!modelJson || cannotRun || activeView !== 'try' || ranInitial.current) return;
     ranInitial.current = true;
     // A link to a case, or to moved sliders, starts from that view even when
     // the comparison has already run the baseline: the view shows the linked
@@ -826,38 +826,10 @@ export default function SimulatorPage({ modelId }) {
                   style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'try' ? viewButtonActive : {}) }}
                 >Try it</button>
               )}
-              {!cannotRun && (
-                <button
-                  type="button"
-                  onClick={() => setView('table')}
-                  aria-pressed={activeView === 'table'}
-                  style={{ ...viewButtonStyle, borderRadius: t.radius.md, ...(activeView === 'table' ? viewButtonActive : {}) }}
-                >{tableViewLabel(modelJson)}</button>
-              )}
             </div>
           )}
 
-          {activeView === 'table' ? (
-            cannotRun ? (
-              <CannotRunNotice modelName={payload?.model?.name} />
-            ) : (
-              <>
-                <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>The numbers, by period</h2>
-                <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
-                  The published lines, as a statement: each line says whether it is summed over the period,
-                  read at period end, or averaged.
-                </p>
-                <StatementPanel
-                  model={modelJson}
-                  result={result}
-                  showScope={false}
-                  exposedIds={exposedOutputList}
-                  allowDownload={!!offerDownloads}
-                  comparisons={caseComparisons}
-                />
-              </>
-            )
-          ) : activeView === 'compare' ? (
+          {activeView === 'compare' ? (
             <>
               <h2 style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>How the cases compare</h2>
               <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
@@ -978,6 +950,28 @@ export default function SimulatorPage({ modelId }) {
             </>
           )}
             </>
+          )}
+
+          {/* The data behind the charts, as a statement. A way of reading
+              the results, not an action, so it sits below them. Its CSV is
+              the download, and it follows the offer-downloads setting. The
+              result is the baseline in Compare and the live run in Try. */}
+          {!cannotRun && result && (
+            <section aria-labelledby="see-the-data" style={{ marginTop: t.space.xl }}>
+              <h2 id="see-the-data" style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, margin: '0 0 2px' }}>See the data</h2>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 8px' }}>
+                The published lines by period. Each line says whether it is summed over the period,
+                read at period end, or averaged.
+              </p>
+              <StatementPanel
+                model={modelJson}
+                result={result}
+                showScope={false}
+                exposedIds={exposedOutputList}
+                allowDownload={!!offerDownloads}
+                comparisons={caseComparisons}
+              />
+            </section>
           )}
 
           {/* The way out: the app's normal, signed-in flow. Offered only
