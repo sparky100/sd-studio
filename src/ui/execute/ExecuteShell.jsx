@@ -60,7 +60,7 @@ function SubTab({ label, active, onClick, d }) {
 // (scrubbing, sparklines) now renders directly on the Draw canvas instead of
 // a separate tab, so the result needs to be visible there too, not just in
 // this shell. See docs/decisions/ADR-010-canvas-replay.md.
-export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, resultContext = null, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, onOpenRunHistory, viewOnly = false, activeTab, onTabChange, stepRun, onStepRun }) {
+export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, resultContext = null, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, onOpenRunHistory, viewOnly = false, onAdoptProposal, activeTab, onTabChange, stepRun, onStepRun }) {
   const { C: d } = useTheme();
   const [localTab, setLocalTab] = useState('run');
   const tab = activeTab ?? localTab;
@@ -98,9 +98,9 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           sub-tabs are untouched -- they still rely on this wrapper for
           their own scrolling, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
-        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} resultContext={resultContext} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} runComparison={runComparison} viewOnly={viewOnly} onOpenAssess={() => setTab('assess')} />}
+        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} resultContext={resultContext} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} runComparison={runComparison} viewOnly={viewOnly} onOpenAssess={() => setTab('assess')} onProposeValues={handleRunExperiment} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} initialExperiment={pendingSensitivity} onExperimentApplied={() => setPendingSensitivity(null)} />}
-        {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} initialScenario={pendingScenario} onScenarioApplied={() => setPendingScenario(null)} />}
+        {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} onAdoptProposal={onAdoptProposal} initialScenario={pendingScenario} onScenarioApplied={() => setPendingScenario(null)} />}
         {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}
         {tab === 'tests' && <ModelTestsPanel model={model} onChange={onChange} result={simulationResult} resultContext={resultContext} />}
         {tab === 'loops' && <LoopDominancePanel model={model} result={simulationResult} onChange={onChange} />}

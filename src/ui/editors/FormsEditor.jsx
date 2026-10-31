@@ -24,6 +24,7 @@ import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { IconClipboard, IconFile, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconTrash, IconSearch, IconLink, IconAlertTriangle } from '../shared/Icon.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
+import CommentsSection, { CommentBadge } from '../shared/CommentsSection.jsx';
 
 let idCounter = 0;
 function uid(prefix) { return `${prefix}_${Date.now()}_${idCounter++}`; }
@@ -1178,6 +1179,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
                 !isEvidence && record.contested && React.createElement('span', { title: 'Contested', style: { color: d.warning, display: 'flex', flexShrink: 0 } }, React.createElement(IconAlertTriangle, { size: 12 })),
                 React.createElement('span', { style: { flex: 1, minWidth: 0, fontSize: t.fontSize.sm, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: record.name ? d.text : d.textMuted } },
                   displayName),
+                React.createElement(CommentBadge, { anchorType: isEvidence ? 'evidence' : 'assumption', anchorId: record.id }),
                 React.createElement('span', { style: { flexShrink: 0, fontSize: '10px', color: d.textMuted, background: d.surfaceAlt, borderRadius: 3, padding: '2px 6px' } },
                   `${links.length} link${links.length === 1 ? '' : 's'}`),
               ),
@@ -1283,6 +1285,15 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
               }),
             ),
           ),
+          // ADR-045: the discussion about this record. A challenge never sets
+          // Contested itself; whoever can edit the model gets a one-click prompt.
+          React.createElement(CommentsSection, {
+            anchorType: isEvidence ? 'evidence' : 'assumption', anchorId: record.id,
+            anchorLabel: record.name || record.id,
+            contestedAction: !isEvidence && !record.contested
+              ? { label: 'Mark contested', onClick: () => updateRecord(activeTab, record.id, { contested: true }) }
+              : null,
+          }),
         );
       }),
     );
