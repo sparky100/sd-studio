@@ -611,8 +611,18 @@ export function runModel(model, config) {
   // stocks only. Subscripted variables are never bound bare in the base scope —
   // they're reached either via buildElementScope (same-range bare reference)
   // or via scope.__arrays (Var[Element] bracket syntax, any range).
+  //
+  // The constants and lookup tables are the same on every pass, so they are
+  // built once per run here and each pass's scope inherits them. Copying them
+  // on every pass duplicated every constant once per Euler step and four times
+  // per RK4 step. A pass now writes only TIME, DATE and the stock bindings.
+  // A constant named TIME keeps winning over the clock, as it did when the
+  // constants were copied after TIME.
+  const constScope = { ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+  const timeIsConstant = Object.prototype.hasOwnProperty.call(constValues, 'TIME');
   function buildScope(stockVals, t) {
-    const scope = { TIME: t, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+    const scope = Object.create(constScope);
+    if (!timeIsConstant) scope.TIME = t;
     // wholeDayCountForTime returns null when timeUnit has no calendar
     // meaning (e.g. the model's default, 'unitless') even with a startDate
     // set — leaving scope.DATE unset in that case (rather than assigning
