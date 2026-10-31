@@ -24,6 +24,9 @@ self.onmessage = async function (event) {
   }
 
   if (type === 'RUN') {
+    // The page keeps this worker between runs and drops any reply whose id
+    // is not its latest run, so every reply to a run echoes that run's id.
+    const runId = event.data.id;
     try {
       // RUN_PROGRESS lets the page show a long run's progress and time
       // left. At most every 200 ms: a quick run posts none before its
@@ -34,13 +37,13 @@ self.onmessage = async function (event) {
         const now = Date.now();
         if (now - last < 200 || done >= total) return;
         last = now;
-        self.postMessage({ type: 'RUN_PROGRESS', done, total, elapsedMs: now - startedAt });
+        self.postMessage({ type: 'RUN_PROGRESS', id: runId, done, total, elapsedMs: now - startedAt });
       };
       const engine = buildModel(modelSnapshot, { ...config, onProgress });
       const result = engine.run();
-      self.postMessage({ type: 'RESULT', result });
+      self.postMessage({ type: 'RESULT', id: runId, result });
     } catch (e) {
-      self.postMessage({ type: 'ERROR', message: e.message, stack: e.stack });
+      self.postMessage({ type: 'ERROR', id: runId, message: e.message, stack: e.stack });
     }
   }
 

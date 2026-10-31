@@ -1,5 +1,5 @@
 {
-  "version": "0.8.44",
-  "notes": "Engine runs build their constants once per run instead of on every step, so long runs are faster. Results are unchanged.",
-  "serverSha256": "cd60a517d4f8c834444af6e99b038ec5aecafdc2e30ab256274d1bbd2953408e"
+  "version": "0.8.45",
+  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged.",
+  "serverSha256": "e7d9224be572b7602d29c968983fdef648fba541a6b582ec41bc675bf98fe130"
 }
