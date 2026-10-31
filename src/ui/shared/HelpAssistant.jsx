@@ -61,9 +61,41 @@ const SUGGESTED_QUESTIONS = {
   ],
   scenarios: [
     'How is a Scenario different from just editing the model?',
+    'Where do the scenarios I compare get saved?',
+  ],
+  fit: [
+    'What data do I need before Fit to data can do anything?',
+    'Will improving the fit change my model?',
+  ],
+  tests: [
+    'What\'s the difference between a test and a goal?',
+    'What does a stock balance check do?',
+  ],
+  dominance: [
+    'What does it mean for a loop to dominate?',
+    'How is this different from the Loops list on the Draw canvas?',
+  ],
+  assess: [
+    'What do Sound, Robust, Substantiated and Readable mean?',
+    'Why is my model flagged as sensitive to the step size?',
   ],
   aiInsights: [
     'Where does the AI Insights commentary come from?',
+  ],
+  overview: [
+    'What does the Loop or Excel? card tell me?',
+    'Where do the Model Assessment verdicts come from?',
+  ],
+  history: [
+    'How do I compare two saved runs?',
+    'How do I get a run\'s data out?',
+  ],
+  access: [
+    'What does a visitor see on the published simulator?',
+    'What\'s the difference between a Viewer and an Editor?',
+  ],
+  versions: [
+    'How do I roll back to an earlier version?',
   ],
   default: [
     'What are the four building blocks?',
@@ -72,12 +104,12 @@ const SUGGESTED_QUESTIONS = {
   ],
 };
 
-function getSuggestedQuestions(currentTab, currentView) {
+export function getSuggestedQuestions(currentTab, currentView) {
   const key = currentView === 'library' ? 'library' : (currentTab || 'default');
   return SUGGESTED_QUESTIONS[key] || SUGGESTED_QUESTIONS.default;
 }
 
-function getWorkflowMode(currentTab, currentView) {
+export function getWorkflowMode(currentTab, currentView) {
   if (currentView === 'library') return 'Library';
   const modes = {
     // 'table' key (internal, still matches ModelDetail's authoringMode)
@@ -86,9 +118,11 @@ function getWorkflowMode(currentTab, currentView) {
     // as "Current workflow mode: ..." and must match helpAssistant.js's
     // WORKFLOW MODES prose exactly.
     table: 'Edit', draw: 'Draw', define: 'Define', describe: 'Describe', interview: 'Interview', ask: 'Ask',
-    run: 'Run', sensitivity: 'Sensitivity', scenarios: 'Scenarios', aiInsights: 'AIInsights',
+    run: 'Run', sensitivity: 'Sensitivity', scenarios: 'Scenarios', fit: 'FitToData', tests: 'Tests',
+    dominance: 'Dominance', assess: 'Assess', aiInsights: 'AIInsights',
+    overview: 'Overview', history: 'RunHistory', access: 'AccessSharing', versions: 'Versions',
   };
-  return modes[currentTab] || 'Draw';
+  return modes[currentTab] || null;
 }
 
 // Minimal Markdown rendering — numbered/bulleted lists, **bold**, and

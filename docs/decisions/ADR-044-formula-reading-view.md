@@ -1,6 +1,7 @@
 # ADR-044: A Formula Reading View (Plan A)
 
 **Status:** Accepted
+**Amended:** October 2026 — the reading view's UI (`FormulaStructureSection.jsx`, `FormulaReader.jsx`) was unmounted when "How this works" replaced it in the Inspector and Define cards, and deleted on 2026-10-31. The engine half (`src/engine/formulaOutline.js`) stays: formula shape checks and the model documentation use it.
 **Date:** October 2026
 
 ## Context

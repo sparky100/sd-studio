@@ -73,6 +73,19 @@ function describeBadPath(exportable, path) {
   return rest ? `${item.name} (${rest})` : item.name;
 }
 
+// The Help Assistant's tab vocabulary (src/ui/shared/HelpAssistant.jsx's
+// SUGGESTED_QUESTIONS keys and getWorkflowMode): one key per Design
+// sub-tab, one per Run sub-tab, and the top-level tab's own key for the
+// tabs that have no sub-tabs worth telling apart. Exported for unit
+// testing — see tests/ui/ModelDetail.helpAssistantTab.test.js.
+const HELP_TAB_BY_AUTHORING_MODE = { table: 'table', visual: 'draw', forms: 'define', ai: 'describe', interview: 'interview', ask: 'ask' };
+const HELP_TAB_BY_EXECUTE_TAB = { run: 'run', sensitivity: 'sensitivity', scenarios: 'scenarios', fit: 'fit', tests: 'tests', loops: 'dominance', assess: 'assess', ai: 'aiInsights' };
+export function helpAssistantTab(activeView, authoringMode, executeTab) {
+  if (activeView === 'model') return HELP_TAB_BY_AUTHORING_MODE[authoringMode] || 'draw';
+  if (activeView === 'execute') return HELP_TAB_BY_EXECUTE_TAB[executeTab] || 'run';
+  return activeView || null;
+}
+
 // Matches a keydown event against the global model-level undo/redo
 // shortcut, returning 'undo' | 'redo' | null. Exported for unit testing —
 // see tests/ui/ModelDetail.undoRedoShortcut.test.js.
@@ -848,15 +861,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       ),
       React.createElement(TopBarActions, {
         userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentView: 'model',
-        // Help Assistant's tab vocabulary (table/draw/define/describe/interview/ask/run)
-        // is coarser than this app's own state: activeView only distinguishes
-        // Design from Run/Results/Access/Versions, and authoringMode only
-        // applies within Design. Sensitivity/Scenarios/AI Insights (their own
-        // local state inside ExecuteShell.jsx) all collapse to 'run' here
-        // rather than lifting that state up just for this.
-        currentTab: activeView === 'model'
-          ? (authoringMode === 'forms' ? 'define' : authoringMode === 'visual' ? 'draw' : authoringMode === 'ai' ? 'describe' : authoringMode === 'table' ? 'table' : authoringMode === 'ask' ? 'ask' : 'interview')
-          : activeView === 'execute' ? 'run' : null,
+        currentTab: helpAssistantTab(activeView, authoringMode, executeTab),
       }),
     ),
 
