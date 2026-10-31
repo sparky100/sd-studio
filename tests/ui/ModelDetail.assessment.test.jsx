@@ -44,7 +44,7 @@ function model() {
 async function open(m = model()) {
   loaded.model = m;
   render(<ModelDetail modelId="m1" userId="u1" onBackToLibrary={() => {}} onSignOut={() => {}} />);
-  await screen.findByRole('button', { name: 'Open Assessment' });
+  await screen.findByText('Assess this model');
 }
 
 describe('Overview → Assess wiring', () => {
@@ -53,7 +53,6 @@ describe('Overview → Assess wiring', () => {
     expect(calls).not.toHaveBeenCalled();
     expect(screen.queryByText(/before this model can run/)).toBeNull();
     expect(screen.queryByRole('button', { name: /model cannot run/ })).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Assessment' }));
     expect(screen.getByText('Assess this model')).toBeTruthy();
     expect(screen.queryByText('Finish main run')).toBeNull();
     expect(calls).not.toHaveBeenCalled();
@@ -63,21 +62,17 @@ describe('Overview → Assess wiring', () => {
     await open();
     fireEvent.click(screen.getByRole('tab', { name: 'Run' }));
     fireEvent.click(screen.getByText('Finish main run'));
-    fireEvent.click(screen.getByText('Assess', { selector: 'button' }));
+    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     fireEvent.click(screen.getByTestId('assess-check-step'));
     await waitFor(() => expect(screen.getByTestId('assess-check-step').textContent).toMatch(/Check again/));
     expect(calls).toHaveBeenCalledTimes(1);
     expect(calls.mock.calls[0][1].dt).toBe(0.5);
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
-    expect(screen.getByTestId('overview-step-status').textContent).toBe('Current');
-    expect(screen.getByTestId('overview-assess-robust').textContent).toBe('holds up');
-    expect(calls).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', { name: 'View Step Check in Assess' }));
     expect(screen.getByTestId('assess-check-step').textContent).toMatch(/Check again/);
+    expect(screen.getByTestId('assess-state-robust').textContent).toBe('holds up');
     expect(calls).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Edited model' } });
-    expect(screen.getByTestId('overview-step-status').textContent).toBe('Outdated');
+    expect(screen.getByTestId('assess-check-step').textContent).toMatch(/Check the step size/);
     expect(calls).toHaveBeenCalledTimes(1);
   });
 

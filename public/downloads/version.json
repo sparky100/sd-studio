@@ -1,5 +1,5 @@
 {
-  "version": "0.8.47",
+  "version": "0.8.48",
   "notes": "The assessor's checks are more accurate. A missing-evidence warning counts as an evidence gap rather than a structural fault. The half-step step-size check now compares runs that save every step, and says why when it cannot. A clamped one-way flow is named as a flow, not a stock. The conclusion test reports how many constants it moved. Results are unchanged.",
-  "serverSha256": "b243b1e838598ccd15516ec60c844ccb6e312e6cbcd0435101d4752092a4d953"
+  "serverSha256": "39a204e41a445f9045919492c42a61c840e1094dfb50f2395b9f29eb875b7bb7"
 }

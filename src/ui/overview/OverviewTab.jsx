@@ -4,7 +4,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import Markdown from '../shared/Markdown.jsx';
 import { hintSeen, markSeen } from '../shared/DismissibleHint.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import AssessmentCard from './AssessmentCard.jsx';
+import AssessPanel from '../execute/AssessPanel.jsx';
 import DiscussionCard from './DiscussionCard.jsx';
 import { useComments } from '../shared/CommentsContext.jsx';
 
@@ -62,7 +62,7 @@ function DiscussionSection({ labelStyle }) {
   );
 }
 
-export default function OverviewTab({ model, onChange, onNavigateToTab, validation, result, resultContext, stepRun, onReviewHealth }) {
+export default function OverviewTab({ model, onChange, onNavigateToTab, validation, result, resultContext, stepRun, onStepRun, onReviewHealth }) {
   const { C: d } = useTheme();
   const readOnly = !!model?.is_locked;
   const [notesEditing, setNotesEditing] = useState(false);
@@ -133,7 +133,9 @@ export default function OverviewTab({ model, onChange, onNavigateToTab, validati
 
         {!isEmptyModel(model) && <div>
           <h2 style={{ ...labelStyle, marginTop: 0 }}>Model Assessment</h2>
-          <AssessmentCard model={model} validation={validation} result={result} resultContext={resultContext} stepRun={stepRun} onNavigateToTab={onNavigateToTab} onReviewHealth={onReviewHealth} />
+          <div data-testid="assessment-card" aria-label="Model Assessment">
+            <AssessPanel model={model} result={result} stepRun={stepRun} onStepRun={onStepRun} />
+          </div>
         </div>}
 
         <DiscussionSection labelStyle={labelStyle} />

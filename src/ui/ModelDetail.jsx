@@ -1083,7 +1083,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     React.createElement('div', { style: { flex: 1, overflow: 'hidden', display: 'flex', flexDirection: 'column', minHeight: 0 } },
       activeView === 'overview' && React.createElement(OverviewTab, {
         model, onChange: handleModelChange,
-        validation: validationResult, result: simulationResult, resultContext, stepRun,
+        validation: validationResult, result: simulationResult, resultContext, stepRun, onStepRun: setStepRun,
         onReviewHealth: handleReviewHealth,
         onNavigateToTab: (tab, subTab) => {
           if (subTab) setExecuteTab(subTab);

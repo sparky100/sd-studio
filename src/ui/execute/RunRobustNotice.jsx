@@ -8,8 +8,9 @@ import { robustnessFor } from '../../reports/robustnessSummary.js';
 // only in Run → Assess, so a run could show integrator ringing with nothing to
 // say so. Renders nothing when the run holds up. Pass `model` and `result`, or a
 // `flagged` summary already worked out by robustnessFor. `label` names the case
-// when several runs share one page; `onOpenAssess` adds the link into Assess.
-export default function RunRobustNotice({ model, result, flagged: given, label, onOpenAssess }) {
+// when several runs share one page. Only this run's own checks appear here;
+// model-quality checks (evidence, units, readability) live in Overview.
+export default function RunRobustNotice({ model, result, flagged: given, label }) {
   const { C: d } = useTheme();
   const computed = useMemo(() => (given === undefined ? robustnessFor(model, result) : null), [given, model, result]);
   const flagged = given === undefined ? computed : given;
@@ -28,16 +29,6 @@ export default function RunRobustNotice({ model, result, flagged: given, label, 
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
         <strong style={{ color: tone }}>{`${label ? `${label} · ` : ''}Robustness: ${flagged.stateLabel}`}</strong>
         <span style={{ flex: 1, minWidth: 160 }}>{flagged.headline}</span>
-        {onOpenAssess && (
-          <button
-            type="button"
-            onClick={onOpenAssess}
-            style={{
-              padding: '4px 10px', minHeight: 28, cursor: 'pointer', fontSize: t.fontSize.xs,
-              borderRadius: t.radius.sm, border: `1px solid ${d.border}`, background: 'none', color: d.accent,
-            }}
-          >Open Assess</button>
-        )}
       </div>
       {shown.length > 0 && (
         <details style={{ marginTop: 4 }}>
