@@ -85,3 +85,16 @@ than an import that fails and tells the user why.
   SD-Studio-exported XMILE file will not reproduce those fields.
 - Once arrays/subscripts ship, this mapping needs a second pass — this ADR
   covers the scalar case only, by design (see roadmap sequencing).
+
+## Amendment (October 2026): flow direction and small field mappings
+
+`biflow` is no longer lost. XMILE flows are two-way unless marked
+`<non_negative/>`, while Loop flows are one-way unless `biflow` (ADR-032),
+so export writes `<non_negative/>` on every one-way flow and import sets
+`biflow` from its absence (or from a `<behavior>` non-negative default).
+Before this, every imported flow was one-way, so a Stella two-way flow was
+clamped at zero, and a Loop round trip turned two-way flows one-way.
+Flow and constant descriptions (`<doc>`), constant `min`/`max` (`<range>`)
+and `sim_specs time_units` now round-trip too. Stella queue stocks and
+leakage flows are rejected by name alongside conveyors, rather than being
+imported as ordinary stocks and flows.
