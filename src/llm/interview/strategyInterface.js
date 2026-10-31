@@ -181,7 +181,7 @@ function freshId(prefix) {
 // causes that whole entry to be dropped rather than promoted broken. The
 // returned `dropped` counts let the caller report this instead of it
 // silently vanishing.
-export function remapDraftIds(draft, preMapped = new Map()) {
+export function remapDraftIds(draft, preMapped = new Map(), existingCausalLinks = []) {
   // preMapped: draft id -> an EXISTING model element's id, for draft
   // elements that matchDraftToExisting() found already in the model. Their
   // references (flows' stocks, causal links, reference modes, backing
@@ -209,6 +209,11 @@ export function remapDraftIds(draft, preMapped = new Map()) {
     ...f, sourceStockId: via(f.sourceStockId), destStockId: via(f.destStockId),
   }));
 
+  // Live causal links by endpoint pair. An Interview link that duplicates
+  // one of these is not added, and anything backing it is pointed at the
+  // live link instead (see keptCausalLinks below).
+  const existingPairs = new Map(existingCausalLinks.map(link => [`${link.fromId}->${link.toId}`, link.id]));
+
   let droppedCausalLinks = 0;
   const causalLinks = remap('cl', draft.causalLinks || [])
     .map(l => ({ ...l, fromId: via(l.fromId), toId: via(l.toId) }))
@@ -217,6 +222,18 @@ export function remapDraftIds(draft, preMapped = new Map()) {
       if (!keep) droppedCausalLinks++;
       return keep;
     });
+
+  // Without this, backing records would target the fresh ID remap() gave
+  // the duplicate, which dropDuplicateLinks() then removes. Redirect them to
+  // the live link before backingLinks are resolved.
+  const keptCausalLinks = causalLinks.filter(link => {
+    const existingId = existingPairs.get(`${link.fromId}->${link.toId}`);
+    if (existingId == null) return true;
+    const original = (draft.causalLinks || []).find(d =>
+      via(d.fromId) === link.fromId && via(d.toId) === link.toId);
+    if (original) idMap.set(original.id, existingId);
+    return false;
+  });
 
   let unattachedReferenceModes = 0;
   for (const r of referenceModes) {
@@ -245,8 +262,9 @@ export function remapDraftIds(draft, preMapped = new Map()) {
     });
 
   return {
-    stocks, flows, auxiliaries, constants, causalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
+    stocks, flows, auxiliaries, constants, causalLinks: keptCausalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
     dropped: { causalLinks: droppedCausalLinks, backingLinks: droppedBackingLinks, unattachedReferenceModes },
+    idMap,
   };
 }
 
@@ -266,12 +284,19 @@ const MODEL_ELEMENT_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants'];
 // to it attach to the real element. Matching is by name across all four
 // kinds (a variable the interview called "auxiliary" may be a constant in
 // the model — it's still the same thing to the person).
-export function matchDraftToExisting(draft, model, fullDraft = draft) {
+export function matchDraftToExisting(draft, model, fullDraft = draft, previouslyPromoted = new Map()) {
   const existing = new Map();
   for (const key of MODEL_ELEMENT_KEYS) {
     for (const v of model?.[key] || []) existing.set(normalizeElementName(v.name), v.id);
   }
-  const preMapped = new Map();
+  // Exact mappings recorded by earlier promotions also cover evidence,
+  // assumptions, reference modes and causal-link records. Check the live
+  // model before reusing one, since elements might have been deleted.
+  const liveIds = new Set([
+    'stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks',
+    'referenceModes', 'evidence', 'assumptions', 'openQuestions',
+  ].flatMap(key => (model?.[key] || []).map(item => item.id)));
+  const preMapped = new Map([...previouslyPromoted].filter(([, id]) => liveIds.has(id)));
   // In a later promotion, new links and flows can refer to items promoted
   // earlier in the same interview. Those draft IDs are not in the filtered
   // new-only draft, so seed their IDs from the full extracted snapshot.
