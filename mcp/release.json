@@ -1,3 +1,3 @@
 {
-  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged."
+  "notes": "The assessment is now in the model's Overview, and the Run tab shows only the robustness notice for the run. Results are unchanged."
 }
