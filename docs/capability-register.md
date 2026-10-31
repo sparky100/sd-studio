@@ -193,6 +193,8 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
   are no per-viewer dashboards, no per-viewer run history, no password or
   expiry on the link, and no live data behind it (ADR-039).
 - **External data sources** — no Excel, database, REST or live connection.
+  Proposed design and build order: ADR-047 (data in evidence records, read by
+  `DATA()`, refreshed on request, never fetched during a run).
 - **2-D XMILE and subscripted `.mdl` import (M6)** — 1-D XMILE and scalar
   `.mdl` work; 2-D and Vensim arrays are rejected, not partly imported. JSON is
   the supported exchange path for segment models until M6a/M6b land.
