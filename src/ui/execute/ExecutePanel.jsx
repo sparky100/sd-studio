@@ -27,6 +27,7 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { runCostNote } from './runTime.js';
 import { simulationSignature } from '../../engine/modelTests.js';
 import { formatSavedRunTime } from './lastSavedRun.js';
+import { useComments } from '../shared/CommentsContext.jsx';
 
 // View options — include Flow when a result exists. Per variable first:
 // small-multiple, one-scale-per-variable charts are the more generally
@@ -41,7 +42,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess, onProposeValues }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error, progress } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -59,6 +60,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // hidden-overflow trick below only pays for itself in side-by-side mode
   // (see the comment above the root style).
   const isTablet = useMediaQuery(`(max-width: ${t.breakpoints.tablet}px)`);
+  // ADR-046: anyone with access who is not the owner can propose slider values.
+  const comments = useComments();
+  const canPropose = !!comments?.role && comments.role !== 'owner';
   const isSliderRun = useRef(false);
   const sliderOverridesRef = useRef(null); // stores current slider overrides for scenario save
   // C: "Save this preview" now opens SaveSliderRunDialog to ask for a name
@@ -418,6 +422,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           showSliders={showSliders} onToggleSliders={() => setShowSliders(s => !s)}
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={() => setSavingSliderRun(true)}
           runSaved={runSaved}
+          canProposeValues={!!onProposeValues && canPropose && isSliderRun.current && status === 'complete' && !!displayResult}
+          onProposeValues={() => onProposeValues({ kind: 'scenario', proposal: true, name: '', overridesById: sliderOverridesRef.current || {}, description: '' })}
           resolvedSeed={resolvedSeed}
           hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
           modelId={model.id} comparisonIds={comparisonRunIds} onToggleComparison={toggleComparisonRun}

@@ -11,3 +11,15 @@ pip install psycopg2-binary && python3 run.py   # PGHOST / PGPORT if not the def
 ```
 
 `01_collaborators.sql` is the table and helper from migration 003, copied so the stubs do not need the whole schema. Expect `FAILS 0`.
+
+## Proposals (migration 021)
+
+`02_scenarios.sql` is `sd_scenarios` as migrations 001, 003 and 009 leave it. Use a fresh database, load the stubs, 01, 02, then 020 and 021, and run `run_proposals.py`:
+
+```sh
+psql -c "create database t"
+for f in 00_stubs.sql 01_collaborators.sql 02_scenarios.sql ../../migrations/020_model_comments.sql ../../migrations/021_scenario_proposals.sql; do psql -d t -v ON_ERROR_STOP=1 -f $f; done
+python3 run_proposals.py
+```
+
+Run `run.py` against a database that has 020 only; the two scripts each create their own users and models.

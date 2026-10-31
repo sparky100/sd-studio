@@ -21,6 +21,7 @@ import { ExplainSection, ExplainSubModelSection } from './panels/ExplainPanel.js
 import SubModelInterfacePanel from './panels/SubModelInterfacePanel.jsx';
 import SubModelTestsPanel from './panels/SubModelTestsPanel.jsx';
 import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
+import CommentsSection from '../shared/CommentsSection.jsx';
 
 // Generic evidence/assumption editing UI, reused for every backable target
 // type (stock/flow/variable/causal_link/reference_mode/feedback_loop) — see
@@ -371,6 +372,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
         )}
 
         <BackingSection model={model} onChange={onChange} d={d} inStyle={inStyle} Field={Field} targetType="causal_link" targetId={selectedId} onSwitchToForms={onSwitchToForms} />
+        <CommentsSection anchorType="causal_link" anchorId={selectedId} anchorLabel={`${nameOf(link.fromId)} → ${nameOf(link.toId)}`} />
       </div>
     );
   }
@@ -803,6 +805,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             >Edit in Define → Table Functions</button>
           )}
         </div>
+      )}
+      {['stock', 'flow', 'auxiliary', 'constant'].includes(selectedType) && (
+        <CommentsSection anchorType="variable" anchorId={selectedId} anchorLabel={item.name} />
       )}
     </div>
   );
