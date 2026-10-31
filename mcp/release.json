@@ -1,3 +1,3 @@
 {
-  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged."
+  "notes": "The Thermostat template is now a proportional thermostat, so it no longer chatters at the step size, and the template examples record the assumptions they make."
 }

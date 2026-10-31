@@ -1,5 +1,5 @@
 {
-  "version": "0.8.45",
-  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged.",
-  "serverSha256": "e7d9224be572b7602d29c968983fdef648fba541a6b582ec41bc675bf98fe130"
+  "version": "0.8.46",
+  "notes": "The Thermostat template is now a proportional thermostat, so it no longer chatters at the step size, and the template examples record the assumptions they make.",
+  "serverSha256": "6e63d83c6ccb0606141c07b1a527897ca8c578fa3df7d4e20fad2b794cb55327"
 }
