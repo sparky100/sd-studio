@@ -1,3 +1,3 @@
 {
-  "notes": "Equations are evaluated through compiled closures instead of re-reading each parse tree, so runs are a little faster (most on models with subscripted variables). Results are unchanged."
+  "notes": "Engine runs build their constants once per run instead of on every step, so long runs are faster. Results are unchanged."
 }

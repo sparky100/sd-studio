@@ -1,5 +1,5 @@
 {
-  "version": "0.8.42",
-  "notes": "Equations are evaluated through compiled closures instead of re-reading each parse tree, so runs are a little faster (most on models with subscripted variables). Results are unchanged.",
-  "serverSha256": "d5e4e59f75170b1c818661b3914a6d45ac30e159f44f7bba964e89c84ee25e38"
+  "version": "0.8.44",
+  "notes": "Engine runs build their constants once per run instead of on every step, so long runs are faster. Results are unchanged.",
+  "serverSha256": "cd60a517d4f8c834444af6e99b038ec5aecafdc2e30ab256274d1bbd2953408e"
 }
