@@ -1,3 +1,3 @@
 {
-  "notes": "The Thermostat template is now a proportional thermostat, so it no longer chatters at the step size, and the template examples record the assumptions they make."
+  "notes": "Template fixes: the Thermostat is now a proportional thermostat, so it no longer chatters at the step size; Population Collapse now actually collapses (a two-way growth flow and a resource tipping point); and the template examples record the assumptions they make."
 }
