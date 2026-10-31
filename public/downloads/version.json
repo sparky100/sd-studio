@@ -1,5 +1,5 @@
 {
-  "version": "0.8.43",
+  "version": "0.8.45",
   "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged.",
-  "serverSha256": "cd2888d36438f989f8125c5817dfdd5af46ef2b77df697b8c43dabe09940b753"
+  "serverSha256": "e7d9224be572b7602d29c968983fdef648fba541a6b582ec41bc675bf98fe130"
 }
