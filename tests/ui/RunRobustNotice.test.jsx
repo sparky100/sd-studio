@@ -17,14 +17,12 @@ const axis = Array.from({ length: 13 }, (_, i) => i);
 
 describe('RunRobustNotice — the Robust verdict on the Run page', () => {
   test('flags ringing near the step size from the run alone', () => {
-    const onOpenAssess = vi.fn();
     const ringing = { timeAxis: axis, timeSeries: { s: axis.map(i => (i % 2 ? 0 : 10)) } };
-    render(<RunRobustNotice model={model()} result={ringing} onOpenAssess={onOpenAssess} />);
+    render(<RunRobustNotice model={model()} result={ringing} />);
     expect(screen.getByTestId('run-robust-notice').textContent).toMatch(/Robustness: worth a look/);
     expect(screen.getByText(/ringing near the step size/)).toBeTruthy();
     expect(screen.getByText(/balance reverses direction every/)).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Assess' }));
-    expect(onOpenAssess).toHaveBeenCalledTimes(1);
+    expect(screen.queryByRole('button', { name: 'Open Assess' })).toBeNull();
   });
 
   test('flags a clamped stock', () => {

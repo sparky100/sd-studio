@@ -26,8 +26,6 @@ describe('OverviewTab', () => {
       }
     }
     expect(panel.querySelector('h2')).toBeNull();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Assessment' }));
-    expect(onNavigateToTab).toHaveBeenCalledWith('execute', 'assess');
   });
 
   test('renders name, description and notes', () => {

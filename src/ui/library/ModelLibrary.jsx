@@ -64,8 +64,10 @@ function ModelCard({ model, summary = null, onOpen, onDelete, onDuplicate, onSav
     onSaveTags(model.id, tags);
   }
 
-  const healthLabel = !summary ? 'Checking…' : summary.errors > 0 ? 'Errors' : summary.warnings > 0 ? 'Warnings' : 'Ready';
-  const healthColor = !summary ? d.textMuted : summary.errors > 0 ? d.danger : summary.warnings > 0 ? d.warning : d.success;
+  // Only errors stop a model running, so only errors colour the badge. Warnings
+  // and evidence gaps are assessed in the model's Overview.
+  const healthLabel = !summary ? 'Checking…' : summary.errors > 0 ? 'Errors' : 'Ready';
+  const healthColor = !summary ? d.textMuted : summary.errors > 0 ? d.danger : d.success;
 
   return React.createElement(React.Fragment, null,
   React.createElement('div', {
