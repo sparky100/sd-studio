@@ -59,6 +59,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
   const [transcript, setTranscript] = useState([]);
   const [extractedState, setExtractedState] = useState(emptyExtractedState());
   const [promotedIds, setPromotedIds] = useState(new Set());
+  const [promotedIdMap, setPromotedIdMap] = useState({});
   // Not persisted (ADR-017) — resets on reload, so the convergence and
   // switch signals take a couple of turns to reappear after resuming.
   const [recentDeltaSizes, setRecentDeltaSizes] = useState([]);
@@ -85,6 +86,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
           const stored = full.extracted_state || {};
           setExtractedState({ ...emptyExtractedState(), ...stored });
           setPromotedIds(new Set(stored.__promotedIds || []));
+          setPromotedIdMap(stored.__promotedIdMap || {});
         }
       }
       if (!cancelled) setSessionLoading(false);
@@ -134,7 +136,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
 
       await updateInterviewSession(currentSessionId, {
         transcript: finalTranscript,
-        extracted_state: { ...newExtractedState, __promotedIds: [...promotedIds] },
+        extracted_state: { ...newExtractedState, __promotedIds: [...promotedIds], __promotedIdMap: promotedIdMap },
       });
       setSwitchSuggestion(suggestSwitch({ transcript: finalTranscript, extractedState: newExtractedState, recentDeltaSizes: newRecentDeltaSizes }, strategyId));
     } catch (err) {
@@ -178,6 +180,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
     setTranscript([]);
     setExtractedState(emptyExtractedState());
     setPromotedIds(new Set());
+    setPromotedIdMap({});
     setRecentDeltaSizes([]);
     setSwitchSuggestion(null);
     setPromoteStatus(null);
@@ -210,8 +213,8 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
 
     // Elements the model already has (by name) aren't added again; links
     // to them attach to the existing element.
-    const { draft, preMapped, matchedNames } = matchDraftToExisting(newOnly, model, fullDraft);
-    const remapped = remapDraftIds(draft, preMapped);
+    const { draft, preMapped, matchedNames } = matchDraftToExisting(newOnly, model, fullDraft, new Map(Object.entries(promotedIdMap)));
+    const remapped = remapDraftIds(draft, preMapped, model.causalLinks);
     remapped.causalLinks = dropDuplicateLinks(remapped.causalLinks, model.causalLinks);
     const merged = { ...model };
     for (const key of EXTRACTED_LIST_KEYS) merged[key] = [...(model[key] || []), ...(remapped[key] || [])];
@@ -221,7 +224,12 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
     const newlyPromotedIds = new Set(promotedIds);
     for (const key of EXTRACTED_LIST_KEYS) for (const item of newOnly[key]) newlyPromotedIds.add(item.id);
     setPromotedIds(newlyPromotedIds);
-    if (sessionId) updateInterviewSession(sessionId, { extracted_state: { ...extractedState, __promotedIds: [...newlyPromotedIds] } });
+    // Retain the exact draft-ID to live-ID mapping, including metadata
+    // and any causal edge which was deduplicated against the live model.
+    const liveIds = new Set(EXTRACTED_LIST_KEYS.flatMap(key => (merged[key] || []).map(item => item.id)));
+    const nextPromotedIdMap = Object.fromEntries([...remapped.idMap].filter(([, id]) => liveIds.has(id)));
+    setPromotedIdMap(nextPromotedIdMap);
+    if (sessionId) updateInterviewSession(sessionId, { extracted_state: { ...extractedState, __promotedIds: [...newlyPromotedIds], __promotedIdMap: nextPromotedIdMap } });
 
     const counts = EXTRACTED_LIST_KEYS.map(key => ({ key, n: (remapped[key] || []).length })).filter(c => c.n > 0);
     const summary = counts.map(c => `${c.n} ${PROMOTE_LABELS[c.key](c.n)}`).join(', ') || 'nothing new';
