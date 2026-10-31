@@ -154,3 +154,33 @@ Results are bit-identical: the results baseline now includes this model
 (a quarter-year, 416 steps), with its digest recorded from the code
 before the change. The benchmark register times a one-year run (1,664
 steps, about 4-5 s) against a 30 s bound; the old code took about 75 s.
+
+## Compiled equations (Phase 5d, step 1, October 2026)
+
+Each parsed equation is now compiled once into a closure
+(`compileEquation` in `src/engine/equations.js`) instead of being
+tree-walked by `evalNode` on every evaluation. These are closures, not
+generated source, because the site's CSP forbids `eval` and
+`new Function`. Every closure mirrors its `evalNode` case: the same
+operands in the same order, the same conversions, and the same errors at
+the same moment. Rare shapes (aggregations, malformed calls) are not
+compiled; they call `evalNode` directly.
+
+Results are identical. `tests/engine/compileEquation.test.js` runs every
+reference model (RK4 and Euler), every fixture, the supplier model and a
+seeded stochastic model both ways. It also checks 76 hand-picked
+expressions and 5,000 fuzzed ones. Value by value against main, every
+fixture, every reference model and the full 8,320-step supplier run
+(245,437 values) match exactly.
+
+| Model | Tree-walker | Compiled |
+|---|---|---|
+| mid-saas-support (stop 120) | 11.9 ms | 11.3 ms |
+| covid-seir (stop 360) | 62.6 ms | 62.2 ms |
+| twelve-sector-city (stop 1000) | 443 ms | 429 ms |
+| electricity supplier v3 (quarter-year) | 980 ms | 798 ms |
+
+The gain is small, as the profiles predicted: the evaluator was 10-19%
+of run time. The larger cost is the scope objects built on every pass.
+Resolving variables to fixed slots at compile time is the next step,
+sized after Phase 5c.
