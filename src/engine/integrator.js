@@ -20,7 +20,7 @@
 // default equation with every except-clause equation, since either can
 // introduce a real dependency edge.
 
-import { evaluateEquation, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial, usesStochastic } from './equations.js';
+import { evaluateEquation, evaluateCompiled, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { cachedTopologicalSort } from './modelCache.js';
 // distributions.js is a leaf module (imports nothing), so a static import
 // here is cycle-safe — the inlined createPrng copy at the bottom of this
@@ -212,7 +212,13 @@ export function runModel(model, config) {
     // run, so a worker can report a long run's progress. Reads nothing
     // back; the run's numbers are the same with or without it.
     onProgress = null,
+    // Phase 5d: evaluate equations through compiled closures
+    // (compileEquation in equations.js) instead of walking each parse tree.
+    // The numbers are the same either way — tests/engine/compileEquation.test.js
+    // runs every model both ways — so false is only for that comparison.
+    compiledEquations = true,
   } = config;
+  const evaluate = compiledEquations ? evaluateCompiled : evaluateEquation;
 
   // Guard against a bad DT/stopTime reaching the step loop below — the
   // validator's E6 check (dt <= 0) only covers the model's own saved
@@ -698,13 +704,13 @@ export function runModel(model, config) {
         if (!entry || entry.kind !== 'aux' || !initialAuxNames.has(entry.ref.name)) continue;
         const refSubs = getSubscripts(entry.ref);
         if (refSubs.length === 0) {
-          const v = evaluateEquation(entry.ast.default, initialScope, null);
+          const v = evaluate(entry.ast.default, initialScope, null);
           initialScope[entry.ref.name] = typeof v === 'number' ? v : 0;
         } else {
           const values = {};
           for (const element of elementsOf(refSubs)) {
             const elementScope = buildElementScope(initialScope, initialArrays, refSubs, element);
-            const v = evaluateEquation(astForElement(entry.ast, element), elementScope, null);
+            const v = evaluate(astForElement(entry.ast, element), elementScope, null);
             const value = typeof v === 'number' ? v : 0;
             if (!Number.isFinite(value)) {
               throw new Error(`Auxiliary '${entry.ref.name}[${element}]' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
@@ -718,7 +724,7 @@ export function runModel(model, config) {
     for (const s of stocks) {
       const sSubs = getSubscripts(s);
       if (sSubs.length === 0) {
-        const v = evaluateEquation(stockASTs[s.id].initial.default, initialScope, null);
+        const v = evaluate(stockASTs[s.id].initial.default, initialScope, null);
         const value = typeof v === 'number' ? v : 0;
         // typeof NaN is also 'number', so the check above can't catch a
         // NaN initial value on its own — same non-finite guard as
@@ -734,7 +740,7 @@ export function runModel(model, config) {
         for (const element of elementsOf(sSubs)) {
           const elementScope = buildElementScope(initialScope, initialArrays, sSubs, element);
           const ast = astForElement(stockASTs[s.id].initial, element);
-          const v = evaluateEquation(ast, elementScope, null);
+          const v = evaluate(ast, elementScope, null);
           const value = typeof v === 'number' ? v : 0;
           if (!Number.isFinite(value)) {
             throw new Error(`Stock '${s.name}[${element}]' initial equation evaluated to ${value} — check for a division that can hit zero or a negative input to SQRT/LN.`);
@@ -852,7 +858,7 @@ export function runModel(model, config) {
           sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${callIndex}`, fnName, sArgs),
           resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_sf_${callIndex}`, fnName, sfArgs),
         };
-        const result = evaluateEquation(ast.default, scope, rng, resolvers);
+        const result = evaluate(ast.default, scope, rng, resolvers);
         let value = typeof result === 'number' ? result : 0;
         if (!Number.isFinite(value)) {
           throw new Error(`Variable '${ref.name}' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
@@ -891,7 +897,7 @@ export function runModel(model, config) {
             sampleDraw: (fnName, sArgs, callIndex) => getOrCreateDraw(`${kind}_${id}_${element}_${callIndex}`, fnName, sArgs),
             resolveStateful: (fnName, sfArgs, callIndex) => getOrCreateStateful(`${kind}_${id}_${element}_sf_${callIndex}`, fnName, sfArgs),
           };
-          const result = evaluateEquation(elementAst, elementScope, rng, resolvers);
+          const result = evaluate(elementAst, elementScope, rng, resolvers);
           let value = typeof result === 'number' ? result : 0;
           if (!Number.isFinite(value)) {
             throw new Error(`Variable '${ref.name}[${element}]' evaluated to ${value} at TIME=${t} — check for a DELAY/SMOOTH/INITIAL call nested inside a larger expression, a division that can hit zero, or a negative input to SQRT/LN.`);
