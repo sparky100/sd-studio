@@ -1,4 +1,4 @@
-// XMILE model interchange — scalar models only (no arrays/subscripts yet).
+// XMILE model interchange — scalar and 1-D arrayed models.
 // See docs/decisions/ADR-003-xmile-interchange.md for the mapping decisions.
 // Pure JS — no React, no DOM, no Supabase — runs in browser, Worker, and Node.
 //
@@ -31,6 +31,16 @@ const BUILD_OPTS = {
   format: true,
   suppressEmptyNode: true,
 };
+
+// sim_specs time_units <-> experimentDefaults.timeUnit (calendarTime.js's
+// unit keys). Import accepts singular/plural and any case.
+const XMILE_TIME_UNIT_BY_LOOP = { seconds: 'Seconds', days: 'Days', weeks: 'Weeks', months: 'Months', quarters: 'Quarters', years: 'Years' };
+function loopTimeUnit(xmileUnit) {
+  if (!xmileUnit) return null;
+  const u = String(xmileUnit).trim().toLowerCase().replace(/s$/, '');
+  const map = { second: 'seconds', sec: 'seconds', day: 'days', week: 'weeks', month: 'months', quarter: 'quarters', year: 'years', yr: 'years' };
+  return map[u] || null;
+}
 
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -137,6 +147,10 @@ export function modelJsonToXmile(modelJson) {
     eqn: f.equation ?? '0',
     ...dimTag(f),
     ...(f.units ? { units: f.units } : {}),
+    ...(f.description ? { doc: f.description } : {}),
+    // XMILE flows are two-way unless marked <non_negative/>; Loop flows are
+    // one-way unless biflow (ADR-032), so a uniflow must say so explicitly.
+    ...(f.biflow ? {} : { non_negative: '' }),
   }));
 
   // A subscripted CONSTANT's per-element values have no single shared
@@ -146,13 +160,16 @@ export function modelJsonToXmile(modelJson) {
   // children instead, with no top-level <eqn> at all.
   const auxEntries = [
     ...constants.map(c => {
-      if (!getSubscripts(c).length) return { '@_name': c.name, eqn: String(c.value ?? 0), units: c.units };
+      const range = (c.min != null || c.max != null)
+        ? { '@_min': c.min != null ? String(c.min) : undefined, '@_max': c.max != null ? String(c.max) : undefined }
+        : undefined;
+      if (!getSubscripts(c).length) return { '@_name': c.name, eqn: String(c.value ?? 0), units: c.units, doc: c.description, range };
       const rid = getSubscripts(c)[0];
       const elements = (rangeById[rid]?.elements || []).length
         ? rangeById[rid].elements
         : Object.keys(c.value || {});
       return {
-        '@_name': c.name, units: c.units, ...dimTag(c),
+        '@_name': c.name, units: c.units, doc: c.description, range, ...dimTag(c),
         element: elements.map(e => ({ '@_subscript': e, eqn: String(c.value?.[e] ?? 0) })),
       };
     }),
@@ -182,6 +199,7 @@ export function modelJsonToXmile(modelJson) {
     ...(a.units ? { units: a.units } : {}),
     ...(a.doc ? { doc: a.doc } : {}),
     ...(a.gf ? { gf: a.gf } : {}),
+    ...(a.range ? { range: a.range } : {}),
   }));
 
   // Graph layout — cosmetic, best-effort round-trip.
@@ -210,6 +228,7 @@ export function modelJsonToXmile(modelJson) {
       },
       sim_specs: {
         '@_method': (experimentDefaults.integrationMethod || 'rk4').toUpperCase(),
+        ...(XMILE_TIME_UNIT_BY_LOOP[experimentDefaults.timeUnit] ? { '@_time_units': XMILE_TIME_UNIT_BY_LOOP[experimentDefaults.timeUnit] } : {}),
         // 3D (FN-23/FN-01): start was hardcoded '0' and the save interval
         // absent — a calendar-year model exported here lost its time axis.
         // savestep is XMILE's sim_specs child for the save interval; the
@@ -298,6 +317,10 @@ export function xmileToModelJson(xmlString) {
   }
   for (const s of rawStocks) {
     if (s.conveyor !== undefined) throw new Error(`Conveyor stocks are not supported — found on stock '${s['@_name']}'.`);
+    if (s.queue !== undefined) throw new Error(`Queue stocks are not supported — found on stock '${s['@_name']}'.`);
+  }
+  for (const f of rawFlows) {
+    if (f.leak !== undefined) throw new Error(`Leakage flows are not supported — found on flow '${f['@_name']}'.`);
   }
 
   const subscriptRanges = Object.values(dimRangeByName);
@@ -392,6 +415,12 @@ export function xmileToModelJson(xmlString) {
     });
   }
 
+  // <range min max/> (a slider range) -> a constant's min/max.
+  function rangeOf(a) {
+    const num = (x) => (x === undefined || x === '' || Number.isNaN(Number(x)) ? null : Number(x));
+    return { min: num(a.range?.['@_min']), max: num(a.range?.['@_max']) };
+  }
+
   const constants = [];
   const auxiliaries = [];
   for (const a of rawAuxs) {
@@ -404,7 +433,7 @@ export function xmileToModelJson(xmlString) {
       if (isNumericLiteral(eqn)) {
         const id = slugId(a['@_name'], 'c', usedIds);
         nameToId[a['@_name']] = id; nameToKind[a['@_name']] = 'constant';
-        constants.push({ id, name: a['@_name'], units: text(a.units) || '', value: Number(eqn), min: null, max: null, description: text(a.doc) || '' });
+        constants.push({ id, name: a['@_name'], units: text(a.units) || '', value: Number(eqn), ...rangeOf(a), description: text(a.doc) || '' });
       } else {
         const id = slugId(a['@_name'], 'a', usedIds);
         nameToId[a['@_name']] = id; nameToKind[a['@_name']] = 'auxiliary';
@@ -434,7 +463,7 @@ export function xmileToModelJson(xmlString) {
       const value = {};
       for (const el of elementNames) value[el] = Number(arr.perElement ? arr.perElement[el] : arr.base);
       constants.push({
-        id, name: a['@_name'], units: text(a.units) || '', value, min: null, max: null, description: text(a.doc) || '',
+        id, name: a['@_name'], units: text(a.units) || '', value, ...rangeOf(a), description: text(a.doc) || '',
         subscript: arr.rangeId, subscripts: [arr.rangeId],
       });
     } else {
@@ -456,6 +485,11 @@ export function xmileToModelJson(xmlString) {
     delete tf._inputName;
   }
 
+  // XMILE flows are two-way unless marked <non_negative/> (per flow, or as
+  // the model default in <behavior>). Loop flows are one-way unless biflow.
+  // ('flow' is parsed as a list everywhere, so <behavior><flow> is too.)
+  const flowsNonNegByDefault = [xmile.behavior, modelEl.behavior].some(beh => beh
+    && (beh.non_negative !== undefined || asList(beh.flow).some(fl => fl?.non_negative !== undefined)));
   const flows = rawFlows.map(f => {
     const id = slugId(f['@_name'], 'f', usedIds);
     nameToId[f['@_name']] = id; nameToKind[f['@_name']] = 'flow';
@@ -463,7 +497,9 @@ export function xmileToModelJson(xmlString) {
     return {
       id, name: f['@_name'], units: text(f.units) || '',
       equation: arr ? arr.base : xeqn(text(f.eqn) ?? '0'),
-      sourceStockId: null, destStockId: null, biflow: false,
+      sourceStockId: null, destStockId: null,
+      biflow: !(f.non_negative !== undefined || flowsNonNegByDefault),
+      description: text(f.doc) || '',
       ...(arr ? { subscript: arr.rangeId, subscripts: [arr.rangeId] } : {}),
       ...(arr && Object.keys(arr.exceptEquations).length > 0 ? { exceptEquations: arr.exceptEquations } : {}),
     };
@@ -511,6 +547,7 @@ export function xmileToModelJson(xmlString) {
       ...(Number(text(simSpecs.savestep ?? simSpecs.saveper)) > 0
         ? { savePer: Number(text(simSpecs.savestep ?? simSpecs.saveper)) } : {}),
       integrationMethod: ['rk4', 'euler'].includes(method) ? method : 'rk4',
+      ...(loopTimeUnit(simSpecs['@_time_units']) ? { timeUnit: loopTimeUnit(simSpecs['@_time_units']) } : {}),
       warmupPeriod: 0, seed: null, stochasticTerms: false,
       outputVariables: stocks.map(s => s.id),
     },
