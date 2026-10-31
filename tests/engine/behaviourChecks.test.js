@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  nonFiniteSeries, clampWarnings, fastOscillation, oscillationArtifacts, dtConvergence,
+  nonFiniteSeries, clampWarnings, clampKinds, fastOscillation, oscillationArtifacts, dtConvergence,
 } from '../../src/engine/behaviourChecks.js';
 
 const model = {
@@ -114,7 +114,28 @@ describe('dtConvergence', () => {
       .toEqual({ compared: false, reason: 'axes-differ' });
   });
 
+  test('a halved run that saves every step is compared at the base run\'s times', () => {
+    // No SAVEPER: the half-step run records twice as many points.
+    const base = run({ s: [0, 1, 2] }, [0, 1, 2]);
+    const halved = run({ s: [0, 0.5, 1, 1.5, 2.4] }, [0, 0.5, 1, 1.5, 2]);
+    const result = dtConvergence(base, halved);
+    expect(result.compared).toBe(true);
+    expect(result.worst.relative).toBeCloseTo(0.4 / 2.4, 5);
+  });
+
   test('no second run means not compared', () => {
     expect(dtConvergence(run({ s: [1] }), null)).toEqual({ compared: false, reason: 'no-run' });
+  });
+});
+
+describe('clampKinds', () => {
+  test('sorts the engine\'s three clamp notices by what was held', () => {
+    const kinds = clampKinds({ warnings: [
+      "Flow 'Net Growth' computed a negative rate and was clamped at zero — it is one-way (uniflow). Mark it two-way (biflow) if reverse flow is intended.",
+      "Stock 'Cash': outflows were limited to what the stock could supply (non-negative, conservation-safe).",
+      "Stock 'Water[East]' clamped at zero (nonNegative)",
+      'DELAY/SMOOTH functions advance by Euler steps even under RK4.',
+    ] });
+    expect(kinds).toEqual({ flow: ['Net Growth'], outflow: ['Cash'], stock: ['Water[East]'], other: [] });
   });
 });

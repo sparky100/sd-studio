@@ -1,5 +1,5 @@
 {
-  "version": "0.8.45",
-  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged.",
-  "serverSha256": "e7d9224be572b7602d29c968983fdef648fba541a6b582ec41bc675bf98fe130"
+  "version": "0.8.47",
+  "notes": "The assessor's checks are more accurate. A missing-evidence warning counts as an evidence gap rather than a structural fault. The half-step step-size check now compares runs that save every step, and says why when it cannot. A clamped one-way flow is named as a flow, not a stock. The conclusion test reports how many constants it moved. Results are unchanged.",
+  "serverSha256": "199f91c1974c7d4a590f9a4fbf20d29f22ddac331cd43e93cdc9172b2a1b2106"
 }

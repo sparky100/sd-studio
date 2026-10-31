@@ -42,7 +42,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.45';
+export const VERSION = '0.8.47';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1902,10 +1902,16 @@ export async function assess(args, folder) {
 
   let flipVariants = [];
   let flipNote = null;
+  let flipScope = null;
   if (args.conclusionTest) {
     const candidates = conclusionFlipCandidates(model, { maxRuns: 8 });
+    flipScope = conclusionTestScope(model, candidates);
     if (candidates.length === 0) {
-      flipNote = 'Every constant is backed, so there is nothing unbacked to move.';
+      flipNote = (model.constants || []).length === 0
+        ? 'The model has no constants, so there is nothing unbacked to move.'
+        : flipScope.unbacked === 0
+        ? 'Every constant is backed, so there is nothing unbacked to move.'
+        : `None of the ${flipScope.unbacked} unbacked constant${flipScope.unbacked === 1 ? '' : 's'} could be moved${flipScope.subscripted ? ` (${flipScope.subscripted} subscripted, which the test does not vary yet)` : ''}, so the conclusion test did not run.`;
     }
     flipVariants = candidates
       .map(c => {
@@ -1929,7 +1935,13 @@ export async function assess(args, folder) {
       findings: assessment.findings.slice(0, 40).map(f => ({
         id: f.id, dimension: f.dimension, severity: f.severity, message: f.message,
       })),
-      conclusionTest: args.conclusionTest ? { ran: flipVariants.length, note: flipNote } : null,
+      conclusionTest: args.conclusionTest ? {
+        ran: flipVariants.length,
+        constantsMoved: new Set(flipVariants.map(v => v.variableId)).size,
+        unbacked: flipScope.unbacked,
+        subscriptedSkipped: flipScope.subscripted,
+        note: flipNote,
+      } : null,
       warnings: validation.warnings.length,
     });
   }
@@ -1952,9 +1964,26 @@ export async function assess(args, folder) {
   if (!problems.length && !worthALook.length) lines.push('', 'Nothing to flag.');
   if (flipNote) lines.push('', flipNote);
   else if (args.conclusionTest) {
-    lines.push('', `Moved ${flipVariants.length} unbacked constant${flipVariants.length === 1 ? '' : 's'} by 10% each way and compared the answer with the model as it stands.`);
+    const moved = new Set(flipVariants.map(v => v.variableId)).size;
+    const left = flipScope.unbacked - moved;
+    lines.push('', [
+      `Moved ${moved} of ${flipScope.unbacked} unbacked constant${flipScope.unbacked === 1 ? '' : 's'} by 10% each way (${flipVariants.length} run${flipVariants.length === 1 ? '' : 's'}) and compared the answer with the model as it stands.`,
+      left > 0 ? `${left} ${left === 1 ? 'was' : 'were'} not moved${flipScope.subscripted ? ` (${flipScope.subscripted} subscripted, which the test does not vary yet)` : ''}; the test stops at 8 runs.` : null,
+    ].filter(Boolean).join(' '));
   }
   return lines.join('\n');
+}
+
+// What the conclusion test could cover: every constant with no backing link
+// on it, how many of those are subscripted (never moved), and which it moved.
+function conclusionTestScope(model, candidates) {
+  const backed = new Set((model?.backingLinks || []).filter(b => b.targetType === 'variable').map(b => b.targetId));
+  const unbacked = (model?.constants || []).filter(c => c && !backed.has(c.id));
+  return {
+    unbacked: unbacked.length,
+    subscripted: unbacked.filter(c => c.subscripts && c.subscripts.length > 0).length,
+    moved: new Set(candidates.map(c => c.variableId)).size,
+  };
 }
 
 // The step size check: Run Settings' "DT assessment"

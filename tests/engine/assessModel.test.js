@@ -88,6 +88,20 @@ describe('robust', () => {
     expect(verdicts.robust.findings.some(f => f.id === 'robust:clamp')).toBe(true);
   });
 
+  test('a clamped one-way flow is named as a flow, not a stock', () => {
+    const { verdicts } = assessModel(base(), {
+      result: run([10, 9, 8], { warnings: ["Flow 'inflow' computed a negative rate and was clamped at zero — it is one-way (uniflow). Mark it two-way (biflow) if reverse flow is intended."] }),
+    });
+    const finding = verdicts.robust.findings.find(f => f.id === 'robust:clamp');
+    expect(finding.message).toMatch(/^One-way flow 'inflow' computed a negative rate/);
+    expect(finding.message).not.toMatch(/stock/i);
+  });
+
+  test('a half-step run that cannot be compared says so', () => {
+    const { verdicts } = assessModel(base(), { result: run([10, 9, 8]), halvedResult: run([10, 9, 8], { axis: [0, 0.7, 1.4] }) });
+    expect(verdicts.robust.headline).toMatch(/could not be compared: its saved times do not line up/);
+  });
+
   test('a clean run holds up', () => {
     const { verdicts } = assessModel(base(), { result: run([10, 9, 8]) });
     expect(verdicts.robust.state).toBe('good');
@@ -161,7 +175,7 @@ describe('headlines summarise, they do not repeat', () => {
     const clamped = assessModel(base(), {
       result: run([10, 0, 0], { warnings: ['stock stock was held at zero by the non-negative clamp'] }),
     });
-    expect(clamped.verdicts.robust.headline).toMatch(/a clamped stock/);
+    expect(clamped.verdicts.robust.headline).toMatch(/a value held at zero/);
     expect(clamped.verdicts.robust.headline).not.toBe(clamped.verdicts.robust.findings[0].message);
   });
 
