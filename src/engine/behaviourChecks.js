@@ -103,14 +103,52 @@ export function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPer
   return { periodTime, inDt: periodTime / dt, turningPoints: turning.length };
 }
 
-/** Every series in the run that rings at a period close to the step size. */
+// A swing smaller than this fraction of the variable's scale is floating-point
+// noise, not dynamics (a millionth: accumulated rounding on a long run is
+// orders of magnitude smaller). The scale never drops below 1, so a series that is zero
+// by design (prepay balances that are always paid off, say) and only jitters
+// at 1e-10 is not reported as ringing.
+const NEGLIGIBLE_SWING = 1e-6;
+
+function maxAbs(values) {
+  let m = 0;
+  for (const v of values) if (Number.isFinite(v) && Math.abs(v) > m) m = Math.abs(v);
+  return m;
+}
+
+function swing(values) {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (!Number.isFinite(v)) continue;
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return hi >= lo ? hi - lo : 0;
+}
+
+/**
+ * Every series in the run that rings at a period close to the step size.
+ * A series whose swing is negligible against its variable's scale (the
+ * largest magnitude across all its elements, and never less than 1) is
+ * skipped: reversing direction at 1e-10 is rounding, not the integrator.
+ */
 export function oscillationArtifacts(model, result, dt) {
+  const entries = [];
+  const scaleById = new Map();
+  eachSeries(model, result, entry => {
+    entries.push(entry);
+    scaleById.set(entry.id, Math.max(scaleById.get(entry.id) || 0, maxAbs(entry.values)));
+  });
+
   const out = [];
   const axis = result?.timeAxis || [];
-  eachSeries(model, result, entry => {
+  for (const entry of entries) {
+    const scale = Math.max(1, scaleById.get(entry.id) || 0);
+    if (swing(entry.values) <= NEGLIGIBLE_SWING * scale) continue;
     const found = fastOscillation(entry.values, axis, dt);
     if (found) out.push({ variableId: entry.id, name: entry.name, element: entry.element, ...found });
-  });
+  }
   return out.slice(0, MAX_LISTED);
 }
 
