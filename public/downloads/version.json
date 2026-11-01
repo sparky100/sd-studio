@@ -1,5 +1,5 @@
 {
-  "version": "0.8.46",
+  "version": "0.8.49",
   "notes": "Step-size checks no longer call a switch that chatters at the step size a DT problem: they say to add a deadband or smooth the switch. The step-size study judges the stocks, so an on/off flow no longer blocks a DT suggestion. Results are unchanged.",
-  "serverSha256": "194fdb2ce28f45585b8a1a53458a4be7e7a60762153466a1f25a57583ecb79fd"
+  "serverSha256": "a0906eb6337bdd1fc3608a8b3faf3d89eb46a2d95a28d221c5ef1147a23bfcfd"
 }

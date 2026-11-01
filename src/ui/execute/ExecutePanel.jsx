@@ -42,7 +42,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onOpenAssess, onProposeValues }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onProposeValues }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error, progress } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -489,7 +489,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             </p>
           )}
 
-          {!zenMode && <RunRobustNotice model={model} result={displayResult} onOpenAssess={onOpenAssess} />}
+          {!zenMode && <RunRobustNotice model={model} result={displayResult} />}
 
           {!zenMode && result && reportRun && !isSliderRun.current && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>

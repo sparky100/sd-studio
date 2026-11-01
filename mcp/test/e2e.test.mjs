@@ -85,7 +85,7 @@ test('the review tools answer', async () => {
   assert.match((await call('loop_monte_carlo', { model: bass, parameters: ['q'], runs: 20 })).text, /90% of runs between/);
   assert.match((await call('loop_check_units', { model: bass })).text, /No units mismatches/);
   assert.match((await call('loop_check_step_size', { model: bass })).text, /Suggested DT: 0\.05\./);
-  assert.match((await call('loop_evidence_coverage', { model: bass })).text, /0 of \d+ backed/);
+  assert.match((await call('loop_evidence_coverage', { model: bass })).text, /\d+ of \d+ backed/);
   assert.match((await call('loop_run_model', { model: bass, points: 5 })).text, /```csv\ntime,/);
   const guide = (await call('loop_get_guide')).text;
   assert.match(guide, /^# Modelling with Loop/);

@@ -133,7 +133,7 @@ describe('loop_evidence_coverage', () => {
   });
 
   test('a model with nothing backed says so', async () => {
-    const out = await evidenceCoverage({ model: bass }, F);
+    const out = await evidenceCoverage({ model: { ...clone(bass), assumptions: [], backingLinks: [] } }, F);
     expect(out).toMatch(/^0 of \d+ backed/);
     expect(out).not.toMatch(/Everything is backed/);
   });

@@ -19,7 +19,7 @@
 import { validateModel } from './validator.js';
 import { warningCounts, warningDimension } from './warningDimensions.js';
 import { readabilityFindings } from './formulaShape.js';
-import { nonFiniteSeries, clampWarnings, oscillationArtifacts, dtConvergence } from './behaviourChecks.js';
+import { nonFiniteSeries, clampWarnings, clampKinds, oscillationArtifacts, dtConvergence } from './behaviourChecks.js';
 import { evaluateGoals } from './goalsEvaluation.js';
 import { overallFit } from './fitSummary.js';
 import { conclusionFlipFindings } from './conclusionFlip.js';
@@ -103,7 +103,7 @@ function summarise(findings, labelOf) {
 }
 
 function robustArea(id) {
-  if (id.startsWith('robust:clamp')) return 'a clamped stock';
+  if (id.startsWith('robust:clamp')) return 'a value held at zero';
   if (id.startsWith('robust:oscillation')) return 'ringing near the step size';
   if (id.startsWith('robust:dt-convergence')) return 'a result that moves with the step size';
   if (id.startsWith('robust:non-finite')) return 'non-finite values';
@@ -122,6 +122,38 @@ function substantiatedArea(finding) {
   if (finding.id.startsWith('substantiated:flip')) return 'a conclusion that moves with an unbacked number';
   return null;
 }
+
+function listNames(names) {
+  const quoted = names.map(n => `'${n}'`);
+  if (quoted.length > 3) return `${quoted.slice(0, 3).join(', ')} and ${quoted.length - 3} more`;
+  return quoted.length <= 1 ? (quoted[0] || '') : `${quoted.slice(0, -1).join(', ')} and ${quoted[quoted.length - 1]}`;
+}
+
+// One sentence per kind of clamp, so the finding names what was actually held:
+// a one-way flow cut to zero is a different fault from a stock that ran dry.
+function clampMessage(kinds) {
+  const parts = [];
+  if (kinds.flow.length > 0) {
+    parts.push(`${kinds.flow.length === 1 ? 'One-way flow' : 'One-way flows'} ${listNames(kinds.flow)} computed a negative rate and ${kinds.flow.length === 1 ? 'was' : 'were'} held at zero — if reverse flow is intended, make ${kinds.flow.length === 1 ? 'it' : 'them'} two-way; if not, the formula is asking for more than it should.`);
+  }
+  if (kinds.outflow.length > 0) {
+    parts.push(`${kinds.outflow.length === 1 ? 'Stock' : 'Stocks'} ${listNames(kinds.outflow)} ran short, so ${kinds.outflow.length === 1 ? 'its' : 'their'} outflows were cut to what ${kinds.outflow.length === 1 ? 'it' : 'they'} held — the model may be draining more than it has.`);
+  }
+  if (kinds.stock.length > 0) {
+    parts.push(`${kinds.stock.length === 1 ? 'Stock' : 'Stocks'} ${listNames(kinds.stock)} went below zero and ${kinds.stock.length === 1 ? 'was' : 'were'} held at zero — a clamped plateau is not an equilibrium.`);
+  }
+  if (parts.length === 0) {
+    parts.push(`The run reported ${kinds.other.length === 1 ? 'a clamp' : `${kinds.other.length} clamps`}: ${kinds.other[0]}`);
+  }
+  return parts.join(' ');
+}
+
+// Why a half-step run that was supplied could not be compared, in words.
+const CONVERGENCE_SKIPPED = {
+  'axes-differ': 'its saved times do not line up with this run',
+  'nothing-comparable': 'the two runs have no series in common',
+  'no-run': 'one of the runs has no results',
+};
 
 function robustVerdict(model, result, halvedResult) {
   if (!result?.timeSeries) {
@@ -152,7 +184,7 @@ function robustVerdict(model, result, halvedResult) {
       dimension: 'robust',
       severity: 'attention',
       scope: {},
-      message: `${clamped.length === 1 ? 'A stock was' : `${clamped.length} stocks were`} held at zero by the non-negative clamp — a clamped plateau is not an equilibrium, so the model may be draining more than it has.`,
+      message: clampMessage(clampKinds(result)),
       variables: [],
       detail: { warnings: clamped },
     });
@@ -193,10 +225,16 @@ function robustVerdict(model, result, halvedResult) {
     }
   }
 
+  const skipped = halvedResult && !convergence.compared
+    ? ` The half-step run could not be compared: ${CONVERGENCE_SKIPPED[convergence.reason] || convergence.reason}.`
+    : '';
   if (findings.length === 0) {
     return verdict('good', convergence.compared
-      ? 'No non-finite values, no clamped stocks, and halving DT changes nothing material.'
-      : 'No non-finite values and no clamped stocks.', [], { convergence });
+      ? 'No non-finite values, nothing held at zero, and halving DT changes nothing material.'
+      : `No non-finite values and nothing held at zero.${skipped}`, [], { convergence });
+  }
+  if (skipped) {
+    return verdict('attention', `${summarise(findings, f => robustArea(f.id))}${skipped}`, findings, { convergence });
   }
   return verdict('attention', summarise(findings, f => robustArea(f.id)), findings, { convergence });
 }
