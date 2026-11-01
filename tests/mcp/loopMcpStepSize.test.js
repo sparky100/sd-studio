@@ -42,9 +42,9 @@ describe('loop_check_step_size', () => {
   test('reports each halving with the series that moved most and whether it passed', async () => {
     const out = JSON.parse(await checkStepSize({ model: predatorPrey, format: 'json' }));
     expect(out.halvings).toHaveLength(2);
-    // Largest percentage is distinct from the absolute-plus-relative tolerance
-    // ranking: the smaller net growth output moves proportionately more.
-    expect(out.halvings[0]).toMatchObject({ coarseDt: 0.05, fineDt: 0.025, withinTolerance: false, variable: 'predatorGrowth' });
+    // The study judges the stocks only, so the series that moved most is a
+    // stock (the flows that feed it are not compared).
+    expect(out.halvings[0]).toMatchObject({ coarseDt: 0.05, fineDt: 0.025, withinTolerance: false, variable: 'predator' });
     expect(out.halvings[0].relative).toBeGreaterThan(0.01);
     expect(out.tolerance).toBe(0.01);
     expect(out.stoppedAtStepLimit).toBe(false);

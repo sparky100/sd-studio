@@ -37646,6 +37646,14 @@ function swing(values) {
   }
   return hi >= lo ? hi - lo : 0;
 }
+function drivenBySwitch(model, variableId) {
+  const byId = variableIndex2(model);
+  const own = byId.get(variableId);
+  if (!own) return false;
+  const usesSwitch = (v) => /IF_THEN_ELSE/i.test(String(v?.equation || ""));
+  if (usesSwitch(own)) return true;
+  return (model?.flows || []).some((f) => usesSwitch(f) && (f.destStockId === variableId || f.sourceStockId === variableId));
+}
 function oscillationArtifacts(model, result, dt) {
   const entries = [];
   const scaleById = /* @__PURE__ */ new Map();
@@ -37659,11 +37667,19 @@ function oscillationArtifacts(model, result, dt) {
     const scale = Math.max(1, scaleById.get(entry.id) || 0);
     if (swing(entry.values) <= NEGLIGIBLE_SWING * scale) continue;
     const found = fastOscillation(entry.values, axis, dt);
-    if (found) out.push({ variableId: entry.id, name: entry.name, element: entry.element, ...found });
+    if (found) {
+      out.push({
+        variableId: entry.id,
+        name: entry.name,
+        element: entry.element,
+        switchDriven: drivenBySwitch(model, entry.id),
+        ...found
+      });
+    }
   }
   return out.slice(0, MAX_LISTED);
 }
-function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
+function dtConvergence(base, halved, { tolerance = 0.05, ids = null } = {}) {
   if (!base?.timeSeries || !halved?.timeSeries) {
     return { compared: false, reason: "no-run" };
   }
@@ -37673,6 +37689,7 @@ function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
   if (!at) return { compared: false, reason: "axes-differ" };
   const differences = [];
   for (const [id, a] of Object.entries(base.timeSeries)) {
+    if (ids && !ids.includes(id)) continue;
     const full = halved.timeSeries[id];
     const b = Array.isArray(full) && full.length === halfAxis.length ? at.map((i) => full[i]) : null;
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;
@@ -38137,19 +38154,21 @@ function robustVerdict(model, result, halvedResult) {
   const dt = model?.experimentDefaults?.dt;
   const ringing = oscillationArtifacts(model, result, dt);
   for (const entry of ringing.slice(0, 3)) {
+    const label = `${entry.name}${entry.element ? `[${entry.element}]` : ""}`;
     findings.push({
       id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ""}`,
       dimension: "robust",
       severity: "attention",
       scope: { variableId: entry.variableId },
-      message: `${entry.name}${entry.element ? `[${entry.element}]` : ""} reverses direction every ${entry.inDt.toFixed(1)} steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
+      message: entry.switchDriven ? `${label} flips direction every ${entry.inDt.toFixed(1)} steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.` : `${label} reverses direction every ${entry.inDt.toFixed(1)} steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
       variables: [entry.variableId],
       detail: entry
     });
   }
   let convergence = { compared: false, reason: "not-run" };
   if (halvedResult) {
-    convergence = dtConvergence(result, halvedResult);
+    const stockIds = (model?.stocks || []).map((st) => st.id);
+    convergence = dtConvergence(result, halvedResult, { ids: stockIds.length ? stockIds : null });
     if (convergence.compared && convergence.over.length > 0) {
       const worst = convergence.over[0];
       findings.push({
@@ -39786,11 +39805,14 @@ function matchingAxes(a, b) {
   const x = a?.timeAxis, y = b?.timeAxis;
   return Array.isArray(x) && Array.isArray(y) && x.length >= 2 && x.length === y.length && x.every((t, i) => Number.isFinite(t) && Number.isFinite(y[i]) && Math.abs(t - y[i]) <= 1e-9 * Math.max(1, Math.abs(t), Math.abs(y[i])));
 }
-function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absoluteTolerance = 1e-9 } = {}) {
+function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absoluteTolerance = 1e-9, include = null } = {}) {
   if (!(relativeTolerance > 0) || !(absoluteTolerance >= 0))
     return { compared: false, reason: "invalid-tolerance" };
   if (!matchingAxes(coarse, fine)) return { compared: false, reason: "axes-differ" };
-  const a = flatten(coarse), b = flatten(fine), variables = [];
+  const keep = (key) => !include || include(key.replace(/\[[^\]]*\]$/, ""));
+  const a = new Map([...flatten(coarse)].filter(([key]) => keep(key)));
+  const b = new Map([...flatten(fine)].filter(([key]) => keep(key)));
+  const variables = [];
   const missing = [];
   for (const [key, x] of a) {
     const y = b.get(key);
@@ -39973,6 +39995,10 @@ async function runConvergenceStudy({
 
 // ../src/engine/studyModelConvergence.js
 var DT_STUDY_BUDGET = { maxRuns: 5, maxTotalSteps: 2e5 };
+function stockComparison(model) {
+  const stockIds = new Set((model?.stocks || []).map((st) => st.id));
+  return { include: stockIds.size ? (id) => stockIds.has(id) : null };
+}
 function studyModelConvergence(model, {
   config: config2 = {},
   maxRuns = 6,
@@ -39985,6 +40011,7 @@ function studyModelConvergence(model, {
 } = {}) {
   const effective = { ...model?.experimentDefaults || {}, ...config2 };
   if (effective.savePer == null) effective.savePer = Number(effective.dt ?? 0.25);
+  const { include } = stockComparison(model);
   return runConvergenceStudy({
     model,
     config: effective,
@@ -39995,7 +40022,7 @@ function studyModelConvergence(model, {
     signal,
     onProgress,
     onRunStart,
-    comparisonOptions,
+    comparisonOptions: { include, ...comparisonOptions },
     run: (_dt, runConfig2) => buildModel(model, runConfig2).run()
   });
 }
@@ -42743,7 +42770,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.51";
+var VERSION = "0.8.52";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44529,7 +44556,7 @@ async function checkStepSize(args, folder) {
     return m ? `${byId.get(m[1])?.name || m[1]}[${m[2]}]` : byId.get(key)?.name || key;
   };
   const share = (v) => v.scale > 0 ? v.maxAbsolute / v.scale : 0;
-  const halvings = halvingDifferences(study.runs);
+  const halvings = halvingDifferences(study.runs, stockComparison(model));
   const stoppedAtLimit = study.reason === "step-budget";
   if (args.format === "json") {
     return asJson({

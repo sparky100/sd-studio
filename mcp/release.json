@@ -1,3 +1,3 @@
 {
-  "notes": "Loop labels now flag uncertain polarity. Improved MIN/MAX, delay and non-negative factor inference corrects goal-seeking loops. Evidence coverage includes equation-only dependencies. Simulation results are unchanged."
+  "notes": "Step-size checks judge stocks and distinguish switch chatter from numerical ringing. Includes the improved loop signs, explicit polarity uncertainty and equation-only evidence coverage from 0.8.51. Simulation results are unchanged."
 }

@@ -193,12 +193,15 @@ function robustVerdict(model, result, halvedResult) {
   const dt = model?.experimentDefaults?.dt;
   const ringing = oscillationArtifacts(model, result, dt);
   for (const entry of ringing.slice(0, 3)) {
+    const label = `${entry.name}${entry.element ? `[${entry.element}]` : ''}`;
     findings.push({
       id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ''}`,
       dimension: 'robust',
       severity: 'attention',
       scope: { variableId: entry.variableId },
-      message: `${entry.name}${entry.element ? `[${entry.element}]` : ''} reverses direction every ${entry.inDt.toFixed(1)} steps — a period that close to DT is usually the integrator ringing, not the system.`,
+      message: entry.switchDriven
+        ? `${label} flips direction every ${entry.inDt.toFixed(1)} steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.`
+        : `${label} reverses direction every ${entry.inDt.toFixed(1)} steps — a period that close to DT is usually the integrator ringing, not the system.`,
       variables: [entry.variableId],
       detail: entry,
     });
@@ -206,7 +209,8 @@ function robustVerdict(model, result, halvedResult) {
 
   let convergence = { compared: false, reason: 'not-run' };
   if (halvedResult) {
-    convergence = dtConvergence(result, halvedResult);
+    const stockIds = (model?.stocks || []).map(st => st.id);
+    convergence = dtConvergence(result, halvedResult, { ids: stockIds.length ? stockIds : null });
     if (convergence.compared && convergence.over.length > 0) {
       const worst = convergence.over[0];
       findings.push({

@@ -159,6 +159,22 @@ function swing(values) {
  * largest magnitude across all its elements, and never less than 1) is
  * skipped: reversing direction at 1e-10 is rounding, not the integrator.
  */
+/**
+ * Whether a variable's value is set by a switch: its own equation, or the
+ * equation of a flow that feeds or drains it, uses IF_THEN_ELSE. A switch
+ * flipping on and off at the step size is chatter the modeller can remove
+ * with a deadband or a smoother; a smaller DT does not remove it.
+ */
+export function drivenBySwitch(model, variableId) {
+  const byId = variableIndex(model);
+  const own = byId.get(variableId);
+  if (!own) return false;
+  const usesSwitch = v => /IF_THEN_ELSE/i.test(String(v?.equation || ''));
+  if (usesSwitch(own)) return true;
+  return (model?.flows || []).some(f => usesSwitch(f)
+    && (f.destStockId === variableId || f.sourceStockId === variableId));
+}
+
 export function oscillationArtifacts(model, result, dt) {
   const entries = [];
   const scaleById = new Map();
@@ -173,7 +189,12 @@ export function oscillationArtifacts(model, result, dt) {
     const scale = Math.max(1, scaleById.get(entry.id) || 0);
     if (swing(entry.values) <= NEGLIGIBLE_SWING * scale) continue;
     const found = fastOscillation(entry.values, axis, dt);
-    if (found) out.push({ variableId: entry.id, name: entry.name, element: entry.element, ...found });
+    if (found) {
+      out.push({
+        variableId: entry.id, name: entry.name, element: entry.element,
+        switchDriven: drivenBySwitch(model, entry.id), ...found,
+      });
+    }
   }
   return out.slice(0, MAX_LISTED);
 }
@@ -189,7 +210,7 @@ export function oscillationArtifacts(model, result, dt) {
  * variable in millions is not penalised for a difference that would be large
  * for a fraction.
  */
-export function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
+export function dtConvergence(base, halved, { tolerance = 0.05, ids = null } = {}) {
   if (!base?.timeSeries || !halved?.timeSeries) {
     return { compared: false, reason: 'no-run' };
   }
@@ -200,6 +221,9 @@ export function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
 
   const differences = [];
   for (const [id, a] of Object.entries(base.timeSeries)) {
+    // `ids` limits the comparison to the stocks: a switch's on/off flow can
+    // move at any step size while the stocks it drives settle.
+    if (ids && !ids.includes(id)) continue;
     const full = halved.timeSeries[id];
     const b = Array.isArray(full) && full.length === halfAxis.length ? at.map(i => full[i]) : null;
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;

@@ -32,11 +32,16 @@ function matchingAxes(a, b) {
       Math.abs(t - y[i]) <= 1e-9 * Math.max(1, Math.abs(t), Math.abs(y[i])));
 }
 
-export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absoluteTolerance = 1e-9 } = {}) {
+export function compareConvergenceRuns(coarse, fine, { relativeTolerance = 0.01, absoluteTolerance = 1e-9, include = null } = {}) {
   if (!(relativeTolerance > 0) || !(absoluteTolerance >= 0))
     return { compared: false, reason: 'invalid-tolerance' };
   if (!matchingAxes(coarse, fine)) return { compared: false, reason: 'axes-differ' };
-  const a = flatten(coarse), b = flatten(fine), variables = [];
+  // `include(id)` limits the comparison to chosen variables (the study judges
+  // stocks, so an on/off flow that chatters does not block convergence).
+  const keep = key => !include || include(key.replace(/\[[^\]]*\]$/, ''));
+  const a = new Map([...flatten(coarse)].filter(([key]) => keep(key)));
+  const b = new Map([...flatten(fine)].filter(([key]) => keep(key)));
+  const variables = [];
   const missing = [];
   for (const [key, x] of a) {
     const y = b.get(key);

@@ -20,7 +20,7 @@ import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { promptExampleModel } from '../../src/data/promptExampleModel.js';
 import { assessModel } from '../../src/engine/assessModel.js';
 import { conclusionFlipCandidates } from '../../src/engine/conclusionFlip.js';
-import { studyModelConvergence, DT_STUDY_BUDGET } from '../../src/engine/studyModelConvergence.js';
+import { studyModelConvergence, stockComparison, DT_STUDY_BUDGET } from '../../src/engine/studyModelConvergence.js';
 import { CONVERGENCE_REASON_TEXT, halvingDifferences, formatPercentChange } from '../../src/engine/convergenceStudy.js';
 import { digestResults, formatNumber, timeLabel } from '../../src/llm/resultsDigest.js';
 import { buildAnalysisGrounding } from '../../src/llm/analysisGrounding.js';
@@ -42,7 +42,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.51';
+export const VERSION = '0.8.52';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -2014,7 +2014,7 @@ export async function checkStepSize(args, folder) {
   // How far a series moved between two DTs, as a share of its largest value.
   const share = v => (v.scale > 0 ? v.maxAbsolute / v.scale : 0);
   // Every halving the study ran, even one it stopped after at the step limit.
-  const halvings = halvingDifferences(study.runs);
+  const halvings = halvingDifferences(study.runs, stockComparison(model));
   const stoppedAtLimit = study.reason === 'step-budget';
 
   if (args.format === 'json') {
