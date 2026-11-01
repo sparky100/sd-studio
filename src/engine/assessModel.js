@@ -200,8 +200,8 @@ function robustVerdict(model, result, halvedResult) {
       severity: 'attention',
       scope: { variableId: entry.variableId },
       message: entry.switchDriven
-        ? `${label} flips direction every ${entry.inDt.toFixed(1)} steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.`
-        : `${label} reverses direction every ${entry.inDt.toFixed(1)} steps — a period that close to DT is usually the integrator ringing, not the system.`,
+        ? `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.`
+        : `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps — a period that close to DT is usually the integrator ringing, not the system.`,
       variables: [entry.variableId],
       detail: entry,
     });

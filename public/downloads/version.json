@@ -1,5 +1,5 @@
 {
-  "version": "0.8.52",
-  "notes": "Step-size checks judge stocks and distinguish switch chatter from numerical ringing. Includes the improved loop signs, explicit polarity uncertainty and equation-only evidence coverage from 0.8.51. Simulation results are unchanged.",
-  "serverSha256": "016fa2be418e0c86392e0200799eb0d8dcb017814dd98c6f71b547eab93e9079"
+  "version": "0.8.53",
+  "notes": "Ringing checks ignore machine-scale reversals on otherwise changing series, while retaining genuine oscillations and switch-chatter handling. Warning periods are labelled in integration steps. Simulation results are unchanged.",
+  "serverSha256": "95a5cb88db33619cc1affcf4b82ef75f8b22f0a02b81dd5d45daed47f8e93721"
 }

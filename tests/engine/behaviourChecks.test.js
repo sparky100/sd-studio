@@ -54,6 +54,43 @@ describe('fastOscillation', () => {
     expect(fastOscillation(values, axis, 0.1)).toBeNull();
   });
 
+  test('growth followed by a noisy plateau is not fast oscillation', () => {
+    const values = [1e8, 2e8, 3e8, ...Array.from({ length: 100 }, (_, i) => 6e8 + (i % 2 ? 1e-7 : 0))];
+    expect(fastOscillation(values, values.map((_, i) => i), 1)).toBeNull();
+  });
+
+  test('slow physical variation with local round-off is not fast oscillation', () => {
+    const values = Array.from({ length: 160 }, (_, i) => {
+      const phase = Math.floor(i / 20) % 4;
+      return (phase === 0 ? 0.08 : phase === 1 ? 0.09 : phase === 2 ? 0.085 : 0.095)
+        + (i % 2 ? 2e-17 : 0);
+    });
+    expect(fastOscillation(values, values.map((_, i) => i), 1)).toBeNull();
+  });
+
+  test('small genuine fast oscillations on a large baseline remain detectable', () => {
+    const values = Array.from({ length: 40 }, (_, i) => 6e8 + (i % 2 ? 1e-3 : -1e-3));
+    expect(fastOscillation(values, values.map((_, i) => i), 1)?.inDt).toBe(2);
+  });
+
+  test('cumulative reversals survive when each individual step is below tolerance', () => {
+    const tolerance = 64 * Number.EPSILON;
+    // Each delta is below tolerance, but a peak-to-trough excursion is twice it.
+    const values = Array.from({ length: 100 }, (_, i) => {
+      const phase = i % 8;
+      return 0.5 + (phase <= 4 ? phase : 8 - phase) * tolerance / 2;
+    });
+    const found = fastOscillation(values, values.map((_, i) => i), 1);
+    expect(found).not.toBeNull();
+    expect(found.inDt).toBe(8);
+  });
+
+  test('a short period is measured in DT rather than saved samples', () => {
+    const values = Array.from({ length: 40 }, (_, i) => i % 2);
+    expect(fastOscillation(values, values.map((_, i) => i * 2), 0.5)?.inDt).toBe(8);
+    expect(fastOscillation(values, values.map((_, i) => i * 3), 0.5)).toBeNull();
+  });
+
   test('too few turns, or no DT, is not a finding', () => {
     expect(fastOscillation([1, 2, 1, 2], [0, 1, 2, 3], 1)).toBeNull();
     expect(fastOscillation([1, 2, 1, 2, 1, 2, 1], [0, 1, 2, 3, 4, 5, 6], 0)).toBeNull();
@@ -66,6 +103,11 @@ describe('oscillationArtifacts', () => {
     const found = oscillationArtifacts(model, run({ s: ringing }, ringing.map((_, i) => i * 0.25)), 0.25);
     expect(found).toHaveLength(1);
     expect(found[0]).toMatchObject({ variableId: 's', element: null });
+  });
+
+  test('large whole-run movement does not make a noisy plateau count as ringing', () => {
+    const values = [1e8, 2e8, 3e8, ...Array.from({ length: 100 }, (_, i) => 6e8 + (i % 2 ? 1e-7 : 0))];
+    expect(oscillationArtifacts(model, run({ s: values }, values.map((_, i) => i)), 1)).toEqual([]);
   });
 
   test('a series that is zero by design and only jitters with float noise is not ringing', () => {
