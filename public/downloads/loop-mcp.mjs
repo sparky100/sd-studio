@@ -31170,7 +31170,7 @@ function structureKey(model, maxLoops) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
   return JSON.stringify([
     maxLoops,
-    stocks.map((v) => [v.id, v.name]),
+    stocks.map((v) => [v.id, v.name, v.initialEquation]),
     flows.map((v) => [v.id, v.name, v.equation, v.sourceStockId, v.destStockId]),
     auxiliaries.map((v) => [v.id, v.name, v.equation]),
     constants.map((v) => [v.id, v.name, typeof v.value === "number" && Number.isFinite(v.value) ? Math.sign(v.value) : null]),
@@ -31225,8 +31225,25 @@ function findLoops(model, maxLoops) {
   const push = (from, edge) => {
     (adj[from] || (adj[from] = [])).push(edge);
   };
+  const byName = /* @__PURE__ */ new Map();
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) byName.set(v.name, v);
+  const allNames = new Set(byName.keys());
+  for (const tf of model.tableFunctions || []) allNames.add(tf.name);
+  allNames.add("TIME");
+  allNames.add("DATE");
+  const initialRefs = /* @__PURE__ */ new Set();
+  for (const s of stocks) {
+    if (!s.id || !s.initialEquation || !String(s.initialEquation).trim()) continue;
+    const parsed = parseEquation(String(s.initialEquation), allNames);
+    if (!parsed.ok) continue;
+    for (const name of getComputeDependencies(parsed.ast)) {
+      const x = byName.get(name);
+      if (x) initialRefs.add(`${x.id}>${s.id}`);
+    }
+  }
   const drawn = /* @__PURE__ */ new Map();
   for (const link of causalLinks) {
+    if (initialRefs.has(`${link.fromId}>${link.toId}`)) continue;
     push(link.fromId, { to: link.toId, negative: link.polarity === "-", linkId: link.id });
     drawn.set(`${link.fromId}>${link.toId}`, true);
   }
@@ -31242,12 +31259,6 @@ function findLoops(model, maxLoops) {
       push(flow.id, { to: flow.sourceStockId, negative: true, linkId: `__pipe__${flow.id}__feedback` });
     }
   }
-  const byName = /* @__PURE__ */ new Map();
-  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) byName.set(v.name, v);
-  const allNames = new Set(byName.keys());
-  for (const tf of model.tableFunctions || []) allNames.add(tf.name);
-  allNames.add("TIME");
-  allNames.add("DATE");
   const constantValues = constantValuesByName(constants);
   const flowIds = new Set(flows.map((f) => f.id));
   for (const z of [...flows, ...auxiliaries]) {
@@ -42643,7 +42654,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.48";
+var VERSION = "0.8.50";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
