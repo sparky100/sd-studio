@@ -21,7 +21,7 @@ describe('RunRobustNotice — the Robust verdict on the Run page', () => {
     render(<RunRobustNotice model={model()} result={ringing} />);
     expect(screen.getByTestId('run-robust-notice').textContent).toMatch(/Robustness: worth a look/);
     expect(screen.getByText(/ringing near the step size/)).toBeTruthy();
-    expect(screen.getByText(/balance reverses direction every/)).toBeTruthy();
+    expect(screen.getByText(/balance has an estimated oscillation period/)).toBeTruthy();
     expect(screen.queryByRole('button', { name: 'Open Assess' })).toBeNull();
   });
 

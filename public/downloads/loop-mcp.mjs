@@ -37613,13 +37613,30 @@ function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt
   if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
   if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
   const turning = [];
-  let previousSign = 0;
+  let direction = 0;
+  let extreme = values[0];
+  let extremeIndex = 0;
   for (let i = 1; i < values.length; i++) {
-    const diff = values[i] - values[i - 1];
-    if (!Number.isFinite(diff) || diff === 0) continue;
-    const sign = Math.sign(diff);
-    if (previousSign !== 0 && sign !== previousSign) turning.push(i);
-    previousSign = sign;
+    const value = values[i];
+    if (!Number.isFinite(value)) continue;
+    if (!Number.isFinite(extreme)) {
+      extreme = value;
+      extremeIndex = i;
+      continue;
+    }
+    const diff = value - extreme;
+    const tolerance = 64 * Number.EPSILON * Math.max(1, Math.abs(extreme), Math.abs(value));
+    if (direction === 0) {
+      if (Math.abs(diff) <= tolerance) continue;
+      direction = Math.sign(diff);
+    } else if (direction * diff < -tolerance) {
+      turning.push(extremeIndex);
+      direction = -direction;
+    } else if (direction * diff <= 0) {
+      continue;
+    }
+    extreme = value;
+    extremeIndex = i;
   }
   if (turning.length < minTurningPoints) return null;
   const gaps = [];
@@ -38160,7 +38177,7 @@ function robustVerdict(model, result, halvedResult) {
       dimension: "robust",
       severity: "attention",
       scope: { variableId: entry.variableId },
-      message: entry.switchDriven ? `${label} flips direction every ${entry.inDt.toFixed(1)} steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.` : `${label} reverses direction every ${entry.inDt.toFixed(1)} steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
+      message: entry.switchDriven ? `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.` : `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
       variables: [entry.variableId],
       detail: entry
     });
@@ -42770,7 +42787,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.52";
+var VERSION = "0.8.53";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

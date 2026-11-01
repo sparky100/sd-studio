@@ -109,13 +109,34 @@ export function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPer
   if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
 
   const turning = [];
-  let previousSign = 0;
+  let direction = 0;
+  let extreme = values[0];
+  let extremeIndex = 0;
   for (let i = 1; i < values.length; i++) {
-    const diff = values[i] - values[i - 1];
-    if (!Number.isFinite(diff) || diff === 0) continue;
-    const sign = Math.sign(diff);
-    if (previousSign !== 0 && sign !== previousSign) turning.push(i);
-    previousSign = sign;
+    const value = values[i];
+    if (!Number.isFinite(value)) continue;
+    if (!Number.isFinite(extreme)) {
+      extreme = value;
+      extremeIndex = i;
+      continue;
+    }
+    const diff = value - extreme;
+    const tolerance = 64 * Number.EPSILON * Math.max(1, Math.abs(extreme), Math.abs(value));
+    // Establish direction from accumulated movement, not one sample's delta.
+    if (direction === 0) {
+      if (Math.abs(diff) <= tolerance) continue;
+      direction = Math.sign(diff);
+    } else if (direction * diff < -tolerance) {
+      // Confirm a reversal only after moving away from the running extremum.
+      // Counting every nonzero delta mistakes round-off on plateaus for ringing.
+      // Keep the extremum's time: confirmation can take several small steps.
+      turning.push(extremeIndex);
+      direction = -direction;
+    } else if (direction * diff <= 0) {
+      continue;
+    }
+    extreme = value;
+    extremeIndex = i;
   }
   if (turning.length < minTurningPoints) return null;
 

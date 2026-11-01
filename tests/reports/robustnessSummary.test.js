@@ -19,7 +19,7 @@ describe('robustnessFor — the one rule every shared output uses', () => {
     const flagged = robustnessFor(model, ringing);
     expect(flagged.state).toBe('attention');
     expect(flagged.stateLabel).toBe('worth a look');
-    expect(flagged.messages.some(m => /reverses direction/.test(m))).toBe(true);
+    expect(flagged.messages.some(m => /estimated oscillation period/.test(m))).toBe(true);
   });
 
   test('a smooth run, a missing run and a run-less model are not flagged', () => {
@@ -39,7 +39,7 @@ describe('comparison PDF — robustness section', () => {
     });
     expect(html).toMatch(/<h2>Robustness<\/h2>/);
     expect(html).toMatch(/Case A: worth a look/);
-    expect(html).toMatch(/reverses direction/);
+    expect(html).toMatch(/estimated oscillation period/);
   });
 
   test('nothing is added when no case is flagged', () => {
@@ -69,7 +69,7 @@ describe('run report — robustness', () => {
 describe('model documentation — robustness', () => {
   test('a flagged run adds a Robustness section to both formats', () => {
     const doc = buildModelDocumentation(model, { robustness: robustnessFor(model, ringing) });
-    expect(modelDocumentationMarkdown(doc)).toMatch(/## Robustness[\s\S]*worth a look[\s\S]*reverses direction/);
+    expect(modelDocumentationMarkdown(doc)).toMatch(/## Robustness[\s\S]*worth a look[\s\S]*estimated oscillation period/);
     expect(modelDocumentationHtml(doc)).toMatch(/<h2>Robustness<\/h2>[\s\S]*worth a look/);
   });
 
