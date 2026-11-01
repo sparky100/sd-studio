@@ -25,7 +25,7 @@ export function loopFullChain(loop) {
 }
 
 export function loopTypeWords(loop) {
-  return loop.type === 'R' ? 'reinforcing' : 'balancing';
+  return (loop.type === 'R' ? 'reinforcing' : 'balancing') + (loop.polarityUncertain ? ' (polarity uncertain)' : '');
 }
 
 // A loop "matters" when it is in charge at some point in the run, or when it
@@ -169,7 +169,7 @@ export function groupByDesignLoop(dom) {
     if (members.length === 1) return { ...first, id, label: id };
     const baseStableId = members.find(m => m.baseStableId)?.baseStableId || null;
     return {
-      id, label: id, type: first.type,
+      id, label: id, type: first.type, polarityUncertain: members.some(m => m.polarityUncertain),
       stableId: baseStableId || `design:${key}`,
       nodeIds: first.baseNodeIds,
       nodeNames: first.nodeNames.map(n => n.replace(ELEMENT_SUFFIX, '')),

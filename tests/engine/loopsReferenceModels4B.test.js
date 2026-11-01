@@ -42,18 +42,22 @@ describe('detectLoops on reference models (pinned counts)', () => {
   // the old finder reported the same node cycle twice when a plumbing edge
   // and a synced causal link ran in parallel between the same pair
   // (Bass 3 -> 2 distinct cycles, etc.). Scoring that double-counts a loop.
+  // Re-verified Nov 2026: MAX(goal-stock) gives balancing hiring/orders;
+  // Beer Game's inventory-production-receipts and supply-line correction
+  // balance, while inventory-production-shipment reinforces. SIR's positive
+  // total-population denominator reverses its two denominator paths.
   const EXPECTED = {
-    'SIR Epidemic': { reinforcing: 3, balancing: 3 },
+    'SIR Epidemic': { reinforcing: 2, balancing: 4 },
     'Bass Diffusion': { reinforcing: 1, balancing: 1 },
     'Fit to Data Walkthrough: Meal-Kit Adoption': { reinforcing: 1, balancing: 1 }, // same structure as Bass
     'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 3 },
-    'Inventory Oscillation (Beer Game)': { reinforcing: 2, balancing: 3 },
-    'Workforce Supply Chain': { reinforcing: 1, balancing: 2 },
+    'Inventory Oscillation (Beer Game)': { reinforcing: 1, balancing: 4 },
+    'Workforce Supply Chain': { reinforcing: 0, balancing: 3 },
     // Thermostat re-pinned 2026-10-31 when its on/off heater became a
     // proportional thermostat: the heater loop now infers as balancing (it
     // was a spurious reinforcing loop through IF_THEN_ELSE) beside heat loss.
     'Thermostat': { reinforcing: 0, balancing: 2 },
-    'Order Fulfillment Delays': { reinforcing: 1, balancing: 0 },
+    'Order Fulfillment Delays': { reinforcing: 0, balancing: 1 },
     'Population Collapse': { reinforcing: 2, balancing: 1 },
     'Two-Segment Customers': { reinforcing: 1, balancing: 0 },
   };

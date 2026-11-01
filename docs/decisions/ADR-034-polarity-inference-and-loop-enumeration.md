@@ -121,3 +121,32 @@ practice on real models, not a Phase 4 blocker.
   `modelHealth3J.test.js` (+4); `loops.test.js` (+4 CR-12 cases, including
   the pinned enumeration-gap count); `InspectorPanel.test.jsx` (+5 — the
   Accept affordance).
+
+## November 2026: preserve polarity uncertainty
+
+After #377 removed initialization-only feedback edges, polarity inference also
+propagates monotonic signs through MIN/MAX and the input of delays/smooths.
+Dependencies through time/initialization arguments remain unknown. Model context
+can prove factor signs from non-negative stocks and sums/products/quotients of
+known-sign values; initial values never establish a stock's runtime sign. These
+are weak directions: an influence can be flat at a clamp or a zero factor.
+
+Unknown is stored on synced arrows, with `polaritySource: 'equation'`. Loops retain
+their IDs and stable IDs, but have `polarityUncertain`, `unsignedLinkIds` and a
+qualified label such as `R1?`. The R/B buckets remain provisional for compatibility.
+Design, dominance and Structure findings expose this uncertainty. Explicit sign
+edits set `polaritySource: 'manual'`; accepting equation inference restores the
+equation source. The drift warning offers an undoable bulk refresh through the
+normal model edit path. It preserves manual signs and includes legacy arrows
+whose provenance is unavailable; the button explains that migration boundary.
+
+Dominance compares signed shares on the evaluated trajectory with the structural
+classification. It reports disagreement intervals, ignoring null and negligible
+shares, rather than calling a trajectory's sign the loop's universal polarity.
+Full analysis preserves the same uncertainty metadata. Its equation-only graph
+and Design's graph (which also permits conceptual drawn links) remain distinct.
+
+W12 names dependency endpoints and includes equation-only dependencies, using the
+existing synthetic edge IDs for backing targets. Such findings open the consumer
+when no arrow exists. Backing-target resolution is independent of the loop search
+cap. Truncated loop counts remain lower bounds; evidence gaps remain in Evidence.

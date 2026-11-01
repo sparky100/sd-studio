@@ -12,7 +12,7 @@
 
 export const WARNING_DIMENSIONS = [
   { key: 'units', label: 'Units', patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
-  { key: 'structure', label: 'Structure & orphans', patterns: [/not referenced by any other variable/, /has no (?!evidence)/, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
+  { key: 'structure', label: 'Structure & orphans', patterns: [/^Loop polarity uncertain:/, /not referenced by any other variable/, /has no (?!evidence)/, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
   // W24/W25 (src/engine/formulaShape.js): notes for a reader, not defects.
   { key: 'readability', label: 'Readability', patterns: [/nests \d+ levels deep/, /only restates/] },
   { key: 'drift', label: 'Diagram ↔ equation drift', patterns: [/the arrow is stale/, /polarity.*may be out of date/] },

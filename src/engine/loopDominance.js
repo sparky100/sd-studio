@@ -401,7 +401,7 @@ export function computeLoopDominance(model, result, opts = {}) {
     loops: shownIdx.map(l => {
       const lp = allLoops[l];
       return {
-        id: lp.id, label: lp.label, type: lp.type, stableId: lp.stableId,
+        id: lp.id, label: lp.label, polarityUncertain: lp.polarityUncertain, type: lp.type, stableId: lp.stableId,
         nodeIds: lp.nodeIds,
         // Read from a stock where the loop has one ("Customers → Adoption →
         // Customers"), which is how modellers usually say a loop out loud.

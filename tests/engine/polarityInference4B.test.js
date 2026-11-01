@@ -41,7 +41,7 @@ describe('inferPolarity — multiplicative combination (product/divisor rule)', 
 });
 
 describe('inferPolarity — nonlinear / unattempted constructs are unknown, never a guess', () => {
-  test('MIN/MAX and other function calls are unknown when they reference the target', () => expect(infer('MIN(x, 5)')).toBe('unknown'));
+  test('MIN preserves monotonic direction through a clamp', () => expect(infer('MIN(x, 5)')).toBe('+'));
   test('a function call not referencing the target reports unknown (not present, wrapper default)', () => expect(infer('MIN(a, 5)')).toBe('unknown'));
   test('exponentiation is unknown', () => expect(infer('x^2')).toBe('unknown'));
   test('a comparison is unknown', () => expect(infer('x > 5')).toBe('unknown'));

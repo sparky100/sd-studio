@@ -24,11 +24,17 @@ export function warningTarget(model, message) {
     const matches = (model.causalLinks || []).filter(link => {
       const from = variables.find(variable => variable.id === link.fromId);
       const to = variables.find(variable => variable.id === link.toId);
-      return (from && to && message.startsWith(`Causal link '${from.name}' → '${to.name}':`)) ||
+      return (from && to && (message.startsWith(`Causal link '${from.name}' → '${to.name}':`) || message.startsWith(`Causal link '${from.name}' → '${to.name}' (`))) ||
         message.startsWith(`Causal link '${link.id}' (${link.fromId} → ${link.toId}):`) ||
         message.startsWith(`Causal link '${link.id}':`);
     });
-    return matches.length === 1 ? { id: matches[0].id, kind: 'causalLink' } : null;
+    if (matches.length === 1) return { id: matches[0].id, kind: 'causalLink' };
+    // Equation-only dependencies have no arrow to select: open the consumer.
+    const targets = [];
+    for (const [list, kind] of [['flows', 'flow'], ['auxiliaries', 'auxiliary'], ['stocks', 'stock']]) {
+      for (const to of model[list] || []) if (variables.some(from => message.startsWith(`Causal link '${from.name}' → '${to.name}':`))) targets.push({ id: to.id, kind });
+    }
+    return targets.length === 1 ? targets[0] : null;
   }
   for (const subModel of model.subModels || []) {
     if (message.startsWith(`Sub-model '${subModel.name}':`)) candidates.push({ id: subModel.id, kind: 'subModel' });

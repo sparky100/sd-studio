@@ -28,8 +28,8 @@ describe('syncCausalLinksForEquation', () => {
     const links = syncCausalLinksForEquation(model, 'f1', '0.01*prey*predator');
     expect(links).toHaveLength(2);
     expect(links).toEqual(expect.arrayContaining([
-      expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: '+' }),
-      expect.objectContaining({ fromId: 's2', toId: 'f1', polarity: '+' }),
+      expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: 'unknown' }),
+      expect.objectContaining({ fromId: 's2', toId: 'f1', polarity: 'unknown' }),
     ]));
   });
 
@@ -69,8 +69,8 @@ describe('syncCausalLinksForEquation', () => {
     };
     const links = syncCausalLinksForEquation(model, 'f1', 'deer_population / average_lifespan');
     expect(links).toEqual(expect.arrayContaining([
-      expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: '+' }), // own source stock
-      expect.objectContaining({ fromId: 'a1', toId: 'f1', polarity: '+' }), // average_lifespan
+      expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: 'unknown' }), // denominator sign unknown
+      expect.objectContaining({ fromId: 'a1', toId: 'f1', polarity: 'unknown' }), // numerator sign unknown
     ]));
     expect(links).toHaveLength(2);
   });
@@ -126,12 +126,12 @@ describe('syncCausalLinksForEquation', () => {
       expect(links).toEqual(expect.arrayContaining([expect.objectContaining({ fromId: 's1', toId: 'a1', polarity: '-' })]));
     });
 
-    test('an indeterminate case (product of two non-constant variables) still falls back to + — no false negative', () => {
+    test('an indeterminate case (product of two non-constant variables) preserves unknown signs', () => {
       const model = baseModel();
       const links = syncCausalLinksForEquation(model, 'f1', 'prey * predator');
       expect(links).toEqual(expect.arrayContaining([
-        expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: '+' }),
-        expect.objectContaining({ fromId: 's2', toId: 'f1', polarity: '+' }),
+        expect.objectContaining({ fromId: 's1', toId: 'f1', polarity: 'unknown' }),
+        expect.objectContaining({ fromId: 's2', toId: 'f1', polarity: 'unknown' }),
       ]));
     });
 

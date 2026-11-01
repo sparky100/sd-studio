@@ -23,7 +23,7 @@ export const summariseHealth = summariseWarnings;
 // own usage) — removed once AnalysisPanel was retired (Step 1,
 // design-panel-consolidation sprint) left it with no callers, same cleanup
 // EvidenceCoveragePanel.jsx's own standalone pill mode already got.
-export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect }) {
+export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onRefreshPolarities }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
   const legacy = legacyGhosts(model);
@@ -98,6 +98,9 @@ export default function ModelHealthPanel({ validation, model = {}, fixedConflict
           <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.warning, padding: '2px 0' }}>
             {g.label}: {g.items.length} warning{g.items.length === 1 ? '' : 's'}
           </summary>
+          {g.key === 'drift' && onRefreshPolarities && g.items.some(m => /polarity.*may be out of date/.test(m)) && (
+            <button type="button" onClick={onRefreshPolarities} title="Updates inferred and legacy arrow signs; preserves signs explicitly edited by you.">Update arrow polarities from equations</button>
+          )}
           {g.items.map((message, index) => messageRow(message, index))}
         </details>
       ))}
