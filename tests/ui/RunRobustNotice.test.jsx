@@ -28,7 +28,7 @@ describe('RunRobustNotice — the Robust verdict on the Run page', () => {
   test('flags a clamped stock', () => {
     const clamped = { timeAxis: [0, 1, 2], timeSeries: { s: [10, 0, 0] }, warnings: ['stock balance was held at zero by the non-negative clamp'] };
     render(<RunRobustNotice model={model()} result={clamped} />);
-    expect(screen.getByText(/a clamped stock/)).toBeTruthy();
+    expect(screen.getByText(/a value held at zero/)).toBeTruthy();
   });
 
   test('says nothing when the run holds up, or before a run', () => {

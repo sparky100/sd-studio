@@ -28,7 +28,7 @@ describe('loop_assess_model', () => {
     // conclusion test has unbacked constants to move.
     const unbacked = { ...bass, assumptions: [], backingLinks: [] };
     const text = await assess({ model: unbacked, conclusionTest: true });
-    expect(text).toMatch(/Moved \d+ unbacked constant/);
+    expect(text).toMatch(/Moved \d+ of \d+ unbacked constants? by 10%/);
   });
 
   test('a model with errors is not assessed', async () => {

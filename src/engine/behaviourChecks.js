@@ -70,6 +70,32 @@ export function clampWarnings(result) {
   return (result?.warnings || []).filter(w => /negative|clamp/i.test(String(w)));
 }
 
+// The engine writes three different notices that clampWarnings catches, and
+// they mean different things: a one-way flow whose formula went negative, a
+// stock whose outflows were cut to what it held, and a non-negative stock
+// pushed back up to zero. Each is named for what it is.
+const CLAMP_KINDS = [
+  { kind: 'flow', pattern: /^Flow '(.+)' computed a negative rate/ },
+  { kind: 'outflow', pattern: /^Stock '(.+)': outflows were limited/ },
+  { kind: 'stock', pattern: /^Stock '(.+)' clamped at zero/ },
+];
+
+/** clampWarnings sorted by kind: { flow: [names], outflow: [names], stock: [names], other: [text] }. */
+export function clampKinds(result) {
+  const out = { flow: [], outflow: [], stock: [], other: [] };
+  for (const w of clampWarnings(result)) {
+    const text = String(w);
+    const hit = CLAMP_KINDS.find(k => k.pattern.test(text));
+    if (hit) {
+      const name = text.match(hit.pattern)[1];
+      if (!out[hit.kind].includes(name)) out[hit.kind].push(name);
+    } else {
+      out.other.push(text);
+    }
+  }
+  return out;
+}
+
 /**
  * A run whose direction reverses every few steps is ringing, not evolving.
  * `axis` is the recorded time axis, so the period is compared with DT in time
@@ -153,8 +179,9 @@ export function oscillationArtifacts(model, result, dt) {
 }
 
 /**
- * Compares a run with the same model at half the step. Both runs save at the
- * same saved times, so the axes should match; if they do not, the comparison
+ * Compares a run with the same model at half the step, at the base run's saved
+ * times (the halved run saves at every one of them, and at more when SAVEPER
+ * is unset). If some base time has no counterpart, the comparison
  * declines rather than guessing (a claim about convergence with unmatched
  * axes would be worse than none).
  *
@@ -168,14 +195,13 @@ export function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
   }
   const baseAxis = base.timeAxis || [];
   const halfAxis = halved.timeAxis || [];
-  if (baseAxis.length !== halfAxis.length
-    || baseAxis.some((t, i) => Math.abs(t - halfAxis[i]) > 1e-9)) {
-    return { compared: false, reason: 'axes-differ' };
-  }
+  const at = sharedTimes(baseAxis, halfAxis);
+  if (!at) return { compared: false, reason: 'axes-differ' };
 
   const differences = [];
   for (const [id, a] of Object.entries(base.timeSeries)) {
-    const b = halved.timeSeries[id];
+    const full = halved.timeSeries[id];
+    const b = Array.isArray(full) && full.length === halfAxis.length ? at.map(i => full[i]) : null;
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;
     const first = a[0];
     if (first && typeof first === 'object') {
@@ -201,6 +227,24 @@ export function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
     over: differences.filter(d => d.relative > tolerance).slice(0, MAX_LISTED),
     series: differences.length,
   };
+}
+
+// Where each of the base run's saved times sits in the halved run. With no
+// SAVEPER both runs save every step, so the halved run has twice the points;
+// every base time is still one of its times, and the comparison reads those.
+// Returns null when some base time has no counterpart.
+function sharedTimes(baseAxis, halfAxis) {
+  if (baseAxis.length === 0 || halfAxis.length < baseAxis.length) return null;
+  const span = Math.abs(baseAxis[baseAxis.length - 1] - baseAxis[0]) || 1;
+  const eps = 1e-9 * Math.max(1, span);
+  const out = [];
+  let j = 0;
+  for (const t of baseAxis) {
+    while (j < halfAxis.length && halfAxis[j] < t - eps) j++;
+    if (j >= halfAxis.length || Math.abs(halfAxis[j] - t) > eps) return null;
+    out.push(j);
+  }
+  return out;
 }
 
 function relativeDifference(a, b) {

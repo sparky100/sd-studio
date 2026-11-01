@@ -37438,7 +37438,7 @@ function modelDocumentationMarkdown(doc) {
 // ../src/engine/warningDimensions.js
 var WARNING_DIMENSIONS = [
   { key: "units", label: "Units", patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
-  { key: "structure", label: "Structure & orphans", patterns: [/not referenced by any other variable/, /has no /, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
+  { key: "structure", label: "Structure & orphans", patterns: [/not referenced by any other variable/, /has no (?!evidence)/, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
   // W24/W25 (src/engine/formulaShape.js): notes for a reader, not defects.
   { key: "readability", label: "Readability", patterns: [/nests \d+ levels deep/, /only restates/] },
   { key: "drift", label: "Diagram \u2194 equation drift", patterns: [/the arrow is stale/, /polarity.*may be out of date/] },
@@ -37498,6 +37498,25 @@ function nonFiniteSeries(model, result) {
 }
 function clampWarnings(result) {
   return (result?.warnings || []).filter((w) => /negative|clamp/i.test(String(w)));
+}
+var CLAMP_KINDS = [
+  { kind: "flow", pattern: /^Flow '(.+)' computed a negative rate/ },
+  { kind: "outflow", pattern: /^Stock '(.+)': outflows were limited/ },
+  { kind: "stock", pattern: /^Stock '(.+)' clamped at zero/ }
+];
+function clampKinds(result) {
+  const out = { flow: [], outflow: [], stock: [], other: [] };
+  for (const w of clampWarnings(result)) {
+    const text2 = String(w);
+    const hit = CLAMP_KINDS.find((k) => k.pattern.test(text2));
+    if (hit) {
+      const name = text2.match(hit.pattern)[1];
+      if (!out[hit.kind].includes(name)) out[hit.kind].push(name);
+    } else {
+      out.other.push(text2);
+    }
+  }
+  return out;
 }
 function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt = 8 } = {}) {
   if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
@@ -37559,12 +37578,12 @@ function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
   }
   const baseAxis = base.timeAxis || [];
   const halfAxis = halved.timeAxis || [];
-  if (baseAxis.length !== halfAxis.length || baseAxis.some((t, i) => Math.abs(t - halfAxis[i]) > 1e-9)) {
-    return { compared: false, reason: "axes-differ" };
-  }
+  const at = sharedTimes(baseAxis, halfAxis);
+  if (!at) return { compared: false, reason: "axes-differ" };
   const differences = [];
   for (const [id, a] of Object.entries(base.timeSeries)) {
-    const b = halved.timeSeries[id];
+    const full = halved.timeSeries[id];
+    const b = Array.isArray(full) && full.length === halfAxis.length ? at.map((i) => full[i]) : null;
     if (!Array.isArray(a) || !Array.isArray(b) || a.length !== b.length) continue;
     const first = a[0];
     if (first && typeof first === "object") {
@@ -37589,6 +37608,19 @@ function dtConvergence(base, halved, { tolerance = 0.05 } = {}) {
     over: differences.filter((d) => d.relative > tolerance).slice(0, MAX_LISTED),
     series: differences.length
   };
+}
+function sharedTimes(baseAxis, halfAxis) {
+  if (baseAxis.length === 0 || halfAxis.length < baseAxis.length) return null;
+  const span = Math.abs(baseAxis[baseAxis.length - 1] - baseAxis[0]) || 1;
+  const eps = 1e-9 * Math.max(1, span);
+  const out = [];
+  let j = 0;
+  for (const t of baseAxis) {
+    while (j < halfAxis.length && halfAxis[j] < t - eps) j++;
+    if (j >= halfAxis.length || Math.abs(halfAxis[j] - t) > eps) return null;
+    out.push(j);
+  }
+  return out;
 }
 function relativeDifference(a, b) {
   let scale = 0;
@@ -37935,7 +37967,7 @@ function summarise(findings, labelOf) {
   return labels.length === 0 ? `${count} finding${count === 1 ? "" : "s"} to look at.` : `${count} thing${count === 1 ? "" : "s"} to look at: ${labels.join("; ")}.`;
 }
 function robustArea(id) {
-  if (id.startsWith("robust:clamp")) return "a clamped stock";
+  if (id.startsWith("robust:clamp")) return "a value held at zero";
   if (id.startsWith("robust:oscillation")) return "ringing near the step size";
   if (id.startsWith("robust:dt-convergence")) return "a result that moves with the step size";
   if (id.startsWith("robust:non-finite")) return "non-finite values";
@@ -37953,6 +37985,32 @@ function substantiatedArea(finding) {
   if (finding.id.startsWith("substantiated:flip")) return "a conclusion that moves with an unbacked number";
   return null;
 }
+function listNames(names) {
+  const quoted2 = names.map((n) => `'${n}'`);
+  if (quoted2.length > 3) return `${quoted2.slice(0, 3).join(", ")} and ${quoted2.length - 3} more`;
+  return quoted2.length <= 1 ? quoted2[0] || "" : `${quoted2.slice(0, -1).join(", ")} and ${quoted2[quoted2.length - 1]}`;
+}
+function clampMessage(kinds) {
+  const parts = [];
+  if (kinds.flow.length > 0) {
+    parts.push(`${kinds.flow.length === 1 ? "One-way flow" : "One-way flows"} ${listNames(kinds.flow)} computed a negative rate and ${kinds.flow.length === 1 ? "was" : "were"} held at zero \u2014 if reverse flow is intended, make ${kinds.flow.length === 1 ? "it" : "them"} two-way; if not, the formula is asking for more than it should.`);
+  }
+  if (kinds.outflow.length > 0) {
+    parts.push(`${kinds.outflow.length === 1 ? "Stock" : "Stocks"} ${listNames(kinds.outflow)} ran short, so ${kinds.outflow.length === 1 ? "its" : "their"} outflows were cut to what ${kinds.outflow.length === 1 ? "it" : "they"} held \u2014 the model may be draining more than it has.`);
+  }
+  if (kinds.stock.length > 0) {
+    parts.push(`${kinds.stock.length === 1 ? "Stock" : "Stocks"} ${listNames(kinds.stock)} went below zero and ${kinds.stock.length === 1 ? "was" : "were"} held at zero \u2014 a clamped plateau is not an equilibrium.`);
+  }
+  if (parts.length === 0) {
+    parts.push(`The run reported ${kinds.other.length === 1 ? "a clamp" : `${kinds.other.length} clamps`}: ${kinds.other[0]}`);
+  }
+  return parts.join(" ");
+}
+var CONVERGENCE_SKIPPED = {
+  "axes-differ": "its saved times do not line up with this run",
+  "nothing-comparable": "the two runs have no series in common",
+  "no-run": "one of the runs has no results"
+};
 function robustVerdict(model, result, halvedResult) {
   if (!result?.timeSeries) {
     return verdict("unknown", "Run the model to check its behaviour.", [], {});
@@ -37980,7 +38038,7 @@ function robustVerdict(model, result, halvedResult) {
       dimension: "robust",
       severity: "attention",
       scope: {},
-      message: `${clamped.length === 1 ? "A stock was" : `${clamped.length} stocks were`} held at zero by the non-negative clamp \u2014 a clamped plateau is not an equilibrium, so the model may be draining more than it has.`,
+      message: clampMessage(clampKinds(result)),
       variables: [],
       detail: { warnings: clamped }
     });
@@ -38014,8 +38072,12 @@ function robustVerdict(model, result, halvedResult) {
       });
     }
   }
+  const skipped = halvedResult && !convergence.compared ? ` The half-step run could not be compared: ${CONVERGENCE_SKIPPED[convergence.reason] || convergence.reason}.` : "";
   if (findings.length === 0) {
-    return verdict("good", convergence.compared ? "No non-finite values, no clamped stocks, and halving DT changes nothing material." : "No non-finite values and no clamped stocks.", [], { convergence });
+    return verdict("good", convergence.compared ? "No non-finite values, nothing held at zero, and halving DT changes nothing material." : `No non-finite values and nothing held at zero.${skipped}`, [], { convergence });
+  }
+  if (skipped) {
+    return verdict("attention", `${summarise(findings, (f) => robustArea(f.id))}${skipped}`, findings, { convergence });
   }
   return verdict("attention", summarise(findings, (f) => robustArea(f.id)), findings, { convergence });
 }
@@ -40702,7 +40764,7 @@ var HEADLINES = {
   either: "Either would work",
   loop: "Loop is the better fit"
 };
-function listNames(names, max = 4) {
+function listNames2(names, max = 4) {
   const shown = names.slice(0, max);
   const rest = names.length - shown.length;
   return shown.join(", ") + (rest > 0 ? ` and ${rest} more` : "");
@@ -40745,11 +40807,11 @@ function analyseApproach(model, result = null) {
   if (groups.length === 0) {
     excelReason("No variable feeds back on itself: every result is worked out from the inputs and the stocks\u2019 running totals. A spreadsheet does that row by row.");
   } else if (substantive.length === 0) {
-    excelReason(`The only feedback is simple compounding or draining (${listNames(groups.flatMap((g) => g.stocks))}), which a spreadsheet does with one formula per row.`);
+    excelReason(`The only feedback is simple compounding or draining (${listNames2(groups.flatMap((g) => g.stocks))}), which a spreadsheet does with one formula per row.`);
   }
   if (coupled.length) {
     const biggest = coupled.reduce((a, b) => b.stocks.length > a.stocks.length ? b : a);
-    loopReason(`${biggest.stocks.length} stocks drive each other in a loop (${listNames(biggest.stocks)}). Changes ripple round and come back, which is hard to follow in a spreadsheet.`, 2);
+    loopReason(`${biggest.stocks.length} stocks drive each other in a loop (${listNames2(biggest.stocks)}). Changes ripple round and come back, which is hard to follow in a spreadsheet.`, 2);
   } else if (substantive.length) {
     const g = substantive[0];
     loopReason(`There is a feedback loop through ${g.size} variables around ${g.stocks[0] || "a stock"}.`, 1);
@@ -40759,8 +40821,8 @@ function analyseApproach(model, result = null) {
     else if (share >= 0.15) loopReason(`${pct(share)} of the calculated variables are on a feedback loop.`, 1);
     else excelReason(`Only ${pct(share)} of the calculated variables are on a feedback loop (${substantiveVars} of ${calculated}). Most of the model is a calculation from inputs.`);
   }
-  if (delayed.length) loopReason(`Feedback passes through delays or smoothing (${listNames(delayed.flatMap((g) => g.delays))}), which is where overshoot and oscillation come from.`, 1);
-  if (nonlinear.length) loopReason(`Feedback passes through nonlinear effects (${listNames(nonlinear.flatMap((g) => g.nonlinear))}), so how strongly each loop pushes changes as the model runs.`, 1);
+  if (delayed.length) loopReason(`Feedback passes through delays or smoothing (${listNames2(delayed.flatMap((g) => g.delays))}), which is where overshoot and oscillation come from.`, 1);
+  if (nonlinear.length) loopReason(`Feedback passes through nonlinear effects (${listNames2(nonlinear.flatMap((g) => g.nonlinear))}), so how strongly each loop pushes changes as the model runs.`, 1);
   let behaviour = null;
   if (result) {
     behaviour = behaviourOf(model, result, new Set(substantive.flatMap((g) => g.ids)));
@@ -40770,13 +40832,13 @@ function analyseApproach(model, result = null) {
       reasons.push({ favours: "neutral", text: "In this run one loop drives the behaviour from start to finish." });
     }
     if (behaviour?.turningStocks.length) {
-      loopReason(`Stocks on a loop change direction during the run (${listNames(behaviour.turningStocks)}).`, 1);
+      loopReason(`Stocks on a loop change direction during the run (${listNames2(behaviour.turningStocks)}).`, 1);
     }
   }
   const verdict2 = substantive.length === 0 ? "excel" : score >= 5 ? "loop" : score >= 2 ? "either" : "excel";
   const suggestions = [];
   if (verdict2 !== "loop" && drivers.length) {
-    suggestions.push(`These follow a set path over time instead of responding to the model: ${listNames(drivers, 6)}. If any of them really reacts to what happens in the model (for example demand to price), linking it in adds the feedback that makes system dynamics worth using.`);
+    suggestions.push(`These follow a set path over time instead of responding to the model: ${listNames2(drivers, 6)}. If any of them really reacts to what happens in the model (for example demand to price), linking it in adds the feedback that makes system dynamics worth using.`);
   }
   if (verdict2 !== "loop" && substantive.length && !delayed.length) {
     suggestions.push("No loop has a delay in it. Real responses usually lag (perceiving a change, deciding, building): a SMOOTH or DELAY on the slow link is often what makes the behaviour realistic.");
@@ -42581,7 +42643,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.47";
+var VERSION = "0.8.48";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44276,10 +44338,12 @@ async function assess(args, folder) {
   }
   let flipVariants = [];
   let flipNote = null;
+  let flipScope = null;
   if (args.conclusionTest) {
     const candidates = conclusionFlipCandidates(model, { maxRuns: 8 });
+    flipScope = conclusionTestScope(model, candidates);
     if (candidates.length === 0) {
-      flipNote = "Every constant is backed, so there is nothing unbacked to move.";
+      flipNote = (model.constants || []).length === 0 ? "The model has no constants, so there is nothing unbacked to move." : flipScope.unbacked === 0 ? "Every constant is backed, so there is nothing unbacked to move." : `None of the ${flipScope.unbacked} unbacked constant${flipScope.unbacked === 1 ? "" : "s"} could be moved${flipScope.subscripted ? ` (${flipScope.subscripted} subscripted, which the test does not vary yet)` : ""}, so the conclusion test did not run.`;
     }
     flipVariants = candidates.map((c) => {
       try {
@@ -44302,7 +44366,13 @@ async function assess(args, folder) {
         severity: f.severity,
         message: f.message
       })),
-      conclusionTest: args.conclusionTest ? { ran: flipVariants.length, note: flipNote } : null,
+      conclusionTest: args.conclusionTest ? {
+        ran: flipVariants.length,
+        constantsMoved: new Set(flipVariants.map((v) => v.variableId)).size,
+        unbacked: flipScope.unbacked,
+        subscriptedSkipped: flipScope.subscripted,
+        note: flipNote
+      } : null,
       warnings: validation.warnings.length
     });
   }
@@ -44323,9 +44393,23 @@ async function assess(args, folder) {
   if (!problems.length && !worthALook.length) lines.push("", "Nothing to flag.");
   if (flipNote) lines.push("", flipNote);
   else if (args.conclusionTest) {
-    lines.push("", `Moved ${flipVariants.length} unbacked constant${flipVariants.length === 1 ? "" : "s"} by 10% each way and compared the answer with the model as it stands.`);
+    const moved = new Set(flipVariants.map((v) => v.variableId)).size;
+    const left = flipScope.unbacked - moved;
+    lines.push("", [
+      `Moved ${moved} of ${flipScope.unbacked} unbacked constant${flipScope.unbacked === 1 ? "" : "s"} by 10% each way (${flipVariants.length} run${flipVariants.length === 1 ? "" : "s"}) and compared the answer with the model as it stands.`,
+      left > 0 ? `${left} ${left === 1 ? "was" : "were"} not moved${flipScope.subscripted ? ` (${flipScope.subscripted} subscripted, which the test does not vary yet)` : ""}; the test stops at 8 runs.` : null
+    ].filter(Boolean).join(" "));
   }
   return lines.join("\n");
+}
+function conclusionTestScope(model, candidates) {
+  const backed = new Set((model?.backingLinks || []).filter((b) => b.targetType === "variable").map((b) => b.targetId));
+  const unbacked = (model?.constants || []).filter((c) => c && !backed.has(c.id));
+  return {
+    unbacked: unbacked.length,
+    subscripted: unbacked.filter((c) => c.subscripts && c.subscripts.length > 0).length,
+    moved: new Set(candidates.map((c) => c.variableId)).size
+  };
 }
 async function checkStepSize(args, folder) {
   const original = await modelFrom(args, folder);
