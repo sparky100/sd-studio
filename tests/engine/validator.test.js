@@ -410,7 +410,7 @@ describe('validateModel', () => {
   test('W12: causal link in 2+ feedback loops with no backing link → warning', () => {
     const m = multiLoopModel();
     const { warnings } = validateModel(m);
-    expect(warnings.some(w => w.includes('cl1') && w.includes('feedback loops') && w.includes('no evidence or assumption'))).toBe(true);
+    expect(warnings.some(w => w.includes("Causal link 'A' → 'B'") && w.includes('feedback loops') && w.includes('no evidence or assumption'))).toBe(true);
   });
 
   // Validation runs for every library card, so its loop search is capped.

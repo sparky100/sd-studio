@@ -2339,7 +2339,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   }
 
   function togglePolarity(linkId, newPolarity) {
-    onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === linkId ? { ...l, polarity: newPolarity } : l) });
+    onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => l.id === linkId ? { ...l, polarity: newPolarity, polaritySource: 'manual' } : l) });
   }
 
   function deleteCausalLink(linkId) {

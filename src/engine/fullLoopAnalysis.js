@@ -45,7 +45,7 @@
 // scored, so every surface that reads dominance can read this too.
 
 import { parseEquation, evaluateEquation, getComputeDependencies } from './equations.js';
-import { inferPolarity, constantValuesByName } from './polarityInference.js';
+import { inferPolarity, modelPolarityContext } from './polarityInference.js';
 import { buildContext, stockLinkScore, DEFAULT_MAX_SHOWN_LOOPS, onElementModel } from './loopDominance.js';
 import { isSubscriptedModel, cachedFlatten } from './subscriptFlatten.js';
 import { hasSubscripts } from './subscriptUtils.js';
@@ -140,7 +140,7 @@ function buildGraph(model, result, ctx) {
   for (const tf of tableFunctions) allNames.add(tf.name);
   allNames.add('TIME'); allNames.add('DATE');
   const constNames = new Set(constants.map(c => c.name));
-  const constantValues = constantValuesByName(constants);
+  const constantValues = modelPolarityContext(model);
 
   const nodes = []; // { id, name, kind: 'var'|'call', ownerId?, fn?, ... }
   const nodeIndex = new Map();
@@ -230,7 +230,12 @@ function buildGraph(model, result, ctx) {
   // loops.js names it.
   function linkMeta(fromId, toId) {
     const d = drawn.get(`${fromId}>${toId}`);
-    if (d) return { linkId: d.id, negative: d.polarity === '-' };
+    if (d) {
+      const ast = zAst.get(toId)?.original;
+      const name = ctx.byId.get(fromId)?.name;
+      const inferred = ast && name ? inferPolarity(ast, name, constantValues) : null;
+      return { linkId: d.id, negative: d.polarity === '-', uncertain: (d.polarity !== '+' && d.polarity !== '-') || (d.polaritySource !== 'manual' && inferred === 'unknown') };
+    }
     const z = zAst.get(toId);
     if (ctx.stockIds.has(toId)) {
       const f = ctx.flowById.get(fromId);
@@ -238,9 +243,10 @@ function buildGraph(model, result, ctx) {
       return { linkId: `__pipe__${fromId}__feedback`, negative: true };
     }
     const fromName = ctx.byId.get(fromId)?.name;
-    const negative = z && fromName ? inferPolarity(z.original, fromName, constantValues) === '-' : false;
+    const sign = z && fromName ? inferPolarity(z.original, fromName, constantValues) : 'unknown';
+    const negative = sign === '-';
     const isSourceStock = flowIds.has(toId) && ctx.flowById.get(toId)?.sourceStockId === fromId;
-    return { linkId: isSourceStock ? `__pipe__${toId}__in` : `__eq__${fromId}__${toId}`, negative };
+    return { linkId: isSourceStock ? `__pipe__${toId}__in` : `__eq__${fromId}__${toId}`, negative, uncertain: sign === 'unknown' };
   }
 
   return { nodes, nodeIndex, edges: uniq, calls, hiddenSeries, zAst, unscorable, linkMeta };
@@ -603,12 +609,14 @@ export function computeFullLoopDominance(model, result, opts = {}) {
     }
     const linkIds = [];
     let negatives = 0;
+    let polarityUncertain = false;
     for (let a = 0; a < varIds.length; a++) {
       const m = graph.linkMeta(varIds[a], varIds[(a + 1) % varIds.length]);
       linkIds.push(m.linkId);
       if (m.negative) negatives++;
+      if (m.uncertain) polarityUncertain = true;
     }
-    return { varIds, via, linkIds, type: negatives % 2 ? 'B' : 'R' };
+    return { varIds, via, linkIds, polarityUncertain, type: negatives % 2 ? 'B' : 'R' };
   };
 
   const shownIdx = [...Array(nLoops).keys()]
@@ -625,7 +633,7 @@ export function computeFullLoopDominance(model, result, opts = {}) {
     if (usedStable.has(stableId)) stableId = `${stableId}|via:${d.via.map(v => `${v.fn}@${v.ownerId}`).join(',')}#${l}`;
     usedStable.add(stableId);
     return {
-      id: label, label, type: d.type, stableId,
+      id: label, label: label + (d.polarityUncertain ? '?' : ''), polarityUncertain: d.polarityUncertain, type: d.type, stableId,
       nodeIds: d.varIds,
       nodeNames: d.varIds.map(id => ctx.byId.get(id)?.name || id),
       linkIds: d.linkIds,

@@ -1,3 +1,4 @@
+import { refreshArrowPolarities } from '../../shared/equationCausalLinks.js';
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { validateModel } from '../../../engine/validator.js';
 import ModelHealthPanel, { summariseHealth } from './ModelHealthPanel.jsx';
@@ -124,7 +125,7 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts}
+        <ModelHealthPanel onRefreshPolarities={onChange ? () => onChange({ ...model, causalLinks: refreshArrowPolarities(model) }) : undefined} validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts}
           onSelect={(id, kind) => {
             // Evidence and assumption records aren't canvas elements, so they
             // open on their own card in Define rather than in Focus.

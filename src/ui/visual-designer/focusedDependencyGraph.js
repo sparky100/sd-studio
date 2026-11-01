@@ -3,7 +3,7 @@
 // its one-level trees into unique variables and typed, directed relationships.
 import { buildDerivation, findVariable } from '../../engine/modelExplanation.js';
 import { parseEquation } from '../../engine/equations.js';
-import { inferPolarity, constantValuesByName } from '../../engine/polarityInference.js';
+import { inferPolarity, modelPolarityContext } from '../../engine/polarityInference.js';
 
 export function buildFocusedSubModelGraph(model, subModelId, expandedIds = [], index = buildFocusedInfluenceIndex(model)) {
   const subModel = (model.subModels || []).find(item => item.id === subModelId);
@@ -81,7 +81,7 @@ const polarityContexts = new WeakMap();
 function polarityContext(model) {
   if (!polarityContexts.has(model)) {
     const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions].flatMap(list => list || []);
-    polarityContexts.set(model, { names: new Set(variables.map(v => v.name)), constants: constantValuesByName(model.constants) });
+    polarityContexts.set(model, { names: new Set(variables.map(v => v.name)), constants: modelPolarityContext(model) });
   }
   return polarityContexts.get(model);
 }

@@ -147,7 +147,7 @@ describe('direct influences', () => {
     const input = { ...model, flows: [{ ...model.flows[0], equation: 'Inventory * Demand' }] };
     const result = influences(input, 's');
     expect(result.edges).toEqual([expect.objectContaining({ source: 's', target: 'f', type: 'equation', cycle: false })]);
-    expect(result.edges[0]).not.toHaveProperty('contributionSign');
+    expect(result.edges[0].contributionSign).toBe(1); // Demand's positive equation proves the factor sign
     const expanded = influences(input, 's', ['f']);
     expect(expanded.nodes.map(node => node.id).sort()).toEqual(['f', 's']);
     expect(expanded.edges).toHaveLength(2);

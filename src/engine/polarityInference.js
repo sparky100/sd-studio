@@ -1,33 +1,14 @@
+import { parseEquation } from './equations.js';
+
 // 4B (FN-16 + CR-12, ADR-034): conservative symbolic sign inference for
 // causal-link polarity — the engine-side half of "derive polarity from the
 // equation instead of trusting a manually-set (or synced-as-always-'+')
 // badge". Pure — no React/DOM/Supabase, works on the same AST shape
 // equations.js's parser already produces.
 //
-// inferPolarity(ast, refName, constantValues) → '+' | '-' | 'unknown'
-//
-// Answers: what is the sign of ∂(ast)/∂(refName) — does increasing the
-// named variable push this equation's value up or down? 'unknown' is a
-// FIRST-CLASS answer, not a failure mode: this never guesses. Two things
-// keep the rule set small and honest:
-//
-//  - Additive combination (+/-) only propagates a determinate sign when
-//    refName appears in exactly ONE side — appearing in both sides could
-//    cancel (e.g. `a - a`), so that's 'unknown' rather than a guess.
-//  - Multiplicative combination (*, /) needs to know whether the OTHER
-//    (non-refName) factor is itself positive or negative — that's a
-//    different question (the VALUE's sign, not a derivative), answered by
-//    valueSign() below, and only for the two cases the review names as
-//    trustworthy without a full evaluator: a numeric literal, or a
-//    constant whose value the caller passes in (from model.constants —
-//    stocks/flows/auxiliaries vary at runtime and can't be sign-checked
-//    this way, so callers must never pass those in `constantValues`).
-//
-// Anything else — MIN/MAX/table functions/IF_THEN_ELSE/any other Call,
-// exponentiation, comparisons, AND/OR/NOT, refName appearing on both sides
-// of an additive combination, or a multiplicative combination whose other
-// factor's sign isn't determinate — is 'unknown'. That set is deliberately
-// wide: a wrong '+'/'-' is worse than an honest "can't tell".
+// Signs describe monotonic direction (possibly flat at clamps or zero factors),
+// not guaranteed nonzero influence. Unknown stays explicit throughout the UI.
+// Numeric context entries are constants; __signs contains proven value domains.
 
 function valueSign(node, constantValues) {
   if (!node) return 'unknown';
@@ -35,6 +16,7 @@ function valueSign(node, constantValues) {
     case 'Num':
       return node.value > 0 ? '+' : node.value < 0 ? '-' : 'unknown'; // 0 is a degenerate factor, not a sign — never guess
     case 'Var': {
+      if (constantValues.__signs?.[node.name]) return constantValues.__signs[node.name];
       const v = constantValues[node.name];
       if (typeof v !== 'number' || !Number.isFinite(v)) return 'unknown';
       return v > 0 ? '+' : v < 0 ? '-' : 'unknown';
@@ -46,7 +28,11 @@ function valueSign(node, constantValues) {
       if (node.op === '*' || node.op === '/') {
         return combineMultiplicative(valueSign(node.left, constantValues), valueSign(node.right, constantValues));
       }
-      return 'unknown'; // +/-/^/comparisons: magnitude-dependent or nonlinear, not attempted
+      if (node.op === '+') {
+        const a = valueSign(node.left, constantValues), b = valueSign(node.right, constantValues);
+        return a === b ? a : 'unknown';
+      }
+      return 'unknown';
     }
     default:
       return 'unknown';
@@ -135,12 +121,19 @@ function derivativeSign(node, refName, constantValues) {
     }
 
     case 'Call': {
-      // MIN/MAX/table functions/IF_THEN_ELSE/aggregations/delays/anything
-      // else — the review's own "nonlinear, don't guess" catch-all. Still
-      // reports `present` accurately (a bare-substring-free AST walk) so a
-      // caller distinguishes "not referenced" from "referenced, sign unknown".
-      const present = (node.args || []).some(arg => derivativeSign(arg, refName, constantValues).present);
-      return present ? { present: true, sign: 'unknown' } : { present: false };
+      const args = (node.args || []).map(arg => derivativeSign(arg, refName, constantValues));
+      const relevant = args.filter(arg => arg.present);
+      if (!relevant.length) return { present: false };
+      const fn = node.name.toUpperCase();
+      if (fn === 'MIN' || fn === 'MAX') {
+        const sign = relevant[0].sign;
+        return { present: true, sign: relevant.every(a => a.sign === sign) ? sign : 'unknown' };
+      }
+      if (['DELAY1', 'DELAY3', 'DELAY_FIXED', 'SMOOTH', 'SMOOTH3', 'SMOOTHI', 'SMOOTH3I'].includes(fn)
+          && args[0]?.present && args.slice(1).every(a => !a.present)) {
+        return { present: true, sign: args[0].sign };
+      }
+      return { present: true, sign: 'unknown' };
     }
 
     default:
@@ -165,4 +158,27 @@ export function constantValuesByName(constants) {
     if (typeof c.value === 'number' && Number.isFinite(c.value)) out[c.name] = c.value;
   }
   return out;
+}
+
+// Fixed-point domain proof: no stock initial values or observed run values are
+// used to establish signs. Non-negative stocks may be zero; direction is weak.
+export function modelPolarityContext(model) {
+  const context = constantValuesByName(model.constants);
+  context.__signs = {};
+  for (const stock of model.stocks || []) if (stock.nonNegative) context.__signs[stock.name] = '+';
+  const variables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  const names = new Set(variables.map(v => v.name));
+  for (const tf of model.tableFunctions || []) names.add(tf.name);
+  const pending = [...(model.auxiliaries || []), ...(model.flows || [])];
+  for (let pass = 0; pass < pending.length; pass++) {
+    let changed = false;
+    for (const v of pending) {
+      if (context.__signs[v.name] || !v.equation) continue;
+      const parsed = parseEquation(v.equation, names);
+      const sign = parsed.ok ? valueSign(parsed.ast, context) : 'unknown';
+      if (sign !== 'unknown') { context.__signs[v.name] = sign; changed = true; }
+    }
+    if (!changed) break;
+  }
+  return context;
 }

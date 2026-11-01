@@ -1,3 +1,4 @@
+import { loopPolarityDiagnostics } from '../../engine/loopPolarityDiagnostics.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { computeLoopDominance, loopAnalysisLimitWords } from '../../engine/loopDominance.js';
@@ -76,7 +77,7 @@ const LIST_LIMIT = 10;
 function TypeTag({ loop, d }) {
   return (
     <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', border: `1px solid ${d.border}`, color: d.textMuted, whiteSpace: 'nowrap', flexShrink: 0 }}>
-      {loop.type === 'R' ? 'Reinforcing' : 'Balancing'}
+      {loopTypeWords(loop).replace(/^./, c => c.toUpperCase())}
     </span>
   );
 }
@@ -318,6 +319,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   function LoopRow({ entry, scored }) {
     const l = entry.loop;
+    const signDisagreements = loopPolarityDiagnostics(l, dom?.intervals);
     const share = lastInterval?.shares.find(s => s.loopId === l.id)?.share ?? null;
     const isSel = selectedId === l.id;
     const hasCustom = !!loopNames?.[l.stableId]?.trim?.();
@@ -340,7 +342,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
       >
         <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: scored ? colorOf(l.id) : 'transparent', border: scored ? 'none' : `1px dashed ${d.textMuted}`, flexShrink: 0 }} />
         <span style={{ color: d.text, fontWeight: t.fontWeight.medium, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }} title={l.nodeNames?.join(' → ')}>
-          {nameOf(l)} <span style={{ color: d.textMuted, fontWeight: t.fontWeight.normal }}>({l.id})</span>
+          {nameOf(l)} <span style={{ color: d.textMuted, fontWeight: t.fontWeight.normal }}>({l.label || l.id}{l.polarityUncertain && !(l.label || '').endsWith('?') ? '?' : ''})</span>
           {canExpand && (
             <button
               type="button" data-testid="dominance-loop-expand" aria-expanded={expanded}
@@ -375,6 +377,10 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         ) : (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>{unscoredReason(l)}</span>
         )}
+        {l.polarityUncertain && <span style={{ color: d.textMuted, flexBasis: '100%' }}>Polarity uncertain: at least one dependency has an unknown sign.</span>}
+        {signDisagreements.length > 0 && <span style={{ color: d.warning, flexBasis: '100%' }}>
+          Observed sign disagrees with the structural label at {signDisagreements.map(p => `t=${formatTime(p.start)}–${formatTime(p.end)}`).join(', ')}. Review arrow signs and equations.
+        </span>}
         {l.via?.length > 0 && (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>
             {`Through ${l.via.map(v => `${v.fn} in ${v.ownerName}`).join(', ')}`}
@@ -500,7 +506,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                   return (
                     <div
                       key={i}
-                      title={loop ? `${nameOf(loop)} (${loop.id}, ${loopTypeWords(loop)}) in charge, t=${startTime}–${endTime}` : `No loop could be scored, t=${startTime}–${endTime}`}
+                      title={loop ? `${nameOf(loop)} (${loop.id}, ${loopTypeWords(loop).replace(/^./, c => c.toUpperCase())}) in charge, t=${startTime}–${endTime}` : `No loop could be scored, t=${startTime}–${endTime}`}
                       onClick={loop ? () => setSelectedId(loop.id) : undefined}
                       style={{
                         width: `${widthPct}%`, background: loop ? colorOf(loop.id) : d.surfaceAlt, flexShrink: 0,
