@@ -251,7 +251,7 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
               boxShadow: t.shadow.sm,
             }}
           >
-            {polarity === '+' ? '+' : '−'}
+            {polarity === '+' ? '+' : polarity === '-' ? '−' : '?'}
           </div>
           {flash && (
             <div

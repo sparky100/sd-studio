@@ -1,8 +1,8 @@
 // validateModel(modelJson) → { errors: string[], warnings: string[] }
 // Never throws. Errors block execution. Warnings shown but do not block.
 
-import { parseEquation, getReferencedVariables, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
-import { inferPolarity, constantValuesByName } from './polarityInference.js';
+import { parseEquation, getReferencedVariables, getComputeDependencies, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
+import { inferPolarity, modelPolarityContext } from './polarityInference.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
 // The cache module imports this one too; the cycle is safe because
 // neither touches the other's exports until a function is called.
@@ -849,9 +849,9 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     // 'unknown' inferences never warn — silence, not a false accusation,
     // when the equation is genuinely too nonlinear to sign-check.
     {
-      const constantValues = constantValuesByName(constants);
+      const constantValues = modelPolarityContext(modelJson);
       for (const link of causalLinks) {
-        if (link.polarity !== '+' && link.polarity !== '-') continue; // no stored polarity to contradict
+        if (!['+', '-', 'unknown'].includes(link.polarity)) continue;
         const from = varById.get(link.fromId);
         const to = varById.get(link.toId);
         if (!from || !to) continue;
@@ -885,24 +885,45 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     // more loops?", so it gets a small cap; the full enumeration is run only
     // when something refers to a specific loop (a backing link on a feedback
     // loop, or a contested assumption that could span loops), because a
-    // capped list could miss the loop being referred to. With no causal links
-    // and no backing links there is nothing to check, so no search at all.
+    // capped list could miss the loop being referred to. Equation-only
+    // models also need uncertainty and dependency coverage checks.
     const refersToLoops = backingLinks.some(b => b.targetType === 'feedback_loop')
       || (assumptions.some(a => a.contested) && backingLinks.some(b => b.targetType === 'causal_link'));
-    const detected = (causalLinks.length === 0 && backingLinks.length === 0)
-      ? { reinforcing: [], balancing: [], truncated: false }
-      : detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
+    const detected = detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
     const { reinforcing, balancing } = detected;
     const allLoops = [...reinforcing, ...balancing];
+
+    const uncertain = allLoops.filter(l => l.polarityUncertain);
+    if (uncertain.length) warnings.push(`Loop polarity uncertain: ${uncertain.map(l => l.label).join(', ')}. Each contains a dependency whose sign is unknown; R/B labels are provisional.${detected.truncated ? ' More loops may be present.' : ''}`);
 
     // W10: every backing link's record and target must resolve to something real.
     const evidenceIdSet = new Set(evidence.map(e => e.id));
     const assumptionIdSet = new Set(assumptions.map(a => a.id));
+    // Resolve synthetic dependency backing targets independently of the cycle
+    // cap: a valid dependency may occur only in loops beyond that cap.
+    const dependencyTargetIds = new Set(causalLinks.map(l => l.id));
+    const dependencyVariables = new Map([...stocks, ...flows, ...auxiliaries, ...constants].map(v => [v.name, v]));
+    const dependencyNames = new Set([...dependencyVariables.keys(), ...(modelJson.tableFunctions || []).map(t => t.name), 'TIME', 'DATE']);
+    const flowTargetIds = new Set(flows.map(f => f.id));
+    for (const to of [...flows, ...auxiliaries]) {
+      if (!to.equation) continue;
+      const parsed = parseEquation(to.equation, dependencyNames);
+      if (!parsed.ok) continue;
+      for (const name of getComputeDependencies(parsed.ast)) {
+        const from = dependencyVariables.get(name);
+        if (!from || from.id === to.id || constants.includes(from)) continue;
+        dependencyTargetIds.add(flowTargetIds.has(to.id) && from.id === to.sourceStockId ? `__pipe__${to.id}__in` : `__eq__${from.id}__${to.id}`);
+      }
+    }
+    for (const flow of flows) {
+      if (flow.sourceStockId) dependencyTargetIds.add(`__pipe__${flow.id}__feedback`);
+      if (flow.destStockId) dependencyTargetIds.add(`__pipe__${flow.id}__out`);
+    }
     const targetIdSets = {
       stock: new Set(stocks.map(s => s.id)),
       flow: new Set(flows.map(f => f.id)),
       variable: new Set([...auxiliaries, ...constants].map(v => v.id)),
-      causal_link: new Set(causalLinks.map(l => l.id)),
+      causal_link: dependencyTargetIds,
       reference_mode: new Set(referenceModes.map(r => r.id)),
       feedback_loop: new Set(allLoops.map(l => l.stableId)),
     };
@@ -937,10 +958,16 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     const loopCountByLinkId = {};
     for (const [linkId, list] of loopsByLinkId) loopCountByLinkId[linkId] = list.length;
     const backedCausalLinkIds = new Set(backingLinks.filter(a => a.targetType === 'causal_link').map(a => a.targetId));
-    for (const link of causalLinks) {
+    const dependencyLinks = new Map(causalLinks.map(l => [l.id, l]));
+    for (const loop of allLoops) for (let i = 0; i < loop.linkIds.length; i++) {
+      const id = loop.linkIds[i];
+      if (!dependencyLinks.has(id)) dependencyLinks.set(id, { id, fromId: loop.nodeIds[i], toId: loop.nodeIds[(i + 1) % loop.nodeIds.length] });
+    }
+    const dependencyLabels = new Map([...stocks, ...flows, ...auxiliaries, ...constants].map(v => [v.id, v.name]));
+    for (const link of dependencyLinks.values()) {
       const loopCount = loopCountByLinkId[link.id] || 0;
       if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
-        warnings.push(`Causal link '${link.id}' (${link.fromId} → ${link.toId}): participates in ${detected.truncated ? 'at least ' : ''}${loopCount} feedback loops but has no evidence or assumption backing it.`);
+        warnings.push(`Causal link '${dependencyLabels.get(link.fromId) || link.fromId}' → '${dependencyLabels.get(link.toId) || link.toId}': participates in ${detected.truncated ? 'at least ' : ''}${loopCount} feedback loops but has no evidence or assumption backing it.`);
       }
     }
 

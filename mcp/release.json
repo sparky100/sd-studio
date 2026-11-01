@@ -1,3 +1,3 @@
 {
-  "notes": "Feedback loops are found more accurately. A stock's initial value no longer counts as part of a loop, so a stock that starts at a goal (Inventory starting at desired inventory) no longer shows loops that don't exist. Results are unchanged."
+  "notes": "Loop labels now flag uncertain polarity. Improved MIN/MAX, delay and non-negative factor inference corrects goal-seeking loops. Evidence coverage includes equation-only dependencies. Simulation results are unchanged."
 }

@@ -227,7 +227,7 @@ describe('W23 causal-link polarity contradicts a determinate inference', () => {
     const m = base({
       constants: [{ id: 'c1', name: 'price', units: '', value: 5 }],
       auxiliaries: [
-        { id: 'a1', name: 'qty', units: '', equation: '10' }, // an AUXILIARY, not a constant — sign unresolvable
+        { id: 'a1', name: 'qty', units: '', equation: 'SIN(TIME)' }, // runtime sign changes; genuinely unresolved
         { id: 'a2', name: 'revenue', units: '', equation: 'price * qty' },
       ],
       causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'a2', polarity: '-' }], // wrong if determinate, but qty's sign is unknown — must not warn

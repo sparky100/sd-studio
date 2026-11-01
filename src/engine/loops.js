@@ -2,7 +2,7 @@
 // Johnson's algorithm over the graph the equations and drawn links define.
 
 import { parseEquation, getComputeDependencies } from './equations.js';
-import { inferPolarity, constantValuesByName } from './polarityInference.js';
+import { inferPolarity, modelPolarityContext } from './polarityInference.js';
 import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
 
 /**
@@ -42,8 +42,8 @@ import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
  *
  * Polarity (R/B) is structural: the product of the edge polarities. An
  * equation edge's polarity is the drawn link's, else inferred from the
- * equation's sign (polarityInference.js), else '+' (the "couldn't tell"
- * default used everywhere else).
+ * equation's sign (polarityInference.js), else a provisional '+' with polarityUncertain set. Unknown signs are never
+ * presented as definitive classifications.
  *
  * History: CR-12 made classification walk the edges actually traversed and
  * dedup by edge set. The enumeration itself was a per-start DFS with a
@@ -72,18 +72,18 @@ function structureKey(model, maxLoops) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
   return JSON.stringify([
     maxLoops,
-    stocks.map(v => [v.id, v.name, v.initialEquation]),
+    stocks.map(v => [v.id, v.name, v.initialEquation, v.nonNegative]),
     flows.map(v => [v.id, v.name, v.equation, v.sourceStockId, v.destStockId]),
     auxiliaries.map(v => [v.id, v.name, v.equation]),
     constants.map(v => [v.id, v.name, typeof v.value === 'number' && Number.isFinite(v.value) ? Math.sign(v.value) : null]),
-    causalLinks.map(l => [l.id, l.fromId, l.toId, l.polarity]),
+    causalLinks.map(l => [l.id, l.fromId, l.toId, l.polarity, l.polaritySource]),
     tableFunctions.map(t => t.name),
   ]);
 }
 
 function deepFreeze(result) {
   for (const loops of [result.reinforcing, result.balancing]) {
-    for (const l of loops) { Object.freeze(l.nodeIds); Object.freeze(l.linkIds); Object.freeze(l); }
+    for (const l of loops) { Object.freeze(l.nodeIds); Object.freeze(l.linkIds); Object.freeze(l.unsignedLinkIds); Object.freeze(l); }
     Object.freeze(loops);
   }
   return Object.freeze(result);
@@ -157,11 +157,20 @@ function findLoops(model, maxLoops) {
     }
   }
 
+  const constantValues = modelPolarityContext(model);
+  const variablesById = new Map([...byName.values()].map(v => [v.id, v]));
+  const equationAsts = new Map([...flows, ...auxiliaries].map(v => [v.id, v.equation ? parseEquation(v.equation, allNames) : null]));
+  const inferredDrawnSign = link => {
+    const source = variablesById.get(link.fromId);
+    const parsed = equationAsts.get(link.toId);
+    if (!source || !parsed) return null;
+    return parsed.ok ? inferPolarity(parsed.ast, source.name, constantValues) : 'unknown';
+  };
   // Causal links first: they win over an equation edge for the same pair.
   const drawn = new Map(); // "from>to" -> true
   for (const link of causalLinks) {
     if (initialRefs.has(`${link.fromId}>${link.toId}`)) continue;
-    push(link.fromId, { to: link.toId, negative: link.polarity === '-', linkId: link.id });
+    push(link.fromId, { to: link.toId, negative: link.polarity === '-', uncertain: (link.polarity !== '+' && link.polarity !== '-') || (link.polaritySource !== 'manual' && inferredDrawnSign(link) === 'unknown'), linkId: link.id });
     drawn.set(`${link.fromId}>${link.toId}`, true);
   }
 
@@ -180,7 +189,6 @@ function findLoops(model, maxLoops) {
   }
 
   // Equation edges: every variable a flow/auxiliary reads.
-  const constantValues = constantValuesByName(constants);
   const flowIds = new Set(flows.map(f => f.id));
   for (const z of [...flows, ...auxiliaries]) {
     if (!z.id || !z.equation || !String(z.equation).trim()) continue;
@@ -197,6 +205,7 @@ function findLoops(model, maxLoops) {
       push(x.id, {
         to: z.id,
         negative: sign === '-',
+        uncertain: sign === 'unknown',
         linkId: isSourceStock ? `__pipe__${z.id}__in` : `__eq__${x.id}__${z.id}`,
       });
     }
@@ -223,15 +232,19 @@ function findLoops(model, maxLoops) {
   for (const cycle of uniqueCycles) {
     let negativeCount = 0;
     const linkIds = [];
+    const unsignedLinkIds = [];
     for (const edge of cycle.edges) {
       if (edge.negative) negativeCount++;
       linkIds.push(edge.linkId);
+      if (edge.uncertain) unsignedLinkIds.push(edge.linkId);
     }
 
     const isBalancing = negativeCount % 2 !== 0;
     const loop = {
       id: isBalancing ? `B${++bCount}` : `R${++rCount}`,
       label: isBalancing ? `B${bCount}` : `R${rCount}`,
+      polarityUncertain: unsignedLinkIds.length > 0,
+      unsignedLinkIds,
       nodeIds: cycle.nodeIds,
       linkIds,
       stableId: linkIds.slice().sort().join('|'),
@@ -242,5 +255,6 @@ function findLoops(model, maxLoops) {
     else reinforcing.push(loop);
   }
 
+  for (const loop of [...reinforcing, ...balancing]) if (loop.polarityUncertain) loop.label += '?';
   return { reinforcing, balancing, truncated, maxLoops };
 }

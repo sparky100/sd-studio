@@ -30979,6 +30979,7 @@ function valueSign(node, constantValues) {
       return node.value > 0 ? "+" : node.value < 0 ? "-" : "unknown";
     // 0 is a degenerate factor, not a sign — never guess
     case "Var": {
+      if (constantValues.__signs?.[node.name]) return constantValues.__signs[node.name];
       const v = constantValues[node.name];
       if (typeof v !== "number" || !Number.isFinite(v)) return "unknown";
       return v > 0 ? "+" : v < 0 ? "-" : "unknown";
@@ -30989,6 +30990,10 @@ function valueSign(node, constantValues) {
     case "BinOp": {
       if (node.op === "*" || node.op === "/") {
         return combineMultiplicative(valueSign(node.left, constantValues), valueSign(node.right, constantValues));
+      }
+      if (node.op === "+") {
+        const a = valueSign(node.left, constantValues), b = valueSign(node.right, constantValues);
+        return a === b ? a : "unknown";
       }
       return "unknown";
     }
@@ -31056,8 +31061,18 @@ function derivativeSign(node, refName, constantValues) {
       return { present: false };
     }
     case "Call": {
-      const present = (node.args || []).some((arg) => derivativeSign(arg, refName, constantValues).present);
-      return present ? { present: true, sign: "unknown" } : { present: false };
+      const args = (node.args || []).map((arg) => derivativeSign(arg, refName, constantValues));
+      const relevant = args.filter((arg) => arg.present);
+      if (!relevant.length) return { present: false };
+      const fn = node.name.toUpperCase();
+      if (fn === "MIN" || fn === "MAX") {
+        const sign = relevant[0].sign;
+        return { present: true, sign: relevant.every((a) => a.sign === sign) ? sign : "unknown" };
+      }
+      if (["DELAY1", "DELAY3", "DELAY_FIXED", "SMOOTH", "SMOOTH3", "SMOOTHI", "SMOOTH3I"].includes(fn) && args[0]?.present && args.slice(1).every((a) => !a.present)) {
+        return { present: true, sign: args[0].sign };
+      }
+      return { present: true, sign: "unknown" };
     }
     default:
       return { present: false };
@@ -31073,6 +31088,29 @@ function constantValuesByName(constants) {
     if (typeof c.value === "number" && Number.isFinite(c.value)) out[c.name] = c.value;
   }
   return out;
+}
+function modelPolarityContext(model) {
+  const context = constantValuesByName(model.constants);
+  context.__signs = {};
+  for (const stock of model.stocks || []) if (stock.nonNegative) context.__signs[stock.name] = "+";
+  const variables = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
+  const names = new Set(variables.map((v) => v.name));
+  for (const tf of model.tableFunctions || []) names.add(tf.name);
+  const pending = [...model.auxiliaries || [], ...model.flows || []];
+  for (let pass = 0; pass < pending.length; pass++) {
+    let changed = false;
+    for (const v of pending) {
+      if (context.__signs[v.name] || !v.equation) continue;
+      const parsed = parseEquation(v.equation, names);
+      const sign = parsed.ok ? valueSign(parsed.ast, context) : "unknown";
+      if (sign !== "unknown") {
+        context.__signs[v.name] = sign;
+        changed = true;
+      }
+    }
+    if (!changed) break;
+  }
+  return context;
 }
 
 // ../src/engine/cycles.js
@@ -31170,11 +31208,11 @@ function structureKey(model, maxLoops) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
   return JSON.stringify([
     maxLoops,
-    stocks.map((v) => [v.id, v.name, v.initialEquation]),
+    stocks.map((v) => [v.id, v.name, v.initialEquation, v.nonNegative]),
     flows.map((v) => [v.id, v.name, v.equation, v.sourceStockId, v.destStockId]),
     auxiliaries.map((v) => [v.id, v.name, v.equation]),
     constants.map((v) => [v.id, v.name, typeof v.value === "number" && Number.isFinite(v.value) ? Math.sign(v.value) : null]),
-    causalLinks.map((l) => [l.id, l.fromId, l.toId, l.polarity]),
+    causalLinks.map((l) => [l.id, l.fromId, l.toId, l.polarity, l.polaritySource]),
     tableFunctions.map((t) => t.name)
   ]);
 }
@@ -31183,6 +31221,7 @@ function deepFreeze(result) {
     for (const l of loops) {
       Object.freeze(l.nodeIds);
       Object.freeze(l.linkIds);
+      Object.freeze(l.unsignedLinkIds);
       Object.freeze(l);
     }
     Object.freeze(loops);
@@ -31241,10 +31280,19 @@ function findLoops(model, maxLoops) {
       if (x) initialRefs.add(`${x.id}>${s.id}`);
     }
   }
+  const constantValues = modelPolarityContext(model);
+  const variablesById = new Map([...byName.values()].map((v) => [v.id, v]));
+  const equationAsts = new Map([...flows, ...auxiliaries].map((v) => [v.id, v.equation ? parseEquation(v.equation, allNames) : null]));
+  const inferredDrawnSign = (link) => {
+    const source = variablesById.get(link.fromId);
+    const parsed = equationAsts.get(link.toId);
+    if (!source || !parsed) return null;
+    return parsed.ok ? inferPolarity(parsed.ast, source.name, constantValues) : "unknown";
+  };
   const drawn = /* @__PURE__ */ new Map();
   for (const link of causalLinks) {
     if (initialRefs.has(`${link.fromId}>${link.toId}`)) continue;
-    push(link.fromId, { to: link.toId, negative: link.polarity === "-", linkId: link.id });
+    push(link.fromId, { to: link.toId, negative: link.polarity === "-", uncertain: link.polarity !== "+" && link.polarity !== "-" || link.polaritySource !== "manual" && inferredDrawnSign(link) === "unknown", linkId: link.id });
     drawn.set(`${link.fromId}>${link.toId}`, true);
   }
   const stockById = Object.fromEntries(stocks.map((s) => [s.id, s]));
@@ -31259,7 +31307,6 @@ function findLoops(model, maxLoops) {
       push(flow.id, { to: flow.sourceStockId, negative: true, linkId: `__pipe__${flow.id}__feedback` });
     }
   }
-  const constantValues = constantValuesByName(constants);
   const flowIds = new Set(flows.map((f) => f.id));
   for (const z of [...flows, ...auxiliaries]) {
     if (!z.id || !z.equation || !String(z.equation).trim()) continue;
@@ -31276,6 +31323,7 @@ function findLoops(model, maxLoops) {
       push(x.id, {
         to: z.id,
         negative: sign === "-",
+        uncertain: sign === "unknown",
         linkId: isSourceStock ? `__pipe__${z.id}__in` : `__eq__${x.id}__${z.id}`
       });
     }
@@ -31295,14 +31343,18 @@ function findLoops(model, maxLoops) {
   for (const cycle of uniqueCycles) {
     let negativeCount = 0;
     const linkIds = [];
+    const unsignedLinkIds = [];
     for (const edge of cycle.edges) {
       if (edge.negative) negativeCount++;
       linkIds.push(edge.linkId);
+      if (edge.uncertain) unsignedLinkIds.push(edge.linkId);
     }
     const isBalancing = negativeCount % 2 !== 0;
     const loop = {
       id: isBalancing ? `B${++bCount}` : `R${++rCount}`,
       label: isBalancing ? `B${bCount}` : `R${rCount}`,
+      polarityUncertain: unsignedLinkIds.length > 0,
+      unsignedLinkIds,
       nodeIds: cycle.nodeIds,
       linkIds,
       stableId: linkIds.slice().sort().join("|"),
@@ -31311,6 +31363,7 @@ function findLoops(model, maxLoops) {
     if (isBalancing) balancing.push(loop);
     else reinforcing.push(loop);
   }
+  for (const loop of [...reinforcing, ...balancing]) if (loop.polarityUncertain) loop.label += "?";
   return { reinforcing, balancing, truncated, maxLoops };
 }
 
@@ -35080,9 +35133,9 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       }
     }
     {
-      const constantValues = constantValuesByName(constants);
+      const constantValues = modelPolarityContext(modelJson);
       for (const link of causalLinks) {
-        if (link.polarity !== "+" && link.polarity !== "-") continue;
+        if (!["+", "-", "unknown"].includes(link.polarity)) continue;
         const from = varById.get(link.fromId);
         const to = varById.get(link.toId);
         if (!from || !to) continue;
@@ -35103,16 +35156,36 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
   }
   {
     const refersToLoops = backingLinks.some((b) => b.targetType === "feedback_loop") || assumptions.some((a) => a.contested) && backingLinks.some((b) => b.targetType === "causal_link");
-    const detected = causalLinks.length === 0 && backingLinks.length === 0 ? { reinforcing: [], balancing: [], truncated: false } : detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
+    const detected = detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
     const { reinforcing, balancing } = detected;
     const allLoops2 = [...reinforcing, ...balancing];
+    const uncertain = allLoops2.filter((l) => l.polarityUncertain);
+    if (uncertain.length) warnings.push(`Loop polarity uncertain: ${uncertain.map((l) => l.label).join(", ")}. Each contains a dependency whose sign is unknown; R/B labels are provisional.${detected.truncated ? " More loops may be present." : ""}`);
     const evidenceIdSet = new Set(evidence.map((e) => e.id));
     const assumptionIdSet = new Set(assumptions.map((a) => a.id));
+    const dependencyTargetIds = new Set(causalLinks.map((l) => l.id));
+    const dependencyVariables = new Map([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => [v.name, v]));
+    const dependencyNames = /* @__PURE__ */ new Set([...dependencyVariables.keys(), ...(modelJson.tableFunctions || []).map((t) => t.name), "TIME", "DATE"]);
+    const flowTargetIds = new Set(flows.map((f) => f.id));
+    for (const to of [...flows, ...auxiliaries]) {
+      if (!to.equation) continue;
+      const parsed = parseEquation(to.equation, dependencyNames);
+      if (!parsed.ok) continue;
+      for (const name of getComputeDependencies(parsed.ast)) {
+        const from = dependencyVariables.get(name);
+        if (!from || from.id === to.id || constants.includes(from)) continue;
+        dependencyTargetIds.add(flowTargetIds.has(to.id) && from.id === to.sourceStockId ? `__pipe__${to.id}__in` : `__eq__${from.id}__${to.id}`);
+      }
+    }
+    for (const flow of flows) {
+      if (flow.sourceStockId) dependencyTargetIds.add(`__pipe__${flow.id}__feedback`);
+      if (flow.destStockId) dependencyTargetIds.add(`__pipe__${flow.id}__out`);
+    }
     const targetIdSets = {
       stock: new Set(stocks.map((s) => s.id)),
       flow: new Set(flows.map((f) => f.id)),
       variable: new Set([...auxiliaries, ...constants].map((v) => v.id)),
-      causal_link: new Set(causalLinks.map((l) => l.id)),
+      causal_link: dependencyTargetIds,
       reference_mode: new Set(referenceModes.map((r) => r.id)),
       feedback_loop: new Set(allLoops2.map((l) => l.stableId))
     };
@@ -35141,10 +35214,16 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     const loopCountByLinkId = {};
     for (const [linkId, list] of loopsByLinkId) loopCountByLinkId[linkId] = list.length;
     const backedCausalLinkIds = new Set(backingLinks.filter((a) => a.targetType === "causal_link").map((a) => a.targetId));
-    for (const link of causalLinks) {
+    const dependencyLinks = new Map(causalLinks.map((l) => [l.id, l]));
+    for (const loop of allLoops2) for (let i = 0; i < loop.linkIds.length; i++) {
+      const id = loop.linkIds[i];
+      if (!dependencyLinks.has(id)) dependencyLinks.set(id, { id, fromId: loop.nodeIds[i], toId: loop.nodeIds[(i + 1) % loop.nodeIds.length] });
+    }
+    const dependencyLabels = new Map([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => [v.id, v.name]));
+    for (const link of dependencyLinks.values()) {
       const loopCount = loopCountByLinkId[link.id] || 0;
       if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
-        warnings.push(`Causal link '${link.id}' (${link.fromId} \u2192 ${link.toId}): participates in ${detected.truncated ? "at least " : ""}${loopCount} feedback loops but has no evidence or assumption backing it.`);
+        warnings.push(`Causal link '${dependencyLabels.get(link.fromId) || link.fromId}' \u2192 '${dependencyLabels.get(link.toId) || link.toId}': participates in ${detected.truncated ? "at least " : ""}${loopCount} feedback loops but has no evidence or assumption backing it.`);
       }
     }
     const backingByAssumptionId = /* @__PURE__ */ new Map();
@@ -35617,6 +35696,7 @@ function computeLoopDominance(model, result, opts = {}) {
       return {
         id: lp.id,
         label: lp.label,
+        polarityUncertain: lp.polarityUncertain,
         type: lp.type,
         stableId: lp.stableId,
         nodeIds: lp.nodeIds,
@@ -35658,7 +35738,7 @@ function loopDisplayName(loop, loopNames) {
   return [...shown, names[0]].join(" \u2192 ");
 }
 function loopTypeWords(loop) {
-  return loop.type === "R" ? "reinforcing" : "balancing";
+  return (loop.type === "R" ? "reinforcing" : "balancing") + (loop.polarityUncertain ? " (polarity uncertain)" : "");
 }
 var MATTERS_THRESHOLD = 0.05;
 function rankLoops(dom, { threshold = MATTERS_THRESHOLD } = {}) {
@@ -37449,7 +37529,7 @@ function modelDocumentationMarkdown(doc) {
 // ../src/engine/warningDimensions.js
 var WARNING_DIMENSIONS = [
   { key: "units", label: "Units", patterns: [/incompatible units/, /no units defined/, /per time unit|should be measured in its/, /time constant/] },
-  { key: "structure", label: "Structure & orphans", patterns: [/not referenced by any other variable/, /has no (?!evidence)/, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
+  { key: "structure", label: "Structure & orphans", patterns: [/^Loop polarity uncertain:/, /not referenced by any other variable/, /has no (?!evidence)/, /is used by \d+ variables/, /reserved word/, /sub-model/i, /headline variable/, /no value set for element/] },
   // W24/W25 (src/engine/formulaShape.js): notes for a reader, not defects.
   { key: "readability", label: "Readability", patterns: [/nests \d+ levels deep/, /only restates/] },
   { key: "drift", label: "Diagram \u2194 equation drift", patterns: [/the arrow is stale/, /polarity.*may be out of date/] },
@@ -40024,7 +40104,7 @@ function buildGraph(model, result, ctx) {
   allNames.add("TIME");
   allNames.add("DATE");
   const constNames = new Set(constants.map((c) => c.name));
-  const constantValues = constantValuesByName(constants);
+  const constantValues = modelPolarityContext(model);
   const nodes = [];
   const nodeIndex = /* @__PURE__ */ new Map();
   const addNode = (n) => {
@@ -40108,7 +40188,12 @@ function buildGraph(model, result, ctx) {
   }
   function linkMeta(fromId, toId) {
     const d = drawn.get(`${fromId}>${toId}`);
-    if (d) return { linkId: d.id, negative: d.polarity === "-" };
+    if (d) {
+      const ast = zAst.get(toId)?.original;
+      const name = ctx.byId.get(fromId)?.name;
+      const inferred = ast && name ? inferPolarity(ast, name, constantValues) : null;
+      return { linkId: d.id, negative: d.polarity === "-", uncertain: d.polarity !== "+" && d.polarity !== "-" || d.polaritySource !== "manual" && inferred === "unknown" };
+    }
     const z = zAst.get(toId);
     if (ctx.stockIds.has(toId)) {
       const f = ctx.flowById.get(fromId);
@@ -40116,9 +40201,10 @@ function buildGraph(model, result, ctx) {
       return { linkId: `__pipe__${fromId}__feedback`, negative: true };
     }
     const fromName = ctx.byId.get(fromId)?.name;
-    const negative = z && fromName ? inferPolarity(z.original, fromName, constantValues) === "-" : false;
+    const sign = z && fromName ? inferPolarity(z.original, fromName, constantValues) : "unknown";
+    const negative = sign === "-";
     const isSourceStock = flowIds.has(toId) && ctx.flowById.get(toId)?.sourceStockId === fromId;
-    return { linkId: isSourceStock ? `__pipe__${toId}__in` : `__eq__${fromId}__${toId}`, negative };
+    return { linkId: isSourceStock ? `__pipe__${toId}__in` : `__eq__${fromId}__${toId}`, negative, uncertain: sign === "unknown" };
   }
   return { nodes, nodeIndex, edges: uniq, calls, hiddenSeries, zAst, unscorable, linkMeta };
 }
@@ -40469,12 +40555,14 @@ function computeFullLoopDominance(model, result, opts = {}) {
     }
     const linkIds = [];
     let negatives = 0;
+    let polarityUncertain = false;
     for (let a = 0; a < varIds.length; a++) {
       const m = graph.linkMeta(varIds[a], varIds[(a + 1) % varIds.length]);
       linkIds.push(m.linkId);
       if (m.negative) negatives++;
+      if (m.uncertain) polarityUncertain = true;
     }
-    return { varIds, via, linkIds, type: negatives % 2 ? "B" : "R" };
+    return { varIds, via, linkIds, polarityUncertain, type: negatives % 2 ? "B" : "R" };
   };
   const shownIdx = [...Array(nLoops).keys()].sort((a, b) => domCount[b] - domCount[a] || sumShare[b] - sumShare[a] || a - b).slice(0, maxLoops);
   const shown = new Set(shownIdx);
@@ -40488,7 +40576,8 @@ function computeFullLoopDominance(model, result, opts = {}) {
     usedStable.add(stableId);
     return {
       id: label,
-      label,
+      label: label + (d.polarityUncertain ? "?" : ""),
+      polarityUncertain: d.polarityUncertain,
       type: d.type,
       stableId,
       nodeIds: d.varIds,
@@ -42654,7 +42743,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.50";
+var VERSION = "0.8.51";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

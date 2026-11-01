@@ -4,7 +4,7 @@ import { getVariableNames } from '../editors/variableNames.js';
 import { updateVariableField } from '../editors/variableFieldUpdate.js';
 import { detectLoops } from '../../engine/loops.js';
 import { parseEquation } from '../../engine/equations.js';
-import { inferPolarity, constantValuesByName } from '../../engine/polarityInference.js';
+import { inferPolarity, modelPolarityContext } from '../../engine/polarityInference.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
@@ -306,7 +306,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
       const allNames = new Set([...allVars.map(v => v.name), 'TIME', 'DATE']);
       const result = parseEquation(toVar.equation, allNames);
       if (result.ok) {
-        const inferred = inferPolarity(result.ast, nameOf(link.fromId), constantValuesByName(model.constants));
+        const inferred = inferPolarity(result.ast, nameOf(link.fromId), modelPolarityContext(model));
         if (inferred !== 'unknown' && inferred !== (link.polarity || '+')) inferredPolarity = inferred;
       }
     }
@@ -342,9 +342,9 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
               CausalLinkEdge.jsx's own toggle writes, so either control
               stays in sync with the other. */}
           {Field({ label: 'Polarity' },
-            <select value={link.polarity || (inDefine ? '' : '+')} onChange={e => updateLink({ polarity: e.target.value })} style={inStyle}>
+            <select value={link.polarity || (inDefine ? '' : '+')} onChange={e => updateLink({ polarity: e.target.value, polaritySource: 'manual' })} style={inStyle}>
               {inDefine && <option value="" disabled>Unspecified</option>}
-              <option value="+">+ (increases)</option>
+              <option value="unknown">Unknown</option><option value="+">+ (increases)</option>
               <option value="-">− (decreases)</option>
             </select>,
           )}
@@ -365,7 +365,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
             <IconAlertTriangle size={12} />
             <span>{`Equation suggests '${inferredPolarity}' here`}</span>
             <button
-              onClick={() => updateLink({ polarity: inferredPolarity })}
+              onClick={() => updateLink({ polarity: inferredPolarity, polaritySource: 'equation' })}
               style={{ padding: '2px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
             >Accept</button>
           </div>
