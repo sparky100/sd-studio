@@ -118,3 +118,36 @@ describe('dtConvergence', () => {
     expect(dtConvergence(run({ s: [1] }), null)).toEqual({ compared: false, reason: 'no-run' });
   });
 });
+
+describe('switch-driven ringing', () => {
+  const switchModel = {
+    stocks: [{ id: 'temp', equation: '' }],
+    flows: [{ id: 'heat', equation: 'IF_THEN_ELSE(temp < 20, 3, 0)', destStockId: 'temp', sourceStockId: null }],
+    auxiliaries: [],
+    constants: [],
+  };
+
+  test('a stock fed by an IF_THEN_ELSE flow is flagged as switch-driven', () => {
+    const ringing = Array.from({ length: 40 }, (_, i) => (i % 2 ? 19 : 21));
+    const axis = ringing.map((_, i) => i * 0.25);
+    const [found] = oscillationArtifacts(switchModel, run({ temp: ringing }, axis), 0.25);
+    expect(found.switchDriven).toBe(true);
+  });
+
+  test('ringing with no switch behind it is not marked as switch-driven', () => {
+    const ringing = [1, 2, 1, 2, 1, 2, 1, 2];
+    const [found] = oscillationArtifacts(model, run({ s: ringing }, ringing.map((_, i) => i * 0.25)), 0.25);
+    expect(found.switchDriven).toBe(false);
+  });
+});
+
+describe('dtConvergence with ids', () => {
+  test('only the listed series are compared, so a chattering flow no longer blocks the verdict', () => {
+    const base = run({ stock: [1000, 1000, 1000], flow: [0, 5, 0] }, [0, 1, 2]);
+    const halved = run({ stock: [1000, 1000, 1000], flow: [0, 0, 5] }, [0, 1, 2]);
+    expect(dtConvergence(base, halved).over.map(d => d.variableId)).toEqual(['flow']);
+    const stocksOnly = dtConvergence(base, halved, { ids: ['stock'] });
+    expect(stocksOnly.compared).toBe(true);
+    expect(stocksOnly.over).toEqual([]);
+  });
+});

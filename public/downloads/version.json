@@ -1,5 +1,5 @@
 {
-  "version": "0.8.45",
-  "notes": "The page keeps its simulation worker between runs, so a run no longer pays for a new worker and its model set-up. Results are unchanged.",
-  "serverSha256": "e7d9224be572b7602d29c968983fdef648fba541a6b582ec41bc675bf98fe130"
+  "version": "0.8.46",
+  "notes": "Step-size checks no longer call a switch that chatters at the step size a DT problem: they say to add a deadband or smooth the switch. The step-size study judges the stocks, so an on/off flow no longer blocks a DT suggestion. Results are unchanged.",
+  "serverSha256": "194fdb2ce28f45585b8a1a53458a4be7e7a60762153466a1f25a57583ecb79fd"
 }
