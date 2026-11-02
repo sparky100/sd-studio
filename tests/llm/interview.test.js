@@ -437,3 +437,13 @@ describe('controller', () => {
     expect(suggestion).toBeNull();
   });
 });
+
+
+test('all interview strategies explore mechanisms without claiming measured dominance or unsupported saved names',()=>{
+ for(const strategy of [referenceModeFirst,causalMapping,structuralIceberg]) {
+  const prompt=strategy.buildTurnPrompt({extractedState:emptyExtractedState()},'What feeds back?');
+  expect(prompt).toContain('rather than cataloguing every possible cycle');
+  expect(prompt).toContain('do not claim it dominates behaviour before simulation analysis');
+  expect(prompt).toContain('do not invent loop IDs or add loopNames/loopNameChanges to extractedDelta');
+ }
+});

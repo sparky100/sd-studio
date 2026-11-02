@@ -1,5 +1,5 @@
 {
-  "version": "0.8.56",
-  "notes": "Adds validated name_loop edits and explicit AI loop naming proposals. Curate meaningful mechanisms while preserving author names; import keeps names attached to the same verified paths.",
-  "serverSha256": "ff354d090e09842f2e95f992cbc0137b551c498e18943b53cb3da56fb13bbcb1"
+  "version": "0.8.57",
+  "notes": "AI explanations preserve saved mechanism names, distinguish structural samples from run importance, bound loop context and report omissions. Prompt guidance keeps uncertain polarity and avoids treating changing signed contributions as arrow-sign errors.",
+  "serverSha256": "2509ab896920f1d274d750cf0df47837ca97856cc2dd2b3a74e63ada6f286a00"
 }

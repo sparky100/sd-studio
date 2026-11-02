@@ -346,3 +346,16 @@ describe('model content is fenced as data', () => {
     expect(fenced.endsWith('</model_content>')).toBe(true);
   });
 });
+
+
+test('explanations receive saved mechanism names and distinguish structure from run dominance',()=>{
+ const loop=detectLoops(loopModel).reinforcing[0];
+ const named={...loopModel,loopNames:{[loop.stableId]:'Population growth'}};
+ for(const prompt of [buildModelDescriptionPrompt(named),buildLoopAnalysisPrompt(named,null)]) {
+   expect(prompt).toContain('Population growth');
+   expect(prompt).toContain('A capped catalogue is a sample');
+   expect(prompt).toContain('signed contribution changing during a run');
+ }
+ expect(buildModelDescriptionPrompt(named)).toContain('Equations (use these to verify');
+ expect(buildLoopAnalysisPrompt(named,null)).toContain('their strength was not measured');
+});
