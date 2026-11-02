@@ -260,3 +260,16 @@ describe('chat persistence', () => {
     expect(localStorage.getItem(chatStorageKey('m1'))).toBeNull();
   });
 });
+
+
+describe('explicit loop naming proposals', () => {
+  test('names are reviewed, unrelated names preserved, transient proposals removed', () => {
+    const source={...base(),loopNames:{stale:'Author mechanism'}};
+    const next=prepareEffectiveProposal({...base(),loopNames:{fake:'Unreviewed'},loopNameChanges:[{path:['pop','births'],name:'Population growth'}]},source);
+    expect(Object.values(next.loopNames)).toEqual(expect.arrayContaining(['Author mechanism','Population growth']));
+    expect(next.loopNames).not.toHaveProperty('fake');
+    expect(next).not.toHaveProperty('loopNameChanges');
+    expect(diffModels(source,next).modelChanges).toContain('loopNames');
+    expect(()=>prepareEffectiveProposal({...base(),loopNameChanges:[{path:['rate','births'],name:'Invalid'}]},source)).toThrow();
+  });
+});

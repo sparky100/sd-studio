@@ -37,6 +37,7 @@ Required schema: {
   subscriptRanges: [{id, name, description, elements}],
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
+  loopNameChanges: [{stableId?: string, path?: string[], name: string|null}],
   subModels: [{id, name, description, color, headlineVariableId, interface}],
   outputGroups: [{id, name, variableIds}],
   layoutHints: {subModelOrder: []},
@@ -85,6 +86,9 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
   changes the underlying value the equations read. Omit both flags on constants that need neither.
 
 CRITICAL RULES:
+- Loop names: curate a small set of meaningful feedback mechanisms, rather than naming every structural cycle. For a new model, suggest a few only where useful; for an existing model, leave "loopNameChanges" empty unless naming is requested. Preserve existing author names unless explicitly asked to rename or remove them.
+- Propose names ONLY through "loopNameChanges": each entry has exactly one of "path" (variable names or IDs in directed cycle order, with closure implied) or "stableId" (a verified edge-derived identity from loop analysis), and "name" (meaningful text, or null for an explicit removal). Never invent stable IDs or use display labels such as R1/B2 as IDs. Constants and initialization dependencies are not feedback-loop members. The app verifies each closed path and shows name changes in the review preview; omitted names remain untouched. Do not write a replacement "loopNames" map.
+- A named structural mechanism is not necessarily dominant: claims about importance during a run require simulation analysis.
 - Every variable name referenced in any "equation" field or "initialEquation" field must exactly match the "name" field of a stock, flow, auxiliary, or constant defined elsewhere in the model (or be "TIME").
 - Do NOT use prefixes like "stock_", "flow_", "const_" — use simple descriptive names like "prey", "predator", "contact_rate".
 - Example: if a constant has name "contact_rate", a flow equation must reference it as "contact_rate", NOT "const_contact_rate".

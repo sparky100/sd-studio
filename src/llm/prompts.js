@@ -371,6 +371,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   subscriptRanges: [{id, name, description, elements}],
   tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
   causalLinks: [{id, fromId, toId, polarity}],
+  loopNameChanges: [{stableId?: string, path?: string[], name: string|null}],
   subModels: [{id, name, description, color, headlineVariableId, interface}],
   outputGroups: [{id, name, variableIds}],
   layoutHints: {subModelOrder: []},
@@ -431,6 +432,7 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
         subscriptRanges: currentModel.subscriptRanges,
         tableFunctions: currentModel.tableFunctions,
         causalLinks: currentModel.causalLinks,
+        loopNames: currentModel.loopNames,
         subModels: currentModel.subModels,
         goals: currentModel.goals,
         experimentDefaults: currentModel.experimentDefaults,
@@ -447,7 +449,7 @@ EDITING RULES:
 - Preserve every existing stock, flow, auxiliary, constant, and equation exactly as-is, UNLESS the user's request implies changing, removing, or renaming it.
 - Apply only the change the user is asking for on top of the existing structure.
 - Return the COMPLETE updated model — include unaffected existing elements verbatim, not just the new/changed ones. This includes each stock/flow/auxiliary/constant's "subModelId" (which sub-model container it belongs to, if any) — preserve it exactly as shown in "Current model" unless the user's request specifically asks you to regroup, rename, or remove a sub-model. Likewise preserve each variable's existing "subscripts"/"exceptEquations" and the model's "subscriptRanges" exactly as shown, unless the user's request specifically asks you to change the subscripting. Also preserve each variable's "port" flag and each sub-model's "interface" exactly as shown (see the sub-model rule in CRITICAL RULES).
-- The model may also carry "referenceModes", "evidence", "assumptions", "backingLinks", "loopNames", "tests", and "outputGroups" data not shown in "Current model" above. The app restores these from the original model after your edit, so do not try to recreate, reorder, or delete them in your response. For an existing model, changes to output sections must be made through Run settings rather than through Describe.`
+- The model may also carry "referenceModes", "evidence", "assumptions", "backingLinks", "tests", and "outputGroups" data not shown in "Current model" above. The app restores these from the original model after your edit, so do not try to recreate, reorder, or delete them in your response. For an existing model, changes to output sections must be made through Run settings rather than through Describe.`
     : `You are a Loop model generator. The user will describe a system in natural language. You must respond ONLY with a valid Loop model JSON matching the schema below. No preamble, no explanation, no markdown fences.`;
 
   return `${task}
@@ -455,6 +457,9 @@ EDITING RULES:
 Required schema: ${schema}
 ${grammarRules}
 CRITICAL RULES:
+- Loop names: curate a small set of meaningful feedback mechanisms, rather than naming every structural cycle. For a new model, suggest a few only where useful; for an existing model, leave "loopNameChanges" empty unless naming is requested. Preserve existing author names unless explicitly asked to rename or remove them.
+- Propose names ONLY through "loopNameChanges": each entry has exactly one of "path" (variable names or IDs in directed cycle order, with closure implied) or "stableId" (a verified edge-derived identity from loop analysis), and "name" (meaningful text, or null for an explicit removal). Never invent stable IDs or use display labels such as R1/B2 as IDs. Constants and initialization dependencies are not feedback-loop members. The app verifies each closed path and shows name changes in the review preview; omitted names remain untouched. Do not write a replacement "loopNames" map.
+- A named structural mechanism is not necessarily dominant: claims about importance during a run require simulation analysis.
 - Every variable name referenced in any "equation" field or "initialEquation" field must exactly match the "name" field of a stock, flow, auxiliary, or constant defined elsewhere in the model (or be "TIME").
 - Do NOT use prefixes like "stock_", "flow_", "const_" — use simple descriptive names like "prey", "predator", "contact_rate".
 - Example: if a constant has name "contact_rate", a flow equation must reference it as "contact_rate", NOT "const_contact_rate".

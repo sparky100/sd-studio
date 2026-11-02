@@ -334,7 +334,7 @@ describe('Batch 3: output sections and model credibility', () => {
     expect(fresh).not.toContain('For Describe edits of an existing model');
     expect(edit).toContain('For Describe edits of an existing model, do NOT author or change outputGroups');
     expect(edit).toContain('the app restores the existing sections');
-    expect(edit).toContain('"loopNames", "tests", and "outputGroups" data not shown');
+    expect(edit).toContain('"backingLinks", "tests", and "outputGroups" data not shown');
     expect(edit).not.toContain('For a NEW model, add outputGroups only');
   });
 
@@ -353,4 +353,13 @@ describe('PROMPT_PACK.md freshness', () => {
     const committed = readFileSync(new URL('../../PROMPT_PACK.md', import.meta.url), 'utf8');
     expect(committed).toBe(buildPromptPackText());
   });
+});
+
+
+test('loop naming guidance curates mechanisms and proposes explicit validated changes',()=>{
+ const prompt=buildAIDesignerPrompt('Name useful feedback mechanisms',{stocks:[{id:'s',name:'Inventory'}],loopNames:{verified:'Author name'}});
+ expect(prompt).toContain('loopNameChanges:');
+ expect(prompt).toContain('rather than naming every structural cycle');
+ expect(prompt).toContain('Author name');
+ expect(prompt).toContain('Never invent stable IDs');
 });

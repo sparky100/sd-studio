@@ -3,6 +3,7 @@
 // down to llm/apiClient.js -> db/supabase.js (same reason as
 // preservedFields.js).
 
+import { consumeLoopNameChanges, rebaseLoopNames } from '../../engine/loopPaths.js';
 import { buildModel } from '../../engine/index.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { restorePreservedFields } from './preservedFields.js';
@@ -104,7 +105,8 @@ export function prepareEffectiveProposal(candidate, source, { preserveInterviewL
     }
     restored.causalLinks = links;
   }
-  return ensureImportedModelLayout({ ...restored, causalLinks: backfillCausalLinks(restored) });
+  const withLinks = { ...restored, causalLinks: backfillCausalLinks(restored) };
+  return ensureImportedModelLayout(consumeLoopNameChanges(rebaseLoopNames(source, withLinks), source || restored));
 }
 
 export function diffModels(current, candidate) {
@@ -133,7 +135,10 @@ export function diffModels(current, candidate) {
     added: t.added + k.added.length, changed: t.changed + k.changed.length,
     removed: t.removed + k.removed.length,
   }), { added: 0, changed: 0, removed: 0 });
-  return { kinds, totals, modelChanges };
+  const loopNameChanges = [...new Set([...Object.keys(current?.loopNames || {}), ...Object.keys(candidate?.loopNames || {})])]
+    .filter(id => current?.loopNames?.[id] !== candidate?.loopNames?.[id])
+    .map(id => ({ id, before: current?.loopNames?.[id], after: candidate?.loopNames?.[id] }));
+  return { kinds, totals, modelChanges, loopNameChanges };
 }
 
 // ── Assumptions from the AI's guesses ───────────────────────────────────────

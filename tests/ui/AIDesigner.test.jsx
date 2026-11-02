@@ -140,3 +140,15 @@ describe('AIDesigner — summary of an existing model', () => {
     expect(document.body.textContent).not.toMatch(/This model currently has/);
   });
 });
+
+
+test('Describe previews the proposed loop name and saves it on acceptance',async()=>{
+ callModelBuilder.mockResolvedValueOnce(JSON.stringify({...good,loopNameChanges:[{path:['pop','births'],name:'Population growth'}]}));
+ const onChange=vi.fn();
+ render(<AIDesigner model={empty} onChange={onChange}/>);
+ send('a growing population with its key loop named');
+ expect(await screen.findByText('Add: Population growth')).toBeTruthy();
+ fireEvent.click(screen.getByRole('button',{name:/^Accept$/}));
+ expect(Object.values(onChange.mock.calls[0][0].loopNames)).toContain('Population growth');
+ expect(onChange.mock.calls[0][0]).not.toHaveProperty('loopNameChanges');
+});

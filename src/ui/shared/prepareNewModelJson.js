@@ -1,3 +1,4 @@
+import { consumeLoopNameChanges, rebaseLoopNames } from '../../engine/loopPaths.js';
 import { normalizeSubModels } from '../../engine/modelNormalize.js';
 import { backfillCausalLinks } from './equationCausalLinks.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
@@ -40,5 +41,6 @@ import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js'
 export function prepareNewModelJson(modelJson, layoutOptions = {}) {
   if (!modelJson) return undefined;
   const normalized = normalizeSubModels(modelJson);
-  return ensureImportedModelLayout({ ...normalized, causalLinks: backfillCausalLinks(normalized) }, layoutOptions);
+  const withLinks = { ...normalized, causalLinks: backfillCausalLinks(normalized) };
+  return ensureImportedModelLayout(consumeLoopNameChanges(rebaseLoopNames(normalized, withLinks), normalized), layoutOptions);
 }

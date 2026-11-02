@@ -5,7 +5,7 @@ import { applyEdits, EditError } from '../../../mcp/src/edit.js';
 
 export const DESCRIBE_EDIT_OPS = [
   'add_stock', 'add_flow', 'add_auxiliary', 'add_constant',
-  'update', 'rename', 'delete', 'add_link', 'remove_link',
+  'update', 'rename', 'delete', 'add_link', 'remove_link', 'name_loop',
 ];
 
 const OP_FIELDS = {
@@ -15,6 +15,7 @@ const OP_FIELDS = {
   add_constant: ['name', 'value', 'units', 'description', 'min', 'max'],
   update: ['name', 'initial', 'equation', 'value', 'from', 'to', 'units', 'description', 'min', 'max', 'nonNegative'],
   rename: ['name', 'to'], delete: ['name'],
+  name_loop: ['stableId', 'path', 'name'],
   add_link: ['from', 'to', 'polarity'], remove_link: ['from', 'to'],
 };
 
@@ -26,7 +27,8 @@ export function shouldTryIncrementalEdit(request, model) {
 }
 
 // Keep the context compact while including the equations and identities the
-// editor needs. Model-wide metadata, evidence and layout never leave the model.
+// editor needs, including existing names for explicit naming requests.
+// Evidence and layout never leave the model.
 export function buildIncrementalEditPrompt(request, model) {
   const variables = {};
   for (const key of ['stocks', 'flows', 'auxiliaries', 'constants']) {
@@ -51,10 +53,14 @@ Shapes:
 {"op":"delete","name":"existing name"} (never set force)
 {"op":"add_link","from":"existing name","to":"existing name","polarity":"+"}
 {"op":"remove_link","from":"existing name","to":"existing name"}
+{"op":"name_loop","path":["variable names in directed cycle order"],"name":"Meaningful mechanism name"} (or verified stableId instead of path; name:null removes one name)
+Name only requested meaningful mechanisms, never every structural cycle. Paths must close using dependencies or flow accumulation; constants and initialization are excluded. Never invent stable IDs or use R1/B2 labels. Preserve unmentioned names; structural names do not establish run dominance.
 Never change anything not requested; never invent extra operations. Never set force, subModel, or unrelated fields.
 Use exact existing variable names. Only choose operations if ALL parts of the request fit; otherwise full_model.
 Maximum 12 operations. If unsure, full_model.
 Current model variables: ${JSON.stringify(variables)}
+Current loop names: ${JSON.stringify(model.loopNames || {})}
+Current causal links: ${JSON.stringify(model.causalLinks || [])}
 Current sub-models: ${JSON.stringify((model.subModels || []).map(x => ({id:x.id,name:x.name})))}
 User request: ${request}`;
 }

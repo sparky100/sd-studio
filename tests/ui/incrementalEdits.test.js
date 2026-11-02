@@ -85,3 +85,14 @@ describe('Describe incremental editing', () => {
     expect(() => applyIncrementalProposal(model(), [{ op: 'update', name: 'rate', subModel: 'Other' }])).toThrow();
   });
 });
+
+
+test('targeted naming uses the verified MCP operation without replacing author metadata',()=>{
+ const source=model();
+ const operations=parseIncrementalEditResponse(JSON.stringify({mode:'operations',operations:[{op:'name_loop',path:['customers','new_customers'],name:'Customer growth'}]}));
+ const {model:after}=applyIncrementalProposal(source,operations);
+ expect(Object.values(after.loopNames)).toContain('Customer growth');
+ expect(after.loopNames.feedback).toBe('Growth');
+ expect(after.graph).toEqual(source.graph);
+ expect(buildIncrementalEditPrompt('Name customer growth',source)).toContain('Current loop names:');
+});
