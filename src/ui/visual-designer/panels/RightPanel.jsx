@@ -38,7 +38,7 @@ export default function RightPanel({
   // identical shape to what VisualDesigner.jsx used to hand the floating
   // LoopsPanel directly.
   showCausalLinks, allLoops, causalLinks, variables,
-  onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
+  onHoverLoop, onSelectLoop, selectedLoopId, selectedLoop, nameOf, onDeleteLink,
   // Step 5: one-shot "open Health and scroll to it" signal from the
   // model-health banner's "review in Model panel" link — forwarded
   // straight through to ModelTab, which owns Health's own open state.
@@ -109,7 +109,7 @@ export default function RightPanel({
         style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: scope === 'variable' ? 'block' : 'none' }}>
         {scope === 'variable' && (
           <InspectorPanel
-            selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+            selectedId={selectedId} selectedType={selectedType} selectedLoop={selectedLoop} model={model} onChange={onChange}
             onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}

@@ -91,6 +91,26 @@ These four building blocks are all you need for most models.
 
 ## 5. Building on the Draw canvas
 
+**Browsing feedback loops.** With **Causal links** visible, open **Model → Loops**.
+The browser starts with **Named mechanisms**: select a path through **Explore
+through a variable**, then enter a **Mechanism name** in its Loop Inspector to
+save it. Names already assigned in Dominance also appear here. Clearing the
+name removes the mechanism from this list without changing its equations.
+
+**Important in this run** shows loops identified by the latest ranking. Large
+models may need **Run → Dominance → Run full loop analysis**; completed
+whole-model analysis supplies the Model browser as well. A ranking from before
+your last edit is labelled. Output-specific analyses stay in Dominance rather
+than replacing the whole-model ranking.
+
+**Explore through a variable** searches specifically for feedback paths through
+that variable, independently of the global search limit. These paths are not
+ranked by importance. **Advanced: structural cycles** contains the catalogue,
+collapsed by default and shown in pages of 25. Its count is a count of overlapping
+paths, not independent mechanisms; reaching the search limit means the catalogue
+is incomplete. Without a ranking, canvas loop-label chips show named mechanisms
+only, not an arbitrary set of shortest paths.
+
 On the **Draw** canvas, a **Variables** panel on the left lists every variable, grouped by type, with a search box — drag any row onto the canvas to place it, or click a row to jump to it on the canvas. Below it, the floating **Node Palette** has a **+ Add** button that opens a guided dialog for adding a Stock, Flow, Auxiliary, or Constant, plus direct **Table Function** and **Annotation** buttons. Hover any button to see a one-line description; drag a button onto the canvas to add that shape at that spot. Every node carries a small uppercase type label — **STOCK**, **FLOW**, **AUX**, **CONSTANT**, or **TABLE** — so you can tell the kinds apart at a glance even when names overlap.
 
 **What the canvas shows** is controlled by the **View** menu (top-right of the canvas). It has everything in one place:

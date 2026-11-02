@@ -1,5 +1,5 @@
 {
-  "version": "0.8.54",
-  "notes": "Polarity inference recognises agreeing repeated effects, bounded factors, subscripted constants, aggregation and safe XIDZ/ZIDZ division. Ambiguous directions stay unknown and manual arrow signs are preserved. Simulation results are unchanged.",
-  "serverSha256": "58b08079e89dc98c2fd122f9257818d0f1da12e8fe5ab753b25c92bc9c2be148"
+  "version": "0.8.55",
+  "notes": "Cycle search supports bounded exploration through one variable. The app's loop browser leads with named mechanisms and run importance, with the structural catalogue under Advanced. Simulation results are unchanged.",
+  "serverSha256": "f493ce2e85eab929181fb2c1a47086c991ea26aa36def963d10ae8d2684164bd"
 }

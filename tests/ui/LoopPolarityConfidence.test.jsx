@@ -6,7 +6,8 @@ import LoopsSection from '../../src/ui/visual-designer/panels/LoopsSection.jsx';
 afterEach(cleanup);
 test('uncertain loop label is qualified in Design', () => {
   render(<LoopsSection model={{}} allLoops={[{ id: 'R1', label: 'R1?', type: 'R', stableId: 'l', nodeIds: ['a', 'b'], polarityUncertain: true }]} />);
-  expect(screen.getByText('R1? · 2 variables')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: /Advanced: structural cycles/ }));
+  expect(screen.getByText('Reinforcing (polarity uncertain) · 2 variables')).toBeTruthy();
 });
 test('drift warning offers a bulk refresh when editable', () => {
   const refresh = vi.fn();

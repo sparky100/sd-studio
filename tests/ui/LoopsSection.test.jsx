@@ -1,111 +1,71 @@
-import { describe, test, expect, vi, afterEach } from 'vitest';
+import { afterEach, expect, test, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
-import LoopsSection, { isFirstOrderStockLoop } from '../../src/ui/visual-designer/panels/LoopsSection.jsx';
+import LoopsSection from '../../src/ui/visual-designer/panels/LoopsSection.jsx';
+import { LoopRankingContext } from '../../src/ui/visual-designer/loopRankingContext.js';
+import { detectLoops } from '../../src/engine/loops.js';
 
 afterEach(cleanup);
+const model = { stocks: [{ id: 's', name: 'Stock', initialEquation: '10' }], flows: [{ id: 'f', name: 'Drain', equation: 'Stock / 2', sourceStockId: 's' }], auxiliaries: [], constants: [] };
+const loops = detectLoops(model).balancing;
+const nameOf = id => ({ s: 'Stock', f: 'Drain' }[id] || id);
+const advance = () => fireEvent.click(screen.getByRole('button', { name: /Advanced: structural cycles/ }));
 
-const nameOf = id => ({ s1: 'Population', a1: 'births', s2: 'Inventory', a2: 'adjustment', f1: 'outflow' }[id] || id);
-
-describe('isFirstOrderStockLoop', () => {
-  const model = {
-    stocks: [{ id: 's1', name: 'Reservoir' }],
-    flows: [{ id: 'f1', name: 'Outflow', sourceStockId: 's1', destStockId: null }, { id: 'f2', name: 'Unrelated', sourceStockId: 'sX', destStockId: null }],
-  };
-
-  test('true for a 2-node stock+its-own-flow loop', () => {
-    expect(isFirstOrderStockLoop({ nodeIds: ['s1', 'f1'] }, model)).toBe(true);
-    expect(isFirstOrderStockLoop({ nodeIds: ['f1', 's1'] }, model)).toBe(true); // order-independent
-  });
-
-  test('false for a loop longer than 2 nodes', () => {
-    expect(isFirstOrderStockLoop({ nodeIds: ['s1', 'a1', 'f1'] }, model)).toBe(false);
-  });
-
-  test('false for a 2-node loop between a stock and a flow NOT wired to it', () => {
-    expect(isFirstOrderStockLoop({ nodeIds: ['s1', 'f2'] }, model)).toBe(false);
-  });
-
-  test('false for a 2-node loop with no stock at all (e.g. two auxiliaries)', () => {
-    expect(isFirstOrderStockLoop({ nodeIds: ['a1', 'a2'] }, model)).toBe(false);
-  });
+test('10,000 structural paths mount no catalogue rows until Advanced, then only 25', () => {
+  const many = Array.from({ length: 10000 }, (_, i) => ({ ...loops[0], id: `B${i}`, stableId: `cycle-${i}` }));
+  render(<LoopRankingContext.Provider value={{ status: 'none', byStableId: new Map(), structureTruncated: true }}><LoopsSection model={model} allLoops={many} nameOf={nameOf} /></LoopRankingContext.Provider>);
+  expect(screen.queryAllByTestId('loop-browser-row')).toHaveLength(0);
+  expect(screen.queryByText(/10,000/)).toBeNull();
+  advance();
+  expect(screen.getAllByTestId('loop-browser-row')).toHaveLength(25);
+  expect(screen.getByTestId('loops-truncated').textContent).toContain('at least 10,000');
+  fireEvent.click(screen.getByRole('button', { name: 'Show 25 more structural cycles' }));
+  expect(screen.getAllByTestId('loop-browser-row')).toHaveLength(50);
+  advance();
+  expect(screen.queryAllByTestId('loop-browser-row')).toHaveLength(0);
 });
 
-describe('LoopsSection', () => {
-  const allLoops = [
-    { id: 'R1', label: 'R1', nodeIds: ['s1', 'a1'], stableId: 'stable-r1', type: 'R' },
-    { id: 'B1', label: 'B1', nodeIds: ['s2', 'a2'], stableId: 'stable-b1', type: 'B' },
-  ];
-  const model = { stocks: [], flows: [] }; // no first-order loops in this fixture
+test('named mechanisms appear before analysis, select by stable identity and expose the closed path', () => {
+  const m = { ...model, loopNames: { [loops[0].stableId]: 'Capacity retirement' } }, onSelectLoop = vi.fn();
+  render(<LoopsSection model={m} allLoops={loops} nameOf={nameOf} onSelectLoop={onSelectLoop} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Capacity retirement', exact: true }));
+  expect(onSelectLoop).toHaveBeenCalledWith(loops[0].stableId, expect.objectContaining({ nodeIds: loops[0].nodeIds }));
+  fireEvent.click(screen.getByLabelText("Expand Capacity retirement's full path"));
+  expect(screen.getByText('Stock → Drain → Stock')).toBeTruthy();
+  expect(screen.queryByTestId('loops-count')).toBeNull();
+});
 
-  test('renders each loop as a collapsed "label · N variables" summary, not the full path', () => {
-    render(<LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} />);
-    expect(screen.getByText('R1 · 2 variables')).toBeTruthy();
-    expect(screen.queryByText(/Population → births/)).toBeNull(); // path not shown until expanded
-  });
+test('exploration searches through the variable even when its path is outside the global catalogue', () => {
+  const onSelectLoop = vi.fn();
+  render(<LoopsSection model={model} allLoops={[]} nameOf={nameOf} onSelectLoop={onSelectLoop} />);
+  fireEvent.change(screen.getByLabelText('Loops through'), { target: { value: 's' } });
+  fireEvent.click(screen.getByRole('button', { name: 'Stock → Drain', exact: true }));
+  expect(onSelectLoop).toHaveBeenCalledWith(loops[0].stableId, expect.objectContaining({ type: 'B' }));
+});
 
-  test('expanding a row reveals its full path', () => {
-    render(<LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} />);
-    fireEvent.click(screen.getByLabelText("Expand R1's full path"));
-    expect(screen.getByText('Population → births')).toBeTruthy();
-    fireEvent.click(screen.getByLabelText("Collapse R1's full path"));
-    expect(screen.queryByText('Population → births')).toBeNull();
-  });
+test('full-analysis important loops appear even when outside the structural catalogue', () => {
+  const rankedLoop = { ...loops[0], order: 0, matters: true, dominantFraction: 0.7, peakShare: 0.8 };
+  const value = { status: 'ready', method: 'full', byStableId: new Map([[rankedLoop.stableId, rankedLoop]]) };
+  render(<LoopRankingContext.Provider value={value}><LoopsSection model={model} allLoops={[]} nameOf={nameOf} /></LoopRankingContext.Provider>);
+  expect(screen.getAllByTestId('loop-browser-row')).toHaveLength(1);
+  expect(screen.getByTestId('loop-share').textContent).toBe('in charge 70% of the run');
+  expect(screen.getByTestId('loop-ranking-notice').textContent).toMatch(/full loop analysis/);
+});
 
-  test('falls back to bare node ids when nameOf is absent', () => {
-    render(<LoopsSection allLoops={allLoops} model={model} />);
-    fireEvent.click(screen.getByLabelText("Expand R1's full path"));
-    expect(screen.getByText('s1 → a1')).toBeTruthy();
-  });
+test('Advanced search and type filters remain bounded and do not call structural paths important', () => {
+  render(<LoopsSection model={model} allLoops={loops} nameOf={nameOf} />);
+  advance();
+  fireEvent.change(screen.getByLabelText('Search structural cycles'), { target: { value: 'unknown' } });
+  expect(screen.getByText('No structural cycles match.')).toBeTruthy();
+  fireEvent.change(screen.getByLabelText('Search structural cycles'), { target: { value: 'Stock' } });
+  expect(screen.getAllByTestId('loop-browser-row')).toHaveLength(1);
+  fireEvent.change(screen.getByLabelText('Structural cycle type'), { target: { value: 'R' } });
+  expect(screen.queryAllByTestId('loop-browser-row')).toHaveLength(0);
+});
 
-  test('clicking a row\'s summary calls onSelectLoop with its stableId', () => {
-    const onSelectLoop = vi.fn();
-    render(<LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onSelectLoop={onSelectLoop} />);
-    fireEvent.click(screen.getByText('R1 · 2 variables'));
-    expect(onSelectLoop).toHaveBeenCalledWith('stable-r1');
-  });
-
-  test('hovering a row calls onHoverLoop with the loop id, then null on leave', () => {
-    const onHoverLoop = vi.fn();
-    render(<LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onHoverLoop={onHoverLoop} />);
-    const row = screen.getByText('R1 · 2 variables').closest('div').parentElement;
-    fireEvent.mouseEnter(row);
-    expect(onHoverLoop).toHaveBeenCalledWith('R1');
-    fireEvent.mouseLeave(row);
-    expect(onHoverLoop).toHaveBeenCalledWith(null);
-  });
-
-  test('shows an empty state when there are no loops at all', () => {
-    render(<LoopsSection allLoops={[]} model={model} nameOf={nameOf} />);
-    expect(screen.getByText(/No feedback loops detected/)).toBeTruthy();
-  });
-
-  describe('first-order stock loop grouping', () => {
-    const firstOrderModel = {
-      stocks: [{ id: 's3', name: 'Tank' }],
-      flows: [{ id: 'f3', name: 'Drain', sourceStockId: 's3', destStockId: null }],
-    };
-    const withFirstOrder = [
-      ...allLoops,
-      { id: 'B2', label: 'B2', nodeIds: ['s3', 'f3'], stableId: 'stable-b2', type: 'B' },
-    ];
-
-    test('a first-order stock loop is pulled into a collapsed "N first-order stock loops" row, not listed individually', () => {
-      render(<LoopsSection allLoops={withFirstOrder} model={firstOrderModel} nameOf={nameOf} />);
-      expect(screen.getByText('R1 · 2 variables')).toBeTruthy(); // real loop still shown directly
-      expect(screen.queryByText('B2 · 2 variables')).toBeNull(); // grouped away
-      expect(screen.getByText('1 first-order stock loop')).toBeTruthy();
-    });
-
-    test('expanding the group row reveals the individual first-order loop', () => {
-      render(<LoopsSection allLoops={withFirstOrder} model={firstOrderModel} nameOf={nameOf} />);
-      fireEvent.click(screen.getByText('1 first-order stock loop'));
-      expect(screen.getByText('B2 · 2 variables')).toBeTruthy();
-    });
-
-    test('pluralizes correctly for more than one', () => {
-      const two = [...withFirstOrder, { id: 'B3', label: 'B3', nodeIds: ['s3', 'f3'], stableId: 'stable-b3', type: 'B' }];
-      render(<LoopsSection allLoops={two} model={firstOrderModel} nameOf={nameOf} />);
-      expect(screen.getByText('2 first-order stock loops')).toBeTruthy();
-    });
-  });
+test('a name whose path no longer resolves can be removed without changing model structure', () => {
+  const m = { ...model, loopNames: { missing: 'Old mechanism' } }, onChange = vi.fn();
+  render(<LoopsSection model={m} allLoops={loops} onChange={onChange} />);
+  expect(screen.getByText(/Path unavailable/)).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Remove mechanism name Old mechanism' }));
+  expect(onChange).toHaveBeenCalledWith({ ...m, loopNames: {} });
 });

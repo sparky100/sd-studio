@@ -21,7 +21,7 @@ export function useLoopRankingInfo() {
 
 // How many loops get a chip on the canvas once there is a ranking.
 export const CANVAS_CHIP_LOOPS = 5;
-// Without a ranking: the shortest loops, at most this many.
+// Without a ranking: explicitly named mechanisms, at most this many.
 export const UNRANKED_CHIP_LOOPS = 20;
 
 // "in charge 51% of the run", "up to 6% of the behaviour", or "minor".
@@ -43,7 +43,7 @@ export function indexRanking(ranking) {
     const key = l.baseStableId || l.stableId;
     const prev = byStableId.get(key);
     if (!prev) {
-      byStableId.set(key, l.baseStableId ? { ...l, stableId: key, nodeIds: l.baseNodeIds, order: i, instances: 1 } : { ...l, order: i });
+      byStableId.set(key, l.baseStableId ? { ...l, stableId: key, nodeIds: l.baseNodeIds, linkIds: key.split('|'), order: i, instances: 1 } : { ...l, order: i });
       return;
     }
     prev.dominantFraction += l.dominantFraction;

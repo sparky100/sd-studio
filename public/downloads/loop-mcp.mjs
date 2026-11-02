@@ -31185,7 +31185,11 @@ function modelPolarityContext(model) {
 
 // ../src/engine/cycles.js
 var DEFAULT_MAX_CYCLES = 1e4;
-function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES } = {}) {
+function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES, throughNodeId = null } = {}) {
+  if (throughNodeId != null) {
+    if (!nodeIds.includes(throughNodeId)) return { cycles: [], truncated: false };
+    nodeIds = [throughNodeId, ...nodeIds.filter((id) => id !== throughNodeId)];
+  }
   const n = nodeIds.length;
   const index = new Map(nodeIds.map((id, i) => [id, i]));
   const out = nodeIds.map((id) => (adj[id] || []).filter((e) => index.has(e.to)).map((e) => ({ to: index.get(e.to), edge: e })));
@@ -31225,7 +31229,7 @@ function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLE
     if (result.size > 1) return result;
     return out[root].some(({ to }) => to === root) ? result : null;
   }
-  for (let s = 0; s < n && !truncated; s++) {
+  for (let s = 0; s < (throughNodeId != null ? Math.min(1, n) : n) && !truncated; s++) {
     const comp = sccOf(s, s);
     if (!comp) continue;
     const sub = /* @__PURE__ */ new Map();
@@ -42857,7 +42861,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.54";
+var VERSION = "0.8.55";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

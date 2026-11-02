@@ -221,7 +221,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false }) {
+export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -415,7 +415,7 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
 
   if (selectedType === 'feedbackLoop') {
     const { reinforcing, balancing } = detectLoops(model);
-    const loop = [...reinforcing, ...balancing].find(l => l.stableId === selectedId);
+    const loop = selectedLoop?.stableId === selectedId ? selectedLoop : [...reinforcing, ...balancing].find(l => l.stableId === selectedId);
     if (!loop) return null;
 
     const allVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
@@ -437,6 +437,13 @@ export default function InspectorPanel({ selectedId, selectedType, model, onChan
           )}
         </div>
 
+        {Field({ label: 'Mechanism name' }, <input aria-label="Mechanism name" type="text" value={model.loopNames?.[selectedId] || ''}
+          placeholder="Name this feedback mechanism" readOnly={!onChange} style={inStyle}
+          onChange={event => {
+            const loopNames = { ...(model.loopNames || {}) };
+            if (event.target.value.trim()) loopNames[selectedId] = event.target.value; else delete loopNames[selectedId];
+            onChange?.({ ...model, loopNames });
+          }} />)}
         {Field({ label: 'Members' }, <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{loop.nodeIds.map(nameOf).join(' → ')}</div>)}
         {Field({ label: 'How much it matters' }, <LoopShareLine stableId={loop.stableId} withNotice />)}
 

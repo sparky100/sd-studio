@@ -22,6 +22,14 @@ const baseModel = {
 
 const onChange = vi.fn();
 
+test('a loop discovered outside the global catalogue can be named as a mechanism', () => {
+  const onChange = vi.fn();
+  const loop = { id: 'targeted', label: 'B', stableId: 'targeted-cycle', type: 'B', nodeIds: ['s1', 'f1'] };
+  render(<InspectorPanel model={baseModel} selectedId={loop.stableId} selectedType="feedbackLoop" selectedLoop={loop} onChange={onChange} />);
+  fireEvent.change(screen.getByLabelText('Mechanism name'), { target: { value: 'Capacity adjustment' } });
+  expect(onChange).toHaveBeenCalledWith(expect.objectContaining({ loopNames: { 'targeted-cycle': 'Capacity adjustment' } }));
+});
+
 // The "How this works" section (Phase 2 of the October 2026 review) is
 // only rendered when the Inspector is given an `onSelect` — the canvas
 // supplies it, and it is what makes the derivation tree a navigation

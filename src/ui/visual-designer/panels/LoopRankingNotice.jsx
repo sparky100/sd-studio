@@ -1,7 +1,6 @@
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
-import { loopAnalysisLimitWords } from '../../../engine/loopDominance.js';
 
 // One line saying where the loop ranking comes from — the latest run, an
 // older run, or no run yet — with a Run button when a run would help.
@@ -10,25 +9,26 @@ export default function LoopRankingNotice() {
   const { C: d } = useTheme();
   const info = useLoopRankingInfo();
   if (!info) return null;
-  const { status, stale, unsupported, tooComplex, onRun, running } = info;
+  const { status, stale, unsupported, tooComplex, onRun, running, method, onOpenDominance } = info;
 
   let text;
   let action = null;
-  if (tooComplex) text = loopAnalysisLimitWords(tooComplex).replace(' The loops are still listed in Design.', '');
+  if (tooComplex) { text = 'Use Run → Dominance → Run full loop analysis to identify influential loops. The structural search is limited or cannot score enough paths.'; action = 'Open Dominance'; }
   else if (running) text = 'Running the model…';
-  else if (unsupported) text = 'Which loops matter can’t be worked out for models with subscripts yet.';
+  else if (unsupported) text = 'Loop importance could not be calculated for this run.';
   else if (status === 'none') { text = onRun ? 'Run the model to see which loops matter.' : 'Fix the model’s errors, then run it to see which loops matter.'; action = 'Run'; }
   else if (status === 'working') text = 'Working out which loops matter…';
   else if (status === 'error') { text = 'Couldn’t work out which loops matter from the last run.'; action = 'Run again'; }
   else if (stale) { text = 'Ranked from a run before your last edit.'; action = 'Run again'; }
-  else text = 'Ranked by the latest run: the loops that matter first.';
+  else text = method === 'full' ? 'Ranked by full loop analysis of the latest run.' : 'Ranked by the latest run: the loops that matter first.';
+  const handler = action === 'Open Dominance' ? onOpenDominance : onRun;
 
   return (
     <div data-testid="loop-ranking-notice" style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap', fontSize: t.fontSize.xs, color: d.textMuted, margin: '0 0 6px' }}>
       <span style={{ flex: '1 1 160px' }}>{text}</span>
-      {action && onRun && !running && (
+      {action && handler && !running && (
         <button
-          type="button" onClick={onRun}
+          type="button" onClick={handler}
           style={{ fontSize: t.fontSize.xs, border: `1px solid ${d.accent}`, background: 'none', color: d.accent, borderRadius: t.radius.sm, padding: '2px 8px', cursor: 'pointer' }}
         >{action}</button>
       )}

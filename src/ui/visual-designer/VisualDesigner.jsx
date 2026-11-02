@@ -42,6 +42,7 @@ import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter, selectedLoopEdgeMatcher } from './loopEdgeFilter.js';
+import { namedMechanisms } from '../shared/loopBrowser.js';
 import FocusedDependencyView from './FocusedDependencyView.jsx';
 import { viewPresetState } from './viewPresets.js';
 import { computeAutoLayout, nodeDim } from './autoLayout.js';
@@ -927,7 +928,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // shape (same pattern as focusDefineId/focusVariableId one level up in
   // ModelDetail.jsx).
   const [focusInspectorField, setFocusInspectorField] = useState(null);
-  const [hoveredLoopId, setHoveredLoopId] = useState(null);
+  const [hoveredLoop, setHoveredLoop] = useState(null);
   // 2G4: opt-in R/B loop-label overlay toggle (LOOP_LABELS_KEY above).
   // Persisted with the other view prefs (per model, per surface) — it used
   // to be one global switch shared by every model and by Design and Run.
@@ -1303,7 +1304,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Embedded to show one loop (Run → Dominance): every kind a loop can pass
   // through, and the links between them, regardless of this surface's saved
   // view — a loop through a hidden auxiliary would otherwise look broken.
-  const showingOneLoop = !!highlightLoopId;
+  const showingOneLoop = !!highlightLoopId || selectedType === 'feedbackLoop';
   const effectiveVisibleTypes = showingOneLoop ? new Set(['stock', 'flow', 'auxiliary'])
     : structureView ? new Set(STRUCTURE_VIEW_KINDS) : visibleTypes;
   const effectiveShowCausalLinks = showingOneLoop || showCausalLinks;
@@ -1568,8 +1569,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     () => detectLoops(model),
     [model.stocks, model.flows, model.auxiliaries, model.constants, model.causalLinks, model.tableFunctions], // eslint-disable-line react-hooks/exhaustive-deps
   );
-  const allLoops = useMemo(() => [...loops.reinforcing, ...loops.balancing], [loops]);
-  const loopLinkIds = useMemo(() => causalLinkIdsOnLoops(allLoops), [allLoops]);
+  const structuralLoops = useMemo(() => [...loops.reinforcing, ...loops.balancing], [loops]);
+  const [exploredLoop, setExploredLoop] = useState(null);
 
   // Which loops matter, from the latest run (scored off the main thread).
   // Only the editable Design canvas ranks; read-only canvases pass no run.
@@ -1585,32 +1586,37 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     return {
       status: loopRanking.status,
       unsupported: loopRanking.ranking?.unsupported || null,
-      tooComplex: loopRanking.ranking?.tooComplex || structuralLimit || null,
+      tooComplex: loopRanking.ranking?.method === 'full' ? null : (loopRanking.ranking?.tooComplex || structuralLimit || null),
+      method: loopRanking.ranking?.method || 'quick',
       // The loop search stopped at its cap: the loops listed are not all of them.
       structureTruncated: !!loops.truncated,
       stale: !!loopRun && !loopRun.current,
       byStableId, chipIds,
       onRun: onRunForLoops, running: !!runningForLoops,
+      onOpenDominance: onNavigateToTab ? () => onNavigateToTab('execute', null, 'loops') : null,
     };
-  }, [readOnly, loopRanking, loops, structuralLimit, loopRun?.current, onRunForLoops, runningForLoops]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [readOnly, loopRanking, loops, structuralLimit, loopRun?.current, onRunForLoops, runningForLoops, onNavigateToTab]); // eslint-disable-line react-hooks/exhaustive-deps
+  const savedMechanisms = useMemo(() => namedMechanisms(model, structuralLoops).filter(loop => !loop.unavailable), [model, structuralLoops]);
+  const allLoops = useMemo(() => [...new Map([
+    ...structuralLoops, ...savedMechanisms, ...(loopRankingValue?.byStableId.values() || []),
+    ...(exploredLoop?.model === model ? [exploredLoop.loop] : []),
+  ].map(loop => [loop.stableId, loop])).values()], [structuralLoops, savedMechanisms, loopRankingValue, exploredLoop, model]);
+  const loopLinkIds = useMemo(() => causalLinkIdsOnLoops(allLoops), [allLoops]);
   // Once there is a ranking the canvas carries chips for the few loops that
   // matter most, never one per loop; without one it is as before.
-  // Without a ranking (no run, or a model too complex to rank) the chips are
-  // the shortest loops, at most UNRANKED_CHIP_LOOPS — never one per loop,
-  // which on a large model would be thousands of chips.
+  // Without a ranking, show only explicitly named mechanisms. Short paths
+  // are not evidence of importance and must not become default recommendations.
   const chipLoops = useMemo(() => {
     if (loopRankingValue?.status === 'ready' && !loopRankingValue.tooComplex) {
-      const keep = l => loopRankingValue.chipIds.has(l.stableId);
-      return { reinforcing: loops.reinforcing.filter(keep), balancing: loops.balancing.filter(keep) };
+      const kept = allLoops.filter(l => loopRankingValue.chipIds.has(l.stableId));
+      return { reinforcing: kept.filter(l => l.type === 'R'), balancing: kept.filter(l => l.type === 'B') };
     }
-    const all = [...loops.reinforcing, ...loops.balancing];
-    if (all.length <= UNRANKED_CHIP_LOOPS) return loops;
-    const keep = new Set(all.slice().sort((a, b) => a.nodeIds.length - b.nodeIds.length).slice(0, UNRANKED_CHIP_LOOPS).map(l => l.stableId));
-    return { reinforcing: loops.reinforcing.filter(l => keep.has(l.stableId)), balancing: loops.balancing.filter(l => keep.has(l.stableId)) };
-  }, [loops, loopRankingValue]);
+    const kept = savedMechanisms.slice(0, UNRANKED_CHIP_LOOPS);
+    return { reinforcing: kept.filter(l => l.type === 'R'), balancing: kept.filter(l => l.type === 'B') };
+  }, [allLoops, savedMechanisms, loopRankingValue]);
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
-  const hovLoop  = allLoops.find(l => l.id === hoveredLoopId);
+  const hovLoop = hoveredLoop?.model === model ? hoveredLoop.loop : null;
   const hilited  = new Set([
     ...(hovLoop ? hovLoop.nodeIds : []),
   ]);
@@ -1619,8 +1625,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // B5?" is answered by looking rather than by reading node lists.
   // A loop from the full loop analysis (ADR-040) may not be among the loops
   // listed from structure; its node ids come with it.
-  const pickedLoop = highlightLoopId
-    ? (allLoops.find(l => l.stableId === highlightLoopId) || (highlightLoopNodeIds ? { stableId: highlightLoopId, nodeIds: highlightLoopNodeIds } : null))
+  const pickedLoopId = highlightLoopId || (selectedType === 'feedbackLoop' ? selectedId : null);
+  const pickedLoop = pickedLoopId
+    ? (allLoops.find(l => l.stableId === pickedLoopId) || (highlightLoopNodeIds ? { stableId: pickedLoopId, nodeIds: highlightLoopNodeIds } : null))
     : null;
   const pickedLoopNodes = pickedLoop ? new Set(pickedLoop.nodeIds) : null;
   const edgeInPickedLoop = selectedLoopEdgeMatcher(pickedLoop, id => resolveVariableId(id, model));
@@ -1756,9 +1763,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // stableId back to loop.nodeIds here instead.
   const loopNodeIdsByStableId = useMemo(() => {
     const map = new Map();
-    for (const loop of [...(loops.reinforcing || []), ...(loops.balancing || [])]) map.set(loop.stableId, loop.nodeIds);
+    for (const loop of allLoops) map.set(loop.stableId, loop.nodeIds);
     return map;
-  }, [loops]);
+  }, [allLoops]);
 
   // Ghost/shadow variables — nearest-instance resolver for causal-link
   // edges (the actual declutter payoff: a widely-referenced variable's
@@ -4107,6 +4114,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               </div>
               <InspectorPanel
                 selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+                selectedLoop={selectedType === 'feedbackLoop' ? allLoops.find(loop => loop.stableId === selectedId) : null}
                 onClose={deselect}
                 onDuplicate={(id, kind) => duplicateNode(id, kind)}
                 onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
@@ -4168,10 +4176,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                   onSelect={(id, kind) => select(id, kind)}
                   onSwitchToForms={onSwitchToForms}
                   showCausalLinks={effectiveShowCausalLinks}
-                  allLoops={allLoops} causalLinks={causalLinksList}
+                  allLoops={structuralLoops} causalLinks={causalLinksList}
                   variables={allVariables}
-                  onHoverLoop={setHoveredLoopId}
-                  onSelectLoop={stableId => select(stableId, 'feedbackLoop')}
+                  onHoverLoop={(_id, loop) => setHoveredLoop(loop ? { model, loop } : null)}
+                  onSelectLoop={(stableId, loop) => { if (loop) setExploredLoop({ model, loop }); select(stableId, 'feedbackLoop'); }}
+                  selectedLoop={selectedType === 'feedbackLoop' ? allLoops.find(loop => loop.stableId === selectedId) : null}
                   selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
                   nameOf={nameOf}
                   onDeleteLink={deleteCausalLink}

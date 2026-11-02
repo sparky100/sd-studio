@@ -14,18 +14,37 @@ import { runFullLoopAnalysis } from '../../engine/fullLoopAnalysis.js';
 // run, error, target, start(target), cancel }.
 
 const cache = new WeakMap(); // result -> Map(target key -> { dominance, run })
+const listeners = new WeakMap();
+const STRUCTURE = ['stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks', 'tableFunctions', 'subscriptRanges', 'experimentDefaults'];
+const structureKeys = new WeakMap();
+function structureKey(model) {
+  if (!structureKeys.has(model)) structureKeys.set(model, JSON.stringify(STRUCTURE.map(key => model[key] ?? null)));
+  return structureKeys.get(model);
+}
+export function subscribeFullLoopAnalysis(result, listener) {
+  if (!result) return () => {};
+  if (!listeners.has(result)) listeners.set(result, new Set());
+  listeners.get(result).add(listener);
+  return () => listeners.get(result)?.delete(listener);
+}
 const keyOf = target => target || '';
 function cachedFor(result, target) {
   return result ? cache.get(result)?.get(keyOf(target)) || null : null;
 }
 // The whole-model full analysis already run for this result, or null —
 // so AI Insights explains the same loops the Dominance page shows.
-export function fullLoopDominanceFor(result) {
-  return cachedFor(result, null)?.dominance || null;
+export function fullLoopDominanceFor(result, model = null) {
+  const hit = cachedFor(result, null);
+  // Run snapshots are JSON clones, not the live model's array identities.
+  // Compare content when references differ, while rejecting edited structures.
+  if (model && (!hit?.sourceModel || (STRUCTURE.some(key => hit.sourceModel[key] !== model[key])
+      && structureKey(hit.sourceModel) !== structureKey(model)))) return null;
+  return hit?.dominance || null;
 }
 function remember(result, target, value) {
   if (!cache.has(result)) cache.set(result, new Map());
   cache.get(result).set(keyOf(target), value);
+  for (const listener of listeners.get(result) || []) listener();
 }
 
 // The run settings of the result being analysed, so the special run
@@ -71,7 +90,7 @@ export function useFullLoopAnalysis(model, result) {
     if (typeof Worker === 'undefined') {
       try {
         const out = runFullLoopAnalysis(model, config, { target });
-        const value = { dominance: out.dominance, run: out.run };
+        const value = { dominance: out.dominance, run: out.run, sourceModel: model };
         remember(result, target, value);
         setState({ ...idle, status: 'done', target, ...value });
       } catch (e) {
@@ -90,7 +109,7 @@ export function useFullLoopAnalysis(model, result) {
       worker.terminate();
       workerRef.current = null;
       if (msg.type === 'FULL_LOOP_ANALYSIS_RESULT') {
-        const value = { dominance: msg.dominance, run: msg.run };
+        const value = { dominance: msg.dominance, run: msg.run, sourceModel: model };
         remember(result, target, value);
         setState({ ...idle, status: 'done', target, ...value });
       } else {
