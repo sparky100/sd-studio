@@ -162,7 +162,8 @@ describe('direct influences', () => {
     expect(result.edges.map(edge => [edge.source, edge.target, edge.type]).sort()).toEqual([
       ['c', 'd', 'equation'], ['c', 's', 'initial-condition'],
     ]);
-    expect(result.edges.every(edge => edge.contributionSign === undefined)).toBe(true);
+    expect(result.edges.find(edge => edge.type === 'equation').contributionSign).toBe(1);
+    expect(result.edges.find(edge => edge.type === 'initial-condition').contributionSign).toBeUndefined();
     const index = buildFocusedInfluenceIndex(input);
     expect(index.nodes.get('c').kind).toBe('constant');
     expect(result.nodes.find(node => node.id === 'd').expandable).toBe(true);
@@ -263,7 +264,7 @@ describe('equation polarity', () => {
   });
 
   test('leaves the sign off when the equation cannot fix it', () => {
-    const input = { ...model, auxiliaries: [{ id: 'd', name: 'Demand', equation: 'Start * Start' }] };
+    const input = { ...model, auxiliaries: [{ id: 'd', name: 'Demand', equation: 'SIN(Start)' }] };
     const edge = buildFocusedDependencyGraph(input, 'd').edges.find(e => e.source === 'c' || e.source === 's');
     expect(edge).toBeDefined();
     expect(edge).not.toHaveProperty('polarity');

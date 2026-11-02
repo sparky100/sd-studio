@@ -30971,42 +30971,86 @@ function usesStochastic(ast) {
   return walk(ast);
 }
 
-// ../src/engine/polarityInference.js
-function valueSign(node, constantValues) {
-  if (!node) return "unknown";
+// ../src/engine/polarityDomains.js
+var UNBOUNDED = [-Infinity, Infinity];
+var unionBounds = (ranges) => [Math.min(...ranges.map((r) => r[0])), Math.max(...ranges.map((r) => r[1]))];
+function multiply(a, b) {
+  const product = (x, y) => x === 0 || y === 0 ? 0 : x * y;
+  const ends = [product(a[0], b[0]), product(a[0], b[1]), product(a[1], b[0]), product(a[1], b[1])];
+  return [Math.min(...ends), Math.max(...ends)];
+}
+function valueBounds(node, context) {
+  if (!node) return UNBOUNDED;
   switch (node.type) {
     case "Num":
-      return node.value > 0 ? "+" : node.value < 0 ? "-" : "unknown";
-    // 0 is a degenerate factor, not a sign — never guess
-    case "Var": {
-      if (constantValues.__signs?.[node.name]) return constantValues.__signs[node.name];
-      const v = constantValues[node.name];
-      if (typeof v !== "number" || !Number.isFinite(v)) return "unknown";
-      return v > 0 ? "+" : v < 0 ? "-" : "unknown";
+      return [node.value, node.value];
+    case "Var":
+    case "IndexedVar": {
+      const element = node.type === "IndexedVar" ? context.__elements?.[node.name]?.[node.indices.join("|")] : null;
+      if (element) return element;
+      if (context.__bounds?.[node.name]) return context.__bounds[node.name];
+      if (typeof context[node.name] === "number" && Number.isFinite(context[node.name])) return [context[node.name], context[node.name]];
+      const sign = context.__signs?.[node.name];
+      return sign === "+" ? [0, Infinity] : sign === "-" ? [-Infinity, 0] : UNBOUNDED;
     }
-    case "Unary":
-      if (node.op !== "-") return "unknown";
-      return flip(valueSign(node.operand, constantValues));
+    case "Unary": {
+      const a = valueBounds(node.operand, context);
+      return node.op === "-" ? [-a[1], -a[0]] : UNBOUNDED;
+    }
     case "BinOp": {
-      if (node.op === "*" || node.op === "/") {
-        return combineMultiplicative(valueSign(node.left, constantValues), valueSign(node.right, constantValues));
+      const a = valueBounds(node.left, context), b = valueBounds(node.right, context);
+      if (node.op === "+") return [a[0] + b[0], a[1] + b[1]];
+      if (node.op === "-") return [a[0] - b[1], a[1] - b[0]];
+      if (node.op === "*") return multiply(a, b);
+      if (node.op === "/" && (b[0] > 0 || b[1] < 0)) return multiply(a, [1 / b[1], 1 / b[0]]);
+      return UNBOUNDED;
+    }
+    case "Call": {
+      const args = node.args.map((a2) => valueBounds(a2, context));
+      const fn = node.name.toUpperCase(), a = args[0];
+      if (!a) return UNBOUNDED;
+      if (fn === "MIN") return [Math.min(...args.map((r) => r[0])), Math.min(...args.map((r) => r[1]))];
+      if (fn === "MAX") return [Math.max(...args.map((r) => r[0])), Math.max(...args.map((r) => r[1]))];
+      if (fn === "EXP") return [Math.exp(a[0]), Math.exp(a[1])];
+      if (["MEAN", "VMIN", "VMAX"].includes(fn)) return a;
+      if (fn === "SUM") {
+        return [a[0] >= 0 ? 0 : -Infinity, a[1] <= 0 ? 0 : Infinity];
       }
-      if (node.op === "+") {
-        const a = valueSign(node.left, constantValues), b = valueSign(node.right, constantValues);
-        return a === b ? a : "unknown";
+      if (fn === "XIDZ" || fn === "ZIDZ") {
+        const b = args[1], fallback = fn === "ZIDZ" ? [0, 0] : args[2];
+        if (!b || !fallback) return UNBOUNDED;
+        if (b[0] > 0 || b[1] < 0) return multiply(a, [1 / b[1], 1 / b[0]]);
+        if (b[0] === 0 && b[1] === 0) return fallback;
+        if (b[0] >= 0 && a[0] >= 0 && fallback[0] >= 0) return [0, Infinity];
+        if (b[0] >= 0 && a[1] <= 0 && fallback[1] <= 0) return [-Infinity, 0];
       }
-      return "unknown";
+      return UNBOUNDED;
     }
     default:
-      return "unknown";
+      return UNBOUNDED;
   }
 }
+function boundsSign(bounds) {
+  if (bounds[0] === 0 && bounds[1] === 0) return "zero";
+  return bounds[0] >= 0 ? "+" : bounds[1] <= 0 ? "-" : "unknown";
+}
+
+// ../src/engine/polarityInference.js
+function valueSign(node, constantValues) {
+  return boundsSign(valueBounds(node, constantValues));
+}
 function flip(sign) {
-  return sign === "+" ? "-" : sign === "-" ? "+" : "unknown";
+  return sign === "+" ? "-" : sign === "-" ? "+" : sign;
 }
 function combineMultiplicative(a, b) {
+  if (a === "zero" || b === "zero") return "zero";
   if (a === "unknown" || b === "unknown") return "unknown";
   return a === b ? "+" : "-";
+}
+function combineAdditive(a, b) {
+  if (a === "zero") return b;
+  if (b === "zero") return a;
+  return a === b ? a : "unknown";
 }
 function derivativeSign(node, refName, constantValues) {
   if (!node) return { present: false };
@@ -31028,13 +31072,16 @@ function derivativeSign(node, refName, constantValues) {
       const left = derivativeSign(node.left, refName, constantValues);
       const right = derivativeSign(node.right, refName, constantValues);
       if (node.op === "+" || node.op === "-") {
-        if (left.present && right.present) return { present: true, sign: "unknown" };
+        if (left.present && right.present) return { present: true, sign: combineAdditive(left.sign, node.op === "-" ? flip(right.sign) : right.sign) };
         if (left.present) return { present: true, sign: left.sign };
         if (right.present) return { present: true, sign: node.op === "-" ? flip(right.sign) : right.sign };
         return { present: false };
       }
       if (node.op === "*") {
-        if (left.present && right.present) return { present: true, sign: "unknown" };
+        if (left.present && right.present) return { present: true, sign: combineAdditive(
+          combineMultiplicative(left.sign, valueSign(node.right, constantValues)),
+          combineMultiplicative(right.sign, valueSign(node.left, constantValues))
+        ) };
         if (left.present) {
           const other = valueSign(node.right, constantValues);
           return { present: true, sign: combineMultiplicative(left.sign, other) };
@@ -31069,6 +31116,16 @@ function derivativeSign(node, refName, constantValues) {
         const sign = relevant[0].sign;
         return { present: true, sign: relevant.every((a) => a.sign === sign) ? sign : "unknown" };
       }
+      if (["SUM", "MEAN", "VMIN", "VMAX", "EXP"].includes(fn)) {
+        return { present: true, sign: relevant.map((a) => a.sign).reduce(combineAdditive) };
+      }
+      if (fn === "XIDZ" || fn === "ZIDZ") {
+        const denominator = valueBounds(node.args[1], constantValues);
+        const awayFromZero = denominator[0] > 0 || denominator[1] < 0;
+        if (awayFromZero || !args[1]?.present && !args[2]?.present && (denominator[0] >= 0 || denominator[1] <= 0)) {
+          return derivativeSign({ type: "BinOp", op: "/", left: node.args[0], right: node.args[1] }, refName, constantValues);
+        }
+      }
       if (["DELAY1", "DELAY3", "DELAY_FIXED", "SMOOTH", "SMOOTH3", "SMOOTHI", "SMOOTH3I"].includes(fn) && args[0]?.present && args.slice(1).every((a) => !a.present)) {
         return { present: true, sign: args[0].sign };
       }
@@ -31080,7 +31137,7 @@ function derivativeSign(node, refName, constantValues) {
 }
 function inferPolarity(ast, refName, constantValues = {}) {
   const result = derivativeSign(ast, refName, constantValues);
-  return result.present ? result.sign : "unknown";
+  return result.present && result.sign !== "zero" ? result.sign : "unknown";
 }
 function constantValuesByName(constants) {
   const out = {};
@@ -31091,20 +31148,33 @@ function constantValuesByName(constants) {
 }
 function modelPolarityContext(model) {
   const context = constantValuesByName(model.constants);
-  context.__signs = {};
-  for (const stock of model.stocks || []) if (stock.nonNegative) context.__signs[stock.name] = "+";
+  context.__bounds = {};
+  context.__elements = {};
+  for (const c of model.constants || []) {
+    if (typeof c.value === "number" && Number.isFinite(c.value)) context.__bounds[c.name] = [c.value, c.value];
+    else if (c.value && typeof c.value === "object" && !Array.isArray(c.value)) {
+      const values = Object.entries(c.value);
+      if (values.length && values.every(([, v]) => typeof v === "number" && Number.isFinite(v))) {
+        context.__elements[c.name] = Object.fromEntries(values.map(([key, v]) => [key, [v, v]]));
+        context.__bounds[c.name] = unionBounds(Object.values(context.__elements[c.name]));
+      }
+    }
+  }
+  for (const stock of model.stocks || []) if (stock.nonNegative) context.__bounds[stock.name] = [0, Infinity];
   const variables = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
   const names = new Set(variables.map((v) => v.name));
   for (const tf of model.tableFunctions || []) names.add(tf.name);
-  const pending = [...model.auxiliaries || [], ...model.flows || []];
+  const pending = [...model.auxiliaries || [], ...model.flows || []].map((v) => ({
+    name: v.name,
+    parsed: [v.equation, ...Object.values(v.exceptEquations || {})].map((eq) => parseEquation(eq, names))
+  }));
   for (let pass = 0; pass < pending.length; pass++) {
     let changed = false;
     for (const v of pending) {
-      if (context.__signs[v.name] || !v.equation) continue;
-      const parsed = parseEquation(v.equation, names);
-      const sign = parsed.ok ? valueSign(parsed.ast, context) : "unknown";
-      if (sign !== "unknown") {
-        context.__signs[v.name] = sign;
+      if (context.__bounds[v.name] || v.parsed.some((p) => !p.ok)) continue;
+      const bounds = unionBounds(v.parsed.map((p) => valueBounds(p.ast, context)));
+      if (bounds[0] !== -Infinity || bounds[1] !== Infinity) {
+        context.__bounds[v.name] = bounds;
         changed = true;
       }
     }
@@ -31209,9 +31279,9 @@ function structureKey(model, maxLoops) {
   return JSON.stringify([
     maxLoops,
     stocks.map((v) => [v.id, v.name, v.initialEquation, v.nonNegative]),
-    flows.map((v) => [v.id, v.name, v.equation, v.sourceStockId, v.destStockId]),
-    auxiliaries.map((v) => [v.id, v.name, v.equation]),
-    constants.map((v) => [v.id, v.name, typeof v.value === "number" && Number.isFinite(v.value) ? Math.sign(v.value) : null]),
+    flows.map((v) => [v.id, v.name, v.equation, v.exceptEquations, v.sourceStockId, v.destStockId]),
+    auxiliaries.map((v) => [v.id, v.name, v.equation, v.exceptEquations]),
+    constants.map((v) => [v.id, v.name, v.value]),
     causalLinks.map((l) => [l.id, l.fromId, l.toId, l.polarity, l.polaritySource]),
     tableFunctions.map((t) => t.name)
   ]);
@@ -42787,7 +42857,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.53";
+var VERSION = "0.8.54";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
