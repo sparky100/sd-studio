@@ -1,5 +1,5 @@
 import { describe, test, expect, afterEach, beforeAll, vi } from 'vitest';
-import { render, screen, cleanup, fireEvent } from '@testing-library/react';
+import { render, screen, cleanup, fireEvent, act } from '@testing-library/react';
 
 // The diagram is the real canvas in the app; here it just reports which
 // loop it was asked to highlight.
@@ -9,6 +9,7 @@ vi.mock('../../src/ui/visual-designer/VisualDesigner.jsx', () => ({
 import { detectLoops } from '../../src/engine/loops.js';
 import LoopDominancePanel, { buildDominanceSegments } from '../../src/ui/execute/LoopDominancePanel.jsx';
 import { buildModel } from '../../src/engine/index.js';
+import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 import covidFixture from '../fixtures/covid-seir-distancing.json';
 
 beforeAll(() => {
@@ -17,6 +18,24 @@ beforeAll(() => {
 });
 
 afterEach(cleanup);
+
+test('a balancing goal-seeking loop may have positive signed dominance without an arrow warning', () => {
+  const m = {
+    stocks: [{ id: 'x', name: 'level', initialEquation: '10' }],
+    flows: [{ id: 'adj', name: 'adjustment', equation: '(100 - level) / 2', destStockId: 'x', biflow: true }],
+    auxiliaries: [], constants: [], causalLinks: [], tableFunctions: [],
+    experimentDefaults: { startTime: 0, stopTime: 2, dt: 0.25, integrationMethod: 'euler' },
+  };
+  const result = buildModel(m).run();
+  const dom = computeLoopDominance(m, result);
+  expect(dom.loops[0].type).toBe('B');
+  // Net inflow is slowing as the stock approaches its goal. Its LTM stock
+  // score is negative, giving a positive product despite balancing structure.
+  expect(dom.intervals.some(iv => iv.shares[0].signedShare > 0)).toBe(true);
+  render(<LoopDominancePanel model={m} result={result} />);
+  expect(screen.queryByText(/Observed sign disagrees/)).toBeNull();
+  expect(screen.queryByText(/Review arrow signs and equations/)).toBeNull();
+});
 
 function model() {
   return {
@@ -146,6 +165,29 @@ describe('LoopDominancePanel', () => {
     const other = screen.getAllByTestId('dominance-loop-row').find(r => r.getAttribute('aria-pressed') === 'false');
     fireEvent.click(other);
     expect(screen.getByTestId('mock-canvas').textContent).not.toBe(first);
+  });
+
+  test('selecting a loop reopens and reveals its canvas, with a route back to the list', () => {
+    const previous = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = vi.fn();
+    vi.useFakeTimers();
+    try {
+      render(<LoopDominancePanel model={model()} result={{ timeSeries: { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] }, timeAxis: [0, 1, 2] }} />);
+      fireEvent.click(screen.getByRole('button', { name: 'Hide', exact: true }));
+      expect(screen.queryByTestId('dominance-diagram')).toBeNull();
+      const row = screen.getAllByTestId('dominance-loop-row')[0];
+      fireEvent.keyDown(row, { key: 'Enter' });
+      act(() => { vi.advanceTimersByTime(20); });
+      expect(screen.getByTestId('dominance-diagram')).toBeTruthy();
+      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'nearest' });
+      const calls = Element.prototype.scrollIntoView.mock.instances;
+      expect(calls.at(-1)).toBe(screen.getByTestId('dominance-diagram-section'));
+      fireEvent.click(screen.getByRole('button', { name: 'Back to loops' }));
+      expect(document.activeElement.dataset.loopId).toBe(row.dataset.loopId);
+    } finally {
+      vi.useRealTimers();
+      Element.prototype.scrollIntoView = previous;
+    }
   });
 
   test('naming a loop saves it on the model, keyed by the loop', () => {

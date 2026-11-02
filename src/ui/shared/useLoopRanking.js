@@ -1,6 +1,7 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState, useSyncExternalStore } from 'react';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
-import { loopRanking } from '../../engine/loopDominanceSummary.js';
+import { loopRanking, groupByDesignLoop } from '../../engine/loopDominanceSummary.js';
+import { fullLoopDominanceFor, subscribeFullLoopAnalysis } from './useFullLoopAnalysis.js';
 
 // Which loops matter in a finished run (loopDominanceSummary.loopRanking),
 // for the Design canvas and its panels. The scoring runs in a Web Worker so
@@ -27,6 +28,18 @@ function remember(result, refs, ranking) {
 }
 
 export function useLoopRanking(model, result) {
+  const full = useSyncExternalStore(
+    useCallback(listener => subscribeFullLoopAnalysis(result, listener), [result]),
+    useCallback(() => fullLoopDominanceFor(result, model), [result, model]),
+    () => null,
+  );
+  const fullRanking = useMemo(() => {
+    if (!full) return null;
+    const grouped = groupByDesignLoop(full);
+    const ranking = loopRanking(grouped);
+    const paths = new Map(grouped.loops.map(loop => [loop.stableId, loop]));
+    return { ...ranking, method: 'full', loops: ranking.loops.map(loop => ({ ...paths.get(loop.stableId), ...loop })) };
+  }, [full]);
   const [state, setState] = useState(() => {
     if (!result) return { ranking: null, status: 'none' };
     const { ranking } = cached(model, result);
@@ -34,6 +47,7 @@ export function useLoopRanking(model, result) {
   });
 
   useEffect(() => {
+    if (fullRanking) return undefined;
     if (!result || !model) { setState({ ranking: null, status: 'none' }); return undefined; }
     const { refs, ranking } = cached(model, result);
     if (ranking) { setState({ ranking, status: 'ready' }); return undefined; }
@@ -67,7 +81,8 @@ export function useLoopRanking(model, result) {
     return () => { if (!done) worker.terminate(); };
     // Scoring reads only the structure arrays and the run, so a drag (new
     // graph) or a note edit doesn't ask again.
-  }, [result, ...STRUCTURE.map(f => model?.[f])]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [result, fullRanking, ...STRUCTURE.map(f => model?.[f])]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  return state;
+  const fullState = useMemo(() => fullRanking ? { ranking: fullRanking, status: 'ready' } : null, [fullRanking]);
+  return fullState || state;
 }

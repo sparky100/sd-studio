@@ -77,10 +77,12 @@ function describeDominance(dom, model) {
   return {
     method: dom.method === 'full'
       ? 'full loop analysis (loops found by following the strongest links, scored through delays)'
-      : 'quick loop analysis (every loop in the model, scored link by link)',
+      : 'quick loop analysis (discovered loops within the enumeration limit, scored link by link)',
     phases: summarizeDominance(dom, label, { timeLabel: v => timeLabel(v, timeUnit), moreHint: ' (see sharesOverTime)' }),
-    loops: listed.map(e => ({
-      id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing',
+    omittedRankedLoops: Math.max(0, listed.length - MAX_LIST),
+    omittedUnscoredLoops: Math.max(0, unscored.length - MAX_LIST),
+    loops: listed.slice(0, MAX_LIST).map(e => ({
+      id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing', polarityUncertain: !!e.loop.polarityUncertain,
       shareOfRunInCharge: e.dominantFraction,
       shareAtEnd: last?.shares.find(s => s.loopId === e.loop.id)?.share ?? null,
     })),
@@ -101,7 +103,7 @@ function describeDominance(dom, model) {
     },
     // Said out loud so an answer never reads as complete when it is not.
     loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
-    unscoredLoops: unscored.map(e => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) })),
+    unscoredLoops: unscored.slice(0, MAX_LIST).map(e => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) })),
   };
 }
 
@@ -123,10 +125,21 @@ function describeDominance(dom, model) {
 export function buildAnalysisGrounding(model, result, extras = {}) {
   const names = nameIndex(model);
 
-  const { reinforcing, balancing } = detectLoops(model || {});
-  let loops = cappedList([...reinforcing, ...balancing]).map(l => (
-    typeof l === 'string' ? l : { id: l.id, type: l.type, members: l.nodeIds.map(id => names.get(id) || id) }
-  ));
+  const catalogue = detectLoops(model || {});
+  const structuralLoops = [...catalogue.reinforcing, ...catalogue.balancing];
+  const describeLoop = l => ({
+    id: l.id, stableId: l.stableId, type: l.type, polarityUncertain: !!l.polarityUncertain,
+    name: loopDisplayName({ ...l, nodeNames: l.nodeNames || (l.nodeIds || []).map(id => names.get(id) || id) }, model.loopNames),
+    members: l.nodeNames || (l.nodeIds || []).map(id => names.get(id) || id),
+  });
+  // Author names come first for explanation, never as an importance ranking.
+  structuralLoops.sort((a, b) => Number(!!model.loopNames?.[b.stableId]) - Number(!!model.loopNames?.[a.stableId]));
+  let loops = cappedList(structuralLoops).map(l => typeof l === 'string' ? l : describeLoop(l));
+  const loopCatalogue = {
+    discovered: structuralLoops.length, enumerationTruncated: !!catalogue.truncated,
+    countMeaning: catalogue.truncated ? 'Lower bound: enumeration reached its limit.' : 'Structural cycles discovered; not independent mechanisms or a run importance ranking.',
+    selection: 'Bounded structural sample; saved names first. Not ranked by importance.',
+  };
 
   let loopDominance = 'Not computed for this run.';
   if (extras.loopDominance) {
@@ -141,10 +154,9 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
       // it found ("R1" there is not the Loops panel's R1), and a subscripted
       // model's loops run per element — so detectLoops' first 20 would hand
       // the AI ids that don't match the shares it is told about.
-      const ranking = rankLoops(dom);
-      loops = cappedList([...ranking.scored, ...ranking.unscored].map(e => e.loop)).map(l => (
-        typeof l === 'string' ? l : { id: l.id, type: l.type, members: l.nodeNames || (l.nodeIds || []).map(id => names.get(id) || id) }
-      ));
+      const byId = new Map(dom.loops.map(l => [l.id, l]));
+      const selected = [...loopDominance.loops, ...loopDominance.unscoredLoops].map(l => byId.get(l.id));
+      loops = cappedList(selected).map(l => typeof l === 'string' ? l : describeLoop(l));
     }
   }
 
@@ -192,7 +204,7 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
       : cappedList(extras.sensitivityRanking).map(r => (typeof r === 'string' ? r : { name: r.name, rho: r.rho, n: r.n }));
   }
 
-  return { loops, loopDominance, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
+  return { loops, loopCatalogue, loopDominance, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
 }
 
 // 3 significant figures in the JSON too — "rmse": 12.3456789 invites the
@@ -205,6 +217,7 @@ function roundNumbers(_key, value) {
 // the instruction that turns "here's some more data" into "explain these
 // already-computed findings, don't re-derive or re-guess them".
 export function groundingBlockText(grounding) {
-  return `Deterministic analysis (already computed by the app — explain and interpret these findings; do NOT re-derive model structure, re-guess a metric already given here, or invent a value for a field that says data isn't available):
+  return `Loop context: use saved names when supplied. Structural samples are not importance rankings. Truncated counts are lower bounds; named, unscored and omitted loops must not be assumed dominant or negligible. Dominance claims require this run's computed shares and phases. A changing signed contribution alone does not invalidate structural polarity.
+Deterministic analysis (already computed by the app — explain and interpret these findings; do NOT re-derive model structure, re-guess a metric already given here, or invent a value for a field that says data isn't available):
 ${JSON.stringify(grounding, roundNumbers, 2)}`;
 }

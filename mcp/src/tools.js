@@ -11,6 +11,7 @@ import { readdir, readFile, writeFile, stat, mkdir, copyFile } from 'node:fs/pro
 import path from 'node:path';
 import os from 'node:os';
 import { spawn } from 'node:child_process';
+import { consumeLoopNameChanges } from '../../src/engine/loopPaths.js';
 import { buildModel } from '../../src/engine/index.js';
 import { buildOutputSections, hasAuthoredSections } from '../../src/engine/outputGroups.js';
 import { buildStatement } from '../../src/engine/statementTable.js';
@@ -42,7 +43,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.54';
+export const VERSION = '0.8.57';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -120,7 +121,8 @@ export function normaliseModelInput(input) {
   const { id: _id, is_public: _p, is_locked: _l, user_id: _u, row_version: _r, ...model } = source;
   for (const f of ARRAY_FIELDS) if (!Array.isArray(model[f])) model[f] = [];
   if (!model.experimentDefaults || typeof model.experimentDefaults !== 'object') model.experimentDefaults = {};
-  return model;
+  try { return consumeLoopNameChanges(model); }
+  catch (error) { throw new ToolError(`Invalid loop naming proposal: ${error.message}`); }
 }
 
 export function resolveInFolder(folder, file) {
@@ -188,6 +190,8 @@ export function formatGuide(example = 'basic') {
     'Loop model format. Build the model as one JSON object following the schema and rules below, then check it with loop_validate_model and loop_run_model before saving. Ids are referenced across the model (flows\' sourceStockId/destStockId, causalLinks, backingLinks); equations refer to variables by NAME.',
     '',
     rules,
+    '',
+    'NAMED MECHANISMS: use loop_edit_model with { op: "name_loop", path: ["inventory", "shipping"], name: "Inventory depletion" } when that ordered path closes. Or supply a verified stableId from analysis (never R1/B2). Use name: null to remove one name. Curate meaningful mechanisms, not every structural cycle; unrelated names and model structure are preserved. New JSON drafts can submit loopNameChanges; these are validated and converted into the saved loopNames map.',
     '',
     'ATTACHING DATA (so loop_check_fit and loop_calibrate can use it): add an "evidence" record with type "data" and "dataPoints": [{ "time": <model time>, "value": <observed value> }, …], and a "backingLinks" entry { "recordType": "evidence", "recordId": <evidence id>, "targetType": "stock" | "flow" | "variable", "targetId": <variable id> } pointing at the variable the data measures.',
     '',

@@ -114,6 +114,41 @@ describe('RightPanel — Model tab', () => {
 });
 
 describe('RightPanel — Model/Variable scope switching', () => {
+  test('returning from a selected loop preserves the open list, filters, path and scroll', () => {
+    const base = modelWithContent();
+    const model = modelWithContent({ auxiliaries: [{ ...base.auxiliaries[0], equation: 'reservoir * 0.1' }] });
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    if (!panel.queryByRole('button', { name: 'Expand Loops' })) {
+      toggleViewOption(/^Causal links/);
+      closeViewMenu();
+    }
+    fireEvent.click(panel.getByRole('button', { name: 'Expand Loops' }));
+    fireEvent.click(panel.getByRole('button', { name: /Advanced: structural cycles/ }));
+    fireEvent.change(panel.getByRole('searchbox', { name: 'Search structural cycles' }), { target: { value: 'no catalogue matches' } });
+    fireEvent.change(panel.getByRole('combobox', { name: 'Loops through' }), { target: { value: 's1' } });
+    const loop = panel.getByRole('button', { name: 'reservoir → rate → outflow', exact: true });
+    const label = loop.textContent;
+    fireEvent.click(panel.getByRole('button', { name: `Expand ${label}'s full path` }));
+    const modelPanel = panel.getByRole('tabpanel', { name: 'Model inspector' });
+    modelPanel.scrollTop = 120;
+    fireEvent.scroll(modelPanel);
+    fireEvent.click(loop);
+    expect(panel.getByText('Loop Inspector')).toBeTruthy();
+    expect(panel.queryByRole('searchbox', { name: 'Search structural cycles' })).toBeNull();
+    // Simulate a browser losing the scroll offset while display:none.
+    modelPanel.scrollTop = 0;
+    fireEvent.click(panel.getByRole('tab', { name: 'Model' }));
+    expect(panel.getByRole('button', { name: 'Collapse Loops' })).toBeTruthy();
+    expect(panel.getByRole('searchbox', { name: 'Search structural cycles' }).value).toBe('no catalogue matches');
+    expect(panel.getByRole('combobox', { name: 'Loops through' }).value).toBe('s1');
+    expect(panel.getByRole('button', { name: `Collapse ${label}'s full path` })).toBeTruthy();
+    expect(modelPanel.scrollTop).toBe(120);
+    // The preserved list still receives current selection, rather than a snapshot.
+    fireEvent.click(panel.getByRole('button', { name: loop.textContent }));
+    expect(panel.getByText('Loop Inspector')).toBeTruthy();
+  });
+
   test('selecting a node on the canvas (via VariableExplorer) switches scope to Variable', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);

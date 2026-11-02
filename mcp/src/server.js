@@ -14,6 +14,7 @@ import { fenceModelContent } from '../../src/llm/prompts.js';
 import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } from './updates.js';
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
 import { loadGuideText } from './guide.js';
+import { EDIT_OPERATIONS } from './edit.js';
 import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, assess, checkStepSize, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
@@ -367,7 +368,7 @@ server.registerTool('loop_check_step_size', {
 }, handler(args => checkStepSize(args, FOLDER)));
 
 const editOp = z.object({
-  op: z.enum(['add_stock', 'add_flow', 'add_auxiliary', 'add_constant', 'update', 'rename', 'delete', 'add_link', 'remove_link', 'add_evidence', 'add_assumption', 'attach', 'rename_element', 'add_element', 'remove_element', 'declare_interface', 'remove_interface', 'set_run']),
+  op: z.enum(EDIT_OPERATIONS),
 }).passthrough();
 
 server.registerTool('loop_edit_model', {
@@ -381,6 +382,7 @@ server.registerTool('loop_edit_model', {
 - rename { name, to } — every equation that uses the old name is updated
 - delete { name, force? } — refused while equations use it, unless force; removes its links, goals and backing links too
 - add_link / remove_link { from, to, polarity? "+" | "-" } — causal links
+- name_loop { stableId OR path: [variable names/IDs in cycle order], name: string | null } — name a verified mechanism, or remove only that name with null. Do not use display labels such as R1 as stableId. Other names and all model structure are preserved; ambiguous or non-closing paths are refused
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names], aggregate? "sum" | "mean" }
 - add_assumption { text, contested?, confidence?, attachTo? [names], aggregate? "sum" | "mean" }
 - attach { record (evidence or assumption id), to [names], aggregate? "sum" | "mean" }

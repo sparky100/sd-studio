@@ -115,9 +115,9 @@ export default function ModelTab({
           <LinksSection model={model} causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
         </CollapsibleSection>
       )}
-      {showCausalLinks && allLoops.length > 0 && (
-        <CollapsibleSection title="Loops" defaultOpen={false} badge={{ text: String(allLoops.length), tone: 'muted' }}>
-          <LoopsSection allLoops={allLoops} model={model} nameOf={nameOf} onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId} />
+      {showCausalLinks && (
+        <CollapsibleSection title="Loops" defaultOpen={false}>
+          <LoopsSection allLoops={allLoops} model={model} onChange={onChange} nameOf={nameOf} onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId} />
         </CollapsibleSection>
       )}
       <CollapsibleSection

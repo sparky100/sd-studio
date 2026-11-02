@@ -1138,7 +1138,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           // gets to Define, not to which of ITS tabs is showing).
           onNavigateToTab: (tab, authoringModeTarget, formsTab) => {
             if (authoringModeTarget) setAuthoringMode(authoringModeTarget);
-            if (formsTab) setFocusFormsTab(formsTab);
+            if (formsTab && tab === 'execute') setExecuteTab(formsTab);
+            else if (formsTab) setFocusFormsTab(formsTab);
             changeActiveView(tab);
           },
           // Step 5: the model-health banner's "review in Model panel" link

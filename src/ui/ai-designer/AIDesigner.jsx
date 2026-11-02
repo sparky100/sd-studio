@@ -376,6 +376,14 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
             </div>
 
             {previewTab === 'changes' && diff.modelChanges.length > 0 && <p style={{ color: d.warning, fontSize: t.fontSize.sm }}>Model settings / metadata changed: {diff.modelChanges.join(', ')}</p>}
+            {previewTab === 'changes' && diff.loopNameChanges.length > 0 && <div style={{ marginBottom: t.space.md }}>
+              <strong style={{ fontSize: t.fontSize.sm, color: d.text }}>Loop names</strong>
+              <ul style={{ fontSize: t.fontSize.sm, color: d.text }}>
+                {diff.loopNameChanges.map(change => <li key={change.id}>
+                  {change.before && change.after ? `${change.before} → ${change.after}` : change.after ? `Add: ${change.after}` : `Remove: ${change.before}`}
+                </li>)}
+              </ul>
+            </div>}
             {previewTab === 'changes' && diff.kinds.filter(k => k.added.length || k.changed.length || k.removed.length || k.unchanged).map(k => (
               <div key={k.key} style={{ marginBottom: t.space.md }}>
                 <strong style={{ fontSize: t.fontSize.sm, color: d.text }}>{k.label}</strong>

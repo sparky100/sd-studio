@@ -139,3 +139,25 @@ describe('groundingBlockText', () => {
     expect(JSON.parse(text.slice(text.indexOf('{')))).toEqual(grounding);
   });
 });
+
+
+test('structural grounding preserves saved names and marks the catalogue as unranked',()=>{
+ const source=loopModel(), loop=detectLoops(source).balancing[0];
+ const grounding=buildAnalysisGrounding({...source,loopNames:{[loop.stableId]:'Mortality constraint'}},null);
+ expect(grounding.loops[0]).toMatchObject({name:'Mortality constraint',stableId:loop.stableId,polarityUncertain:expect.any(Boolean)});
+ expect(grounding.loopCatalogue).toMatchObject({discovered:2,enumerationTruncated:false});
+ expect(grounding.loopCatalogue.selection).toContain('Not ranked by importance');
+ expect(groundingBlockText(grounding)).toContain('Truncated counts are lower bounds');
+});
+test('run grounding bounds both scored and unscored loop lists with explicit omissions',()=>{
+ const model=loopModel();
+ const loops=Array.from({length:51},(_,i)=>({id:`R${i+1}`,stableId:`loop${i}`,type:'R',nodeIds:['pop','births'],nodeNames:['pop','births']}));
+ const dom={loops,intervals:[0,1].map(time=>({time,dominantLoopId:null,shares:loops.slice(0,25).map(l=>({loopId:l.id,share:1/25}))})),method:'quick',enumerationTruncated:true};
+ const grounding=buildAnalysisGrounding(model,null,{loopDominance:dom});
+ expect(grounding.loopDominance.loops).toHaveLength(20);
+ expect(grounding.loopDominance.unscoredLoops).toHaveLength(20);
+ expect(grounding.loopDominance.omittedRankedLoops).toBe(5);
+ expect(grounding.loopDominance.omittedUnscoredLoops).toBe(6);
+ expect(grounding.loopDominance.loopCount.enumerationTruncated).toBe(true);
+ expect(grounding.loops.filter(l=>typeof l!=='string')).toHaveLength(20);
+});

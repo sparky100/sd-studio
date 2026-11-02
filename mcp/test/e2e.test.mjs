@@ -360,3 +360,22 @@ test('open in app: writes a page that redirects to a compressed import link, wit
   assert.match(asNew.text, /Save to my models/);
   assert.doesNotMatch(await readFile(path.join(folder, 'loop-mcp', 'open-in-loop.html'), 'utf8'), /target=/);
 });
+
+
+test('name_loop accepts validated cycle paths over MCP and rejects display labels', async () => {
+ const model={stocks:[{id:'s',name:'Inventory',initialEquation:'10'}],flows:[{id:'f',name:'Shipping',equation:'Inventory / 2',sourceStockId:'s'}],constants:[],auxiliaries:[]};
+ const res=await call('loop_edit_model',{model,operations:[{op:'name_loop',path:['Inventory','Shipping'],name:'Inventory depletion'}]});
+ assert.equal(res.isError,false,res.text);
+ assert.match(res.text,/Inventory depletion/);
+ await call('loop_save_model',{name:'Named mechanism',model});
+ const saved=await call('loop_edit_model',{file:'Named mechanism',operations:[{op:'name_loop',path:['Inventory','Shipping'],name:'Depletion'}]});
+ assert.equal(saved.isError,false,saved.text);
+ const files=await readdir(folder);
+ const namedFile=files.find(name=>name.endsWith('.json') && /named.mechanism/i.test(name));
+ assert.ok(namedFile,files.join(', '));
+ const persisted=JSON.parse(await readFile(path.join(folder,namedFile),'utf8'));
+ assert.ok(Object.values(persisted.loopNames).includes('Depletion'));
+ assert.deepEqual(persisted.flows,model.flows);
+ const bad=await call('loop_edit_model',{model,operations:[{op:'name_loop',stableId:'R1',name:'Invented'}]});
+ assert.equal(bad.isError,true);
+});

@@ -1,3 +1,4 @@
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import InspectorPanel from '../InspectorPanel.jsx';
@@ -37,7 +38,7 @@ export default function RightPanel({
   // identical shape to what VisualDesigner.jsx used to hand the floating
   // LoopsPanel directly.
   showCausalLinks, allLoops, causalLinks, variables,
-  onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
+  onHoverLoop, onSelectLoop, selectedLoopId, selectedLoop, nameOf, onDeleteLink,
   // Step 5: one-shot "open Health and scroll to it" signal from the
   // model-health banner's "review in Model panel" link — forwarded
   // straight through to ModelTab, which owns Health's own open state.
@@ -59,6 +60,16 @@ export default function RightPanel({
   subModelConflicts,
 }) {
   const { C: d } = useTheme();
+  // A loop selection switches to Variable. Keep the visited Model tab mounted
+  // so its sections, filters and expanded paths survive the return journey.
+  // Starting in Variable should still avoid mounting expensive diagnostics.
+  const [modelVisited, setModelVisited] = useState(scope === 'model');
+  const modelScroll = useRef(null);
+  const modelScrollTop = useRef(0);
+  useEffect(() => { if (scope === 'model') setModelVisited(true); }, [scope]);
+  useLayoutEffect(() => {
+    if (scope === 'model' && modelScroll.current) modelScroll.current.scrollTop = modelScrollTop.current;
+  }, [scope]);
 
   const tabStyle = active => ({
     flex: 1, padding: '10px 12px', background: 'none', border: 'none',
@@ -74,9 +85,12 @@ export default function RightPanel({
         <button role="tab" aria-selected={scope === 'model'} style={tabStyle(scope === 'model')} onClick={() => onScopeChange('model')}>Model</button>
         <button role="tab" aria-selected={scope === 'variable'} style={tabStyle(scope === 'variable')} onClick={() => onScopeChange('variable')}>Variable</button>
       </div>
-      <div style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
-        {scope === 'model' ? (
+      <div ref={modelScroll} role="tabpanel" aria-label="Model inspector" hidden={scope !== 'model'}
+        onScroll={event => { if (scope === 'model') modelScrollTop.current = event.currentTarget.scrollTop; }}
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: scope === 'model' ? 'block' : 'none' }}>
+        {(scope === 'model' || modelVisited) && (
           <ModelTab
+            key={model.id}
             model={model} onChange={onChange} onSelect={onSelect}
             showCausalLinks={showCausalLinks} allLoops={allLoops} causalLinks={causalLinks}
             variables={variables}
@@ -89,9 +103,13 @@ export default function RightPanel({
             subModelConflicts={subModelConflicts}
             onSwitchToForms={onSwitchToForms}
           />
-        ) : (
+        )}
+      </div>
+      <div role="tabpanel" aria-label="Variable inspector" hidden={scope !== 'variable'}
+        style={{ flex: 1, minHeight: 0, overflowY: 'auto', display: scope === 'variable' ? 'block' : 'none' }}>
+        {scope === 'variable' && (
           <InspectorPanel
-            selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
+            selectedId={selectedId} selectedType={selectedType} selectedLoop={selectedLoop} model={model} onChange={onChange}
             onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}

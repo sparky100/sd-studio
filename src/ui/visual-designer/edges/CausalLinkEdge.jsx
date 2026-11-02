@@ -221,7 +221,7 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
           {delayMarks.map((m, i) => <line key={i} x1={m.x1} y1={m.y1} x2={m.x2} y2={m.y2} />)}
         </g>
       )}
-      <EdgeLabelPortal>
+      {!data?.hidePolarity && <EdgeLabelPortal>
         {/* 44px hit target (the app's own touch-target standard, IconButton.jsx)
             wrapping a 24px visible badge — UX-28: the old 18px div was less
             than half that standard and mouse-only. */}
@@ -268,7 +268,7 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
             </div>
           )}
         </div>
-      </EdgeLabelPortal>
+      </EdgeLabelPortal>}
     </>
   );
 }

@@ -39,7 +39,9 @@ export function leveragePointNudgeInstructions() {
 // The per-turn response contract every strategy's buildTurnPrompt ends with.
 // One LLM call per turn: the delta of what changed, plus the next question.
 export function responseFormatInstructions() {
-  return `RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown fences:
+  return `FEEDBACK MECHANISMS: explore a few relevant closed causal paths rather than cataloguing every possible cycle. Use meaningful conversational names and preserve any author names supplied. A conceptual loop is a hypothesis; do not claim it dominates behaviour before simulation analysis. Constants and initialization dependencies are not feedback-loop members. If signs are unknown or conditional, keep that uncertainty explicit. This interview response schema does not persist loop names: do not invent loop IDs or add loopNames/loopNameChanges to extractedDelta; saved naming can be applied in Describe after the structure is verified.
+
+RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown fences:
 {
   "extractedDelta": {
     "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "units": "...", "value": 0}],

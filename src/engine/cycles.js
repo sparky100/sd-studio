@@ -20,10 +20,16 @@ export const DEFAULT_MAX_CYCLES = 10000;
 /**
  * @param {string[]} nodeIds   every node, in the order that decides which node a cycle starts at
  * @param {Object<string, {to: string}[]>} adj   outgoing edge objects per node
- * @param {{maxCycles?: number}} [opts]
+ * @param {{maxCycles?: number, throughNodeId?: string}} [opts] optional exact-node search
  * @returns {{ cycles: {nodeIds: string[], edges: object[]}[], truncated: boolean }}
  */
-export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES } = {}) {
+export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES, throughNodeId = null } = {}) {
+  // A targeted search starts at that node and stops after its circuit search.
+  // It never spends the cap on cycles elsewhere in the graph.
+  if (throughNodeId != null) {
+    if (!nodeIds.includes(throughNodeId)) return { cycles: [], truncated: false };
+    nodeIds = [throughNodeId, ...nodeIds.filter(id => id !== throughNodeId)];
+  }
   const n = nodeIds.length;
   const index = new Map(nodeIds.map((id, i) => [id, i]));
   // Integer adjacency, keeping the original edge objects.
@@ -66,7 +72,7 @@ export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MA
     return out[root].some(({ to }) => to === root) ? result : null;
   }
 
-  for (let s = 0; s < n && !truncated; s++) {
+  for (let s = 0; s < (throughNodeId != null ? Math.min(1, n) : n) && !truncated; s++) {
     const comp = sccOf(s, s);
     if (!comp) continue;
     const sub = new Map();

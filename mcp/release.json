@@ -1,3 +1,1 @@
-{
-  "notes": "Polarity inference recognises agreeing repeated effects, bounded factors, subscripted constants, aggregation and safe XIDZ/ZIDZ division. Ambiguous directions stay unknown and manual arrow signs are preserved. Simulation results are unchanged."
-}
+{"notes":"AI explanations preserve saved mechanism names, distinguish structural samples from run importance, bound loop context and report omissions. Prompt guidance keeps uncertain polarity and avoids treating changing signed contributions as arrow-sign errors."}

@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { detectLoops } from '../../src/engine/loops.js';
 import { viewCheckbox, toggleViewOption, selectDiagram, currentDiagram } from './viewMenuHelpers.js';
 
 beforeAll(() => {
@@ -145,9 +146,11 @@ describe('Loop-label overlay toggle persists across reopens (per model)', () => 
     expect(viewCheckbox(/Loop labels/).checked).toBe(true);
   });
 
-  test('once on, renders an R1 chip on canvas for the detected reinforcing loop', () => {
+  test('once on, renders an R1 chip for an explicitly named reinforcing mechanism', () => {
     setMobile(false);
-    const { container } = render(<VisualDesigner model={loopModel} onChange={() => {}} />);
+    const loop = detectLoops(loopModel).reinforcing[0];
+    const named = { ...loopModel, loopNames: { [loop.stableId]: 'Named reinforcing mechanism' } };
+    const { container } = render(<VisualDesigner model={named} onChange={() => {}} />);
     toggleViewOption(/Loop labels/);
     expect(container.querySelector('.react-flow__node[data-id^="loop-label-"]')).toBeTruthy();
     expect(container.textContent).toMatch(/R1/);

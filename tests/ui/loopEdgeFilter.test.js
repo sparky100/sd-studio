@@ -1,5 +1,28 @@
 import { describe, test, expect } from 'vitest';
-import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from '../../src/ui/visual-designer/loopEdgeFilter.js';
+import { causalLinkIdsOnLoops, keepEdgeForLoopFilter, selectedLoopEdgeMatcher } from '../../src/ui/visual-designer/loopEdgeFilter.js';
+
+describe('selected loop edges', () => {
+  const edge = (source, target, id = 'ab', type = 'causalLink') => ({ source, target, id, type });
+  test('excludes chords and parallel arrows outside the selected cycle', () => {
+    const match = selectedLoopEdgeMatcher({ nodeIds: ['a', 'b', 'c'], linkIds: ['ab', 'bc', 'ca'] });
+    expect(match(edge('a', 'b'))).toBe(true);
+    expect(match(edge('a', 'b', 'parallel'))).toBe(false);
+    expect(match(edge('a', 'c', 'ac'))).toBe(false);
+    expect(match(edge('d', 'a', 'da'))).toBe(false);
+  });
+  test('full-analysis paths compare ordered neighbours, including ghosts', () => {
+    const match = selectedLoopEdgeMatcher({ nodeIds: ['a', 'b', 'c'] }, id => id === 'ghost-a' ? 'a' : id);
+    expect(match(edge('ghost-a', 'b'))).toBe(true);
+    expect(match(edge('a', 'c'))).toBe(false);
+    expect(match(edge('c', 'a'))).toBe(true);
+  });
+  test('equation edges and physical outflow pipes retain their representation', () => {
+    const match = selectedLoopEdgeMatcher({ nodeIds: ['a', 'b'], linkIds: ['__eq__a__b', '__pipe__b__feedback'] });
+    expect(match(edge('a', 'b', 'drawn'))).toBe(true);
+    expect(match(edge('a', 'b', 'pipe', 'pipeFlow'))).toBe(true);
+    expect(selectedLoopEdgeMatcher(null)(edge('x', 'y'))).toBe(true);
+  });
+});
 
 describe('causalLinkIdsOnLoops (C2)', () => {
   test('collects every link id that lies on any loop', () => {

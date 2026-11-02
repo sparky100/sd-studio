@@ -21,6 +21,7 @@ import { renameSubscriptElement, planElementAddition, applyElementAddition, plan
 import { getSubscripts, elementsOfSubscripts } from '../../src/engine/subscriptUtils.js';
 import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
 import { withOutputGroups } from '../../src/engine/outputGroups.js';
+import { applyLoopNameChanges, LoopNameError } from '../../src/engine/loopPaths.js';
 
 export class EditError extends Error {}
 
@@ -246,6 +247,15 @@ const OPS = {
       throw new EditError(`"${v.name}" is used in the equations of ${users.join(', ')}. Change those first, or pass "force": true to delete it anyway (they will then fail to validate).`);
     }
     return { model: resolveNodesDelete(m, [v.id]), log: `Deleted ${kind} "${v.name}", with its causal links, goals and backing links.` };
+  },
+
+  name_loop(m, op) {
+    try {
+      return { model: applyLoopNameChanges(m, [op]), log: op.name === null ? 'Removed the selected loop name.' : `Named the verified feedback mechanism ${JSON.stringify(op.name.trim())}.` };
+    } catch (error) {
+      if (error instanceof LoopNameError) throw new EditError(error.message);
+      throw error;
+    }
   },
 
   add_link(m, op) {

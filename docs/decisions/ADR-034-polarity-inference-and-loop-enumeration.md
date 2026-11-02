@@ -140,9 +140,13 @@ equation source. The drift warning offers an undoable bulk refresh through the
 normal model edit path. It preserves manual signs and includes legacy arrows
 whose provenance is unavailable; the button explains that migration boundary.
 
-Dominance compares signed shares on the evaluated trajectory with the structural
-classification. It reports disagreement intervals, ignoring null and negligible
-shares, rather than calling a trajectory's sign the loop's universal polarity.
+The original amendment compared signed dominance shares with structural R/B
+classification. That comparison is withdrawn: stock-link scores contain the
+change in net flow in their denominator, and delay scores contain transient
+stage responses. Their signs can reverse while causal directions stay fixed.
+A signed dominance score is not an independent measurement of loop polarity.
+The misleading disagreement intervals and arrow-review message are removed;
+the equation-based W23 drift check and explicit polarity uncertainty remain.
 Full analysis preserves the same uncertainty metadata. Its equation-only graph
 and Design's graph (which also permits conceptual drawn links) remain distinct.
 

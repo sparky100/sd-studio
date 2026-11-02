@@ -5,7 +5,6 @@ import { detectLoops } from '../../src/engine/loops.js';
 import { validateModel } from '../../src/engine/validator.js';
 import { warningDimension } from '../../src/engine/warningDimensions.js';
 import { syncCausalLinksForEquation, refreshArrowPolarities } from '../../src/ui/shared/equationCausalLinks.js';
-import { loopPolarityDiagnostics } from '../../src/engine/loopPolarityDiagnostics.js';
 
 const model = (equation = 'MAX(0, (goal - Inventory) / adjustment)') => ({
   stocks: [{ id: 's', name: 'Inventory', initialEquation: '10', nonNegative: true }],
@@ -64,9 +63,5 @@ describe('loop polarity confidence', () => {
     m.evidence = [{ id: 'e', title: 'Source', type: 'other' }];
     m.backingLinks = [{ id: 'bl', recordType: 'evidence', recordId: 'e', targetType: 'causal_link', targetId: '__eq__s__a' }];
     expect(validateModel(m).warnings.some(w => w.includes("Causal link 'Inventory' → 'first': participates") || w.includes('does not match any causal_link'))).toBe(false);
-  });
-  test('behaviour diagnostics ignore missing/near-zero scores and identify contiguous disagreement intervals', () => {
-    const intervals = [-0.5, -0.2, null, 1e-12, 0.5, -0.3].map((signedShare, i) => ({ time: i, timeEnd: i + 1, shares: [{ loopId: 'R1', signedShare }] }));
-    expect(loopPolarityDiagnostics({ id: 'R1', type: 'R' }, intervals)).toEqual([{ start: 0, end: 2 }, { start: 5, end: 6 }]);
   });
 });

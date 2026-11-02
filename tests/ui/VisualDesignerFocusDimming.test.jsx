@@ -3,6 +3,7 @@ import { render, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { cloudNodeId } from '../../src/ui/visual-designer/cloudOverlay.js';
 import { loopLabelNodeId } from '../../src/ui/visual-designer/loopLabelOverlay.js';
+import { detectLoops } from '../../src/engine/loops.js';
 import { toggleViewOption } from './viewMenuHelpers.js';
 
 // Regression: Focus mode dims every node/edge except the focused element
@@ -71,9 +72,11 @@ describe('VisualDesigner — Focus mode dims loop-label chips for unrelated loop
   // Design opens with loop labels off; switch them on as a user would.
   // Labels first, then the focus (a one-shot signal), as a user would.
   const withLabels = (ui) => {
-    const r = render(<VisualDesigner model={ui.props.model} onChange={() => {}} />);
+    const detected = detectLoops(ui.props.model);
+    const namedModel = { ...ui.props.model, loopNames: Object.fromEntries([...detected.reinforcing, ...detected.balancing].map(loop => [loop.stableId, 'Named test mechanism'])) };
+    const r = render(<VisualDesigner model={namedModel} onChange={() => {}} />);
     toggleViewOption(/Loop labels/);
-    r.rerender(ui);
+    r.rerender(<VisualDesigner {...ui.props} model={namedModel} />);
     return r;
   };
 
