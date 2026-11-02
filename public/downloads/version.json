@@ -1,5 +1,5 @@
 {
-  "version": "0.8.53",
-  "notes": "Ringing checks ignore machine-scale reversals on otherwise changing series, while retaining genuine oscillations and switch-chatter handling. Warning periods are labelled in integration steps. Simulation results are unchanged.",
-  "serverSha256": "95a5cb88db33619cc1affcf4b82ef75f8b22f0a02b81dd5d45daed47f8e93721"
+  "version": "0.8.54",
+  "notes": "Polarity inference recognises agreeing repeated effects, bounded factors, subscripted constants, aggregation and safe XIDZ/ZIDZ division. Ambiguous directions stay unknown and manual arrow signs are preserved. Simulation results are unchanged.",
+  "serverSha256": "58b08079e89dc98c2fd122f9257818d0f1da12e8fe5ab753b25c92bc9c2be148"
 }

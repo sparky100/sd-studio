@@ -60,10 +60,10 @@ export const MAX_LOOPS = DEFAULT_MAX_CYCLES;
 // EVERY change to the model object — including a node drag, which replaces
 // `model.graph` and nothing the loops depend on. So the result is cached
 // under a key made of only what the search reads: the variables' ids, names,
-// equations and flow ends, the drawn causal links, and the SIGN of each
-// constant (polarity inference uses nothing else about a value). Positions,
-// notes, descriptions, goals, tests and run settings are not in the key; a
-// slider or sweep changing a constant's value doesn't miss the cache either.
+// equations and flow ends, the drawn causal links, and the value of each
+// constant, including element values: bounds such as 1 - a capped response
+// depend on magnitudes, not just signs. Positions, notes, descriptions, goals,
+// tests and run settings are not in the key.
 // Results are frozen because they are shared between callers.
 const CACHE_SIZE = 16;
 const loopCache = new Map();
@@ -73,9 +73,9 @@ function structureKey(model, maxLoops) {
   return JSON.stringify([
     maxLoops,
     stocks.map(v => [v.id, v.name, v.initialEquation, v.nonNegative]),
-    flows.map(v => [v.id, v.name, v.equation, v.sourceStockId, v.destStockId]),
-    auxiliaries.map(v => [v.id, v.name, v.equation]),
-    constants.map(v => [v.id, v.name, typeof v.value === 'number' && Number.isFinite(v.value) ? Math.sign(v.value) : null]),
+    flows.map(v => [v.id, v.name, v.equation, v.exceptEquations, v.sourceStockId, v.destStockId]),
+    auxiliaries.map(v => [v.id, v.name, v.equation, v.exceptEquations]),
+    constants.map(v => [v.id, v.name, v.value]),
     causalLinks.map(l => [l.id, l.fromId, l.toId, l.polarity, l.polaritySource]),
     tableFunctions.map(t => t.name),
   ]);

@@ -301,12 +301,12 @@ describe('computeLoopDominance — sanity cases', () => {
 describe('detectLoops — cached by structure', () => {
   const covid = fixture('covid-seir-distancing.json');
 
-  test('moving a node, editing notes or changing a constant\'s value reuses the result', () => {
+  test('moving a node or editing notes reuses the result; parameter bounds invalidate it', () => {
     const a = detectLoops(covid);
     const moved = { ...covid, graph: { nodes: { x: { x: 1, y: 2 } } }, description: 'changed', notes: 'n' };
     const slid = { ...covid, constants: covid.constants.map(c => (c.name === 'incubation_period' ? { ...c, value: c.value + 1 } : c)) };
     expect(detectLoops(moved)).toBe(a);
-    expect(detectLoops(slid)).toBe(a);
+    expect(detectLoops(slid)).not.toBe(a);
   });
 
   test('changing an equation, a link or the loop cap does not', () => {

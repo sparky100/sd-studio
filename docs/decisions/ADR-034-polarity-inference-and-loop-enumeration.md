@@ -150,3 +150,30 @@ W12 names dependency endpoints and includes equation-only dependencies, using th
 existing synthetic edge IDs for backing targets. Such findings open the consumer
 when no arrow exists. Backing-target resolution is independent of the loop search
 cap. Truncated loop counts remain lower bounds; evidence gaps remain in Evidence.
+
+### November 2026: bounded factors and repeated effects
+
+The GB electricity model exposed remaining gaps after #378. Value-domain proofs
+now retain intervals through sums, differences, products, nonzero quotients,
+MIN/MAX, EXP and reductions. This proves factors such as `1 - retention_response`
+nonnegative when the response is capped at one. Array constants use the union of
+their element values; explicit indices use their element's bounds. Auxiliary and
+flow bounds include every override, with unreadable overrides preventing a proof.
+Stock bounds still come only from `nonNegative`, never their initial values.
+
+Repeated additive/product effects are combined when their directions agree;
+opposing effects and a reference in both sides of division remain unknown.
+SUM/MEAN/VMIN/VMAX and EXP preserve direction. XIDZ/ZIDZ use quotient direction
+when the denominator is proved nonzero, or for numerator-only effects with a
+known weak denominator sign and source-independent fallback. Denominator effects
+across a possible zero guard remain unknown because the fallback can introduce
+a discontinuity. Exactly zero effects remain unsigned in the public API.
+
+Loop cache keys include constant magnitudes, array values and override formulas:
+changing a parameter from 0.5 to 2 can reverse `1 - parameter` without changing
+the parameter's own sign. Canvas movement still reuses cached analysis.
+
+Existing inferred arrows can be updated through **Update arrow polarities from
+equations** in Health. Explicit manual assertions are preserved. These are
+structural proofs at the current parameter settings, not sampled numerical
+derivatives or a claim that indirect feedback has the same direction.

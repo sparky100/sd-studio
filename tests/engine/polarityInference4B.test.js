@@ -20,7 +20,10 @@ describe('inferPolarity — additive combination', () => {
   test('ref added to an unrelated term is +', () => expect(infer('a + x')).toBe('+'));
   test('ref subtracted (as the right operand) is -', () => expect(infer('a - x')).toBe('-'));
   test('ref as the left operand of a subtraction is +', () => expect(infer('x - a')).toBe('+'));
-  test('ref appearing on BOTH sides of +/- is unknown (could cancel)', () => expect(infer('x + x')).toBe('unknown'));
+  test('repeated additive effects agree, while opposing effects remain unknown', () => {
+    expect(infer('x + x')).toBe('+');
+    expect(infer('x - x')).toBe('unknown');
+  });
   test('ref not referenced at all is unknown, not a false +/-', () => expect(infer('a + y')).toBe('unknown'));
 });
 
