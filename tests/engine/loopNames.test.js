@@ -1,5 +1,5 @@
 import { test, expect } from 'vitest';
-import { resolveLoopPath, applyLoopNameChanges, namedMechanisms, consumeLoopNameChanges } from '../../src/engine/loopPaths.js';
+import { resolveLoopPath, applyLoopNameChanges, namedMechanisms, consumeLoopNameChanges, rebaseLoopNames } from '../../src/engine/loopPaths.js';
 import { applyEdits } from '../../mcp/src/edit.js';
 const base = () => ({ stocks: [{id:'s', name:'Inventory', initialEquation:'10'}], flows:[{id:'f',name:'Shipping',equation:'Inventory / Delay',sourceStockId:'s'}], constants:[{id:'c',name:'Delay',value:2}], loopNames:{stale:'Existing name'} });
 test('verified IDs and ordered names resolve the same exact cycle, independent of rotation', () => {
@@ -32,4 +32,12 @@ test('MCP operation and transient JSON proposals preserve unrelated metadata', (
   const consumed=consumeLoopNameChanges({...m,loopNameChanges:[{path:['s','f'],name:'Depletion'}]});
   expect(consumed).not.toHaveProperty('loopNameChanges');
   expect(consumed.loopNames).toEqual(model.loopNames);
+});
+
+test('rebasing preserves untouched naming metadata exactly when no path changes',()=>{
+ for(const loopNames of [{stale:'Unresolved author name'},[{id:'legacy',name:'Author name'}]]) {
+   const before={...base(),loopNames}, after={...before,description:'Edited description'};
+   expect(rebaseLoopNames(before,after)).toBe(after);
+   expect(rebaseLoopNames(before,after).loopNames).toBe(loopNames);
+ }
 });
