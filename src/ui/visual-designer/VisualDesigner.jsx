@@ -3343,7 +3343,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     ...(dropPhantom ? [dropPhantom.edge] : []),
     // 2G2: cloud<->flow pipe edges — same synthetic, never-persisted
     // overlay as cloudOverlay.nodes above.
-    ...visibleCloudEdges,
+    // Clouds are external sources/sinks, never members of a closed loop.
+    // These synthetic pipes bypass the main edge styling above.
+    ...visibleCloudEdges.map(e => pickedLoopNodes
+      ? { ...e, style: { ...e.style, opacity: 0.15 } }
+      : e),
   ]);
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
@@ -3479,6 +3483,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       style: {
         ...n.style,
         ...(focusNodeId && !focusNeighbors?.has(n.data.flowId) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
+        ...(pickedLoopNodes ? { opacity: 0.15 } : {}),
       },
     })),
     // 2G4: R/B loop-label chips, same bypass-per-type-DATA-decoration
