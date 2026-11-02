@@ -28,7 +28,10 @@ const chips = container => container.querySelectorAll(`.react-flow__node[data-id
 test('only important loops are listed by default; minor and unranked structural paths are opt-in', () => {
   render(withRanking(ready(), <LoopsSection allLoops={allLoops} model={covid} nameOf={nameOf} />));
   const matters = ranking.loops.filter(l => l.matters);
-  expect(screen.getAllByTestId('loop-share')).toHaveLength(matters.length);
+  expect(screen.getAllByTestId('loop-share')).toHaveLength(Math.min(5, matters.length));
+  while (screen.queryByRole('button', { name: 'See more influential loops' })) {
+    fireEvent.click(screen.getByRole('button', { name: 'See more influential loops' }));
+  }
   expect(screen.getAllByTestId('loop-browser-row')).toHaveLength(matters.length);
   expect(screen.queryByTestId('loops-count')).toBeNull();
   fireEvent.click(screen.getByRole('button', { name: /Advanced: structural cycles/ }));

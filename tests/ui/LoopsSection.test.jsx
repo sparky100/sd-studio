@@ -69,3 +69,26 @@ test('a name whose path no longer resolves can be removed without changing model
   fireEvent.click(screen.getByRole('button', { name: 'Remove mechanism name Old mechanism' }));
   expect(onChange).toHaveBeenCalledWith({ ...m, loopNames: {} });
 });
+
+
+test('important loops start with the top five and reveal five more in rank order', () => {
+  const rankedLoops = Array.from({ length: 12 }, (_, i) => ({
+    ...loops[0], stableId: `ranked-${i}`, label: `B${i + 1}`, order: i,
+    matters: true, dominantFraction: 0.1, peakShare: 0.1,
+  }));
+  const value = { status: 'ready', byStableId: new Map(rankedLoops.slice().reverse().map(l => [l.stableId, l])) };
+  const onSelectLoop = vi.fn();
+  render(<LoopRankingContext.Provider value={value}><LoopsSection model={model} allLoops={[]} nameOf={nameOf} onSelectLoop={onSelectLoop} /></LoopRankingContext.Provider>);
+  const rowLabels = () => screen.getAllByTestId('loop-browser-row').map(row => row.querySelector('button').title);
+  expect(rowLabels()).toEqual(rankedLoops.slice(0, 5).map(l => `${l.label} · 2 variables`));
+  expect(screen.getByText('Showing the top 5 of 12 influential loops.')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'See more influential loops' }).textContent).toBe('See more (7 remaining)');
+  fireEvent.click(screen.getByRole('button', { name: 'See more influential loops' }));
+  expect(rowLabels()).toHaveLength(10);
+  expect(screen.getByRole('button', { name: 'See more influential loops' }).textContent).toBe('See more (2 remaining)');
+  fireEvent.click(screen.getByRole('button', { name: 'See more influential loops' }));
+  expect(rowLabels()).toEqual(rankedLoops.map(l => `${l.label} · 2 variables`));
+  expect(screen.queryByRole('button', { name: 'See more influential loops' })).toBeNull();
+  fireEvent.click(screen.getAllByTestId('loop-browser-row')[11].querySelector('button'));
+  expect(onSelectLoop).toHaveBeenCalledWith('ranked-11', expect.objectContaining({ order: 11 }));
+});

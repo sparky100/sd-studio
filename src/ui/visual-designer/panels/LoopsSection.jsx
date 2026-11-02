@@ -7,6 +7,7 @@ import { namedMechanisms, exploreLoopsThrough } from '../../shared/loopBrowser.j
 import LoopRankingNotice from './LoopRankingNotice.jsx';
 
 const PAGE = 25;
+const IMPORTANT_PAGE = 5;
 
 // Mechanisms and measured importance are the entry points. The catalogue is
 // a bounded, opt-in investigation tool, never thousands of mounted rows.
@@ -19,7 +20,7 @@ export default function LoopsSection({ allLoops = [], model, onChange, nameOf = 
   const [throughId, setThroughId] = useState('');
   const [exploreLimit, setExploreLimit] = useState(PAGE);
   const [catalogueLimit, setCatalogueLimit] = useState(PAGE);
-  const [importantLimit, setImportantLimit] = useState(PAGE);
+  const [importantLimit, setImportantLimit] = useState(IMPORTANT_PAGE);
   const [namedLimit, setNamedLimit] = useState(PAGE);
   const [query, setQuery] = useState('');
   const [type, setType] = useState('');
@@ -64,9 +65,10 @@ export default function LoopsSection({ allLoops = [], model, onChange, nameOf = 
     {mechanisms.length > namedLimit && <button type="button" style={buttonStyle} onClick={() => setNamedLimit(n => n + PAGE)}>Show more mechanisms</button>}
     <h4 style={{ fontSize: t.fontSize.sm, color: d.text, margin: '14px 0 4px' }}>Important in this run</h4>
     <LoopRankingNotice />
+    {ranked && important.length > IMPORTANT_PAGE && <p style={secondary}>Showing the top {Math.min(importantLimit, important.length)} of {important.length} influential loops.</p>}
     {ranked && (important.length ? important.slice(0, importantLimit).map(l => row(l, 'important')) : <p style={secondary}>No loop stands out in this run.</p>)}
     {!info && <p style={secondary}>Run the model and use Run → Dominance to identify influential loops.</p>}
-    {important.length > importantLimit && <button type="button" style={buttonStyle} onClick={() => setImportantLimit(n => n + PAGE)}>Show more influential loops</button>}
+    {important.length > importantLimit && <button type="button" aria-label="See more influential loops" style={buttonStyle} onClick={() => setImportantLimit(n => n + IMPORTANT_PAGE)}>See more ({important.length - importantLimit} remaining)</button>}
     <h4 style={{ fontSize: t.fontSize.sm, color: d.text, margin: '14px 0 4px' }}>Explore through a variable</h4>
     <select aria-label="Loops through" value={throughId} style={{ ...control, width: '100%' }} onChange={event => { setThroughId(event.target.value); setExploreLimit(PAGE); }}>
       <option value="">Choose a variable…</option>
