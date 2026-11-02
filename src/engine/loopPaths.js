@@ -159,6 +159,7 @@ export function consumeLoopNameChanges(model, before = model) {
 export function rebaseLoopNames(before, after) {
   if (!Object.keys(before?.loopNames || {}).length) return after;
   const loopNames = { ...(after.loopNames || {}) };
+  let changed = false;
   const current = new Map(namedMechanisms(after).map(loop => [loop.stableId, loop]));
   for (const loop of namedMechanisms(before)) {
     if (loop.unavailable || !current.get(loop.stableId)?.unavailable) continue;
@@ -167,7 +168,8 @@ export function rebaseLoopNames(before, after) {
       if (Object.hasOwn(loopNames, updated.stableId)) continue;
       loopNames[updated.stableId] = loopNames[loop.stableId];
       delete loopNames[loop.stableId];
+      changed = true;
     } catch { /* Keep an unresolved author name for explicit review. */ }
   }
-  return { ...after, loopNames };
+  return changed ? { ...after, loopNames } : after;
 }
