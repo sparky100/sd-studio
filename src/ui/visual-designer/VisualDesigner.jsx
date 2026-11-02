@@ -41,7 +41,7 @@ import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
 import { computeAlignmentGuides } from './alignmentGuides.js';
 import { detectLoops } from '../../engine/loops.js';
-import { causalLinkIdsOnLoops, keepEdgeForLoopFilter } from './loopEdgeFilter.js';
+import { causalLinkIdsOnLoops, keepEdgeForLoopFilter, selectedLoopEdgeMatcher } from './loopEdgeFilter.js';
 import FocusedDependencyView from './FocusedDependencyView.jsx';
 import { viewPresetState } from './viewPresets.js';
 import { computeAutoLayout, nodeDim } from './autoLayout.js';
@@ -1623,6 +1623,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     ? (allLoops.find(l => l.stableId === highlightLoopId) || (highlightLoopNodeIds ? { stableId: highlightLoopId, nodeIds: highlightLoopNodeIds } : null))
     : null;
   const pickedLoopNodes = pickedLoop ? new Set(pickedLoop.nodeIds) : null;
+  const edgeInPickedLoop = selectedLoopEdgeMatcher(pickedLoop, id => resolveVariableId(id, model));
   const inPickedLoop = id => !pickedLoopNodes || pickedLoopNodes.has(resolveVariableId(id, model));
   // Zoom to the picked loop whenever it changes (and once the canvas is up).
   const pickedLoopKey = pickedLoop?.stableId || null;
@@ -3325,11 +3326,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         const crossesLane = edgeCrossesLane(sourceSubModel, targetSubModel);
         const bundlePoint = bundlePointByEdgeId.get(e.id) || null;
         const loopStyle = !pickedLoopNodes ? null
-          : inPickedLoop(e.source) && inPickedLoop(e.target) ? { stroke: d.accent, strokeWidth: 3 } : { opacity: 0.15 };
+          : edgeInPickedLoop(e) ? { stroke: d.accent, strokeWidth: 3 } : { opacity: 0.15 };
         const styled = { ...e, selected: selectedType === 'causalLink' && selectedId === e.id,
           ...(loopStyle ? { style: { ...e.style, ...loopStyle } } : {}) };
         return e.type === 'causalLink'
-          ? { ...styled, data: { ...e.data, onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
+          ? { ...styled, data: { ...e.data, hidePolarity: !!pickedLoopNodes && !edgeInPickedLoop(e), onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
           : styled;
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),

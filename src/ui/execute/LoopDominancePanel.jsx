@@ -1,4 +1,3 @@
-import { loopPolarityDiagnostics } from '../../engine/loopPolarityDiagnostics.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { computeLoopDominance, loopAnalysisLimitWords } from '../../engine/loopDominance.js';
@@ -11,6 +10,7 @@ import {
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
+import ResizableDominanceCanvas from './ResizableDominanceCanvas.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -268,6 +268,20 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   const [selectedId, setSelectedId] = useState(null);
   const [showDiagram, setShowDiagram] = useState(true);
+  const diagramSection = useRef(null);
+  const loopList = useRef(null);
+  const selectedLoopTrigger = useRef(null);
+  const revealFrame = useRef(null);
+  useEffect(() => () => { if (revealFrame.current != null) cancelAnimationFrame(revealFrame.current); }, []);
+  function selectLoop(id, trigger = null) {
+    setSelectedId(id);
+    setShowDiagram(true);
+    selectedLoopTrigger.current = trigger;
+    if (revealFrame.current != null) cancelAnimationFrame(revealFrame.current);
+    revealFrame.current = requestAnimationFrame(() => {
+      diagramSection.current?.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
 
   // The list shows the loops that matter (in charge at some point, or at
   // MATTERS_THRESHOLD or more at some point); the minor ones sit behind one
@@ -319,7 +333,6 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   function LoopRow({ entry, scored }) {
     const l = entry.loop;
-    const signDisagreements = loopPolarityDiagnostics(l, dom?.intervals);
     const share = lastInterval?.shares.find(s => s.loopId === l.id)?.share ?? null;
     const isSel = selectedId === l.id;
     const hasCustom = !!loopNames?.[l.stableId]?.trim?.();
@@ -332,9 +345,10 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         role="button"
         tabIndex={0}
         data-testid="dominance-loop-row"
+        data-loop-id={l.id}
         aria-pressed={isSel}
-        onClick={() => setSelectedId(l.id)}
-        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setSelectedId(l.id); } }}
+        onClick={event => selectLoop(l.id, event.currentTarget)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); selectLoop(l.id, e.currentTarget); } }}
         style={{
           display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, cursor: 'pointer',
           padding: '6px 8px', borderRadius: t.radius.sm, border: `1px solid ${isSel ? d.accent : 'transparent'}`, background: isSel ? d.surfaceAlt : 'transparent',
@@ -378,9 +392,6 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>{unscoredReason(l)}</span>
         )}
         {l.polarityUncertain && <span style={{ color: d.textMuted, flexBasis: '100%' }}>Polarity uncertain: at least one dependency has an unknown sign.</span>}
-        {signDisagreements.length > 0 && <span style={{ color: d.warning, flexBasis: '100%' }}>
-          Observed sign disagrees with the structural label at {signDisagreements.map(p => `t=${formatTime(p.start)}–${formatTime(p.end)}`).join(', ')}. Review arrow signs and equations.
-        </span>}
         {l.via?.length > 0 && (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>
             {`Through ${l.via.map(v => `${v.fn} in ${v.ownerName}`).join(', ')}`}
@@ -480,7 +491,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                       {topIds.map(id => (
                         <Area key={id} type="stepAfter" dataKey={id} stackId="share" stroke={d.surface} strokeWidth={1}
                           fill={colorOf(id)} fillOpacity={selectedId && selectedId !== id ? 0.45 : 0.9} isAnimationActive={false}
-                          onClick={() => setSelectedId(id)} />
+                          onClick={() => selectLoop(id)} />
                       ))}
                       {hasOther && (
                         <Area type="stepAfter" dataKey={OTHER_KEY} stackId="share" stroke={d.surface} strokeWidth={1} fill={otherColor} fillOpacity={0.35} isAnimationActive={false} />
@@ -507,7 +518,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                     <div
                       key={i}
                       title={loop ? `${nameOf(loop)} (${loop.id}, ${loopTypeWords(loop).replace(/^./, c => c.toUpperCase())}) in charge, t=${startTime}–${endTime}` : `No loop could be scored, t=${startTime}–${endTime}`}
-                      onClick={loop ? () => setSelectedId(loop.id) : undefined}
+                      onClick={loop ? () => selectLoop(loop.id) : undefined}
                       style={{
                         width: `${widthPct}%`, background: loop ? colorOf(loop.id) : d.surfaceAlt, flexShrink: 0,
                         cursor: loop ? 'pointer' : 'default', overflow: 'hidden', whiteSpace: 'nowrap', textOverflow: 'ellipsis',
@@ -520,7 +531,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               </div>
             </div>
 
-            <div data-testid="dominance-loop-list" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+            <div ref={loopList} data-testid="dominance-loop-list" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
               <span style={sectionLabel}>Loops that matter, most influential first — click one to see it on the diagram</span>
               {ranking.scored.length > 1 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, margin: '4px 0' }}>
@@ -591,17 +602,23 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
             )}
 
             {selected && (
-              <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm }}>
-                  <span style={sectionLabel}>{`On the diagram: ${nameOf(selected)} (${selected.id})`}</span>
+              <div ref={diagramSection} data-testid="dominance-diagram-section">
+                <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: t.space.sm }}>
+                  <span style={{ ...sectionLabel, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{`On the diagram: ${nameOf(selected)} (${selected.id})`}</span>
                   <button type="button" onClick={() => setShowDiagram(v => !v)} style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>
                     {showDiagram ? 'Hide' : 'Show'}
                   </button>
+                  <button type="button" onClick={() => {
+                    const trigger = [...(loopList.current?.parentElement?.querySelectorAll('[data-loop-id]') || [])]
+                      .find(row => row.dataset.loopId === selectedLoopTrigger.current?.dataset.loopId);
+                    if (trigger?.isConnected) { trigger.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' }); trigger.focus({ preventScroll: true }); }
+                    else loopList.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+                  }} style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>Back to loops</button>
                 </div>
                 {showDiagram && (
-                  <div data-testid="dominance-diagram" style={{ height: '440px', marginTop: '4px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, overflow: 'hidden' }}>
+                  <ResizableDominanceCanvas palette={d}>
                     <VisualDesigner model={model} readOnly highlightLoopId={selected.baseStableId || selected.stableId} highlightLoopNodeIds={selected.baseNodeIds || selected.nodeIds} />
-                  </div>
+                  </ResizableDominanceCanvas>
                 )}
               </div>
             )}

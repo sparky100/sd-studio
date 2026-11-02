@@ -42,6 +42,11 @@ function renderEdge(dataOverrides = {}) {
 // user could neither see nor change causal-link polarity, core model
 // semantics.
 describe('CausalLinkEdge — polarity badge is keyboard-operable (UX-28)', () => {
+  test('unselected loop links keep their path but omit the portalled polarity badge', () => {
+    const { container } = renderEdge({ hidePolarity: true });
+    expect(container.querySelector('.react-flow__edge-path')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Causal link polarity/ })).toBeNull();
+  });
   test('badge exposes role=button, is tab-reachable, and names its current polarity', () => {
     renderEdge();
     const badge = screen.getByRole('button', { name: 'Causal link polarity +' });
