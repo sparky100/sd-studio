@@ -437,10 +437,12 @@ describe('avoidChipRow', () => {
     const natural = { x: 399.4067683010728, y: 2446.4022700748337 };
     const pushed = avoidChipRow(natural, node, 2);
     const distFromCenter = Math.hypot(pushed.x - node.cx, pushed.y - node.cy);
-    // The true radius is 42; a 2-chip row is 28px tall (DOCK_GAP + chip
-    // height) — clearing it should add roughly that much distance, not
-    // balloon to 74px (the bug) or beyond.
-    expect(distFromCenter).toBeLessThan(60);
+    // The clearance grows with the two-line chip height, but stays inside
+    // the expanded ellipse instead of pushing all the way down at fixed x.
+    const extent = chipRowExtent(2);
+    const fixedXPushDistance = Math.hypot(natural.x - node.cx, node.height / 2 + extent.height);
+    expect(distFromCenter).toBeLessThan(fixedXPushDistance);
+    expect(distFromCenter).toBeLessThan(42 + extent.height);
     expect(distFromCenter).toBeGreaterThan(42); // still genuinely past the node, not a no-op
   });
 

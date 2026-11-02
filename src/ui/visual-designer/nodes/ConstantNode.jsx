@@ -28,16 +28,17 @@ function DockedConstantChip({ data, selected }) {
       style={{
         width: `${SATELLITE_CHIP_WIDTH}px`, height: `${SATELLITE_CHIP_HEIGHT}px`, boxSizing: 'border-box',
         borderRadius: '4px', border: `1px dashed ${d.sdConstant.border}${selected ? '' : '99'}`,
-        background: d.sdConstant.fill, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px',
-        padding: '0 4px', cursor: 'pointer', boxShadow: selected ? `0 0 0 2px ${d.sdConstant.border}` : 'none',
+        background: d.sdConstant.fill, display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: '2px',
+        padding: '2px 5px', cursor: 'pointer', boxShadow: selected ? `0 0 0 2px ${d.sdConstant.border}` : 'none',
         overflow: 'hidden',
       }}
     >
-      <span style={{ fontSize: '9px', fontWeight: 600, color: d.sdConstant.text, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: '34px' }}>
+      <span style={{ fontSize: '9px', lineHeight: '11px', fontWeight: 600, color: d.sdConstant.text, textAlign: 'center',
+        width: '100%', overflowWrap: 'anywhere', display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
         {data.name || NODE_LABELS.constant.singular}
       </span>
       {badgeValue !== null && (
-        <span style={{ fontSize: '9px', fontWeight: 'bold', color: d.text, whiteSpace: 'nowrap', flexShrink: 0 }}>{badgeValue}</span>
+        <span style={{ fontSize: '9px', lineHeight: '11px', fontWeight: 'bold', color: d.text, whiteSpace: 'nowrap', flexShrink: 0 }}>{badgeValue}</span>
       )}
     </div>
   );

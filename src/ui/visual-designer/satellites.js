@@ -26,8 +26,8 @@ import { classifyVariableReferences } from '../../engine/variableUsage.js';
 // math here and by ConstantNode.jsx's docked-mode CSS — the two must be
 // kept in sync by convention, same as NODE_SHAPES.constant's comment
 // already requires for the full-circle rendering.
-export const SATELLITE_CHIP_WIDTH = 64;
-export const SATELLITE_CHIP_HEIGHT = 22;
+export const SATELLITE_CHIP_WIDTH = 100;
+export const SATELLITE_CHIP_HEIGHT = 42;
 const DOCK_GAP = 6; // vertical gap between the consumer's bottom edge and the chip row
 const CHIP_GAP = 4; // horizontal gap between fanned siblings
 

@@ -97,7 +97,7 @@ second consumer.
 sizing table used before a node's first `measured` size arrives) is keyed
 by React Flow `type`, which stays `'constant'` for a docked chip — so its
 first-paint fallback size is briefly the full 76px circle, not the actual
-~64×22px chip, until React Flow measures the real DOM element. This is the
+~100×42px chip, until React Flow measures the real DOM element. This is the
 exact same "first paint gap" class of imprecision this codebase already
 tolerates everywhere NODE_SHAPES is used as a fallback (documented
 repeatedly in `alignmentGuides.js`, `ghosts.js`, `layoutMetrics.js`'s own
@@ -235,3 +235,8 @@ docked satellite chip (`!n.data?.docked`), mirroring the context menu's
 own guard, since a docked chip has no independent position to pin in the
 first place. No click action — Unpin stays a context-menu action rather
 than gaining a second, redundant control surface.
+
+
+### November 2026: readable docked labels
+
+Docked constants now reserve a 100×42px footprint: the name can wrap across two lines and the compact numeric value occupies its own line. The full name, value and units remain in the tooltip. Docking, sub-model bounds and arrow clearance continue to use the shared satellite dimensions, so the extra label height is included in layout spacing.
