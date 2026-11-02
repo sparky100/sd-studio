@@ -31,3 +31,31 @@ test('drag resize stops on cancellation', () => {
   pointer('pointermove', 700);
   expect(handle.getAttribute('aria-valuenow')).toBe('600');
 });
+
+
+test('visible height controls stretch the panel, persist its height and reset it', () => {
+  const { unmount } = mount();
+  expect(screen.getByText('Drag to resize diagram')).toBeTruthy();
+  expect(screen.getByRole('button', { name: 'Reset diagram height' }).disabled).toBe(true);
+  fireEvent.click(screen.getByRole('button', { name: 'Make diagram taller' }));
+  expect(screen.getByTestId('dominance-diagram').style.height).toBe('560px');
+  unmount(); mount();
+  expect(screen.getByTestId('dominance-diagram').style.height).toBe('560px');
+  fireEvent.click(screen.getByRole('button', { name: 'Make diagram shorter' }));
+  expect(screen.getByTestId('dominance-diagram').style.height).toBe('440px');
+  fireEvent.click(screen.getByRole('button', { name: 'Make diagram taller' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Reset diagram height' }));
+  expect(screen.getByTestId('dominance-diagram').style.height).toBe('440px');
+});
+
+test('height controls respect the same bounds as dragging and keyboard resizing', () => {
+  mount();
+  const taller = screen.getByRole('button', { name: 'Make diagram taller' });
+  const shorter = screen.getByRole('button', { name: 'Make diagram shorter' });
+  for (let i = 0; i < 20; i++) fireEvent.click(taller);
+  expect(taller.disabled).toBe(true);
+  expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('1200');
+  for (let i = 0; i < 20; i++) fireEvent.click(shorter);
+  expect(shorter.disabled).toBe(true);
+  expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('240');
+});
