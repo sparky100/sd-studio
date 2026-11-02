@@ -31160,6 +31160,12 @@ function modelPolarityContext(model) {
       }
     }
   }
+  for (const table2 of model.tableFunctions || []) {
+    const variants = [table2.xyData, ...Object.values(table2.exceptTables || {})];
+    const clamped = table2.extrapolation !== "linear" || table2.interpolation === "discrete";
+    if (!clamped || variants.some((points) => !Array.isArray(points) || !points.length || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))) continue;
+    context.__bounds[table2.name] = unionBounds(variants.map((points) => [Math.min(...points.map((p) => p.y)), Math.max(...points.map((p) => p.y))]));
+  }
   for (const stock of model.stocks || []) if (stock.nonNegative) context.__bounds[stock.name] = [0, Infinity];
   const variables = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
   const names = new Set(variables.map((v) => v.name));
@@ -41869,7 +41875,7 @@ An overshoot-and-collapse scenario for world population: growth is sustainable w
 
 ## How it works
 
-Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Actual Resource Base**).
+Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Actual Resource Base**). Both physical quantities are constrained to be non-negative; Net Growth remains a two-way flow so the population can decline.
 
 **Pop sub-model**
 
@@ -41887,10 +41893,10 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
 
 **Why it collapses.** Carrying capacity is not fixed; it moves with the resource stock. Population can grow far faster than the resource base can shrink, so the system is set up to overshoot: the population keeps growing while the resources that set the ceiling quietly drain away. Once depletion passes the tipping point, carrying capacity drops below population, and the same growth engine that built the peak now drives it down - far faster than it rose.
 
-**Two feedback loops fight over the run.**
+**Feedback mechanisms.**
 
-- A **balancing loop**: population growth fills the headroom below carrying capacity, which slows further growth (classic logistic-style stabilisation). This dominates early on.
-- A **reinforcing loop**: consumption depletes resources, carrying capacity falls, headroom turns negative, and population declines even while depletion continues. This wins late in the run and produces the characteristic peak-then-collapse shape.
+- A **balancing loop**: population growth fills the headroom below carrying capacity, which slows further growth (classic logistic-style stabilisation).
+- A second **balancing loop**, through resource depletion: more population raises consumption, depletes resources, lowers carrying capacity and reduces population growth. Its delayed effect and the steep depletion lookup can drive overshoot and collapse. The direct Population-to-Net-Growth effect changes sign when the fractional growth rate turns negative, so it has no single structural polarity.
 
 **Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites. The tipping point sits at 80% remaining because the base is still above that in 2026, so the historical run is untouched; where it sits after that is a judgment, not data.
 
@@ -41901,8 +41907,8 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
 - Move or soften the **Effect of Depletion on Carrying Capacity** curve: the later or gentler the tipping point, the later and slower the collapse. Flatten it to 1 everywhere and population just eases down.
 - Extend **stopTime** past 150 years to see how the system settles after the crash.`,
     stocks: [
-      { id: "population", name: "Population", units: "people", initialEquation: '"Initial Population"', nonNegative: false, subModelId: "pop", description: "World population, starting at the real 1950 value (2.48B)" },
-      { id: "resource_base", name: "Actual Resource Base", units: "resources", initialEquation: '"Initial Resource Base"', nonNegative: false, subModelId: "resources", description: "Stock of available resources, drained by per-person consumption" }
+      { id: "population", name: "Population", units: "people", initialEquation: '"Initial Population"', nonNegative: true, subModelId: "pop", description: "World population, starting at the real 1950 value (2.48B)" },
+      { id: "resource_base", name: "Actual Resource Base", units: "resources", initialEquation: '"Initial Resource Base"', nonNegative: true, subModelId: "resources", description: "Stock of available resources, drained by per-person consumption" }
     ],
     flows: [
       { id: "net_growth", name: "Net Growth", units: "people/year", equation: 'Population*"Fractional net growth rate"', sourceStockId: null, destStockId: "population", biflow: true, subModelId: "pop", description: "Population change driven by the ecosystem-constrained growth rate. Two-way: it turns negative, shrinking the population, once population exceeds carrying capacity" },
@@ -43049,7 +43055,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.57";
+var VERSION = "0.8.58";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

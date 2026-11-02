@@ -58,7 +58,9 @@ describe('detectLoops on reference models (pinned counts)', () => {
     // was a spurious reinforcing loop through IF_THEN_ELSE) beside heat loss.
     'Thermostat': { reinforcing: 0, balancing: 2 },
     'Order Fulfillment Delays': { reinforcing: 0, balancing: 1 },
-    'Population Collapse': { reinforcing: 2, balancing: 1 },
+    // Non-negative physical stocks and clamped lookup bounds establish the
+    // resource-depletion path as balancing; direct net-growth feedback remains uncertain.
+    'Population Collapse': { reinforcing: 1, balancing: 2 },
     'Two-Segment Customers': { reinforcing: 1, balancing: 0 },
   };
 

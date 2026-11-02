@@ -1,5 +1,5 @@
 {
-  "version": "0.8.57",
-  "notes": "AI explanations preserve saved mechanism names, distinguish structural samples from run importance, bound loop context and report omissions. Prompt guidance keeps uncertain polarity and avoids treating changing signed contributions as arrow-sign errors.",
-  "serverSha256": "2509ab896920f1d274d750cf0df47837ca97856cc2dd2b3a74e63ada6f286a00"
+  "version": "0.8.58",
+  "notes": "Polarity proofs use clamped lookup output ranges, including all table overrides. The Population Collapse template declares its physical stocks non-negative, resolving avoidable unknown signs without changing the default trajectory; genuinely changing effects remain uncertain.",
+  "serverSha256": "6ad69e5fa787e7f5a6a6d635850c654eb3779287ce3dfb634a1d090effb28452"
 }

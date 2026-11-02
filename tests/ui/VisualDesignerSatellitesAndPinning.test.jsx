@@ -267,3 +267,19 @@ describe('Node pinning (ADR-026)', () => {
   // in the diff — and pinIds' own behavior (idempotent add) is fully
   // covered by pinning.test.js.
 });
+
+
+test('docked constants give long names two lines and keep the value on its own line', () => {
+  const model = baseModel({
+    flows: [{ id: 'f1', name: 'inflow', equation: 'proportional_heater_gain', destStockId: 's1' }],
+    constants: [{ id: 'c1', name: 'proportional_heater_gain', value: 3, units: 'W/degC' }],
+  });
+  const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+  const chip = container.querySelector('.react-flow__node[data-id="c1"]');
+  const name = within(chip).getByText('proportional_heater_gain');
+  expect(name.style.webkitLineClamp).toBe('2');
+  expect(name.style.overflowWrap).toBe('anywhere');
+  expect(name.parentElement.style.flexDirection).toBe('column');
+  expect(within(chip).getByText('3').style.flexShrink).toBe('0');
+  expect(name.parentElement.title).toContain('proportional_heater_gain = 3 W/degC');
+});

@@ -174,6 +174,14 @@ export function modelPolarityContext(model) {
       }
     }
   }
+  // Clamped linear/discrete lookups stay within their authored y range.
+  // Linear extrapolation can leave that range, so supplies no such proof.
+  for (const table of model.tableFunctions || []) {
+    const variants = [table.xyData, ...Object.values(table.exceptTables || {})];
+    const clamped = table.extrapolation !== 'linear' || table.interpolation === 'discrete';
+    if (!clamped || variants.some(points => !Array.isArray(points) || !points.length || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)))) continue;
+    context.__bounds[table.name] = unionBounds(variants.map(points => [Math.min(...points.map(p => p.y)), Math.max(...points.map(p => p.y))]));
+  }
   for (const stock of model.stocks || []) if (stock.nonNegative) context.__bounds[stock.name] = [0, Infinity];
   const variables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
   const names = new Set(variables.map(v => v.name));
