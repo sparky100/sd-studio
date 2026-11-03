@@ -26,3 +26,17 @@ test('Predator–Prey offers a rate without requiring a model-defined range', as
  fireEvent.click(buttons[0]);
  expect(review).toHaveBeenCalledWith(expect.objectContaining({ overrides: { alpha: 0.8 } }));
 });
+
+test('the card leads with a causal question and retains its explanation in scenario review', async () => {
+ const { referenceModels } = await import('../../src/data/referenceModels.js');
+ const prey = referenceModels.find(m => m.id === 'ref-predator-prey');
+ const review = vi.fn();
+ render(<InterventionIdeas model={prey} scenarios={[]} onReview={review} onSelectExisting={vi.fn()} />);
+ fireEvent.click(screen.getByText('What might Donella say?'));
+ expect(screen.getByText('What happens if predation becomes stronger or weaker?')).toBeTruthy();
+ expect(screen.getAllByText('Why this question?').length).toBeGreaterThan(0);
+ expect(screen.getAllByText('What to watch:').length).toBeGreaterThan(0);
+ fireEvent.change(screen.getByLabelText('Comparison value for beta'), { target: { value: '0.15' } });
+ fireEvent.click(screen.getAllByRole('button', { name: 'Review scenario' })[1]);
+ expect(review).toHaveBeenCalledWith(expect.objectContaining({overrides:{beta:0.15},description:expect.stringContaining('Compare prey and predator')}));
+});
