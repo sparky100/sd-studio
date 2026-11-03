@@ -1,3 +1,4 @@
+import { experimentQuestion } from './experimentQuestions.js';
 // Suggestions describe controls already represented in the model. No AI calls,
 // simulations, mutations or guessed alternative values.
 import { listOverridableVariables } from '../../engine/applyOverrides.js';
@@ -17,9 +18,11 @@ export function interventionSuggestions(model, scenarios = []) {
   const outputs = [...new Set(model.experimentDefaults?.outputVariables || [])]
     .map(id => variables.find(v => v.id === id)).filter(Boolean).slice(0, 3).map(v => v.name);
   const readers = new Map();
+  const asts = new Map();
   for (const variable of [...(model.flows || []), ...(model.auxiliaries || [])]) {
     const parsed = parseEquation(variable.equation || '', names);
     if (!parsed.ok) continue;
+    asts.set(variable.name, parsed.ast);
     for (const name of getComputeDependencies(parsed.ast)) {
       if (!readers.has(name)) readers.set(name, []);
       readers.get(name).push(variable);
@@ -39,9 +42,8 @@ export function interventionSuggestions(model, scenarios = []) {
     candidates.push({ priority: timing ? 0 : bounded || c.isBoolean ? 1 : 2, id: control.id, name: control.name, value: control.value, units: c.units || '',
       min: control.min, max: control.max, isBoolean: !!c.isBoolean, timing,
       category: timing ? 'Timing' : 'Settings',
-      question: timing ? `What changes if ${control.name} is shorter or longer?` : `What changes when you adjust ${control.name}?`,
-      reason: timing ? `This time-valued setting is used by ${uses.map(f => f.name).join(', ')}. Check its description before treating it as a delivery delay.` : `This parameter is used in the model’s equations. It is read by ${references.map(v => v.name).join(', ')}.`,
-      description: control.description || '', outputs,
+      description: control.description || '',
+      ...experimentQuestion(model, control, c, references, readers, asts),
     });
   }
   return { existing, candidates: candidates.sort((a, b) => a.priority - b.priority).slice(0, 4), outputs };

@@ -8,16 +8,17 @@ function Experiment({ idea, onReview, disabled }) {
   const { C: d } = useTheme();
   return <div style={{ borderTop: `1px solid ${d.border}`, padding: '12px 0', overflowWrap: 'anywhere' }}>
     <strong>{idea.question}</strong>
-    <p>{idea.category}: {idea.reason}</p>
+    <p><strong>Why this question?</strong> {idea.reason}</p>
+    <p><strong>What to watch:</strong> {idea.watch}</p>
+    <details><summary>See the model relationship</summary>{idea.relationships.map(r => <p key={r.name}><code>{r.name} = {r.equation}</code></p>)}</details>
     {idea.description && <p>{idea.description}</p>}
-    <p>Current value: {idea.value} {idea.units}</p>
+    <p><strong>What to change:</strong> {idea.name}. Current value: {idea.value} {idea.units}</p>
     <label>Comparison value for {idea.name}{' '}
       {idea.isBoolean ? <select style={{ minHeight: 44 }} value={value} onChange={e => setValue(e.target.value)}><option value="">Choose…</option><option value="0">Off (0)</option><option value="1">On (1)</option></select>
         : <input type="number" step="any" value={value} min={idea.timing ? Math.max(Number.MIN_VALUE, idea.min ?? 0) : idea.min} max={idea.max} onChange={e => setValue(e.target.value)} style={{ width: '120px', maxWidth: '100%', boxSizing: 'border-box', minHeight: 44 }} />}
     </label>{' '}
-    <button disabled={disabled || !validExperimentValue(idea, value)} onClick={() => onReview({ name: `Explore ${idea.name}`, overrides: { [idea.id]: Number(value) }, description: `${idea.question}\n${idea.name}: ${idea.value} → ${Number(value)} ${idea.units}.\n${idea.reason}\nWatch: ${idea.outputs.join(', ') || 'choose the outputs that matter to your question'}.` })} style={{ minHeight: 44 }}>Review scenario</button>
+    <button disabled={disabled || !validExperimentValue(idea, value)} onClick={() => onReview({ name: `Explore ${idea.name}`, overrides: { [idea.id]: Number(value) }, description: `${idea.question}\n${idea.name}: ${idea.value} → ${Number(value)} ${idea.units}.\n${idea.reason}\n${idea.watch}` })} style={{ minHeight: 44 }}>Review scenario</button>
     <p>Choose a different value to review. {Number.isFinite(idea.min) && Number.isFinite(idea.max) ? `Model range: ${idea.min} to ${idea.max}.` : "No alternative range is supplied by the model; choose one you can justify."}</p>
-    {idea.outputs.length > 0 && <p>Suggested starting outputs: {idea.outputs.join(', ')}. These are the model’s selected outputs, not a prediction of which will change most.</p>}
   </div>;
 }
 
@@ -29,7 +30,7 @@ export default function InterventionIdeas({ model, scenarios, onReview, onSelect
     <summary onClick={e => { e.preventDefault(); setOpen(value => !value); }} style={{ cursor: 'pointer', minHeight: 44 }}>What might Donella say?</summary>
     {open && <>
     <p>Where could you intervene? Prompts inspired by Donella Meadows’ <a href="https://donellameadows.org/archives/leverage-points-places-to-intervene-in-a-system/" target="_blank" rel="noreferrer">Leverage Points</a> (1999), not her words or a ranking of the best policies.</p>
-    <p>Start with an existing experiment, or choose a different value for a control already in this model. Nothing runs or saves until you use the scenario controls.</p>
+    <p>Start with a question about the relationships in your model, or reuse an existing experiment. Direct effects help explain the question; feedback can change the eventual outcome. Choose a value you can justify. Nothing runs or saves until you use the scenario controls.</p>
     {ideas.existing.map(s => <div key={s.id} style={{ paddingBottom: 10, overflowWrap: 'anywhere' }}><strong>{s.name}</strong>{s.description && <p>{s.description}</p>}<button disabled={!canSelectExisting(s.id)} style={{ minHeight: 44 }} onClick={() => onSelectExisting(s.id)}>Include {s.name} in comparison</button></div>)}
     {ideas.candidates.map(idea => <Experiment key={`${idea.id}:${idea.value}`} idea={idea} onReview={onReview} disabled={viewOnly} />)}
     {!ideas.existing.length && !ideas.candidates.length && <p>No referenced, individually adjustable parameters were identified. You can still use New Scenario to explore starting values or other controls.</p>}
