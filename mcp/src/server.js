@@ -382,6 +382,7 @@ server.registerTool('loop_edit_model', {
 - rename { name, to } — every equation that uses the old name is updated
 - delete { name, force? } — refused while equations use it, unless force; removes its links, goals and backing links too
 - add_link / remove_link { from, to, polarity? "+" | "-" } — causal links
+  For add_link, always supply a polarity established from the target equation, holding other inputs constant and checking valid ranges; omission currently defaults to "+" and is not inference. If the sign cannot reliably be established, use full model JSON with polarity: "unknown" via loop_save_model instead of guessing a sign. Follow the causal-link polarity rules in loop_model_format and review loop_validate_model warnings.
 - name_loop { stableId OR path: [variable names/IDs in cycle order], name: string | null } — name a verified mechanism, or remove only that name with null. Do not use display labels such as R1 as stableId. Other names and all model structure are preserved; ambiguous or non-closing paths are refused
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names], aggregate? "sum" | "mean" }
 - add_assumption { text, contested?, confidence?, attachTo? [names], aggregate? "sum" | "mean" }
