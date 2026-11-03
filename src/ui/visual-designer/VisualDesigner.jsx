@@ -13,11 +13,6 @@ import { PIPE_STROKE_COLOR } from './edges/pipeStyle.js';
 import CausalLinkEditPopover from './edges/CausalLinkEditPopover.jsx';
 import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
-// InspectorPanel is used directly here only for the mobile bottom sheet
-// (desktop/tablet renders it via RightPanel, which wraps it in the
-// Model/Variable tab shell — see that file's own header comment for why
-// mobile keeps its own single-panel path for now).
-import InspectorPanel from './InspectorPanel.jsx';
 import { useLoopRanking } from '../shared/useLoopRanking.js';
 import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
@@ -30,7 +25,7 @@ import VariableExplorer, { elementRangeValue } from './VariableExplorer.jsx';
 import NodePalette, { paletteItems } from './panels/NodePalette.jsx';
 import GuidedAddFlow from './GuidedAddFlow.jsx';
 import CanvasToolbar from './panels/CanvasToolbar.jsx';
-import { IconTarget } from '../shared/Icon.jsx';
+import { IconTarget, IconInfo } from '../shared/Icon.jsx';
 import DownloadDiagramButton from './panels/DownloadDiagramButton.jsx';
 import ModelDocumentationButton from './panels/ModelDocumentationButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
@@ -921,6 +916,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // back to 'model' for a model with nothing saved yet, or if there IS a
   // deep-link selection at mount, select() flips it to 'variable' at that
   // point same as a manual click would).
+  const [mobileInspectorOpen, setMobileInspectorOpen] = useState(false);
+  const mobileInspectorTrigger = useRef(null);
+  const mobileInspectorPanel = useRef(null);
+  useEffect(() => { setMobileInspectorOpen(false); }, [model.id, isMobile]);
+  useEffect(() => {
+    if (isMobile && mobileInspectorOpen) mobileInspectorPanel.current?.querySelector('[role="tab"][aria-selected="true"]')?.focus();
+  }, [isMobile, mobileInspectorOpen]);
   const [rightPanelScope, setRightPanelScope] = useState(() => loadRightPanelPrefs(model.id)?.scope || 'model');
   // 2G2: set when a cloud is clicked, alongside select()-ing its
   // underlying flow — tells InspectorPanel which of the flow's two
@@ -1416,9 +1418,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // which gets the same token forwarded through RightPanel below and
   // reacts to it independently (ModelTab may not even be mounted yet on
   // the render where this effect fires, if the panel was collapsed or on
-  // Variable scope). readOnly/mobile have no Model tab to expand into.
+  // Variable scope). Read-only views have no editing inspector; mobile uses its bottom panel.
   useEffect(() => {
-    if (focusHealth === 0 || readOnly || isMobile) return;
+    if (focusHealth === 0 || readOnly) return;
+    if (isMobile) setMobileInspectorOpen(true);
     setInspectorOpen(true);
     setRightPanelScope('model');
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1433,7 +1436,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // stays collapsed until the user asks for it, either via the plain
   // expand chevron or by tapping the rail's Variable icon directly
   // (RightPanelRail.jsx). Selecting on a mobile phone is unaffected either
-  // way — its bottom sheet keys off selectedId alone, never inspectorOpen.
+  // way — its bottom panel opens on selection independently of inspectorOpen.
   const select = useCallback((id, kind) => {
     setSelectedId(id);
     setSelectedType(kind);
@@ -3561,6 +3564,45 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const subModelConflicts = useMemo(() => containerConflicts(containerRects(fittedNodes))
     .map(([a, b]) => [a.name || 'Unnamed sub-model', b.name || 'Unnamed sub-model']), [fittedNodes]);
 
+  function closeMobileInspector() {
+    setMobileInspectorOpen(false);
+    deselect();
+    requestAnimationFrame(() => mobileInspectorTrigger.current?.focus());
+  }
+  const inspectorContent = (
+    <RightPanel
+      scope={rightPanelScope} onScopeChange={scope => { setRightPanelScope(scope); if (isMobile) setMobileInspectorOpen(true); }}
+      isMobile={isMobile}
+      onCollapse={isMobile ? closeMobileInspector : () => setInspectorOpen(false)}
+      model={model} onChange={onChange}
+      showCausalLinks={effectiveShowCausalLinks}
+      allLoops={structuralLoops} causalLinks={causalLinksList}
+      variables={allVariables}
+      onHoverLoop={(_id, loop) => setHoveredLoop(loop ? { model, loop } : null)}
+      onSelectLoop={(stableId, loop) => { if (loop) setExploredLoop({ model, loop }); select(stableId, 'feedbackLoop'); }}
+      selectedLoop={selectedType === 'feedbackLoop' ? allLoops.find(loop => loop.stableId === selectedId) : null}
+      selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
+      nameOf={nameOf}
+      onDeleteLink={deleteCausalLink}
+      focusHealth={focusHealth}
+      selectedId={selectedId} selectedType={selectedType}
+      onClose={isMobile ? closeMobileInspector : selectedId ? deselect : null}
+      onDuplicate={(id, kind) => duplicateNode(id, kind)}
+      onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
+      onSwitchToForms={onSwitchToForms}
+      onFocus={setFocusNodeId}
+      onReveal={focusOnCanvas}
+      onSelect={selectAndNotify}
+      onAskAboutModel={onAskAboutModel}
+      validation={validation}
+      fixedConflicts={fixedConflicts}
+      subModelConflicts={subModelConflicts}
+      onRequestRename={() => setRenameTriggerId(selectedId)}
+      onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+      focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
+    />
+  );
+
   return (
     <LoopRankingContext.Provider value={loopRankingValue}>
     <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
@@ -3697,6 +3739,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               flows diagram offers only that diagram's own tidy, since it
               has a separate layout. */}
           <CanvasToolbar compact={isMobile}>
+            {isMobile && !readOnly && !selectedId && <button ref={mobileInspectorTrigger} type="button"
+              aria-label="Open model inspector" title="Model inspector" aria-expanded={mobileInspectorOpen}
+              onClick={() => { setRightPanelScope('model'); setMobileInspectorOpen(true); }}
+              style={{ width: 44, minHeight: 44, display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
+                background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer' }}>
+              <IconInfo size={18} />
+            </button>}
             {hiddenSubModelIds.size > 0 && (
               <div role="status" aria-label="Sub-model filter" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', borderRadius: t.radius.md, background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}`, fontSize: t.fontSize.sm }}>
                 <span>{hiddenSubModelIds.has(null) && sectors.filter(sm => !hiddenSubModelIds.has(sm.id)).length === 1
@@ -4105,11 +4154,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
 
       {/* ── Inspector (hidden in read-only mode) ───────────────────────────── */}
       {readOnly ? null : isMobile
-        ? (selectedId && (
-            <div
+        ? ((selectedId || mobileInspectorOpen) && (
+            <div ref={mobileInspectorPanel} role="region" aria-label="Mobile inspector"
+              onKeyDown={e => { if (e.key === 'Escape') { e.stopPropagation(); closeMobileInspector(); } }}
               style={{
                 position: 'fixed', left: 0, right: 0, bottom: 0, zIndex: t.zIndex.overlay,
-                maxHeight: '60vh', overflowY: 'auto', background: d.surfaceAlt,
+                height: '60dvh', maxHeight: '100dvh', paddingBottom: 'env(safe-area-inset-bottom, 0px)', boxSizing: 'border-box', display: 'flex', flexDirection: 'column', overflow: 'hidden', background: d.surfaceAlt,
                 borderTop: `1px solid ${d.border}`, borderTopLeftRadius: t.radius.lg, borderTopRightRadius: t.radius.lg,
                 boxShadow: t.shadow.xl,
               }}
@@ -4117,21 +4167,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               <div style={{ display: 'flex', justifyContent: 'center', padding: '8px 0 0' }}>
                 <div style={{ width: '36px', height: '4px', borderRadius: t.radius.full, background: d.border }} />
               </div>
-              <InspectorPanel
-                selectedId={selectedId} selectedType={selectedType} model={model} onChange={onChange}
-                selectedLoop={selectedType === 'feedbackLoop' ? allLoops.find(loop => loop.stableId === selectedId) : null}
-                onClose={deselect}
-                onDuplicate={(id, kind) => duplicateNode(id, kind)}
-                onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
-                onSwitchToForms={onSwitchToForms}
-                onFocus={setFocusNodeId}
-                onSelect={(id, kind) => select(id, kind)}
-                onReveal={focusOnCanvas}
-                onRequestRename={() => setRenameTriggerId(selectedId)}
-                onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
-                focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
-                isMobile
-              />
+              {inspectorContent}
             </div>
           ))
         // Tablet/desktop: persistent collapsible, horizontally resizable
@@ -4174,38 +4210,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             )}
             {inspectorOpen ? (
               <div style={{ width: `${inspectorWidth}px`, height: '100%', overflowY: 'auto' }}>
-                <RightPanel
-                  scope={rightPanelScope} onScopeChange={setRightPanelScope}
-                  onCollapse={() => setInspectorOpen(false)}
-                  model={model} onChange={onChange}
-                  onSelect={(id, kind) => select(id, kind)}
-                  onSwitchToForms={onSwitchToForms}
-                  showCausalLinks={effectiveShowCausalLinks}
-                  allLoops={structuralLoops} causalLinks={causalLinksList}
-                  variables={allVariables}
-                  onHoverLoop={(_id, loop) => setHoveredLoop(loop ? { model, loop } : null)}
-                  onSelectLoop={(stableId, loop) => { if (loop) setExploredLoop({ model, loop }); select(stableId, 'feedbackLoop'); }}
-                  selectedLoop={selectedType === 'feedbackLoop' ? allLoops.find(loop => loop.stableId === selectedId) : null}
-                  selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
-                  nameOf={nameOf}
-                  onDeleteLink={deleteCausalLink}
-                  focusHealth={focusHealth}
-                  selectedId={selectedId} selectedType={selectedType}
-                  onClose={selectedId ? deselect : null}
-                  onDuplicate={(id, kind) => duplicateNode(id, kind)}
-                  onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
-                  onSwitchToForms={onSwitchToForms}
-                  onFocus={setFocusNodeId}
-                  onReveal={focusOnCanvas}
-                  onSelect={selectAndNotify}
-                  onAskAboutModel={onAskAboutModel}
-                  validation={validation}
-                  fixedConflicts={fixedConflicts}
-                  subModelConflicts={subModelConflicts}
-                  onRequestRename={() => setRenameTriggerId(selectedId)}
-                  onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
-                  focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
-                />
+                {inspectorContent}
               </div>
             ) : (
               <RightPanelRail
