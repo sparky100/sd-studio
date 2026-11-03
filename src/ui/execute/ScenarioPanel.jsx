@@ -444,6 +444,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
 
         {proposalError && <div role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, marginBottom: t.space.sm }}>{proposalError}</div>}
         {!showForm && !editingScenario && <InterventionIdeas key={modelId} model={model} scenarios={experimentScenarios} viewOnly={viewOnly}
+          isSelected={id => !!selected[id]}
           canSelectExisting={id => !!selected[id] || selectedCount < MAX_COMPARISON_RUNS}
           onSelectExisting={id => setSelected(sel => sel[id] || Object.values(sel).filter(Boolean).length < MAX_COMPARISON_RUNS ? ({ ...sel, [id]: true }) : sel)}
           onReview={seed => { if (viewOnly) return; setInterventionSeed(seed); setProposalMode(false); setShowForm(true); }} />}

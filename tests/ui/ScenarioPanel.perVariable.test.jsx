@@ -434,3 +434,23 @@ test('Meadows saved-experiment shortcuts respect the comparison cap', async () =
   fireEvent.click(screen.getByText('What might Donella say?'));
   expect(screen.getByRole('button', { name: 'Include Scenario C in comparison' }).disabled).toBe(true);
 });
+
+
+test('including a Meadows scenario gives feedback and follows the comparison checkbox', async () => {
+  getScenarios.mockResolvedValue({ data: fourScenarios() });
+  createScenario.mockClear();
+  createRun.mockClear();
+  render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+  await waitFor(() => expect(screen.getByLabelText('Scenario A')).toBeTruthy());
+  fireEvent.click(screen.getByText('What might Donella say?'));
+  fireEvent.click(screen.getByRole('button', { name: 'Include Scenario A in comparison' }));
+  const included = screen.getByRole('button', { name: 'Scenario A included in comparison' });
+  expect(included.disabled).toBe(true);
+  expect(screen.getByText('Scenario A is selected. Use Run & Save Comparison when ready.')).toBeTruthy();
+  expect(screen.getByLabelText('Scenario A').checked).toBe(true);
+  fireEvent.click(included);
+  expect(createScenario).not.toHaveBeenCalled();
+  expect(createRun).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByLabelText('Scenario A'));
+  expect(screen.getByRole('button', { name: 'Include Scenario A in comparison' }).disabled).toBe(false);
+});
