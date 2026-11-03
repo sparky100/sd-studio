@@ -17,3 +17,41 @@ describe('model-grounded intervention suggestions',()=>{
  });
  test('works with an empty model',()=>expect(interventionSuggestions({})).toEqual({existing:[],candidates:[],outputs:[]}));
 });
+
+describe('template coverage', () => {
+  test('every shipped template offers an equation-grounded parameter without inventing a value', async () => {
+    const { referenceModels } = await import('../../src/data/referenceModels.js');
+    for (const m of referenceModels) {
+      const before = JSON.stringify(m);
+      const { candidates } = interventionSuggestions(m);
+      expect(candidates.length, m.name).toBeGreaterThan(0);
+      for (const c of candidates) expect('overrides' in c).toBe(false);
+      expect(JSON.stringify(m)).toBe(before);
+    }
+  });
+  test('Predator–Prey offers all four interaction rates, not just constants with bounds', async () => {
+    const { referenceModels } = await import('../../src/data/referenceModels.js');
+    const r = interventionSuggestions(referenceModels.find(m => m.id === 'ref-predator-prey'));
+    expect(r.candidates.map(c => c.id)).toEqual(['alpha', 'beta', 'delta', 'gamma']);
+    expect(r.candidates.find(c => c.id === 'beta').reason).toContain('predation');
+    expect(validExperimentValue(r.candidates[0], '')).toBe(false);
+  });
+  test('subscripted parameters use individual override keys and current element values', async () => {
+    const { referenceModels } = await import('../../src/data/referenceModels.js');
+    const r = interventionSuggestions(referenceModels.find(m => m.id === 'ref-two-segment-customers'));
+    expect(r.candidates.some(c => c.id.includes('::East'))).toBe(true);
+    expect(r.candidates.some(c => c.id.includes('::West'))).toBe(true);
+    expect(r.candidates.every(c => Number.isFinite(c.value))).toBe(true);
+    const { applyOverrides } = await import('../../src/engine/applyOverrides.js');
+    const m = referenceModels.find(m => m.id === 'ref-two-segment-customers');
+    const west = r.candidates.find(c => c.id.endsWith('::West'));
+    const changed = applyOverrides(m, { [west.id]: west.value + 1 });
+    expect(changed.skipped).toEqual([]);
+    const baseId = west.id.split('::')[0];
+    const original = m.constants.find(c => c.id === baseId).value;
+    const updated = changed.model.constants.find(c => c.id === baseId).value;
+    expect(updated.West).toBe(original.West + 1);
+    expect(updated.East).toBe(original.East);
+
+  });
+});
