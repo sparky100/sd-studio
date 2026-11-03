@@ -405,3 +405,32 @@ describe('ScenarioPanel — override checklist filter', () => {
     expect(createScenario).toHaveBeenCalledWith('m1', 'u1', 'Hidden override', { c3: 42 }, '');
   });
 });
+
+describe('ScenarioPanel — Meadows experiment review', () => {
+  test('drafting an idea uses the existing form and saves only after review', async () => {
+    getScenarios.mockResolvedValue({ data: [] });
+    createScenario.mockClear();
+    const m = model();
+    m.auxiliaries = [{ id: 'decision', name: 'decision', equation: 'rate * 2' }];
+    m.constants[0].min = 0;
+    m.constants[0].max = 2;
+    render(<ScenarioPanel model={m} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('What might Donella say?')).toBeTruthy());
+    fireEvent.click(screen.getByText('What might Donella say?'));
+    fireEvent.change(screen.getByLabelText('Comparison value for rate'), { target: { value: '0.5' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Review scenario' }));
+    expect(createScenario).not.toHaveBeenCalled();
+    expect(screen.getByDisplayValue('Explore rate')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save Scenario' }));
+    await waitFor(() => expect(createScenario).toHaveBeenCalledWith('m1', 'u1', 'Explore rate', { c1: 0.5 }, expect.stringContaining('0.5')));
+  });
+});
+
+test('Meadows saved-experiment shortcuts respect the comparison cap', async () => {
+  getScenarios.mockResolvedValue({ data: fourScenarios() });
+  render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+  await waitFor(() => expect(screen.getByLabelText('Scenario A')).toBeTruthy());
+  for (const name of ['Scenario A', 'Scenario B', 'Scenario D']) fireEvent.click(screen.getByLabelText(name));
+  fireEvent.click(screen.getByText('What might Donella say?'));
+  expect(screen.getByRole('button', { name: 'Include Scenario C in comparison' }).disabled).toBe(true);
+});
