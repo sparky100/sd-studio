@@ -9,6 +9,7 @@ import { xmileToModelJson } from '../../engine/xmile.js';
 import { mdlToModelJson } from '../../engine/mdlImport.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { prepareNewModelJson } from '../shared/prepareNewModelJson.js';
+import { resolveImportPolarities, importPolarityMessage } from '../shared/importPolarities.js';
 import { buildPromptPackText } from '../../llm/prompts.js';
 import t from '../shared/tokens.js';
 import TopBarActions from '../shared/TopBarActions.jsx';
@@ -232,6 +233,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   // plus the parsed model, so the dialog can show what is wrong, let the user
   // copy it for an LLM, or import the model anyway and fix it in the editor.
   const [importReport, setImportReport] = useState(null);
+  const [polarityResult, setPolarityResult] = useState(null);
   const [copied, setCopied] = useState(false);
   const [importingXmile, setImportingXmile] = useState(false);
   const jsonInputRef = useRef(null);
@@ -345,7 +347,8 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     // A file exported with saved scenarios carries them as `scenarios`;
     // they become scenario rows, not part of model_json.
     const { modelJson: withoutScenarios, scenarios } = splitImportedScenarios(modelJson);
-    const modelJsonToCreate = prepareNewModelJson(withoutScenarios, { canvasAspectRatio: window.innerWidth / window.innerHeight });
+    const polarity = resolveImportPolarities(withoutScenarios);
+    const modelJsonToCreate = prepareNewModelJson(polarity.model, { canvasAspectRatio: window.innerWidth / window.innerHeight });
     const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
     if (data) {
       for (const s of scenarios) await createScenario(data.id, userId, s.name, s.overrides, s.description);
@@ -359,7 +362,14 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     setPasteText('');
     setImportError('');
     setImportReport(null);
-    if (data) onOpenModel(data.id, mode);
+    if (data) {
+      if (polarity.updated || polarity.unresolved.length) {
+        const variables = [...(polarity.model.stocks || []), ...(polarity.model.flows || []), ...(polarity.model.auxiliaries || []), ...(polarity.model.constants || [])];
+        const names = new Map(variables.map(v => [v.id, v.name]));
+        setPolarityResult({ id: data.id, mode, updated: polarity.updated,
+          unresolved: polarity.unresolved.map(l => ({ id: l.id, label: `${names.get(l.fromId) || l.fromId} → ${names.get(l.toId) || l.toId}` })) });
+      } else onOpenModel(data.id, mode);
+    }
   }
 
   async function handleCreate(e) {
@@ -585,6 +595,20 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   }
 
   return React.createElement('div', { style: { minHeight: '100vh', background: d.bg, fontFamily: t.fontFamily, color: d.text } },
+    polarityResult && React.createElement('div', { role: 'dialog', 'aria-label': 'Import complete', 'aria-modal': true,
+      style: { position: 'fixed', inset: 0, zIndex: 2000, background: '#0008', display: 'grid', placeItems: 'center', padding: 20 } },
+      React.createElement('div', { style: { background: d.surface, padding: 24, borderRadius: 8, maxWidth: 560, width: '100%', maxHeight: '80vh', overflowY: 'auto' } },
+        React.createElement('h2', null, 'Import complete'),
+        React.createElement('p', { role: 'status' }, importPolarityMessage(polarityResult.updated, polarityResult.unresolved.length)),
+        polarityResult.unresolved.length > 0 && React.createElement('details', null,
+          React.createElement('summary', { style: { cursor: 'pointer' } }, 'Review links'),
+          React.createElement('p', null, 'These links retain their unspecified polarity because a reliable direction could not be established.'),
+          React.createElement('ul', null, ...polarityResult.unresolved.map(l => React.createElement('li', { key: l.id }, l.label)))),
+        React.createElement('button', { type: 'button', autoFocus: true, onClick: () => {
+          const result = polarityResult;
+          setPolarityResult(null);
+          onOpenModel(result.id, result.mode);
+        } }, 'Open model'))),
     // Top nav
     React.createElement('header', {
       style: { background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.md} ${t.space.xl}`, display: 'flex', alignItems: 'center', justifyContent: 'space-between' },

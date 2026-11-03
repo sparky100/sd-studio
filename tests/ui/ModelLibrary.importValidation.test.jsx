@@ -85,6 +85,30 @@ describe('Importing a model that fails validation', () => {
 });
 
 describe('Importing a file that carries saved scenarios', () => {
+  test('saves inferred signs and shows the import result before opening the model', async () => {
+    const onOpenModel = vi.fn();
+    const model = {
+      name: 'Signs', stocks: [], flows: [], constants: [{ id: 'x', name: 'x', value: 2 }],
+      auxiliaries: [{ id: 'y', name: 'y', equation: 'x * 2' }, { id: 'z', name: 'z', equation: 'x * (10 - x)' }],
+      causalLinks: [{ id: 'l', fromId: 'x', toId: 'y', polarity: '?' }, { id: 'm', fromId: 'x', toId: 'z', polarity: '?' }],
+    };
+    render(<ModelLibrary userId="u1" userEmail="a@b.c" isAdmin={false} onOpenModel={onOpenModel} onSignOut={vi.fn()} />);
+    fireEvent.click(await screen.findByText('+ New Model'));
+    fireEvent.change(await screen.findByPlaceholderText('e.g. SIR Epidemic Model'), { target: { value: 'Signs' } });
+    fireEvent.click(screen.getByText('Paste model'));
+    fireEvent.change(await screen.findByPlaceholderText(/"stocks"/), { target: { value: JSON.stringify(model) } });
+    fireEvent.click(screen.getByText('Create'));
+    await screen.findByRole('dialog', { name: 'Import complete' });
+    expect(screen.getByRole('status').textContent).toContain('Updated polarity for 1 link');
+    expect(screen.getByRole('status').textContent).toContain('1 link needs review');
+    fireEvent.click(screen.getByText('Review links'));
+    expect(screen.getByText('x → z')).toBeTruthy();
+    expect(createModel.mock.calls[0][3].causalLinks[0].polarity).toBe('+');
+    expect(onOpenModel).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByText('Open model'));
+    expect(onOpenModel).toHaveBeenCalledWith('new1', 'visual');
+  });
+
   test('creates them as scenarios of the new model, not as part of model_json', async () => {
     const withScenarios = {
       name: 'Growth', stocks: [{ id: 's1', name: 'S', units: 'u', initialEquation: '1' }],

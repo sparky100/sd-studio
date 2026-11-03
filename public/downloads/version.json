@@ -1,5 +1,5 @@
 {
-  "version": "0.8.58",
-  "notes": "Polarity proofs use clamped lookup output ranges, including all table overrides. The Population Collapse template declares its physical stocks non-negative, resolving avoidable unknown signs without changing the default trajectory; genuinely changing effects remain uncertain.",
-  "serverSha256": "6ad69e5fa787e7f5a6a6d635850c654eb3779287ce3dfb634a1d090effb28452"
+  "version": "0.8.59",
+  "notes": "Model-building guidance now explains how to determine causal-link polarity from equations, preserve genuine uncertainty, and review signs before saving. MCP add_link guidance requires an explicit justified sign and warns that omission defaults to positive.",
+  "serverSha256": "cdd6ecd2d4ec2ec7b96283e9cc3b3280668c83a490feb6e0b3e15fee4b36fb9a"
 }

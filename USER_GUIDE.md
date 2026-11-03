@@ -27,6 +27,8 @@ Click **Create a Model** (or the **+ New Model** button once you have models). A
 
 These import paths are the power-user route, not where a first-time user should start. The library header also has **Connect AI app**, which lets an AI app on your computer (such as Claude) build, run and save Loop models for you; the files it saves come in through **Import JSON**.
 
+On import, Loop checks causal links with unspecified polarity against their equations. It fills in positive or negative signs where the direction can be established reliably and preserves existing signs. An **Import complete** message reports the number updated; expand **Review links** to see any links whose polarity still needs review, then choose **Open model**.
+
 Whichever you pick, your new model opens on its **Overview** tab, like every model does; click **Design** and you're on the sub-tab you picked (Describe for Model assistant, Draw for Draw).
 
 ## 3. The tabs inside a model
