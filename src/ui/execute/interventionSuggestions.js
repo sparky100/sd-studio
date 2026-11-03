@@ -26,25 +26,25 @@ export function interventionSuggestions(model, scenarios = []) {
     }
   }
   const candidates = [];
-  for (const c of model.constants || []) {
-    const control = byKey.get(c.id);
-    // Only explicit scalar controls; never propose changing stock initials or DT.
-    if (!control || typeof c.value !== 'number' || !Number.isFinite(c.value) || covered.has(c.id)) continue;
+  for (const control of controls) {
+    const c = (model.constants || []).find(c => c.id === control.baseId);
+    // Use engine-provided per-element override keys. Do not flatten mixed
+    // large arrays into an apparent single current value or suggest stock-initial overrides.
+    if (!c || control.uniform || !Number.isFinite(control.value) || covered.has(control.id)) continue;
     const references = readers.get(c.name) || [];
     if (references.length === 0) continue;
     const uses = references.filter(v => (model.flows || []).includes(v));
-    const timing = /^(years?|months?|weeks?|days?|hours?)$/i.test((c.units || '').trim()) && c.value > 0 && uses.length > 0;
-    const bounded = Number.isFinite(c.min) && Number.isFinite(c.max) && c.min < c.max && c.value >= c.min && c.value <= c.max;
-    if (!timing && !bounded && !c.isBoolean) continue;
-    candidates.push({ id: c.id, name: c.name, value: c.value, units: c.units || '',
-      min: c.min, max: c.max, isBoolean: !!c.isBoolean, timing,
+    const timing = /^(years?|months?|weeks?|days?|hours?)$/i.test((c.units || '').trim()) && control.value > 0 && uses.length > 0;
+    const bounded = Number.isFinite(control.min) && Number.isFinite(control.max) && control.min < control.max;
+    candidates.push({ priority: timing ? 0 : bounded || c.isBoolean ? 1 : 2, id: control.id, name: control.name, value: control.value, units: c.units || '',
+      min: control.min, max: control.max, isBoolean: !!c.isBoolean, timing,
       category: timing ? 'Timing' : 'Settings',
-      question: timing ? `What changes if ${c.name} is shorter or longer?` : `What changes when you adjust ${c.name}?`,
-      reason: timing ? `This time-valued setting is used by ${uses.map(f => f.name).join(', ')}. Check its description before treating it as a delivery delay.` : `The modeller has provided an adjustable range or an explicit on/off control. It is read by ${references.map(v => v.name).join(', ')}.`,
-      description: c.description || '', outputs,
+      question: timing ? `What changes if ${control.name} is shorter or longer?` : `What changes when you adjust ${control.name}?`,
+      reason: timing ? `This time-valued setting is used by ${uses.map(f => f.name).join(', ')}. Check its description before treating it as a delivery delay.` : `This parameter is used in the model’s equations. It is read by ${references.map(v => v.name).join(', ')}.`,
+      description: control.description || '', outputs,
     });
   }
-  return { existing, candidates: candidates.slice(0, 4), outputs };
+  return { existing, candidates: candidates.sort((a, b) => a.priority - b.priority).slice(0, 4), outputs };
 }
 
 export function validExperimentValue(candidate, raw) {

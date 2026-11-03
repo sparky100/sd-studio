@@ -14,3 +14,15 @@ test('existing experiments are selected rather than recreated',()=>{
 test('view-only users cannot create experiments',()=>{
  const review=vi.fn();render(<InterventionIdeas model={model} scenarios={[]} viewOnly onReview={review} onSelectExisting={vi.fn()}/>);fireEvent.click(screen.getByText('What might Donella say?'));fireEvent.change(screen.getByLabelText('Comparison value for build_time'),{target:{value:'2'}});const button=screen.getByRole('button',{name:'Review scenario'});expect(button.disabled).toBe(true);fireEvent.click(button);expect(review).not.toHaveBeenCalled();
 });
+
+test('Predator–Prey offers a rate without requiring a model-defined range', async () => {
+ const { referenceModels } = await import('../../src/data/referenceModels.js');
+ const prey = referenceModels.find(m => m.id === 'ref-predator-prey');
+ const review = vi.fn();
+ render(<InterventionIdeas model={prey} scenarios={[]} onReview={review} onSelectExisting={vi.fn()} />);
+ fireEvent.click(screen.getByText('What might Donella say?'));
+ fireEvent.change(screen.getByLabelText('Comparison value for alpha'), { target: { value: '0.8' } });
+ const buttons = screen.getAllByRole('button', { name: 'Review scenario' });
+ fireEvent.click(buttons[0]);
+ expect(review).toHaveBeenCalledWith(expect.objectContaining({ overrides: { alpha: 0.8 } }));
+});

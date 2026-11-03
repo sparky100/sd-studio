@@ -32,7 +32,7 @@ export default function InterventionIdeas({ model, scenarios, onReview, onSelect
     <p>Start with an existing experiment, or choose a different value for a control already in this model. Nothing runs or saves until you use the scenario controls.</p>
     {ideas.existing.map(s => <div key={s.id} style={{ paddingBottom: 10, overflowWrap: 'anywhere' }}><strong>{s.name}</strong>{s.description && <p>{s.description}</p>}<button disabled={!canSelectExisting(s.id)} style={{ minHeight: 44 }} onClick={() => onSelectExisting(s.id)}>Include {s.name} in comparison</button></div>)}
     {ideas.candidates.map(idea => <Experiment key={`${idea.id}:${idea.value}`} idea={idea} onReview={onReview} disabled={viewOnly} />)}
-    {!ideas.existing.length && !ideas.candidates.length && <p>No suitable adjustable controls were identified. You can still create a scenario using New Scenario.</p>}
+    {!ideas.existing.length && !ideas.candidates.length && <p>No referenced, individually adjustable parameters were identified. You can still use New Scenario to explore starting values or other controls.</p>}
     {viewOnly && <p>Make a copy of the model to save your own experiments.</p>}
     <p>Changing who receives information, how decisions are made, or the system’s goal may require changing the model itself. A sensitive number is not automatically a useful policy lever.</p>
     </>}
