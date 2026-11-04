@@ -37,7 +37,7 @@ import { legacyGhosts } from '../ghosts.js';
 // scrolls it into view. Every other section here keeps its plain
 // uncontrolled CollapsibleSection default.
 export default function ModelTab({
-  model, onChange, onSelect,
+  model, onChange, onSelect, onReveal,
   showCausalLinks, allLoops = [], causalLinks = [], variables = [],
   onHoverLoop, onSelectLoop, selectedLoopId, nameOf, onDeleteLink,
   focusHealth,
@@ -131,7 +131,10 @@ export default function ModelTab({
             // open on their own card in Define rather than in Focus.
             if ((kind === 'evidence' || kind === 'assumption') && onSwitchToForms) onSwitchToForms(id);
             else explore(id, kind, 'Health');
-          }} />
+          }}
+          // An overlap is about where things sit, so it goes to the canvas
+          // (selected and centred) rather than the dependency view.
+          onLocate={onReveal} />
       </CollapsibleSection>
 
       <CollapsibleSection

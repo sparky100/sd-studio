@@ -88,7 +88,7 @@ export default function RightPanel({
         {(scope === 'model' || modelVisited) && (
           <ModelTab
             key={model.id}
-            model={model} onChange={onChange} onSelect={onSelect}
+            model={model} onChange={onChange} onSelect={onSelect} onReveal={onReveal}
             showCausalLinks={showCausalLinks} allLoops={allLoops} causalLinks={causalLinks}
             variables={variables}
             onHoverLoop={onHoverLoop} onSelectLoop={onSelectLoop} selectedLoopId={selectedLoopId}
