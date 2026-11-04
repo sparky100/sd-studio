@@ -59,3 +59,10 @@ test('height controls respect the same bounds as dragging and keyboard resizing'
   expect(shorter.disabled).toBe(true);
   expect(screen.getByRole('separator').getAttribute('aria-valuenow')).toBe('240');
 });
+
+test('the diagram is clipped to its slot so it cannot cover the drag handle', () => {
+  mount();
+  const slot = screen.getByText('Diagram').parentElement;
+  expect(slot.style.overflow).toBe('hidden');
+  expect(['0', '0px']).toContain(slot.style.minHeight);
+});

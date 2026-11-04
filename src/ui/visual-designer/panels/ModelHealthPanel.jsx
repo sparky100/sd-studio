@@ -23,7 +23,7 @@ export const summariseHealth = summariseWarnings;
 // own usage) — removed once AnalysisPanel was retired (Step 1,
 // design-panel-consolidation sprint) left it with no callers, same cleanup
 // EvidenceCoveragePanel.jsx's own standalone pill mode already got.
-export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onRefreshPolarities }) {
+export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onLocate, onRefreshPolarities }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
   const legacy = legacyGhosts(model);
@@ -36,9 +36,12 @@ export default function ModelHealthPanel({ validation, model = {}, fixedConflict
         style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textAlign: 'left', textDecoration: 'underline', cursor: 'pointer' }}>{message}</button> : message}
     </div>;
   };
+  // A pinned overlap is a layout problem: open the variable on the canvas
+  // (onLocate) when the host offers it, falling back to onSelect.
   const conflictTarget = (name, subModel = false) => {
-    const target = onSelect && warningTarget(model, subModel ? `Sub-model '${name}':` : `'${name.replace(/ \(ghost\)$/, '')}':`);
-    return target ? <button type="button" onClick={() => onSelect(target.id, target.kind)}
+    const go = (!subModel && onLocate) || onSelect;
+    const target = go && warningTarget(model, subModel ? `Sub-model '${name}':` : `'${name.replace(/ \(ghost\)$/, '')}':`);
+    return target ? <button type="button" onClick={() => go(target.id, target.kind)}
       style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>{name}</button> : name;
   };
 

@@ -49,6 +49,7 @@ export const PALETTES = {
     // UX-24/UX-31 — see the matching comment on tokens.js's `dark` export.
     polarityPositive: '#2a78d6',
     polarityNegative: '#eb6834',
+    loopHighlight: '#c026d3',
     heatHigh:     '#d97706',
     inputBg:      '#ffffff',
     inputBorder:  '#c5d0dc',
@@ -77,6 +78,7 @@ export const PALETTES = {
     // dark's '#06b6d4') so they hold contrast against the pure-black bg.
     polarityPositive: '#5dadeb',
     polarityNegative: '#ffa64d',
+    loopHighlight: '#ff80ff',
     heatHigh:     '#f0a050',
     inputBg:      '#0a0a0a',
     inputBorder:  '#3a5a7a',

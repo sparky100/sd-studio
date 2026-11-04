@@ -36,7 +36,9 @@ export default function ResizableDominanceCanvas({ children, palette }) {
       <button type="button" aria-label="Reset diagram height" disabled={height === DEFAULT_HEIGHT}
         onClick={() => setHeight(DEFAULT_HEIGHT)} style={buttonStyle}>Reset</button>
     </div>
-    <div style={{ flex: 1, minHeight: 0 }}>{children}</div>
+    {/* Clip the canvas to its slot so it can never spill over (and hide)
+        the drag handle below. */}
+    <div style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden' }}>{children}</div>
     <div role="separator" tabIndex={0} aria-label="Resize dominance canvas" aria-orientation="horizontal"
       aria-valuemin={MIN_HEIGHT} aria-valuemax={MAX_HEIGHT} aria-valuenow={height}
       aria-valuetext={`${height} pixels`} title="Drag to resize, or use Up and Down arrows"

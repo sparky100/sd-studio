@@ -193,6 +193,24 @@ describe('applySatelliteDocking', () => {
     expect(applySatelliteDocking(ns, new Map([['c1', 'f1']])).find(n => n.id === 'c1').hidden).not.toBe(true);
   });
 
+  test.each([
+    { visibleTypes: ['flow', 'auxiliary'] },
+    { hiddenElementIds: new Set(['c1']) },
+  ])('a chip that is not drawn does not count towards dockedChipCount, so links reach the consumer: %j', options => {
+    const ns = nodes();
+    const result = applySatelliteDocking(ns, new Map([['c1', 'f1']]), options);
+    expect(result.find(n => n.id === 'f1').data.dockedChipCount || 0).toBe(0);
+  });
+
+  test('a hand-hidden chip leaves no gap in its siblings\' fan', () => {
+    const ns = nodes();
+    const sat = new Map([['c1', 'f1'], ['c2', 'f1']]);
+    const solo = applySatelliteDocking(ns, new Map([['c2', 'f1']]));
+    const result = applySatelliteDocking(ns, sat, { hiddenElementIds: new Set(['c1']) });
+    expect(result.find(n => n.id === 'f1').data.dockedChipCount).toBe(1);
+    expect(result.find(n => n.id === 'c2').position).toEqual(solo.find(n => n.id === 'c2').position);
+  });
+
   test('a dangling consumer reference (id not in the node array) leaves the constant untouched rather than crashing', () => {
     const ns = nodes();
     expect(() => applySatelliteDocking(ns, new Map([['c1', 'nonexistent']]))).not.toThrow();
