@@ -870,7 +870,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false, minHeight = '500px' }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -3335,10 +3335,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         const targetSubModel = subModelIdByVariableId.get(resolveVariableId(e.target, model));
         const crossesLane = edgeCrossesLane(sourceSubModel, targetSubModel);
         const bundlePoint = bundlePointByEdgeId.get(e.id) || null;
+        // A picked loop's own links take loopHighlight (stroke and
+        // arrowhead), a hue of their own, so they stand out from the
+        // accent-coloured selection and the grey links around them.
+        const inLoop = !!pickedLoopNodes && edgeInPickedLoop(e);
         const loopStyle = !pickedLoopNodes ? null
-          : edgeInPickedLoop(e) ? { stroke: d.accent, strokeWidth: 3 } : { opacity: 0.15 };
+          : inLoop ? { stroke: d.loopHighlight, strokeWidth: e.type === 'causalLink' ? 3.5 : undefined, strokeOpacity: 1 } : { opacity: 0.15 };
         const styled = { ...e, selected: selectedType === 'causalLink' && selectedId === e.id,
-          ...(loopStyle ? { style: { ...e.style, ...loopStyle } } : {}) };
+          ...(loopStyle ? { style: { ...e.style, ...loopStyle } } : {}),
+          ...(inLoop ? { markerEnd: { ...(e.markerEnd || PIPE_DEFAULT_MARKER_END), color: d.loopHighlight } } : {}) };
         return e.type === 'causalLink'
           ? { ...styled, data: { ...e.data, hidePolarity: !!pickedLoopNodes && !edgeInPickedLoop(e), onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
           : styled;
@@ -3462,6 +3467,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
           ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
           ...(!inPickedLoop(n.id) ? { opacity: 0.15 } : {}),
+          // ...and the loop's own variables get a glow in the same colour as
+          // its links. drop-shadow follows the node's shape (circle, box,
+          // valve), unlike a box-shadow on React Flow's square wrapper.
+          ...(pickedLoopNodes && inPickedLoop(n.id) && VARIABLE_LIST_KEY[n.type] !== undefined
+            ? { filter: `drop-shadow(0 0 3px ${d.loopHighlight}) drop-shadow(0 0 6px ${d.loopHighlight})` } : {}),
           // "Add causal link…" in progress — a ring on every other node
           // marks them as valid click targets; the armed source itself gets
           // a dimmer, non-interactive look instead so it reads as "already
@@ -3605,7 +3615,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
 
   return (
     <LoopRankingContext.Provider value={loopRankingValue}>
-    <div style={{ display: 'flex', height: '100%', minHeight: '500px', background: d.bg }}>
+    {/* minHeight: a host that sizes the canvas itself (Run → Dominance's
+         resizable diagram) passes 0, or this floor overflows its slot and
+         covers the host's own resize handle. */}
+     <div style={{ display: 'flex', height: '100%', minHeight, background: d.bg }}>
 
       {/* ── Canvas (with floating palette + loops panel) ──────────────────── */}
       <div ref={wrapperRef} data-testid="design-canvas" aria-busy={measuringFold || undefined} style={{ flex: 1, position: 'relative', pointerEvents: measuringFold ? 'none' : undefined }}>

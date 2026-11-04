@@ -113,9 +113,17 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId, { visibl
   // Group by consumer, preserving classifySatelliteConstants' own
   // model.constants iteration order (Map preserves insertion order) for a
   // stable left-to-right fan.
+  // Only chips that will actually be drawn take a slot in the fan and count
+  // towards the consumer's dockedChipCount. A chip is not drawn when
+  // constants are off-canvas (visibleTypes, Structure view) or that constant
+  // was hidden by hand. Counting it anyway made edge attachment
+  // (avoidChipRow) stop every link at the bottom of an invisible chip row,
+  // so links into the consumer ended in empty space below it.
+  const chipShown = constantId => (!kinds || kinds.has('constant')) && !hiddenElementIds.has(constantId);
   const siblingsByConsumer = new Map();
   for (const [constantId, consumerId] of satelliteByConstantId) {
     if (!nodeById.has(constantId)) continue; // defensive — a stale id should never crash this
+    if (!chipShown(constantId)) continue;
     const list = siblingsByConsumer.get(consumerId) || [];
     list.push(constantId);
     siblingsByConsumer.set(consumerId, list);
@@ -126,8 +134,11 @@ export function applySatelliteDocking(liveNodes, satelliteByConstantId, { visibl
     if (consumerId) {
       const consumerNode = nodeById.get(consumerId);
       if (!consumerNode) return n; // dangling reference (shouldn't happen) — leave as an ordinary free node rather than crash
-      const siblings = siblingsByConsumer.get(consumerId);
-      const position = dockedPosition(consumerNode, siblings.indexOf(n.id), siblings.length);
+      // A chip that isn't drawn keeps a nominal slot of its own; where it
+      // sits doesn't matter, only that it doesn't push shown chips aside.
+      const siblings = siblingsByConsumer.get(consumerId) || [n.id];
+      const index = Math.max(0, siblings.indexOf(n.id));
+      const position = dockedPosition(consumerNode, index, siblings.includes(n.id) ? siblings.length : 1);
       const consumerHidden = consumerNode.hidden || (kinds && !kinds.has(consumerNode.type)) || hiddenElementIds.has(consumerId);
       return { ...n, position, draggable: false, ...(consumerHidden ? { hidden: true } : {}),
         data: { ...n.data, docked: true, dockedConsumerId: consumerId,

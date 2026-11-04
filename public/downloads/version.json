@@ -1,5 +1,5 @@
 {
-  "version": "0.8.61",
+  "version": "0.8.62",
   "notes": "AI Insights now includes bounded Overview notes and linked evidence and assumptions, distinguishes simulated findings from real-world support, and investigates anomalies before recommending changes. Missing or non-finite subscript results are reported as unavailable rather than zero; sensitivity explanations distinguish association from effect size.",
-  "serverSha256": "ecc39845c83bc2052658dac12c8693e43436f47bd7f76c5def8bf785c2d4b0cd"
+  "serverSha256": "3c295bc6fd4eaee9244dbbb762c3266a4784b32977f2715e27f6fe50cb2bba65"
 }

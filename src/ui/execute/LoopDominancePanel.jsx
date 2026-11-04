@@ -617,7 +617,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                 </div>
                 {showDiagram && (
                   <ResizableDominanceCanvas palette={d}>
-                    <VisualDesigner model={model} readOnly highlightLoopId={selected.baseStableId || selected.stableId} highlightLoopNodeIds={selected.baseNodeIds || selected.nodeIds} />
+                    <VisualDesigner model={model} readOnly minHeight={0} highlightLoopId={selected.baseStableId || selected.stableId} highlightLoopNodeIds={selected.baseNodeIds || selected.nodeIds} />
                   </ResizableDominanceCanvas>
                 )}
               </div>

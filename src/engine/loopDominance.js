@@ -31,6 +31,34 @@ import { detectLoops } from './loops.js';
 import { parseEquation, evaluateEquation, getComputeDependencies, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { hasSubscripts } from './subscriptUtils.js';
 import { isSubscriptedModel, cachedFlatten, flattenSubscriptedResult, describeElementLoop } from './subscriptFlatten.js';
+import { interpolateTable } from './tableInterpolation.js';
+
+// A standalone table function (a Table variable or XMILE graphical
+// function: `inputVariableId` set, read by name) is a variable on the loops
+// through it, but the run doesn't record its value. For scoring it becomes
+// an auxiliary LOOKUP(table, input) whose series is the curve read at the
+// input's recorded values, which is what the integrator computed. The
+// model and result come back unchanged when there are none.
+export function withTableVariables(model, result) {
+  const vars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
+  const byId = new Map(vars.map(v => [v.id, v]));
+  const tables = (model.tableFunctions || []).filter(t => t.id && byId.has(t.inputVariableId) && !hasSubscripts(byId.get(t.inputVariableId)));
+  if (tables.length === 0) return { model, result };
+  const ids = new Set(tables.map(t => t.id));
+  const next = {
+    ...model,
+    auxiliaries: [...(model.auxiliaries || []), ...tables.map(t => ({ id: t.id, name: t.name, equation: `LOOKUP("${t.name}", "${byId.get(t.inputVariableId).name}")` }))],
+    tableFunctions: model.tableFunctions.map(t => (ids.has(t.id) ? { ...t, inputVariableId: null } : t)),
+  };
+  if (!result?.timeSeries) return { model: next, result };
+  const timeSeries = { ...result.timeSeries };
+  for (const t of tables) {
+    const input = byId.get(t.inputVariableId);
+    const xs = timeSeries[input.id] || (typeof input.value === 'number' ? (result.timeAxis || []).map(() => input.value) : null);
+    if (xs) timeSeries[t.id] = Array.from(xs, x => (Number.isFinite(x) ? interpolateTable(t, x) : NaN));
+  }
+  return { model: next, result: { ...result, timeSeries } };
+}
 
 // Indexes the model once (ids/names/parsed equations) and decides up front
 // whether this model is in scope at all.
@@ -270,6 +298,7 @@ export const DEFAULT_MAX_SHOWN_LOOPS = 200;
 // score|, or null when every loop is null or nothing moved in the interval.
 export function computeLoopDominance(model, result, opts = {}) {
   if (isSubscriptedModel(model)) return onElementModel(model, result, opts, computeLoopDominance);
+  ({ model, result } = withTableVariables(model, result));
   const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };

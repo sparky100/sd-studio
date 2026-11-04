@@ -126,6 +126,15 @@ test('Health overlap warnings navigate unique current names and leave missing na
   expect(screen.queryByRole('button', { name: 'Gone', exact: true })).toBeNull();
 });
 
+test('a pinned overlap opens the variable on the canvas, not the dependency view', () => {
+  const onReveal = vi.fn();
+  render(<ModelTab model={fixture()} onChange={vi.fn()} onReveal={onReveal} validation={{ errors: [], warnings: [] }}
+    fixedConflicts={[["Total", "Deleted"]]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Total', exact: true }));
+  expect(onReveal).toHaveBeenCalledWith('total', expect.any(String));
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 test('Sub-model summary is concise and Focus opens the requested members and boundary, including an empty group', () => {
   const model = fixture();
   const graph = buildFocusedSubModelGraph(model, 'billing');

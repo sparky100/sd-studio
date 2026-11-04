@@ -31126,6 +31126,14 @@ function derivativeSign(node, refName, constantValues) {
           return derivativeSign({ type: "BinOp", op: "/", left: node.args[0], right: node.args[1] }, refName, constantValues);
         }
       }
+      if (fn === "LOOKUP") {
+        const table2 = constantValues.__tables?.[node.args[0]?.name];
+        const shape = tableMonotonicity(table2);
+        if (args[1]?.present && args.every((a, i) => i === 1 || !a.present) && shape !== "unknown") {
+          return { present: true, sign: shape === "+" ? args[1].sign : flip(args[1].sign) };
+        }
+        return { present: true, sign: "unknown" };
+      }
       if (["DELAY1", "DELAY3", "DELAY_FIXED", "SMOOTH", "SMOOTH3", "SMOOTHI", "SMOOTH3I"].includes(fn) && args[0]?.present && args.slice(1).every((a) => !a.present)) {
         return { present: true, sign: args[0].sign };
       }
@@ -31138,6 +31146,21 @@ function derivativeSign(node, refName, constantValues) {
 function inferPolarity(ast, refName, constantValues = {}) {
   const result = derivativeSign(ast, refName, constantValues);
   return result.present && result.sign !== "zero" ? result.sign : "unknown";
+}
+function tableMonotonicity(table2) {
+  if (!table2) return "unknown";
+  const curves = [table2.xyData, ...Object.values(table2.exceptTables || {})];
+  let up = false, down = false;
+  for (const points of curves) {
+    if (!Array.isArray(points) || !points.length) return "unknown";
+    for (let i = 1; i < points.length; i++) {
+      const dy = Number(points[i]?.y) - Number(points[i - 1]?.y);
+      if (!Number.isFinite(dy)) return "unknown";
+      if (dy > 0) up = true;
+      if (dy < 0) down = true;
+    }
+  }
+  return up && !down ? "+" : down && !up ? "-" : "unknown";
 }
 function constantValuesByName(constants) {
   const out = {};
@@ -31166,6 +31189,7 @@ function modelPolarityContext(model) {
     if (!clamped || variants.some((points) => !Array.isArray(points) || !points.length || points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)))) continue;
     context.__bounds[table2.name] = unionBounds(variants.map((points) => [Math.min(...points.map((p) => p.y)), Math.max(...points.map((p) => p.y))]));
   }
+  context.__tables = Object.fromEntries((model.tableFunctions || []).map((t) => [t.name, t]));
   for (const stock of model.stocks || []) if (stock.nonNegative) context.__bounds[stock.name] = [0, Infinity];
   const variables = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
   const names = new Set(variables.map((v) => v.name));
@@ -31461,7 +31485,7 @@ function structureKey(model, maxLoops) {
     auxiliaries.map((v) => [v.id, v.name, v.equation, v.exceptEquations]),
     constants.map((v) => [v.id, v.name, v.value]),
     causalLinks.map((l) => [l.id, l.fromId, l.toId, l.polarity, l.polaritySource]),
-    tableFunctions.map((t) => t.name)
+    tableFunctions.map((t) => [t.id, t.name, t.inputVariableId, t.xyData, t.exceptTables, t.interpolation, t.extrapolation])
   ]);
 }
 function deepFreeze(result) {
@@ -31474,6 +31498,7 @@ function deepFreeze(result) {
     }
     Object.freeze(loops);
   }
+  Object.freeze(result.staleLinkIds);
   return Object.freeze(result);
 }
 var stats = { keyBuilds: 0, searches: 0 };
@@ -31504,8 +31529,10 @@ function detectLoopsByStructure(model, maxLoops) {
   return result;
 }
 function findLoops(model, maxLoops) {
-  const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [] } = model;
-  const nodeIds = [...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.id);
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
+  const scalarIds = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.id));
+  const tableVars = tableFunctions.filter((t) => t.id && t.inputVariableId && scalarIds.has(t.inputVariableId) && t.inputVariableId !== t.id);
+  const nodeIds = [...stocks, ...flows, ...auxiliaries, ...constants, ...tableVars].map((v) => v.id);
   const nodeSet = new Set(nodeIds);
   const adj = {};
   for (const id of nodeIds) adj[id] = [];
@@ -31513,9 +31540,9 @@ function findLoops(model, maxLoops) {
     (adj[from] || (adj[from] = [])).push(edge);
   };
   const byName = /* @__PURE__ */ new Map();
-  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) byName.set(v.name, v);
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableVars]) byName.set(v.name, v);
   const allNames = new Set(byName.keys());
-  for (const tf of model.tableFunctions || []) allNames.add(tf.name);
+  for (const tf of tableFunctions) allNames.add(tf.name);
   allNames.add("TIME");
   allNames.add("DATE");
   const initialRefs = /* @__PURE__ */ new Set();
@@ -31537,9 +31564,42 @@ function findLoops(model, maxLoops) {
     if (!source || !parsed) return null;
     return parsed.ok ? inferPolarity(parsed.ast, source.name, constantValues) : "unknown";
   };
+  const equationReads = /* @__PURE__ */ new Set();
+  const readsChecked = /* @__PURE__ */ new Set();
+  for (const v of [...flows, ...auxiliaries]) {
+    const formulas = [v.equation, ...Object.values(v.exceptEquations || {})].filter((eq) => eq && String(eq).trim());
+    if (!formulas.length) continue;
+    const parsed = formulas.map((eq) => parseEquation(String(eq), allNames));
+    if (parsed.some((p) => !p.ok)) continue;
+    let readsAny = false;
+    for (const p of parsed) for (const name of getComputeDependencies(p.ast)) {
+      const x = byName.get(name);
+      if (x) {
+        equationReads.add(`${x.id}>${v.id}`);
+        readsAny = true;
+      }
+    }
+    if (readsAny) readsChecked.add(v.id);
+  }
+  for (const t of tableVars) {
+    readsChecked.add(t.id);
+    equationReads.add(`${t.inputVariableId}>${t.id}`);
+  }
+  const constantIds = new Set(constants.map((c) => c.id));
+  const staleLinkIds = [];
+  const isStale = (link) => {
+    const key = `${link.fromId}>${link.toId}`;
+    if (!nodeSet.has(link.fromId) || !nodeSet.has(link.toId)) return false;
+    if (constantIds.has(link.toId)) return true;
+    return readsChecked.has(link.toId) && !equationReads.has(key);
+  };
   const drawn = /* @__PURE__ */ new Map();
   for (const link of causalLinks) {
     if (initialRefs.has(`${link.fromId}>${link.toId}`)) continue;
+    if (isStale(link)) {
+      staleLinkIds.push(link.id);
+      continue;
+    }
     push(link.fromId, { to: link.toId, negative: link.polarity === "-", uncertain: link.polarity !== "+" && link.polarity !== "-" || link.polaritySource !== "manual" && inferredDrawnSign(link) === "unknown", linkId: link.id });
     drawn.set(`${link.fromId}>${link.toId}`, true);
   }
@@ -31575,6 +31635,13 @@ function findLoops(model, maxLoops) {
         linkId: isSourceStock ? `__pipe__${z.id}__in` : `__eq__${x.id}__${z.id}`
       });
     }
+  }
+  for (const t of tableVars) {
+    const key = `${t.inputVariableId}>${t.id}`;
+    if (drawn.has(key)) continue;
+    drawn.set(key, true);
+    const sign = tableMonotonicity(t);
+    push(t.inputVariableId, { to: t.id, negative: sign === "-", uncertain: sign === "unknown", linkId: `__eq__${t.inputVariableId}__${t.id}` });
   }
   const { cycles, truncated } = enumerateElementaryCycles(nodeIds, adj, { maxCycles: maxLoops });
   const seenCycleKeys = /* @__PURE__ */ new Set();
@@ -31612,7 +31679,7 @@ function findLoops(model, maxLoops) {
     else reinforcing.push(loop);
   }
   for (const loop of [...reinforcing, ...balancing]) if (loop.polarityUncertain) loop.label += "?";
-  return { reinforcing, balancing, truncated, maxLoops };
+  return { reinforcing, balancing, truncated, maxLoops, staleLinkIds };
 }
 
 // ../src/engine/leveragePoints.js
@@ -35663,6 +35730,26 @@ function evaluateGoals(goals, result, model) {
 }
 
 // ../src/engine/loopDominance.js
+function withTableVariables(model, result) {
+  const vars = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
+  const byId = new Map(vars.map((v) => [v.id, v]));
+  const tables = (model.tableFunctions || []).filter((t) => t.id && byId.has(t.inputVariableId) && !hasSubscripts(byId.get(t.inputVariableId)));
+  if (tables.length === 0) return { model, result };
+  const ids = new Set(tables.map((t) => t.id));
+  const next = {
+    ...model,
+    auxiliaries: [...model.auxiliaries || [], ...tables.map((t) => ({ id: t.id, name: t.name, equation: `LOOKUP("${t.name}", "${byId.get(t.inputVariableId).name}")` }))],
+    tableFunctions: model.tableFunctions.map((t) => ids.has(t.id) ? { ...t, inputVariableId: null } : t)
+  };
+  if (!result?.timeSeries) return { model: next, result };
+  const timeSeries = { ...result.timeSeries };
+  for (const t of tables) {
+    const input = byId.get(t.inputVariableId);
+    const xs = timeSeries[input.id] || (typeof input.value === "number" ? (result.timeAxis || []).map(() => input.value) : null);
+    if (xs) timeSeries[t.id] = Array.from(xs, (x) => Number.isFinite(x) ? interpolateTable(t, x) : NaN);
+  }
+  return { model: next, result: { ...result, timeSeries } };
+}
 function buildContext(model) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], tableFunctions = [] } = model;
   const allVars = [...stocks, ...flows, ...auxiliaries, ...constants];
@@ -35813,6 +35900,7 @@ function loopAnalysisLimitWords(limit) {
 var DEFAULT_MAX_SHOWN_LOOPS = 200;
 function computeLoopDominance(model, result, opts = {}) {
   if (isSubscriptedModel(model)) return onElementModel(model, result, opts, computeLoopDominance);
+  ({ model, result } = withTableVariables(model, result));
   const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
@@ -40759,6 +40847,7 @@ function computeFullLoopDominance(model, result, opts = {}) {
     const dom = onElementModel(model, result, { ...opts, target: elementTarget }, computeFullLoopDominance);
     return { ...dom, method: "full" };
   }
+  ({ model, result } = withTableVariables(model, result));
   const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, method: "full", loops: [], intervals: [] };
@@ -43087,7 +43176,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.60";
+var VERSION = "0.8.61";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
