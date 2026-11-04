@@ -112,6 +112,7 @@ describe('Importing a file that carries saved scenarios', () => {
   test('creates them as scenarios of the new model, not as part of model_json', async () => {
     const withScenarios = {
       name: 'Growth', stocks: [{ id: 's1', name: 'S', units: 'u', initialEquation: '1' }],
+      notes: '# What to compare\n\nA faster growth rate is provisional.',
       flows: [], auxiliaries: [], constants: [{ id: 'c1', name: 'rate', units: '1/t', value: 0.1 }], tableFunctions: [], causalLinks: [],
       experimentDefaults: { startTime: 0, stopTime: 10, dt: 0.25 },
       scenarios: [{ name: 'Fast', description: 'Higher rate', overrides: { c1: 0.3 } }],
@@ -125,6 +126,7 @@ describe('Importing a file that carries saved scenarios', () => {
     fireEvent.click(screen.getByText('Create'));
     await waitFor(() => expect(createScenario).toHaveBeenCalledTimes(1));
     expect(createModel.mock.calls[0][3]).not.toHaveProperty('scenarios');
+    expect(createModel.mock.calls[0][3].notes).toBe(withScenarios.notes);
     expect(createScenario).toHaveBeenCalledWith('new1', 'u1', 'Fast', { c1: 0.3 }, 'Higher rate');
   });
 });

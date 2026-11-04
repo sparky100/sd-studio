@@ -120,6 +120,8 @@ If your app shows MCP prompts, there is also a **build_model** prompt that asks 
 
 ## For maintainers
 
+**Native JSON interchange:** [model-json-format.md](../docs/model-json-format.md) inventories the complete model content and documents round-trip normalization. Overview Markdown `notes` and saved `scenarios` are supported but optional. The prompt pack and `loop_get_format` share their optional-field, provenance and preservation guidance; unsupported inputs and important structural premises should be saved as linked assumptions rather than invented evidence. Use JSON for full-fidelity exchange of Loop-specific content.
+
 **The modelling guide** is `skills/loop-modelling/SKILL.md`. It is a Claude skill as it stands (for a plugin, or to upload in Claude's settings), and the server serves the same file, without its header, from `loop_get_guide` and in the `build_model` prompt, so assistants get the method with the MCP alone. It mirrors the app's AI Designer (`../src/llm/prompts.js`) and Interview strategies (`../src/llm/interview/`): when those change, update the guide too.
 
 The server reuses Loop's own code from `../src`: the engine, the validator, the prompt pack, the results digest, loop dominance, the fit summary, calibration and parameter overrides (the same ones the Scenarios panel uses). `build.mjs` bundles it into one file that needs nothing installed.

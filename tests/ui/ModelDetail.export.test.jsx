@@ -156,6 +156,27 @@ describe('ModelDetail — Export JSON', () => {
     again.restore();
   });
 
+  test('a failed scenario query shows feedback and does not download an incomplete model', async () => {
+    mockModelJson = { ...baseModelJson(), notes: '# Keep the Overview notes' };
+    getScenarios.mockImplementation(() => Promise.resolve({ data: null, error: { message: 'offline' } }));
+    renderAtAccessTab();
+    await screen.findByText('Export JSON');
+    const capture = captureExportedBlob();
+    try {
+      fireEvent.click(screen.getByText('Export JSON'));
+      await screen.findByText('Saved scenarios could not be loaded. Please try exporting again.');
+      expect(capture.get()).toBeNull();
+      getScenarios.mockImplementation(() => Promise.resolve({ data: [] }));
+      fireEvent.click(screen.getByText('OK'));
+      fireEvent.click(screen.getByText('Export JSON'));
+      await waitFor(() => expect(capture.get()).toBeTruthy());
+      expect(JSON.parse(await blobToText(capture.get())).notes).toBe('# Keep the Overview notes');
+    } finally {
+      capture.restore();
+      getScenarios.mockImplementation(() => Promise.resolve({ data: [] }));
+    }
+  });
+
   test('exported JSON round-trips through validateModel (documents the "same structure Import accepts" claim)', async () => {
     mockModelJson = baseModelJson();
     renderAtAccessTab();
