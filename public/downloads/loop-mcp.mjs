@@ -35984,17 +35984,42 @@ function computeLoopDominance(model, result, opts = {}) {
         dom = l;
       }
     }
-    return { rel, score, dom };
+    return { rel, score, dom, ls };
   }
   const keepAll = nLoops <= maxLoops;
   const stored = keepAll ? [] : null;
   const domCount = new Array(nLoops).fill(0);
   const sumShare = new Array(nLoops).fill(0);
+  const edgePos = new Array(edges.length).fill(0);
+  const edgeNeg = new Array(edges.length).fill(0);
   for (let i = 0; i < nInt; i++) {
     const r = scoreInterval(i);
+    for (let k = 0; k < edges.length; k++) {
+      if (r.ls[k] > 0) edgePos[k]++;
+      else if (r.ls[k] < 0) edgeNeg[k]++;
+    }
     if (r.dom >= 0) domCount[r.dom]++;
     for (let l = 0; l < nLoops; l++) if (!Number.isNaN(r.rel[l])) sumShare[l] += Math.abs(r.rel[l]);
     if (keepAll) stored.push(r);
+  }
+  function measuredLoopType(edgeIdx) {
+    let negatives = 0;
+    for (const k of edgeIdx) {
+      const { kind } = edges[k].cls;
+      if (kind === "outflow") {
+        negatives++;
+        continue;
+      }
+      if (kind === "inflow") continue;
+      if (kind !== "equation") return null;
+      if (edgePos[k] && !edgeNeg[k]) continue;
+      if (edgeNeg[k] && !edgePos[k]) {
+        negatives++;
+        continue;
+      }
+      return null;
+    }
+    return negatives % 2 ? "B" : "R";
   }
   let shownIdx;
   if (keepAll) shownIdx = allLoops2.map((_, l) => l);
@@ -36029,12 +36054,15 @@ function computeLoopDominance(model, result, opts = {}) {
     unsupported: null,
     loops: shownIdx.map((l) => {
       const lp = allLoops2[l];
+      const runType = lp.polarityUncertain ? measuredLoopType(loopEdgeIdx[l]) : null;
+      const confirmed = runType === lp.type;
       return {
         id: lp.id,
-        label: lp.label,
-        polarityUncertain: lp.polarityUncertain,
+        label: confirmed ? lp.label.replace(/\?$/, "") : lp.label,
+        polarityUncertain: !!lp.polarityUncertain && !confirmed,
         type: lp.type,
         stableId: lp.stableId,
+        ...runType ? { runType, polarityFromRun: confirmed } : {},
         nodeIds: lp.nodeIds,
         // Read from a stock where the loop has one ("Customers → Adoption →
         // Customers"), which is how modellers usually say a loop out loud.
@@ -36073,8 +36101,53 @@ function loopDisplayName(loop, loopNames) {
   const shown = names.length > MAX_CHAIN_NAMES ? [...names.slice(0, MAX_CHAIN_NAMES - 1), "\u2026"] : names;
   return [...shown, names[0]].join(" \u2192 ");
 }
+function loopNamer(loops, loopNames) {
+  const base = new Map((loops || []).map((l) => [l.id, loopDisplayName(l, loopNames)]));
+  const groups = /* @__PURE__ */ new Map();
+  for (const l of loops || []) {
+    if (typeof loopNames?.[l.stableId] === "string" && loopNames[l.stableId].trim()) continue;
+    const name = base.get(l.id);
+    groups.set(name, [...groups.get(name) || [], l]);
+  }
+  const names = new Map(base);
+  for (const [name, group] of groups) {
+    if (group.length < 2) continue;
+    const chains = group.map((l) => l.nodeNames?.length ? l.nodeNames : [l.id]);
+    const withVia = group.map((l, i) => {
+      const others = chains.filter((_, j) => j !== i);
+      const via = chains[i].slice(1).find((v) => others.some((c) => !c.includes(v)));
+      return via ? `${name}, via ${via}` : name;
+    });
+    group.forEach((l, i) => {
+      const clash = withVia.filter((n) => n === withVia[i]).length > 1;
+      names.set(l.id, clash ? `${withVia[i]} (${chains[i].length} variables)` : withVia[i]);
+    });
+  }
+  return (loop) => names.get(loop.id) ?? loopDisplayName(loop, loopNames);
+}
+function relatedNamedLoops(loop, loopNames) {
+  if (!loop?.stableId || !loopNames || typeof loopNames[loop.stableId] === "string" && loopNames[loop.stableId].trim()) return [];
+  const links = new Set(String(loop.stableId).split("|"));
+  const related = [];
+  for (const [stableId, name] of Object.entries(loopNames)) {
+    if (typeof name !== "string" || !name.trim()) continue;
+    const own = stableId.split("|");
+    const shared = own.filter((id) => links.has(id)).length;
+    if (shared >= 2) related.push({ name: name.trim(), shared, total: own.length });
+  }
+  return related.sort((x, y) => y.shared / y.total - x.shared / x.total || y.shared - x.shared);
+}
+function relatedLoopsText(related, max = 3) {
+  if (!related.length) return "";
+  return `Built from your named loops: ${related.slice(0, max).map((r) => `${r.name} (${r.shared} of ${r.total} links)`).join("; ")}${related.length > max ? `; and ${related.length - max} more` : ""}`;
+}
 function loopTypeWords(loop) {
-  return (loop.type === "R" ? "reinforcing" : "balancing") + (loop.polarityUncertain ? " (polarity uncertain)" : "");
+  const words = (type) => type === "R" ? "reinforcing" : "balancing";
+  if (loop.polarityUncertain && loop.runType && loop.runType !== loop.type) {
+    return `${words(loop.type)} by structure, but ${words(loop.runType)} in this run (polarity uncertain)`;
+  }
+  if (loop.polarityFromRun) return `${words(loop.type)} (sign confirmed by the run)`;
+  return words(loop.type) + (loop.polarityUncertain ? " (polarity uncertain)" : "");
 }
 var MATTERS_THRESHOLD = 0.05;
 function rankLoops(dom, { threshold = MATTERS_THRESHOLD } = {}) {
@@ -36414,7 +36487,8 @@ var SHARE_SAMPLES = 8;
 var TOP_LOOPS = 5;
 function describeDominance(dom, model) {
   const timeUnit = model.experimentDefaults?.timeUnit;
-  const label = (l) => `${loopDisplayName(l, model.loopNames)} (${l.id})`;
+  const nameOf2 = loopNamer(dom.loops || [], model.loopNames);
+  const label = (l) => `${nameOf2(l)} (${l.id})`;
   const ranking = rankLoops(dom);
   const { scored, unscored } = ranking;
   const split = splitByImportance(ranking);
@@ -36434,9 +36508,11 @@ function describeDominance(dom, model) {
     omittedUnscoredLoops: Math.max(0, unscored.length - MAX_LIST),
     loops: listed.slice(0, MAX_LIST).map((e) => ({
       id: e.loop.id,
-      name: loopDisplayName(e.loop, model.loopNames),
+      name: nameOf2(e.loop),
       type: e.loop.type === "R" ? "reinforcing" : "balancing",
       polarityUncertain: !!e.loop.polarityUncertain,
+      ...e.loop.runType ? { signFromRun: e.loop.runType === "R" ? "reinforcing" : "balancing" } : {},
+      ...relatedNamedLoops(e.loop, model.loopNames).length ? { relatedNamedLoops: relatedLoopsText(relatedNamedLoops(e.loop, model.loopNames)) } : {},
       shareOfRunInCharge: e.dominantFraction,
       shareAtEnd: last?.shares.find((s) => s.loopId === e.loop.id)?.share ?? null
     })),
@@ -36458,7 +36534,7 @@ function describeDominance(dom, model) {
     },
     // Said out loud so an answer never reads as complete when it is not.
     loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
-    unscoredLoops: unscored.slice(0, MAX_LIST).map((e) => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) }))
+    unscoredLoops: unscored.slice(0, MAX_LIST).map((e) => ({ id: e.loop.id, name: nameOf2(e.loop), why: unscoredReason(e.loop) }))
   };
 }
 function buildAnalysisGrounding(model, result, extras = {}) {
@@ -43175,7 +43251,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.61";
+var VERSION = "0.8.63";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44324,7 +44400,7 @@ async function loopDominance(args, folder) {
   if (dom.loops.length) {
     lines.push("", "Loops that matter, most influential first:");
     for (const l of dom.loops) {
-      lines.push(`- ${l.name} (${l.id}, ${l.type}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? "\u2014" : `${Math.round(l.shareAtEnd * 100)}%`}`);
+      lines.push(`- ${l.name} (${l.id}, ${l.type}${l.signFromRun && l.signFromRun !== l.type ? `; ${l.signFromRun} in this run` : ""}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? "\u2014" : `${Math.round(l.shareAtEnd * 100)}%`}${l.relatedNamedLoops ? `; ${l.relatedNamedLoops}` : ""}`);
     }
   }
   if (dom.sharesOverTime?.length) {

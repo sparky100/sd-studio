@@ -17,6 +17,64 @@ export function loopDisplayName(loop, loopNames) {
   return [...shown, names[0]].join(' → ');
 }
 
+// loopDisplayName for every loop of a set, made unique. Shortened names
+// collide easily ("waiting_homes → waiting_time → wait_deterrent → … →
+// waiting_homes" can be a short balancing loop or a long reinforcing one
+// through recruitment), so a shortened name that another loop in the set
+// also has gains the first variable on it that some of the others lack
+// ("…, via desired_capacity") and, if that still isn't enough, its length.
+// Custom names are left alone. Returns a function loop → name.
+export function loopNamer(loops, loopNames) {
+  const base = new Map((loops || []).map(l => [l.id, loopDisplayName(l, loopNames)]));
+  const groups = new Map();
+  for (const l of loops || []) {
+    if (typeof loopNames?.[l.stableId] === 'string' && loopNames[l.stableId].trim()) continue;
+    const name = base.get(l.id);
+    groups.set(name, [...(groups.get(name) || []), l]);
+  }
+  const names = new Map(base);
+  for (const [name, group] of groups) {
+    if (group.length < 2) continue;
+    const chains = group.map(l => (l.nodeNames?.length ? l.nodeNames : [l.id]));
+    const withVia = group.map((l, i) => {
+      const others = chains.filter((_, j) => j !== i);
+      const via = chains[i].slice(1).find(v => others.some(c => !c.includes(v)));
+      return via ? `${name}, via ${via}` : name;
+    });
+    group.forEach((l, i) => {
+      const clash = withVia.filter(n => n === withVia[i]).length > 1;
+      names.set(l.id, clash ? `${withVia[i]} (${chains[i].length} variables)` : withVia[i]);
+    });
+  }
+  return loop => names.get(loop.id) ?? loopDisplayName(loop, loopNames);
+}
+
+// The modeller's named loops this loop has links in common with (a loop's
+// stableId is its link ids, sorted and joined with '|'). A long loop the run
+// ranks highly is usually named mechanisms chained together, and saying so
+// ties the ranking back to the story the model tells. `shared` is how many
+// of the named loop's `total` links are on this loop. Two shared links are
+// needed to count (one is just a common variable). Empty for a loop that is
+// itself named. Most shared first.
+export function relatedNamedLoops(loop, loopNames) {
+  if (!loop?.stableId || !loopNames || (typeof loopNames[loop.stableId] === 'string' && loopNames[loop.stableId].trim())) return [];
+  const links = new Set(String(loop.stableId).split('|'));
+  const related = [];
+  for (const [stableId, name] of Object.entries(loopNames)) {
+    if (typeof name !== 'string' || !name.trim()) continue;
+    const own = stableId.split('|');
+    const shared = own.filter(id => links.has(id)).length;
+    if (shared >= 2) related.push({ name: name.trim(), shared, total: own.length });
+  }
+  return related.sort((x, y) => y.shared / y.total - x.shared / x.total || y.shared - x.shared);
+}
+
+// "Built from your named loops: A (3 of 5 links); B (6 of 8)": the closest few.
+export function relatedLoopsText(related, max = 3) {
+  if (!related.length) return '';
+  return `Built from your named loops: ${related.slice(0, max).map(r => `${r.name} (${r.shared} of ${r.total} links)`).join('; ')}${related.length > max ? `; and ${related.length - max} more` : ''}`;
+}
+
 // Every variable on the loop, in order, back to the start: what a
 // shortened or custom name stands for.
 export function loopFullChain(loop) {
@@ -25,7 +83,14 @@ export function loopFullChain(loop) {
 }
 
 export function loopTypeWords(loop) {
-  return (loop.type === 'R' ? 'reinforcing' : 'balancing') + (loop.polarityUncertain ? ' (polarity uncertain)' : '');
+  const words = type => (type === 'R' ? 'reinforcing' : 'balancing');
+  // runType (loopDominance.js): the sign the run measured for a loop whose
+  // structural label rests on a link of unknown sign.
+  if (loop.polarityUncertain && loop.runType && loop.runType !== loop.type) {
+    return `${words(loop.type)} by structure, but ${words(loop.runType)} in this run (polarity uncertain)`;
+  }
+  if (loop.polarityFromRun) return `${words(loop.type)} (sign confirmed by the run)`;
+  return words(loop.type) + (loop.polarityUncertain ? ' (polarity uncertain)' : '');
 }
 
 // A loop "matters" when it is in charge at some point in the run, or when it
