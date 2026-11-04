@@ -1493,6 +1493,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // eye (or the badge/View menu) brings it back. With the node not
   // rendered, the centering below simply finds nothing to center on.
   const focusOnCanvas = useCallback((id, kind) => {
+    // A ghost placement: centre on that copy and leave the selection (the
+    // variable itself) as it is.
+    if (isGhostNodeId(id)) {
+      pendingFocusCenterRef.current = id;
+      setFocusCenterTick(t => t + 1);
+      return;
+    }
     // A sub-model's canvas node is its container, `subModel:<id>`.
     if (kind === 'subModel') {
       const nodeId = String(id).startsWith('subModel:') ? id : `subModel:${id}`;
@@ -1632,6 +1639,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // without dimming anything; picking one (click) dims everything else and
   // changes no colours. See edgesWithH and styledNodes.
   const edgeInHoveredLoop = selectedLoopEdgeMatcher(hovLoop, id => resolveVariableId(id, model));
+  // Selecting a variable that has ghosts rings its primary and every ghost,
+  // without dimming anything, so "where are its other copies?" is answered
+  // by looking.
+  const ghostMarked = new Set();
+  if (['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].includes(selectedType) && selectedId
+      && (model.graph?.ghosts || []).some(g => g.variableId === selectedId)) {
+    ghostMarked.add(selectedId);
+    for (const g of model.graph.ghosts) if (g.variableId === selectedId) ghostMarked.add(`ghost:${g.id}`);
+  }
   const hilited  = new Set([
     ...(hovLoop ? hovLoop.nodeIds : []),
   ]);
@@ -3484,6 +3500,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           // at full strength even outside a picked loop. drop-shadow follows
           // the node's shape (circle, box, valve), unlike a box-shadow on
           // React Flow's square wrapper.
+          ...(ghostMarked.has(n.id) ? { filter: `drop-shadow(0 0 2px ${d.accent}) drop-shadow(0 0 5px ${d.accent})` } : {}),
           ...(hilited.has(realId) && VARIABLE_LIST_KEY[n.type] !== undefined
             ? { opacity: 1, filter: `drop-shadow(0 0 3px ${d.loopHighlight}) drop-shadow(0 0 6px ${d.loopHighlight})` } : {}),
           // "Add causal link…" in progress — a ring on every other node
