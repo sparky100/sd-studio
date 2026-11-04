@@ -181,3 +181,37 @@ Existing inferred arrows can be updated through **Update arrow polarities from
 equations** in Health. Explicit manual assertions are preserved. These are
 structural proofs at the current parameter settings, not sampled numerical
 derivatives or a claim that indirect feedback has the same direction.
+
+### November 2026: table function variables and links the equations don't contain
+
+A review of loop identification after the gap-closing pipeline fix found two
+places where Design's loop list did not match the equations the model runs.
+
+**Standalone table functions are nodes.** A Table variable or imported XMILE
+graphical function (`inputVariableId` set, read by name) was not a node of the
+loop graph, so every loop through one was missing. Population Collapse lost
+both of its resource loops through *Effect of Resources* and *Effect of
+Depletion on Carrying Capacity*. The table is now a node: input → table, signed
+by the curve's shape, then table → each equation that reads it. A curve is `+`
+when every curve (default and per-element overrides) is non-decreasing and one
+rises, `-` when every one is non-increasing and one falls, otherwise unknown
+(flat, a peak or trough, or curves that disagree). `LOOKUP(table, x)` uses the
+same shape for `x`'s direction. The run does not record a table variable's
+value, so both dominance analyses score it as an auxiliary `LOOKUP(table,
+input)` whose series is the curve read at the input's recorded values, exactly
+what the integrator computed (`withTableVariables`).
+
+**A drawn link the equations don't contain closes no loop.** A drawn link into
+a flow or auxiliary whose readable equation reads at least one variable, but
+not the link's source, is not a path the model can feed back along. It is no
+longer an edge, and `detectLoops` lists it in `staleLinkIds`. The same holds
+for a drawn link into a constant. A sketch keeps its drawn links: a target with
+no equation yet, a placeholder that reads no variable (the `0` a pattern starts
+with), or an unreadable equation. A drawn arrow into a stock is kept, as
+`loopsInitialValue` already pins. Design still shows the arrow; causal link
+basis labels it "Check relationship".
+
+The loop cache key now includes each table function's input and curves, which
+sign the links through it. None of the electricity models in the project
+(supplier v2, essence, pathways, pricing, GB key loops v7) change: they read
+tables only through `LOOKUP` and have no stale drawn links.

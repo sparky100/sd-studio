@@ -46,7 +46,7 @@
 
 import { parseEquation, evaluateEquation, getComputeDependencies } from './equations.js';
 import { inferPolarity, modelPolarityContext } from './polarityInference.js';
-import { buildContext, stockLinkScore, DEFAULT_MAX_SHOWN_LOOPS, onElementModel } from './loopDominance.js';
+import { buildContext, stockLinkScore, DEFAULT_MAX_SHOWN_LOOPS, onElementModel, withTableVariables } from './loopDominance.js';
 import { isSubscriptedModel, cachedFlatten } from './subscriptFlatten.js';
 import { hasSubscripts } from './subscriptUtils.js';
 import { runModel } from './integrator.js';
@@ -482,6 +482,7 @@ export function computeFullLoopDominance(model, result, opts = {}) {
     const dom = onElementModel(model, result, { ...opts, target: elementTarget }, computeFullLoopDominance);
     return { ...dom, method: 'full' };
   }
+  ({ model, result } = withTableVariables(model, result));
   const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS, onProgress = null, target = null } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, method: 'full', loops: [], intervals: [] };

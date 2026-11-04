@@ -1,5 +1,5 @@
 {
-  "version": "0.8.60",
-  "notes": "Native JSON guidance now documents optional Overview notes, saved scenarios, tests, goals, reference data and complete metadata preservation. MCP and the prompt pack share the same contract; unsupported choices should be recorded as linked assumptions.",
-  "serverSha256": "302840387e52a788e4a353a815bc057678e3a4c66afe3560adce6205fc5dee23"
+  "version": "0.8.61",
+  "notes": "Feedback loops now run through standalone table functions (signed by the curve's shape, and scored in loop dominance), LOOKUP links take the curve's direction, and a drawn arrow the equations don't contain no longer closes a loop. Simulation results are unchanged.",
+  "serverSha256": "090ff75a2f67fcfefb8b9bb0f1fece9edd1c52a5974f3371ead77a3c6330dc75"
 }
