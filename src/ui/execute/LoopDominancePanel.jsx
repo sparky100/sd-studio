@@ -6,7 +6,7 @@ import { useFullLoopAnalysis } from '../shared/useFullLoopAnalysis.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { ELEMENT_ID_SEP, elementVariableName } from '../../engine/subscriptFlatten.js';
 import {
-  loopDisplayName, loopFullChain, loopTypeWords, rankLoops, chartLoopIds, groupByDesignLoop, stackedShareRows, OTHER_KEY,
+  loopNamer, relatedNamedLoops, relatedLoopsText, loopFullChain, loopTypeWords, rankLoops, chartLoopIds, groupByDesignLoop, stackedShareRows, OTHER_KEY,
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
@@ -247,9 +247,10 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   }), [model, rawDom]);
   const quickBlocked = !!quickDom && !quickDom.unsupported && !!quickDom.tooComplex;
   const loopNames = model?.loopNames;
-  const nameOf = loop => loopDisplayName(loop, loopNames);
-
   const ranking = useMemo(() => rankLoops(dom), [dom]);
+  // Unique names across this run's loops: shortened chains that would read
+  // the same gain a distinguishing variable (loopNamer).
+  const nameOf = useMemo(() => loopNamer(dom?.loops || [], loopNames), [dom, loopNames]);
   const topIds = useMemo(() => chartLoopIds(ranking, TOP_LOOPS), [ranking]);
   // Colour follows the loop: assigned once per run to the chart's loops (by share), in the
   // palette's fixed (CVD-checked) order — never cycled past the top five.
@@ -329,7 +330,9 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   } : null;
 
   const sectionLabel = { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted };
-  const shortName = loop => { const n = nameOf(loop); return n.length > 28 ? `${n.slice(0, 27)}…` : n; };
+  // Chart labels are cut short, so they lead with the loop's id: two loops
+  // whose names begin the same way still read differently.
+  const shortName = loop => { const n = `${loop.label || loop.id} · ${nameOf(loop)}`; return n.length > 32 ? `${n.slice(0, 31)}…` : n; };
 
   function LoopRow({ entry, scored }) {
     const l = entry.loop;
@@ -391,7 +394,16 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         ) : (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>{unscoredReason(l)}</span>
         )}
-        {l.polarityUncertain && <span style={{ color: d.textMuted, flexBasis: '100%' }}>Polarity uncertain: at least one dependency has an unknown sign.</span>}
+        {l.polarityUncertain && <span style={{ color: d.textMuted, flexBasis: '100%' }}>{l.runType && l.runType !== l.type
+          ? `Polarity uncertain: ${l.type === 'R' ? 'reinforcing' : 'balancing'} by structure, but the run measured it as ${l.runType === 'R' ? 'reinforcing' : 'balancing'}.`
+          : 'Polarity uncertain: at least one dependency has an unknown sign.'}</span>}
+        {l.polarityFromRun && <span style={{ color: d.textMuted, flexBasis: '100%' }}>Sign confirmed by the run: one or more links have a sign the equations alone can't show.</span>}
+        {(() => {
+          const related = relatedNamedLoops(l, loopNames);
+          return related.length > 0 && (
+            <span data-testid="dominance-loop-related" style={{ color: d.textMuted, flexBasis: '100%' }}>{relatedLoopsText(related)}</span>
+          );
+        })()}
         {l.via?.length > 0 && (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>
             {`Through ${l.via.map(v => `${v.fn} in ${v.ownerName}`).join(', ')}`}

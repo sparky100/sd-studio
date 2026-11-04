@@ -43,7 +43,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.61';
+export const VERSION = '0.8.63';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1296,7 +1296,7 @@ export async function loopDominance(args, folder) {
   if (dom.loops.length) {
     lines.push('', 'Loops that matter, most influential first:');
     for (const l of dom.loops) {
-      lines.push(`- ${l.name} (${l.id}, ${l.type}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? '—' : `${Math.round(l.shareAtEnd * 100)}%`}`);
+      lines.push(`- ${l.name} (${l.id}, ${l.type}${l.signFromRun && l.signFromRun !== l.type ? `; ${l.signFromRun} in this run` : ''}): in charge ${Math.round(l.shareOfRunInCharge * 100)}% of the run; share of behaviour at the end ${l.shareAtEnd == null ? '—' : `${Math.round(l.shareAtEnd * 100)}%`}${l.relatedNamedLoops ? `; ${l.relatedNamedLoops}` : ''}`);
     }
   }
   if (dom.sharesOverTime?.length) {

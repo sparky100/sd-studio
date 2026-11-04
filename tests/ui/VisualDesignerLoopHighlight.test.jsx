@@ -26,13 +26,12 @@ describe('highlightLoopId', () => {
     expect(node('pop').style.opacity).not.toBe('0.15');
   });
 
-  test('the picked loop\'s variables glow in the loop highlight colour; others do not', () => {
+  test('picking a loop only fades; it adds no colour or glow to the loop', () => {
     const loop = detectLoops(model).reinforcing[0];
     const { container } = render(<VisualDesigner model={model} readOnly highlightLoopId={loop.stableId} />);
     const node = id => container.querySelector(`.react-flow__node[data-id="${id}"]`);
-    expect(node('pop').style.filter).toContain('drop-shadow');
-    expect(node('births').style.filter).toContain('drop-shadow');
-    expect(node('c').style.filter || '').not.toContain('drop-shadow');
+    expect(node('pop').style.filter || '').not.toContain('drop-shadow');
+    expect(node('births').style.filter || '').not.toContain('drop-shadow');
   });
 
   test('without it, nothing is faded', () => {

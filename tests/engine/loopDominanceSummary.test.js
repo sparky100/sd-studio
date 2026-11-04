@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  loopDisplayName, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, chartLoopIds, groupByDesignLoop, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
+  loopDisplayName, loopNamer, relatedNamedLoops, relatedLoopsText, loopTypeWords, rankLoops, splitByImportance, loopRanking, filterLoopEntries, MATTERS_THRESHOLD, stackedShareRows, chartLoopIds, groupByDesignLoop, OTHER_KEY, dominancePeriods, summarizeDominance, unscoredReason,
 } from '../../src/engine/loopDominanceSummary.js';
 import { computeLoopDominance } from '../../src/engine/loopDominance.js';
 
@@ -198,5 +198,59 @@ describe('loops that matter', () => {
     expect(filterLoopEntries(scored, { variableId: 'x' }).map(e => e.loop.id)).toEqual(['A', 'B']);
     expect(filterLoopEntries(scored, { type: 'B' }).map(e => e.loop.id)).toEqual(['B', 'C']);
     expect(filterLoopEntries(loopRanking(dom).loops, { type: 'R' }).map(l => l.id)).toEqual(['A']);
+  });
+});
+
+describe('loopNamer', () => {
+  const chain = nodeNames => ({ type: 'R', stableId: nodeNames.join('|'), nodeNames });
+  const long = (id, ...mid) => ({ id, ...chain(['homes', 'time', 'deterrent', ...mid, 'orders', 'out']) });
+
+  test('loops whose shortened names collide each get a distinguishing variable', () => {
+    const a = long('R1', 'capacity', 'teams');
+    const b = long('R2', 'queue');
+    const name = loopNamer([a, b]);
+    expect(loopDisplayName(a)).toBe(loopDisplayName(b));
+    expect(name(a)).not.toBe(name(b));
+    expect(name(a)).toContain('via capacity');
+    expect(name(b)).toContain('via queue');
+  });
+
+  test('falls back to the length when no variable tells them apart', () => {
+    const a = long('R1', 'x');
+    const b = { ...long('R2', 'x'), nodeNames: [...long('R2', 'x').nodeNames, 'x'] };
+    const name = loopNamer([a, b]);
+    expect(name(a)).not.toBe(name(b));
+  });
+
+  test('names that are already unique, and custom names, are untouched', () => {
+    const a = { id: 'R1', ...chain(['p', 'b']) };
+    const b = { id: 'B1', type: 'B', stableId: 'z', nodeNames: ['p', 'd'] };
+    const name = loopNamer([a, b], { z: 'Deaths' });
+    expect(name(a)).toBe('p → b → p');
+    expect(name(b)).toBe('Deaths');
+  });
+});
+
+describe('relatedNamedLoops', () => {
+  const names = { 'l1|l2|l3|l4|l5': 'Waits discourage orders', 'l5|l6': 'Other', 'l9|l1': 'One shared only' };
+
+  test('lists named loops sharing at least two links, closest first', () => {
+    const related = relatedNamedLoops({ stableId: 'l1|l2|l3|l5|l6|l7' }, names);
+    expect(related.map(r => [r.name, r.shared, r.total])).toEqual([['Other', 2, 2], ['Waits discourage orders', 4, 5]].sort((x, y) => y[1] / y[2] - x[1] / x[2]));
+    expect(related.some(r => r.name === 'One shared only')).toBe(false);
+  });
+
+  test('a named loop has none, and the text is short and readable', () => {
+    expect(relatedNamedLoops({ stableId: 'l1|l2|l3|l4|l5' }, names)).toEqual([]);
+    expect(relatedLoopsText([{ name: 'A', shared: 3, total: 5 }])).toBe('Built from your named loops: A (3 of 5 links)');
+    expect(relatedLoopsText([])).toBe('');
+  });
+});
+
+describe('loopTypeWords with a measured sign', () => {
+  test('says when the run confirms or contradicts a provisional label', () => {
+    expect(loopTypeWords({ type: 'R', polarityUncertain: false, polarityFromRun: true, runType: 'R' })).toBe('reinforcing (sign confirmed by the run)');
+    expect(loopTypeWords({ type: 'R', polarityUncertain: true, runType: 'B' })).toBe('reinforcing by structure, but balancing in this run (polarity uncertain)');
+    expect(loopTypeWords({ type: 'B', polarityUncertain: true })).toBe('balancing (polarity uncertain)');
   });
 });

@@ -1628,6 +1628,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
   const hovLoop = hoveredLoop?.model === model ? hoveredLoop.loop : null;
+  // Hovering a loop (Model panel → Loops) highlights it in loopHighlight
+  // without dimming anything; picking one (click) dims everything else and
+  // changes no colours. See edgesWithH and styledNodes.
+  const edgeInHoveredLoop = selectedLoopEdgeMatcher(hovLoop, id => resolveVariableId(id, model));
   const hilited  = new Set([
     ...(hovLoop ? hovLoop.nodeIds : []),
   ]);
@@ -3343,15 +3347,17 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         const targetSubModel = subModelIdByVariableId.get(resolveVariableId(e.target, model));
         const crossesLane = edgeCrossesLane(sourceSubModel, targetSubModel);
         const bundlePoint = bundlePointByEdgeId.get(e.id) || null;
-        // A picked loop's own links take loopHighlight (stroke and
-        // arrowhead), a hue of their own, so they stand out from the
-        // accent-coloured selection and the grey links around them.
-        const inLoop = !!pickedLoopNodes && edgeInPickedLoop(e);
-        const loopStyle = !pickedLoopNodes ? null
-          : inLoop ? { stroke: d.loopHighlight, strokeWidth: e.type === 'causalLink' ? 3.5 : undefined, strokeOpacity: 1 } : { opacity: 0.15 };
+        // A picked loop only fades the links outside it. A hovered loop's
+        // links take loopHighlight (stroke and arrowhead), a hue of their
+        // own, so they stand out without fading anything.
+        const hovered = !!hovLoop && edgeInHoveredLoop(e);
+        const loopStyle = {
+          ...(pickedLoopNodes && !edgeInPickedLoop(e) ? { opacity: 0.15 } : {}),
+          ...(hovered ? { stroke: d.loopHighlight, ...(e.type === 'causalLink' ? { strokeWidth: 3.5 } : {}), strokeOpacity: 1, opacity: 1 } : {}),
+        };
         const styled = { ...e, selected: selectedType === 'causalLink' && selectedId === e.id,
-          ...(loopStyle ? { style: { ...e.style, ...loopStyle } } : {}),
-          ...(inLoop ? { markerEnd: { ...(e.markerEnd || PIPE_DEFAULT_MARKER_END), color: d.loopHighlight } } : {}) };
+          ...(Object.keys(loopStyle).length ? { style: { ...e.style, ...loopStyle } } : {}),
+          ...(hovered ? { markerEnd: { ...(e.markerEnd || PIPE_DEFAULT_MARKER_END), color: d.loopHighlight } } : {}) };
         return e.type === 'causalLink'
           ? { ...styled, data: { ...e.data, hidePolarity: !!pickedLoopNodes && !edgeInPickedLoop(e), onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
           : styled;
@@ -3473,13 +3479,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           // here.
           ...n.style,
           ...(focusNodeId && !focusNeighbors?.has(n.id) ? { opacity: 0.08, pointerEvents: 'none' } : {}),
-          ...(hilited.has(n.id) ? { filter: 'brightness(0.7)' } : {}),
           ...(!inPickedLoop(n.id) ? { opacity: 0.15 } : {}),
-          // ...and the loop's own variables get a glow in the same colour as
-          // its links. drop-shadow follows the node's shape (circle, box,
-          // valve), unlike a box-shadow on React Flow's square wrapper.
-          ...(pickedLoopNodes && inPickedLoop(n.id) && VARIABLE_LIST_KEY[n.type] !== undefined
-            ? { filter: `drop-shadow(0 0 3px ${d.loopHighlight}) drop-shadow(0 0 6px ${d.loopHighlight})` } : {}),
+          // A hovered loop's variables glow in the same colour as its links,
+          // at full strength even outside a picked loop. drop-shadow follows
+          // the node's shape (circle, box, valve), unlike a box-shadow on
+          // React Flow's square wrapper.
+          ...(hilited.has(realId) && VARIABLE_LIST_KEY[n.type] !== undefined
+            ? { opacity: 1, filter: `drop-shadow(0 0 3px ${d.loopHighlight}) drop-shadow(0 0 6px ${d.loopHighlight})` } : {}),
           // "Add causal link…" in progress — a ring on every other node
           // marks them as valid click targets; the armed source itself gets
           // a dimmer, non-interactive look instead so it reads as "already

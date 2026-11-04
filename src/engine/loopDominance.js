@@ -377,7 +377,7 @@ export function computeLoopDominance(model, result, opts = {}) {
       rel[l] = sumAbs > 0 ? score[l] / sumAbs : 0;
       if (Math.abs(rel[l]) > best) { best = Math.abs(rel[l]); dom = l; }
     }
-    return { rel, score, dom };
+    return { rel, score, dom, ls };
   }
 
   // Pass 1 keeps everything when it fits; otherwise only the statistics
@@ -386,11 +386,41 @@ export function computeLoopDominance(model, result, opts = {}) {
   const stored = keepAll ? [] : null;
   const domCount = new Array(nLoops).fill(0);
   const sumShare = new Array(nLoops).fill(0);
+  // The sign each equation link actually had in the run. An equation link's
+  // score carries sign(Δz_x / Δx), the measured direction of the effect, so
+  // a link whose inferred polarity is unknown (e.g. one factor of a product
+  // whose other factors' signs can't be read from the text) gets its sign
+  // from the run when it never changes. Stock links keep their structural
+  // sign (inflow +, outflow −); their score's sign follows the change in net
+  // flow, not the link's direction, so it says nothing about polarity.
+  const edgePos = new Array(edges.length).fill(0);
+  const edgeNeg = new Array(edges.length).fill(0);
   for (let i = 0; i < nInt; i++) {
     const r = scoreInterval(i);
+    for (let k = 0; k < edges.length; k++) {
+      if (r.ls[k] > 0) edgePos[k]++;
+      else if (r.ls[k] < 0) edgeNeg[k]++;
+    }
     if (r.dom >= 0) domCount[r.dom]++;
     for (let l = 0; l < nLoops; l++) if (!Number.isNaN(r.rel[l])) sumShare[l] += Math.abs(r.rel[l]);
     if (keepAll) stored.push(r);
+  }
+
+  // A loop's polarity from the signs measured in the run: null when any of
+  // its links is never active or changes sign, or is scored through a
+  // delay/unreadable equation.
+  function measuredLoopType(edgeIdx) {
+    let negatives = 0;
+    for (const k of edgeIdx) {
+      const { kind } = edges[k].cls;
+      if (kind === 'outflow') { negatives++; continue; }
+      if (kind === 'inflow') continue;
+      if (kind !== 'equation') return null;
+      if (edgePos[k] && !edgeNeg[k]) continue;
+      if (edgeNeg[k] && !edgePos[k]) { negatives++; continue; }
+      return null;
+    }
+    return negatives % 2 ? 'B' : 'R';
   }
 
   let shownIdx;
@@ -429,8 +459,14 @@ export function computeLoopDominance(model, result, opts = {}) {
     unsupported: null,
     loops: shownIdx.map(l => {
       const lp = allLoops[l];
+      const runType = lp.polarityUncertain ? measuredLoopType(loopEdgeIdx[l]) : null;
+      // An uncertain label the run agrees with stops being uncertain; one it
+      // contradicts stays uncertain and carries what the run showed.
+      const confirmed = runType === lp.type;
       return {
-        id: lp.id, label: lp.label, polarityUncertain: lp.polarityUncertain, type: lp.type, stableId: lp.stableId,
+        id: lp.id, label: confirmed ? lp.label.replace(/\?$/, '') : lp.label,
+        polarityUncertain: !!lp.polarityUncertain && !confirmed, type: lp.type, stableId: lp.stableId,
+        ...(runType ? { runType, polarityFromRun: confirmed } : {}),
         nodeIds: lp.nodeIds,
         // Read from a stock where the loop has one ("Customers → Adoption →
         // Customers"), which is how modellers usually say a loop out loud.

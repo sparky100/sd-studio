@@ -20,7 +20,7 @@ import { compareEmpiricalData } from '../engine/compareData.js';
 import { validateModel } from '../engine/validator.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
 import { loopAnalysisLimitWords } from '../engine/loopDominance.js';
-import { summarizeDominance, loopDisplayName, rankLoops, splitByImportance, unscoredReason, MATTERS_THRESHOLD } from '../engine/loopDominanceSummary.js';
+import { summarizeDominance, loopDisplayName, loopNamer, relatedNamedLoops, relatedLoopsText, rankLoops, splitByImportance, unscoredReason, MATTERS_THRESHOLD } from '../engine/loopDominanceSummary.js';
 import { timeLabel } from './resultsDigest.js';
 
 // Long enough that a normal-sized model's full loop/goal/warning lists fit
@@ -57,7 +57,8 @@ const TOP_LOOPS = 5;
 // at the end, and the loops that can't be scored with the reason.
 function describeDominance(dom, model) {
   const timeUnit = model.experimentDefaults?.timeUnit;
-  const label = l => `${loopDisplayName(l, model.loopNames)} (${l.id})`;
+  const nameOf = loopNamer(dom.loops || [], model.loopNames);
+  const label = l => `${nameOf(l)} (${l.id})`;
   const ranking = rankLoops(dom);
   const { scored, unscored } = ranking;
   // The loops listed are the ones that matter (in charge at some point, or
@@ -82,7 +83,9 @@ function describeDominance(dom, model) {
     omittedRankedLoops: Math.max(0, listed.length - MAX_LIST),
     omittedUnscoredLoops: Math.max(0, unscored.length - MAX_LIST),
     loops: listed.slice(0, MAX_LIST).map(e => ({
-      id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing', polarityUncertain: !!e.loop.polarityUncertain,
+      id: e.loop.id, name: nameOf(e.loop), type: e.loop.type === 'R' ? 'reinforcing' : 'balancing', polarityUncertain: !!e.loop.polarityUncertain,
+      ...(e.loop.runType ? { signFromRun: e.loop.runType === 'R' ? 'reinforcing' : 'balancing' } : {}),
+      ...(relatedNamedLoops(e.loop, model.loopNames).length ? { relatedNamedLoops: relatedLoopsText(relatedNamedLoops(e.loop, model.loopNames)) } : {}),
       shareOfRunInCharge: e.dominantFraction,
       shareAtEnd: last?.shares.find(s => s.loopId === e.loop.id)?.share ?? null,
     })),
@@ -103,7 +106,7 @@ function describeDominance(dom, model) {
     },
     // Said out loud so an answer never reads as complete when it is not.
     loopCount: { total: dom.totalLoops ?? dom.loops.length, notShown: dom.loopsNotShown || 0, enumerationTruncated: !!dom.enumerationTruncated },
-    unscoredLoops: unscored.slice(0, MAX_LIST).map(e => ({ id: e.loop.id, name: loopDisplayName(e.loop, model.loopNames), why: unscoredReason(e.loop) })),
+    unscoredLoops: unscored.slice(0, MAX_LIST).map(e => ({ id: e.loop.id, name: nameOf(e.loop), why: unscoredReason(e.loop) })),
   };
 }
 

@@ -1,1 +1,3 @@
-{"notes": "Feedback loops now run through standalone table functions (signed by the curve's shape, and scored in loop dominance), LOOKUP links take the curve's direction, and a drawn arrow the equations don't contain no longer closes a loop. Simulation results are unchanged."}
+{
+  "notes": "Loop dominance now settles the R/B label of a loop that has links of unknown sign from the signs the run measured, so long loops no longer show as uncertain, and a loop the run contradicts says so. Ranked loops whose shortened names read the same are told apart, and each shows which of your named loops it is built from."
+}
