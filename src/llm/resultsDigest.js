@@ -70,6 +70,8 @@ function endingWords(vals, range) {
 
 // One line for one numeric series.
 export function describeSeries(label, vals, timeAxis, timeUnit) {
+  if (vals.some(v => typeof v !== 'number' || !Number.isFinite(v))) return `${label}: incomplete or non-finite data; no reliable trajectory summary available (missing values are not zero).`;
+
   const at = i => timeLabel(timeAxis?.[i] ?? i, timeUnit);
   const nums = vals.map(Number);
   if (isIndicator(nums)) {
@@ -199,9 +201,9 @@ export function digestResults(results, model = null) {
     const priority = output ? -1000 + order : priorityOf(id, v, model, featured);
     // A subscripted variable's entries are {element: value} objects —
     // described per element (CR-13: reducing them as numbers crashed).
-    if (typeof vals[0] === 'object' && vals[0] !== null) {
-      for (const element of Object.keys(vals[0])) {
-        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map(x => (x && typeof x === 'object' ? Number(x[element]) || 0 : 0)), results.timeAxis, timeUnit) });
+    if (vals.some(v => v !== null && typeof v === 'object')) {
+      for (const element of [...new Set(vals.flatMap(x => x && typeof x === 'object' ? Object.keys(x) : []))]) {
+        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map(x => (x && typeof x === 'object' ? (typeof x[element] === 'number' ? x[element] : NaN) : NaN)), results.timeAxis, timeUnit) });
       }
     } else {
       entries.push({ v, priority, output, line: describeSeries(label(id), vals, results.timeAxis, timeUnit) });

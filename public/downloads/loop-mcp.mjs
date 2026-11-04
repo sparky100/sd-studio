@@ -36180,6 +36180,7 @@ function endingWords(vals, range) {
   return change > 0 ? "still rising at the end" : "still falling at the end";
 }
 function describeSeries(label, vals, timeAxis, timeUnit) {
+  if (vals.some((v) => typeof v !== "number" || !Number.isFinite(v))) return `${label}: incomplete or non-finite data; no reliable trajectory summary available (missing values are not zero).`;
   const at = (i) => timeLabel(timeAxis?.[i] ?? i, timeUnit);
   const nums = vals.map(Number);
   if (isIndicator(nums)) {
@@ -36286,9 +36287,9 @@ function digestResults(results, model = null) {
     const order = outputOrder.get(id);
     const output = order !== void 0;
     const priority = output ? -1e3 + order : priorityOf(id, v, model, featured);
-    if (typeof vals[0] === "object" && vals[0] !== null) {
-      for (const element of Object.keys(vals[0])) {
-        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map((x) => x && typeof x === "object" ? Number(x[element]) || 0 : 0), results.timeAxis, timeUnit) });
+    if (vals.some((v2) => v2 !== null && typeof v2 === "object")) {
+      for (const element of [...new Set(vals.flatMap((x) => x && typeof x === "object" ? Object.keys(x) : []))]) {
+        entries.push({ v, priority, output, line: describeSeries(label(id, element), vals.map((x) => x && typeof x === "object" ? typeof x[element] === "number" ? x[element] : NaN : NaN), results.timeAxis, timeUnit) });
       }
     } else {
       entries.push({ v, priority, output, line: describeSeries(label(id), vals, results.timeAxis, timeUnit) });

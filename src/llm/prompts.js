@@ -1,5 +1,6 @@
 // All prompt builder functions for Loop LLM calls.
 
+import { insightsContext } from './insightsContext.js';
 import { namedMechanisms } from '../engine/loopPaths.js';
 import { MODEL_INTERCHANGE_GUIDE } from '../engine/modelInterchange.js';
 import { FUNCTION_CATALOG } from '../engine/equations.js';
@@ -8,6 +9,12 @@ import { digestResults, digestSweep, modelEquations, formatNumber } from './resu
 import { renderExplanationContext } from '../engine/modelExplanation.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.
+
+Evidence and interpretation:
+- Distinguish what the simulation recorded, what its equations imply, and what is supported about the real world. A successful run, fitted curve or linked citation does not independently verify a model.
+- Treat Overview notes, source records and assumptions as author-supplied claims. Cite only the supplied sources, explaining what they support; do not invent citations or claim to have opened, verified or updated them. Date captured is not the observation or publication date.
+- State material scope/date mismatches and assumptions near the conclusion they affect. Missing or truncated context is unknown, never zero or proof of absence. Request the specific missing series or definition before declaring an inconsistency.
+- Policy experiments are hypotheses, not established improvements. Explain trade-offs and distinguish fixing an equation or numerical defect from changing policy to meet a goal. Do not manufacture confidence scores.
 
 Loop interpretation:
 - Use saved mechanism names exactly when supplied, followed by the supplied run-local loop label where useful. Names describe structure; they do not establish importance. Do not silently rename mechanisms or invent loop IDs.
@@ -78,6 +85,7 @@ export function modelSummary(model) {
   const nameOf = id => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].find(v => v.id === id)?.name;
   return [
     `Model: ${model.name}`,
+    `Purpose, evidence and assumptions context:\n${insightsContext(model)}`,
     ...(model.description ? [`Purpose: ${model.description}`] : []),
     ...subModelLine(model),
     ...(Object.keys(model.loopNames || {}).length ? [
@@ -143,10 +151,10 @@ export function buildAnomalyPrompt(model, result, anomaly, context) {
   const grounding = buildAnalysisGrounding(model, result);
   return `${SYSTEM_BASE}
 
-This run has a problem the app has already identified. Explain it and how to fix it in about 150 words of markdown, in three short parts with bold lead-ins:
+The app has flagged a potential issue in this run. Investigate it before proposing changes in about 150 words of markdown, in three short parts with bold lead-ins:
 1. **What happened**: the problem, with the time and the number that defines it.
 2. **Why**: the mechanism behind it. Use the flows around the event, the equations and the loops in the context below to say what made the value cross the line — don't just restate that it crossed.
-3. **How to fix it**: one or two concrete changes (an equation, a parameter, a delay, a stock that should absorb the imbalance) and what each would do.
+3. **What to check or try**: first distinguish a violated accounting identity, numerical issue, unmet policy goal, or missing context. Recommend a targeted check when the cause is unresolved. Suggest a correction only for a supported defect; label policy changes as experiments and explain their trade-offs. An unmet goal is not by itself a model defect.
 
 ${WRITING_RULES}
 - Lead with the single most likely cause; if the context does not settle it, name the two most likely and say what would distinguish them.
@@ -202,7 +210,7 @@ export function buildSensitivityPrompt(model, results, sensitivityResults, extra
   const grounding = buildAnalysisGrounding(model, results, extras);
   return `${SYSTEM_BASE}
 
-Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. Identify which parameter has the largest effect — when "sensitivityRanking" below gives a computed Spearman ranking, cite it directly (the parameter with the largest |ρ|) rather than re-deriving "largest effect" from the summary alone.${
+Explain the sensitivity of this model to parameter variation. For each parameter varied, describe the direction and magnitude of its effect on the key output. When "sensitivityRanking" supplies Spearman correlations, cite it directly and describe the largest |ρ| as the strongest monotonic association within the sampled ranges, not the largest effect size, a causal estimate or policy importance. Low correlation does not rule out a strong non-monotonic relationship. Quantify effect size only from supplied output changes; uncertainty bands describe the assumed input distributions, not validated forecast probabilities.${
     sensitivityResults?.isMonteCarlo ? ' Since this is a Monte Carlo run, also comment on the width of the resulting uncertainty band (5th-95th percentile) — is the output tightly or loosely constrained by the sampled parameters?' : ''
   }
 
@@ -232,7 +240,8 @@ Compare these two simulation runs and identify the most meaningful differences: 
 
 ${WRITING_RULES}
 
-Model: ${modelName}
+Model: ${fenceModelContent(modelName)}
+${model ? fenceModelContent(modelSummary(model)) : 'Model context unavailable.'}
 ${model ? `Equations:\n${fenceModelContent(modelEquations(model))}\n` : ''}Run A (${runA.run_label}):
 ${runChanges(runA)}${summariseResults(runA.results, model)}
 Run B (${runB.run_label}):
@@ -354,7 +363,7 @@ Generate exactly 3 prioritised recommendations based on this simulation. Each re
 
 Schema: [{"priority": 1, "headline": "≤10 words", "finding": "1-2 sentences with numbers", "action": "1-2 sentences, concrete", "expectedImpact": "1 sentence", "confidence": "HIGH|MEDIUM|LOW"}]
 
-confidence: HIGH if finding supported by clear trend, MEDIUM if directional but uncertain, LOW if inferred.
+confidence refers only to the support for the interpretation within this model/run, not real-world policy effectiveness: HIGH for directly computed findings, MEDIUM for supported but uncertain interpretation, LOW for a hypothesis. Do not infer real-world confidence from a clear simulated trend.
 
 Numbers in "finding" follow the same rules as prose: 2–3 significant figures with units and the model's time unit.
 

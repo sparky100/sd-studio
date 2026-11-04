@@ -122,6 +122,6 @@ describe('buildAnomalyPrompt', () => {
     expect(prompt).toContain('Tank went negative');
     expect(prompt).toContain('"firstBelowZero": "week 2"');
     expect(prompt).toContain('Deterministic analysis');
-    expect(prompt).toContain('How to fix it');
+    expect(prompt).toContain('What to check or try');
   });
 });
