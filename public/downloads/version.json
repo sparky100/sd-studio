@@ -1,5 +1,5 @@
 {
-  "version": "0.8.63",
-  "notes": "Loop dominance now settles the R/B label of a loop that has links of unknown sign from the signs the run measured, so long loops no longer show as uncertain, and a loop the run contradicts says so. Ranked loops whose shortened names read the same are told apart, and each shows which of your named loops it is built from.",
-  "serverSha256": "a6287a417d21d5abbfe767e8fbadf99ed52a28881a56ba51419d367ed6ab1018"
+  "version": "0.8.64",
+  "notes": "Loop dominance rankings now carry each loop's sign as measured in the run, so the Design loops list can say when a long loop's sign is confirmed or contradicted by the run.",
+  "serverSha256": "2c13db15b1be9177a9922b37939ab723a72ca495ae1aa518067a66129682bb43"
 }

@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
-import { filterLoopEntries } from '../../../engine/loopDominanceSummary.js';
+import { filterLoopEntries, loopNamer, loopTypeWords, relatedNamedLoops, relatedLoopsText } from '../../../engine/loopDominanceSummary.js';
 import { namedMechanisms, exploreLoopsThrough } from '../../shared/loopBrowser.js';
 import LoopRankingNotice from './LoopRankingNotice.jsx';
 
@@ -29,13 +29,31 @@ export default function LoopsSection({ allLoops = [], model, onChange, nameOf = 
   const important = rankedLoops.filter(l => l.matters);
   const exploration = useMemo(() => throughId ? exploreLoopsThrough(model, throughId, exploreLimit + 1) : null, [model, throughId, exploreLimit]);
   const catalogue = useMemo(() => advanced ? filterLoopEntries(allLoops, { query, type: type || null }, l => l.nodeIds.map(nameOf).join(' ')) : [], [advanced, allLoops, query, type, nameOf]);
+  // A row's title is the start of its path. Where two shown loops would read
+  // the same ("a → b → c → …" can be several different loops) they get the
+  // names loopNamer builds instead, which say how they differ.
+  const titleOf = useMemo(() => {
+    const shown = [...mechanisms.slice(0, namedLimit), ...important.slice(0, importantLimit), ...(exploration?.loops.slice(0, exploreLimit) || []), ...catalogue.slice(0, catalogueLimit)]
+      .filter(l => l.nodeIds?.length);
+    const pathStart = l => l.nodeIds.slice(0, 3).map(nameOf).join(' → ') + (l.nodeIds.length > 3 ? ' → …' : '');
+    const byStart = new Map();
+    for (const l of new Map(shown.map(l => [l.stableId, l])).values()) byStart.set(pathStart(l), [...(byStart.get(pathStart(l)) || []), l]);
+    const clashing = [...byStart.values()].filter(group => group.length > 1).flat()
+      .map(l => ({ id: l.stableId, stableId: l.stableId, nodeNames: l.nodeIds.map(nameOf) }));
+    const namer = loopNamer(clashing, model.loopNames);
+    const clashIds = new Set(clashing.map(l => l.id));
+    return loop => clashIds.has(loop.stableId)
+      ? namer({ id: loop.stableId, stableId: loop.stableId, nodeNames: loop.nodeIds.map(nameOf) })
+      : pathStart(loop);
+  }, [mechanisms, namedLimit, important, importantLimit, exploration, exploreLimit, catalogue, catalogueLimit, model.loopNames, nameOf]);
   const variables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].slice().sort((a, b) => a.name.localeCompare(b.name));
   const control = { fontSize: t.fontSize.xs, padding: '5px 7px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text, minWidth: 0 };
   const secondary = { fontSize: t.fontSize.xs, color: d.textMuted, margin: '4px 0 8px' };
   const buttonStyle = { ...control, cursor: 'pointer', background: 'none' };
   function row(loop, prefix) {
     const key = `${prefix}:${loop.stableId}`;
-    const title = loop.mechanismName || model.loopNames?.[loop.stableId]?.trim() || (loop.nodeIds?.slice(0, 3).map(nameOf).join(' → ') + (loop.nodeIds?.length > 3 ? ' → …' : ''));
+    const title = loop.mechanismName || model.loopNames?.[loop.stableId]?.trim() || (loop.nodeIds?.length ? titleOf(loop) : loop.stableId);
+    const related = relatedNamedLoops(loop, model.loopNames);
     if (loop.unavailable) return <div key={key} style={secondary}><strong>{title}</strong><div>Path unavailable. Run full analysis again, or review whether its links have changed.</div>
       {onChange && <button type="button" style={buttonStyle} aria-label={`Remove mechanism name ${title}`} onClick={() => {
         const loopNames = { ...(model.loopNames || {}) }; delete loopNames[loop.stableId]; onChange({ ...model, loopNames });
@@ -54,8 +72,9 @@ export default function LoopsSection({ allLoops = [], model, onChange, nameOf = 
           onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })}
           style={{ ...buttonStyle, padding: '0 4px' }}>{open ? '▾' : '▸'}</button>
       </div>
-      <div style={{ ...secondary, color, margin: '2px 0' }}>{`${loop.type === 'R' ? 'Reinforcing' : 'Balancing'}${loop.polarityUncertain ? ' (polarity uncertain)' : ''} · ${loop.nodeIds.length} variables`}</div>
+      <div style={{ ...secondary, color, margin: '2px 0' }}>{`${loopTypeWords(loop).replace(/^./, c => c.toUpperCase())} · ${loop.nodeIds.length} variables`}</div>
       {ranked?.get(loop.stableId) && <div data-testid="loop-share" style={secondary}>{shareWords(ranked.get(loop.stableId))}</div>}
+      {related.length > 0 && <div data-testid="loop-related" style={secondary}>{relatedLoopsText(related)}</div>}
       {open && <div style={{ ...secondary, overflowWrap: 'anywhere' }}>{loop.nodeIds.map(nameOf).join(' → ')} → {nameOf(loop.nodeIds[0])}</div>}
     </div>;
   }

@@ -92,3 +92,25 @@ test('important loops start with the top five and reveal five more in rank order
   fireEvent.click(screen.getAllByTestId('loop-browser-row')[11].querySelector('button'));
   expect(onSelectLoop).toHaveBeenCalledWith('ranked-11', expect.objectContaining({ order: 11 }));
 });
+
+test('ranked loops with the same shortened path get distinct names, and show the named loops they are built from', () => {
+  // Two long loops that begin the same way, plus a short one the modeller named.
+  const ids = ['a', 'b', 'c', 'd', 'e', 'f'];
+  const names = { a: 'homes', b: 'time', c: 'deterrent', d: 'orders', e: 'capacity', f: 'queue' };
+  const mk = (stableId, nodeIds, extra = {}) => ({ id: stableId, stableId, type: 'R', label: 'R', nodeIds, linkIds: stableId.split('|'), order: 0, matters: true, dominantFraction: 0.5, peakShare: 0.5, ...extra });
+  const long1 = mk('l1|l2|l3|l4|l5', ['a', 'b', 'c', 'd', 'e'], { order: 0 });
+  const long2 = mk('l1|l2|l3|l6|l7', ['a', 'b', 'c', 'd', 'f'], { order: 1, polarityUncertain: true, runType: 'B' });
+  const m = { ...model, loopNames: { 'l1|l2|l3': 'Long waits discourage orders' } };
+  const value = { status: 'ready', method: 'quick', byStableId: new Map([long1, long2].map(l => [l.stableId, l])) };
+  render(<LoopRankingContext.Provider value={value}><LoopsSection model={m} allLoops={[]} nameOf={id => names[id] || id} /></LoopRankingContext.Provider>);
+  const rows = screen.getAllByTestId('loop-browser-row');
+  const titles = rows.map(r => r.querySelector('button').textContent);
+  expect(new Set(titles).size).toBe(2);
+  expect(titles[0]).toContain('via capacity');
+  expect(titles[1]).toContain('via queue');
+  expect(screen.getAllByTestId('loop-related').map(e => e.textContent)).toEqual([
+    'Built from your named loops: Long waits discourage orders (3 of 3 links)',
+    'Built from your named loops: Long waits discourage orders (3 of 3 links)',
+  ]);
+  expect(rows[1].textContent).toContain('Reinforcing by structure, but balancing in this run (polarity uncertain)');
+});

@@ -148,6 +148,10 @@ export function loopRanking(dom, opts = {}) {
   const plain = e => ({
     id: e.loop.id, stableId: e.loop.stableId, type: e.loop.type, label: e.loop.label,
     nodeIds: e.loop.nodeIds, nodeNames: e.loop.nodeNames,
+    // Polarity as the run left it (loopDominance.js): still uncertain, or
+    // what the run measured.
+    polarityUncertain: !!e.loop.polarityUncertain,
+    ...(e.loop.runType ? { runType: e.loop.runType, polarityFromRun: !!e.loop.polarityFromRun } : {}),
     // Subscripted models (ADR-041): the element loop's Design loop.
     ...(e.loop.baseNodeIds ? { baseNodeIds: e.loop.baseNodeIds, baseStableId: e.loop.baseStableId, elements: e.loop.elements } : {}),
     dominantFraction: e.dominantFraction, meanShare: e.meanShare, peakShare: e.peakShare, matters: e.matters,
