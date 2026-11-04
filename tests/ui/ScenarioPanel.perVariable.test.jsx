@@ -134,6 +134,23 @@ describe('ScenarioPanel — multi-variable comparison (A)', () => {
   });
 });
 
+describe('ScenarioPanel — financial table', () => {
+  test('offers the financial table, with each scenario selectable as the run shown', async () => {
+    getScenarios.mockResolvedValue({ data: fourScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
+    fireEvent.click(screen.getByLabelText('Scenario A'));
+    fireEvent.click(screen.getByLabelText('Scenario B'));
+    act(() => { screen.getByText(/Run & Save Comparison/).click(); });
+    await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
+
+    fireEvent.click(screen.getByText('Financial table'));
+    expect(screen.queryByText(/grid seriesList:/)).toBeNull();
+    const options = [...document.querySelectorAll('option')].map(o => o.textContent);
+    expect(options).toEqual(expect.arrayContaining(['This run', 'Scenario A', 'Scenario B']));
+  });
+});
+
 describe('ScenarioPanel — comparison cap (MAX_COMPARISON_RUNS = 3)', () => {
   test('a 4th scenario\'s checkbox disables once 3 are checked; already-checked ones stay clickable; a footnote appears', async () => {
     getScenarios.mockResolvedValue({ data: fourScenarios() });
