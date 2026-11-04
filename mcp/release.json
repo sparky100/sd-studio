@@ -1,1 +1,3 @@
-{"notes":"Native JSON guidance now documents optional Overview notes, saved scenarios, tests, goals, reference data and complete metadata preservation. MCP and the prompt pack share the same contract; unsupported choices should be recorded as linked assumptions."}
+{
+  "notes": "AI Insights now includes bounded Overview notes and linked evidence and assumptions, distinguishes simulated findings from real-world support, and investigates anomalies before recommending changes. Missing or non-finite subscript results are reported as unavailable rather than zero; sensitivity explanations distinguish association from effect size."
+}
