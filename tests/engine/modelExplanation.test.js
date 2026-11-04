@@ -32,8 +32,9 @@ function fixture() {
     flows: [
       // Material moves FROM the source stock TO the destination stock, so
       // Build rate is an OUTFLOW of Capacity and Retirement is an INFLOW
-      // of it. The two together close a feedback loop.
-      { id: 'f_build', name: 'Build rate', units: 'GW/year', equation: '"Base rate"', sourceStockId: 's_cap', destStockId: 's_dem', subModelId: 'sm_supply' },
+      // of it. Build rate reads Capacity, which closes a feedback loop (a
+      // drawn link the equation doesn't contain would not).
+      { id: 'f_build', name: 'Build rate', units: 'GW/year', equation: '"Base rate" * Capacity / 10', sourceStockId: 's_cap', destStockId: 's_dem', subModelId: 'sm_supply' },
       { id: 'f_retire', name: 'Retirement', units: 'GW/year', equation: '"Base rate" / 2', sourceStockId: 's_dem', destStockId: 's_cap' },
     ],
     auxiliaries: [

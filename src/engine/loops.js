@@ -2,7 +2,7 @@
 // Johnson's algorithm over the graph the equations and drawn links define.
 
 import { parseEquation, getComputeDependencies } from './equations.js';
-import { inferPolarity, modelPolarityContext } from './polarityInference.js';
+import { inferPolarity, modelPolarityContext, tableMonotonicity } from './polarityInference.js';
 import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
 
 /**
@@ -21,7 +21,16 @@ import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
  *  - TIME, DATE and constants are not nodes of any cycle (nothing flows
  *    into a constant);
  *  - a drawn link for a variable a stock's INITIAL value names is not an
- *    edge: the initial value is read once and is not feedback.
+ *    edge: the initial value is read once and is not feedback;
+ *  - a standalone table function (a Table variable or XMILE graphical
+ *    function, `inputVariableId` set, read by name) is a node: input →
+ *    table (signed by the curve's shape) → each equation that reads it;
+ *  - a drawn link the equations don't contain is not an edge
+ *    (`staleLinkIds`): into a flow/auxiliary whose readable equation doesn't
+ *    read the source, or into a constant. The model can't feed back along
+ *    it, so it can't close a loop. Drawn links stay the edges of a sketch
+ *    (no equation yet, or a placeholder that reads no variable), and a
+ *    drawn arrow into a stock is kept as before.
  *
  * Enumeration is Johnson's algorithm (cycles.js): every elementary cycle,
  * once. It stops at MAX_LOOPS and says so (`truncated`) rather than
@@ -62,7 +71,8 @@ export const MAX_LOOPS = DEFAULT_MAX_CYCLES;
 // under a key made of only what the search reads: the variables' ids, names,
 // equations and flow ends, the drawn causal links, and the value of each
 // constant, including element values: bounds such as 1 - a capped response
-// depend on magnitudes, not just signs. Positions, notes, descriptions, goals,
+// depend on magnitudes, not just signs, and the table functions' curves
+// (their shape signs the links through them). Positions, notes, descriptions, goals,
 // tests and run settings are not in the key.
 // Results are frozen because they are shared between callers.
 const CACHE_SIZE = 16;
@@ -77,7 +87,7 @@ function structureKey(model, maxLoops) {
     auxiliaries.map(v => [v.id, v.name, v.equation, v.exceptEquations]),
     constants.map(v => [v.id, v.name, v.value]),
     causalLinks.map(l => [l.id, l.fromId, l.toId, l.polarity, l.polaritySource]),
-    tableFunctions.map(t => t.name),
+    tableFunctions.map(t => [t.id, t.name, t.inputVariableId, t.xyData, t.exceptTables, t.interpolation, t.extrapolation]),
   ]);
 }
 
@@ -86,6 +96,7 @@ function deepFreeze(result) {
     for (const l of loops) { Object.freeze(l.nodeIds); Object.freeze(l.linkIds); Object.freeze(l.unsignedLinkIds); Object.freeze(l); }
     Object.freeze(loops);
   }
+  Object.freeze(result.staleLinkIds);
   return Object.freeze(result);
 }
 
@@ -126,18 +137,22 @@ function detectLoopsByStructure(model, maxLoops) {
 }
 
 function findLoops(model, maxLoops) {
-  const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [] } = model;
+  const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
 
-  const nodeIds = [...stocks, ...flows, ...auxiliaries, ...constants].map(v => v.id);
+  // Standalone table functions are variables: their value is the curve read
+  // at their input variable, and equations read them by name.
+  const scalarIds = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map(v => v.id));
+  const tableVars = tableFunctions.filter(t => t.id && t.inputVariableId && scalarIds.has(t.inputVariableId) && t.inputVariableId !== t.id);
+  const nodeIds = [...stocks, ...flows, ...auxiliaries, ...constants, ...tableVars].map(v => v.id);
   const nodeSet = new Set(nodeIds);
   const adj = {};
   for (const id of nodeIds) adj[id] = [];
   const push = (from, edge) => { (adj[from] || (adj[from] = [])).push(edge); };
 
   const byName = new Map();
-  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants]) byName.set(v.name, v);
+  for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableVars]) byName.set(v.name, v);
   const allNames = new Set(byName.keys());
-  for (const tf of model.tableFunctions || []) allNames.add(tf.name);
+  for (const tf of tableFunctions) allNames.add(tf.name);
   allNames.add('TIME');
   allNames.add('DATE');
 
@@ -166,10 +181,39 @@ function findLoops(model, maxLoops) {
     if (!source || !parsed) return null;
     return parsed.ok ? inferPolarity(parsed.ast, source.name, constantValues) : 'unknown';
   };
+  // What each flow/auxiliary equation reads ("from>to"), so a drawn link
+  // the equations don't contain can be told apart from a real one.
+  const equationReads = new Set();
+  const readsChecked = new Set(); // targets whose equation could be read
+  for (const v of [...flows, ...auxiliaries]) {
+    const formulas = [v.equation, ...Object.values(v.exceptEquations || {})].filter(eq => eq && String(eq).trim());
+    if (!formulas.length) continue; // a sketch: its drawn links are its edges
+    const parsed = formulas.map(eq => parseEquation(String(eq), allNames));
+    if (parsed.some(p => !p.ok)) continue; // unreadable: can't tell, keep drawn links
+    // An equation that reads no variable at all (a placeholder such as the
+    // 0 a pattern starts with) is not written yet: its drawn links stand.
+    let readsAny = false;
+    for (const p of parsed) for (const name of getComputeDependencies(p.ast)) {
+      const x = byName.get(name);
+      if (x) { equationReads.add(`${x.id}>${v.id}`); readsAny = true; }
+    }
+    if (readsAny) readsChecked.add(v.id);
+  }
+  for (const t of tableVars) { readsChecked.add(t.id); equationReads.add(`${t.inputVariableId}>${t.id}`); }
+  const constantIds = new Set(constants.map(c => c.id));
+  const staleLinkIds = [];
+  const isStale = link => {
+    const key = `${link.fromId}>${link.toId}`;
+    if (!nodeSet.has(link.fromId) || !nodeSet.has(link.toId)) return false; // not a variable (e.g. a LOOKUP table): never an edge anyway
+    if (constantIds.has(link.toId)) return true;
+    return readsChecked.has(link.toId) && !equationReads.has(key);
+  };
+
   // Causal links first: they win over an equation edge for the same pair.
   const drawn = new Map(); // "from>to" -> true
   for (const link of causalLinks) {
     if (initialRefs.has(`${link.fromId}>${link.toId}`)) continue;
+    if (isStale(link)) { staleLinkIds.push(link.id); continue; }
     push(link.fromId, { to: link.toId, negative: link.polarity === '-', uncertain: (link.polarity !== '+' && link.polarity !== '-') || (link.polaritySource !== 'manual' && inferredDrawnSign(link) === 'unknown'), linkId: link.id });
     drawn.set(`${link.fromId}>${link.toId}`, true);
   }
@@ -209,6 +253,15 @@ function findLoops(model, maxLoops) {
         linkId: isSourceStock ? `__pipe__${z.id}__in` : `__eq__${x.id}__${z.id}`,
       });
     }
+  }
+
+  // Table function variables: input → table, signed by the curve's shape.
+  for (const t of tableVars) {
+    const key = `${t.inputVariableId}>${t.id}`;
+    if (drawn.has(key)) continue;
+    drawn.set(key, true);
+    const sign = tableMonotonicity(t);
+    push(t.inputVariableId, { to: t.id, negative: sign === '-', uncertain: sign === 'unknown', linkId: `__eq__${t.inputVariableId}__${t.id}` });
   }
 
   const { cycles, truncated } = enumerateElementaryCycles(nodeIds, adj, { maxCycles: maxLoops });
@@ -256,5 +309,5 @@ function findLoops(model, maxLoops) {
   }
 
   for (const loop of [...reinforcing, ...balancing]) if (loop.polarityUncertain) loop.label += '?';
-  return { reinforcing, balancing, truncated, maxLoops };
+  return { reinforcing, balancing, truncated, maxLoops, staleLinkIds };
 }

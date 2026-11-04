@@ -195,32 +195,22 @@ describe('detectLoops', () => {
 // CR-12 (4B/ADR-034): parallel-edge classification correctness + edge-set
 // (not node-set) dedup.
 describe('detectLoops — CR-12 fixes', () => {
-  test('a parallel stock→flow pair (implicit positive pipe edge + an explicit negative causal link) classifies by the causal link, not the pipe', () => {
+  test('a drawn link the equations do not contain is left out, not a loop', () => {
+    // reorder's equation does not read inventory, so a drawn s1 -> f1 link
+    // is not a path the model can feed back along. It used to be an edge
+    // (and its '-' badge decided a loop); now it is in staleLinkIds.
     const m = {
       stocks: [{ id: 's1', name: 'inventory' }],
-      // The flow's own rate references its dest stock, closing a loop —
-      // and there's ALSO an explicit user-drawn s1->f1 causal link with a
-      // NEGATIVE polarity sitting in parallel with the always-positive
-      // implicit pipe edge (source stock -> flow) for the exact same
-      // (from, to) pair. The old `.find()` approach risked resolving to
-      // whichever edge happened to come first in adjacency-build order;
-      // this test pins that the explicit link's own polarity is what
-      // actually gets counted.
       flows: [{ id: 'f1', name: 'reorder', sourceStockId: null, destStockId: 's1', equation: '10 - target_gap' }],
       auxiliaries: [{ id: 'a1', name: 'target_gap', equation: 'inventory' }],
       constants: [],
       causalLinks: [{ id: 'cl1', fromId: 's1', toId: 'f1', polarity: '-' }],
     };
-    const { reinforcing, balancing } = detectLoops(m);
-    // s1 -> f1 (explicit, '-') -> s1 (implicit pipe __out, always positive):
-    // one negative link in the cycle -> Balancing.
-    expect(balancing.some(l => l.linkIds.includes('cl1'))).toBe(true);
+    const { reinforcing, balancing, staleLinkIds } = detectLoops(m);
+    expect(staleLinkIds).toEqual(['cl1']);
     expect(reinforcing.length).toBe(0);
-    // The equations ALSO close s1 -> target_gap -> f1 -> s1, a real loop with
-    // no drawn link behind it (the old finder only read drawn links). Its
-    // polarity is inferred from `10 - target_gap`: negative, so balancing.
-    expect(balancing.length).toBe(2);
-    expect(balancing.some(l => l.linkIds.includes('__eq__a1__f1'))).toBe(true);
+    // The real loop s1 -> target_gap -> f1 -> s1 is negative through `10 - target_gap`.
+    expect(balancing.map(l => l.linkIds)).toEqual([['__eq__s1__a1', '__eq__a1__f1', '__pipe__f1__out']]);
   });
 
   test('two distinct elementary cycles sharing the exact same node set are BOTH reported, not collapsed to one (the CR-12 dedup fix)', () => {
