@@ -450,3 +450,24 @@ describe('primaryInstancesOnly (ADR-043 pipe rule)', () => {
     expect(primaryInstancesOnly(map).get('s1')).toEqual([{ nodeId: 'subModel:sm1', cx: 0, cy: 0 }]);
   });
 });
+
+import { describeGhostsOf } from '../../src/ui/visual-designer/ghosts.js';
+
+describe('describeGhostsOf', () => {
+  const model = {
+    stocks: [{ id: 's1', name: 'Population' }], flows: [],
+    auxiliaries: [{ id: 'a1', name: 'rate' }, { id: 'a2', name: 'other' }],
+    constants: [], tableFunctions: [],
+    graph: {
+      nodes: { s1: { x: 0, y: 0 }, a1: { x: 500, y: 500 }, a2: { x: 900, y: 0 } },
+      ghosts: [{ id: 'g1', variableId: 'a1', x: 10, y: 10 }, { id: 'g2', variableId: 'a1', x: 880, y: 20 }],
+    },
+  };
+  test('lists each ghost with its nearest other node', () => {
+    const rows = describeGhostsOf(model, 'a1');
+    expect(rows.map(r => [r.nodeId, r.near])).toEqual([['ghost:g1', 'Population'], ['ghost:g2', 'other']]);
+  });
+  test('a variable without ghosts gives nothing', () => {
+    expect(describeGhostsOf(model, 'a2')).toEqual([]);
+  });
+});

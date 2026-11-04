@@ -20,6 +20,7 @@ import CollapsibleSection from './panels/CollapsibleSection.jsx';
 import { ExplainSection, ExplainSubModelSection } from './panels/ExplainPanel.jsx';
 import SubModelInterfacePanel from './panels/SubModelInterfacePanel.jsx';
 import SubModelTestsPanel from './panels/SubModelTestsPanel.jsx';
+import { describeGhostsOf } from './ghosts.js';
 import { LoopShareLine } from './panels/LoopRankingNotice.jsx';
 import CommentsSection from '../shared/CommentsSection.jsx';
 
@@ -638,6 +639,27 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
           <ExplainSection model={model} variableId={selectedId} onSelect={selectNode} onAskAbout={onAskAboutModel} validation={validation} />
         </div>
       )}
+
+      {['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].includes(selectedType) && selectNode && (() => {
+        const ghostRows = describeGhostsOf(model, selectedId);
+        if (!ghostRows.length) return null;
+        return (
+          <div style={{ marginTop: t.space.sm }} data-testid="ghost-list">
+            <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.xs }}>
+              {ghostRows.length === 1 ? '1 ghost' : `${ghostRows.length} ghosts`}
+            </div>
+            {ghostRows.map(r => (
+              <button
+                key={r.entryId} type="button" data-testid="ghost-row"
+                onClick={() => selectNode(r.nodeId)}
+                style={{ display: 'block', width: '100%', textAlign: 'left', background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.text, fontSize: t.fontSize.sm, padding: '6px 8px', marginBottom: t.space.xs, cursor: 'pointer' }}
+              >
+                Ghost {r.index}{r.near ? ` – next to ${r.near}` : ''}
+              </button>
+            ))}
+          </div>
+        );
+      })()}
 
       {selectedPattern && (
         <div style={{ marginTop: t.space.sm }}>

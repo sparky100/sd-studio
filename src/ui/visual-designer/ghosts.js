@@ -66,6 +66,35 @@ export function ghostableKind(model, variableId) {
   return null;
 }
 
+// Where a variable's ghosts are, in words. One row per extra placement of
+// `variableId` (never the primary): the canvas node id to centre on, plus the
+// nearest other node by canvas distance so "ghost 2" can be told apart as
+// "next to Heat pump sales". Pure; reads only model.graph.
+export function describeGhostsOf(model, variableId) {
+  const entries = (model.graph?.ghosts || []).filter(g => g.variableId === variableId);
+  if (!entries.length) return [];
+  const names = new Map();
+  for (const key of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+    for (const v of model[key] || []) names.set(v.id, v.name || v.id);
+  }
+  const others = [];
+  for (const [id, pos] of Object.entries(model.graph?.nodes || {})) {
+    if (id !== variableId && pos && names.has(id)) others.push({ name: names.get(id), x: pos.x, y: pos.y });
+  }
+  for (const g of model.graph?.ghosts || []) {
+    if (g.variableId !== variableId && names.has(g.variableId)) others.push({ name: names.get(g.variableId), x: g.x, y: g.y });
+  }
+  return entries.map((g, i) => {
+    let near = null;
+    let best = Infinity;
+    for (const o of others) {
+      const dist = (o.x - g.x) ** 2 + (o.y - g.y) ** 2;
+      if (dist < best) { best = dist; near = o.name; }
+    }
+    return { entryId: g.id, nodeId: toGhostNodeId(g.id), index: i + 1, near };
+  });
+}
+
 // Read-only compatibility diagnostic: never migrate or remove old entries.
 export function legacyGhosts(model) {
   const kinds = new Map([

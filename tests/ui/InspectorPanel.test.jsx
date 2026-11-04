@@ -510,3 +510,22 @@ describe('InspectorPanel — per-element backing', () => {
     expect(screen.getByDisplayValue('East sales')).toBeTruthy();
   });
 });
+
+describe('InspectorPanel — ghost list', () => {
+  const model = {
+    ...baseModel,
+    graph: { nodes: { s1: { x: 0, y: 0 }, a1: { x: 400, y: 0 } }, ghosts: [{ id: 'g1', variableId: 'a1', x: 20, y: 10 }] },
+  };
+  test('lists a variable\'s ghosts and goes to the clicked one', () => {
+    const onReveal = vi.fn();
+    render(<InspectorPanel model={model} selectedId="a1" selectedType="auxiliary" onChange={vi.fn()} onReveal={onReveal} />);
+    expect(screen.getByText('1 ghost')).toBeTruthy();
+    fireEvent.click(screen.getByTestId('ghost-row'));
+    expect(onReveal).toHaveBeenCalledWith('ghost:g1');
+    expect(screen.getByTestId('ghost-row').textContent).toContain('next to Population');
+  });
+  test('nothing is shown for a variable without ghosts', () => {
+    render(<InspectorPanel model={model} selectedId="s1" selectedType="stock" onChange={vi.fn()} onReveal={vi.fn()} />);
+    expect(screen.queryByTestId('ghost-list')).toBeNull();
+  });
+});

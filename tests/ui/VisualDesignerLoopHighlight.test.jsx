@@ -40,3 +40,22 @@ describe('highlightLoopId', () => {
     expect(container.querySelector('.react-flow__node[data-id="pop"]').style.filter || '').not.toContain('drop-shadow');
   });
 });
+
+describe('selecting a variable with ghosts', () => {
+  test('rings the primary and its ghosts without dimming anything', async () => {
+    localStorage.setItem('sd.viewPrefs.hl1', JSON.stringify({ visibleTypes: ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'], showCausalLinks: true }));
+    const { fireEvent } = await import('@testing-library/react');
+    const m = {
+      ...model,
+      auxiliaries: [{ id: 'k', name: 'k', equation: 'pop' }],
+      graph: { ...model.graph, nodes: { ...model.graph.nodes, k: { x: 100, y: 300 } }, ghosts: [{ id: 'g1', variableId: 'k', x: 400, y: 300 }] },
+    };
+    const { container } = render(<VisualDesigner model={m} onChange={() => {}} />);
+    const node = id => container.querySelector(`.react-flow__node[data-id="${id}"]`);
+    fireEvent.click(node('k'));
+    expect(node('k').style.filter).toContain('drop-shadow');
+    expect(node('ghost:g1').style.filter).toContain('drop-shadow');
+    expect(node('c').style.opacity).not.toBe('0.15');
+    expect(node('c').style.filter || '').not.toContain('drop-shadow');
+  });
+});
