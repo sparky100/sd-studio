@@ -415,8 +415,8 @@ describe('ScenarioPanel — Meadows experiment review', () => {
     m.constants[0].min = 0;
     m.constants[0].max = 2;
     render(<ScenarioPanel model={m} modelId="m1" userId="u1" />);
-    await waitFor(() => expect(screen.getByText('What might Donella say?')).toBeTruthy());
-    fireEvent.click(screen.getByText('What might Donella say?'));
+    await waitFor(() => expect(screen.getByText('Explore possible intervention')).toBeTruthy());
+    fireEvent.click(screen.getByText('Explore possible intervention'));
     fireEvent.change(screen.getByLabelText('Comparison value for rate'), { target: { value: '0.5' } });
     fireEvent.click(screen.getByRole('button', { name: 'Review scenario' }));
     expect(createScenario).not.toHaveBeenCalled();
@@ -431,7 +431,7 @@ test('Meadows saved-experiment shortcuts respect the comparison cap', async () =
   render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
   await waitFor(() => expect(screen.getByLabelText('Scenario A')).toBeTruthy());
   for (const name of ['Scenario A', 'Scenario B', 'Scenario D']) fireEvent.click(screen.getByLabelText(name));
-  fireEvent.click(screen.getByText('What might Donella say?'));
+  fireEvent.click(screen.getByText('Explore possible intervention'));
   expect(screen.getByRole('button', { name: 'Include Scenario C in comparison' }).disabled).toBe(true);
 });
 
@@ -442,7 +442,7 @@ test('including a Meadows scenario gives feedback and follows the comparison che
   createRun.mockClear();
   render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
   await waitFor(() => expect(screen.getByLabelText('Scenario A')).toBeTruthy());
-  fireEvent.click(screen.getByText('What might Donella say?'));
+  fireEvent.click(screen.getByText('Explore possible intervention'));
   fireEvent.click(screen.getByRole('button', { name: 'Include Scenario A in comparison' }));
   const included = screen.getByRole('button', { name: 'Scenario A included in comparison' });
   expect(included.disabled).toBe(true);
@@ -453,4 +453,9 @@ test('including a Meadows scenario gives feedback and follows the comparison che
   expect(createRun).not.toHaveBeenCalled();
   fireEvent.click(screen.getByLabelText('Scenario A'));
   expect(screen.getByRole('button', { name: 'Include Scenario A in comparison' }).disabled).toBe(false);
+  fireEvent.click(screen.getByRole('button', { name: 'Include Scenario A in comparison' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Remove Scenario A from comparison' }));
+  expect(screen.getByLabelText('Scenario A').checked).toBe(false);
+  expect(createScenario).not.toHaveBeenCalled();
+  expect(createRun).not.toHaveBeenCalled();
 });
