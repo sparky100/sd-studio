@@ -45,6 +45,9 @@ export const dark = {
   // reserved for actual validation/status signalling everywhere else.
   polarityPositive: '#3987e5',
   polarityNegative: '#d95926',
+  // A picked feedback loop's links and variables on the diagram. Its own
+  // hue, kept clear of accent (selection) and the polarity pair.
+  loopHighlight: '#e879f9',
   // UX-31/CR-41: the replay "heat" ramp on StockNode.jsx's border — how far
   // the current scrubbed value sits from the middle of this run's range —
   // used to hard-code a raw #ff4444..#44bb44 red/green ramp (unthemed, and
