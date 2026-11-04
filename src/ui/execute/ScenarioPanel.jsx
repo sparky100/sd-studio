@@ -1,4 +1,3 @@
-import InterventionIdeas from './InterventionIdeas.jsx';
 import { useState, useEffect, useMemo, useRef } from 'react';
 import { useBatchSimulation } from './useBatchSimulation.js';
 import { buildComparisonRuns } from './comparisonRuns.js';
@@ -202,8 +201,6 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState({});
   const [showForm, setShowForm] = useState(false);
-  const [interventionSeed, setInterventionSeed] = useState(null);
-  useEffect(() => { setInterventionSeed(null); }, [modelId]);
   const [editingScenario, setEditingScenario] = useState(null); // the scenario row being edited, or null
   // ADR-046: the form is saving a proposal (a scenario for the owner to
   // decide), not a private scenario. Offered to everyone but the owner.
@@ -252,16 +249,15 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
     if (!initialScenario || initialScenario === initialScenarioRef.current) return;
     initialScenarioRef.current = initialScenario;
     setEditingScenario(null);
-    setInterventionSeed(null);
     setProposalMode(!!initialScenario.proposal);
     setShowForm(true);
     onScenarioApplied?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [initialScenario]);
 
-  const seedScenario = interventionSeed || (initialScenario && initialScenario === initialScenarioRef.current
+  const seedScenario = initialScenario && initialScenario === initialScenarioRef.current
     ? { name: initialScenario.name, overrides: initialScenario.overridesById, description: initialScenario.description }
-    : null);
+    : null;
 
   async function handleCreate(name, overrides, description) {
     if (proposalMode) {
@@ -273,7 +269,6 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
       await createScenario(modelId, userId, name, overrides, description);
     }
     setShowForm(false);
-    setInterventionSeed(null);
     reload();
   }
 
@@ -428,7 +423,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
               {canPropose && (
                 <button onClick={() => { setProposalMode(true); setShowForm(true); }} disabled={overridables.length === 0} title="Suggest different values to the model's owner, with your reason" style={{ ...btnStyle, background: d.accent, color: d.accentText, border: 'none' }}>Propose a change</button>
               )}
-              <button onClick={() => { setInterventionSeed(null); setProposalMode(false); setShowForm(true); }} disabled={overridables.length === 0 || viewOnly} title={viewOnly ? 'Make a copy of this model to save your own scenarios' : undefined} style={{ ...btnStyle, ...(canPropose ? {} : { background: d.accent, color: d.accentText, border: 'none' }), opacity: viewOnly ? 0.5 : 1 }}>+ New Scenario</button>
+              <button onClick={() => { setProposalMode(false); setShowForm(true); }} disabled={overridables.length === 0 || viewOnly} title={viewOnly ? 'Make a copy of this model to save your own scenarios' : undefined} style={{ ...btnStyle, ...(canPropose ? {} : { background: d.accent, color: d.accentText, border: 'none' }), opacity: viewOnly ? 0.5 : 1 }}>+ New Scenario</button>
             </div>
           )}
         </div>
@@ -443,13 +438,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
         {overridables.length === 0 && <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to override. Add a constant to the model first.`}</p>}
 
         {proposalError && <div role="alert" style={{ fontSize: t.fontSize.xs, color: d.danger, marginBottom: t.space.sm }}>{proposalError}</div>}
-        {!showForm && !editingScenario && <InterventionIdeas key={modelId} model={model} scenarios={experimentScenarios} viewOnly={viewOnly}
-          onRemoveExisting={id => setSelected(sel => ({ ...sel, [id]: false }))}
-          isSelected={id => !!selected[id]}
-          canSelectExisting={id => !!selected[id] || selectedCount < MAX_COMPARISON_RUNS}
-          onSelectExisting={id => setSelected(sel => sel[id] || Object.values(sel).filter(Boolean).length < MAX_COMPARISON_RUNS ? ({ ...sel, [id]: true }) : sel)}
-          onReview={seed => { if (viewOnly) return; setInterventionSeed(seed); setProposalMode(false); setShowForm(true); }} />}
-        {showForm && <ScenarioForm key={`${proposalMode ? 'proposal|' : ''}${seedScenario ? `${seedScenario.name}|${JSON.stringify(seedScenario.overrides)}` : 'new'}`} model={model} proposal={proposalMode} initialValues={seedScenario || undefined} onSubmit={handleCreate} onCancel={() => { setShowForm(false); setInterventionSeed(null); setProposalMode(false); setProposalError(null); initialScenarioRef.current = null; }} />}
+        {showForm && <ScenarioForm key={`${proposalMode ? 'proposal|' : ''}${seedScenario ? `${seedScenario.name}|${JSON.stringify(seedScenario.overrides)}` : 'new'}`} model={model} proposal={proposalMode} initialValues={seedScenario || undefined} onSubmit={handleCreate} onCancel={() => { setShowForm(false); setProposalMode(false); setProposalError(null); initialScenarioRef.current = null; }} />}
         {reviewing && isProposal(reviewing) && (
           <ProposalReview
             key={reviewing.id} model={model} proposal={reviewing} userId={userId} rowVersion={comments?.rowVersion}
