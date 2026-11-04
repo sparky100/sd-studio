@@ -254,3 +254,12 @@ describe('loopTypeWords with a measured sign', () => {
     expect(loopTypeWords({ type: 'B', polarityUncertain: true })).toBe('balancing (polarity uncertain)');
   });
 });
+
+describe('loopRanking keeps the polarity the run left', () => {
+  test('carries polarityUncertain and the measured sign into each ranked loop', () => {
+    const loop = { ...R1, polarityUncertain: true, runType: 'B', polarityFromRun: false };
+    const dom = { loops: [loop], intervals: [{ time: 0, shares: [{ loopId: 'R1', share: 1 }], dominantLoopId: 'R1' }] };
+    expect(loopRanking(dom).loops[0]).toMatchObject({ polarityUncertain: true, runType: 'B', polarityFromRun: false });
+    expect(loopRanking({ loops: [R1], intervals: dom.intervals }).loops[0].polarityUncertain).toBe(false);
+  });
+});
