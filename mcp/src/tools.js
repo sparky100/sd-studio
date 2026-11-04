@@ -43,7 +43,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.59';
+export const VERSION = '0.8.60';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -197,7 +197,7 @@ export function formatGuide(example = 'basic') {
     '',
     'SUB-MODEL PORTS (optional): a sub-model with "interface": "declared" names what crosses its boundary. A variable\'s "port" is "in" (an input-port auxiliary inside it, named "<sub-model> <variable>", whose equation reads the outside variable), "out" (a member outside variables may read) or "flow" (a member flow or stock that crosses the boundary). Don\'t write these by hand: use loop_edit_model\'s declare_interface op, which adds the input ports, rewrites the inside equations to read them, and leaves the run unchanged. loop_validate_model then warns about any crossing that skips a port.',
     '',
-    'SAVED SCENARIOS (optional): "scenarios": [{ "name": "High growth", "description": "why it matters", "overrides": { "<constant or stock name>": <value> } }]. Each is a named set of values for constants or stocks\' starting values. Loop imports them as saved scenarios, and loop_compare_scenarios can run them (saved: "all"). To try values without saving them, use `set` on loop_run_model instead.',
+    'MCP SCENARIO CONVENIENCE: the file schema above uses variable IDs. loop_save_model additionally accepts names in scenario overrides and resolves them to IDs before writing the file. loop_compare_scenarios can run saved scenarios (saved: "all"). To try values without saving them, use set on loop_run_model instead.',
     '',
     'OUTPUT SECTIONS (optional): "outputGroups": [{ "id", "name", "variableIds": [ids] }]. Which variables are outputs is the experimentDefaults.outputVariables list; sections only arrange those outputs, as a named, ordered layout for the financial table, the CSV and the run report. Without sections the layout follows the sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. for a financial model "Profit & loss", "Cash & funding", "Customers". Each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections, which also ticks any variable it names as an output.',
   ];
@@ -205,7 +205,7 @@ export function formatGuide(example = 'basic') {
     ? referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough')
     : example === 'none' ? null : promptExampleModel;
   if (exampleModel) {
-    const { notes: _n, id: _i, graph: _g, ...ex } = exampleModel;
+    const { id: _i, graph: _g, ...ex } = exampleModel;
     // An example that carries its own sections keeps them; one that does not
     // gets them derived, so a model built from the guide starts with a
     // readable Results table rather than one flat "Outputs" wall.

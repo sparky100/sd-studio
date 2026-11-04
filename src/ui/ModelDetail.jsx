@@ -3,9 +3,8 @@ import { useMediaQuery } from './shared/useMediaQuery.js';
 import { getModel, updateModel, updateModelField, createModelVersion, getScenarios, updateScenario, getMyCollaboratorRole, duplicateModel } from '../db/models.js';
 import { getSimulatorSettings, saveSimulatorSettings } from '../db/publishedSimulators.js';
 import { renameOverrideKeys, renameOverrideKeyList } from '../engine/subscriptElements.js';
-import { scenariosForExport, SOURCE_MODEL_FIELD } from '../db/scenarioTransfer.js';
+import { createModelExport } from '../db/modelTransfer.js';
 import { validateModel } from '../engine/validator.js';
-import { MODEL_FORMAT_VERSION, FORMAT_FIELD } from '../engine/modelFormat.js';
 import { simulationSignature } from '../engine/modelTests.js';
 import { loadLastSavedRun } from './execute/lastSavedRun.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
@@ -231,6 +230,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [saveError, setSaveError]         = useState('');
   const [exportBadPaths, setExportBadPaths] = useState(null);
+  const [exportError, setExportError] = useState('');
   const [nameSaveError, setNameSaveError] = useState('');
 
   // PR 2E2 (D4): autosave. 'idle' | 'saving' | 'saved' | 'retrying' — drives
@@ -757,21 +757,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       setExportBadPaths(badPaths.map(p => describeBadPath(exportable, p)));
       return;
     }
-    // Saved scenarios live in their own table; they go in the file so they
-    // survive a re-import (scenarioTransfer.js). A failed fetch still
-    // exports the model itself.
-    let scenarioRows = null;
-    try { ({ data: scenarioRows } = await getScenarios(model.id)); } catch { /* export the model alone */ }
-    const scenarios = scenariosForExport(scenarioRows);
-    if (scenarios.length) exportable.scenarios = scenarios;
-    // The format version the file needs (modelFormat.js), so an older Loop
-    // MCP server reading it says "update me" rather than calling a model
-    // that uses a newer function invalid. Stripped again on import.
-    exportable[FORMAT_FIELD] = MODEL_FORMAT_VERSION;
-    // Which model this file is, so an AI app that edits it can send it back
-    // as an update to this model (loop_open_in_app). Stripped on import.
-    exportable[SOURCE_MODEL_FIELD] = id;
-    const json = JSON.stringify(exportable, null, 2);
+    // Do not silently publish an incomplete file if scenarios cannot load.
+    let complete;
+    try { complete = await createModelExport(model, getScenarios); }
+    catch { setExportError('Saved scenarios could not be loaded. Please try exporting again.'); return; }
+    const json = JSON.stringify(complete, null, 2);
     const blob = new Blob([json], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1204,6 +1194,11 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       title: 'Failed to save the name', cancelLabel: null, confirmLabel: 'OK',
       onClose: () => setNameSaveError(''),
     }, `Failed to save the name: ${nameSaveError}`),
+
+    exportError && React.createElement(ConfirmDialog, {
+      title: "Can't export", cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setExportError(''),
+    }, exportError),
 
     exportBadPaths && React.createElement(ConfirmDialog, {
       title: "Can't export", cancelLabel: null, confirmLabel: 'OK',

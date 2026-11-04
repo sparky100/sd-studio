@@ -1,5 +1,5 @@
 {
-  "version": "0.8.59",
-  "notes": "Model-building guidance now explains how to determine causal-link polarity from equations, preserve genuine uncertainty, and review signs before saving. MCP add_link guidance requires an explicit justified sign and warns that omission defaults to positive.",
-  "serverSha256": "cdd6ecd2d4ec2ec7b96283e9cc3b3280668c83a490feb6e0b3e15fee4b36fb9a"
+  "version": "0.8.60",
+  "notes": "Native JSON guidance now documents optional Overview notes, saved scenarios, tests, goals, reference data and complete metadata preservation. MCP and the prompt pack share the same contract; unsupported choices should be recorded as linked assumptions.",
+  "serverSha256": "302840387e52a788e4a353a815bc057678e3a4c66afe3560adce6205fc5dee23"
 }

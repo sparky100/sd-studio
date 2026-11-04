@@ -1,6 +1,7 @@
 // All prompt builder functions for Loop LLM calls.
 
 import { namedMechanisms } from '../engine/loopPaths.js';
+import { MODEL_INTERCHANGE_GUIDE } from '../engine/modelInterchange.js';
 import { FUNCTION_CATALOG } from '../engine/equations.js';
 import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
 import { digestResults, digestSweep, modelEquations, formatNumber } from './resultsDigest.js';
@@ -370,7 +371,7 @@ function isEmptyModel(model) {
 
 export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = [], { allowBackingData = false } = {}) {
   const backingDataSchema = allowBackingData
-    ? `referenceModes: [],
+    ? `referenceModes?: [{id, variableId, description, trendSketch, sketchData: [{time, value}], evidenceId?}],
   evidence: [{id, name, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
   assumptions: [{id, name, text, contested, confidence}],
   backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],`
@@ -378,6 +379,12 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   const schema = `{
   name: string,
   description: string,
+  ${allowBackingData ? `notes?: string (Markdown for Overview),
+  scenarios?: [{name, description, overrides: {"<constant or stock ID>": number}}],
+  tests?: [{id, label, kind, variableId?, element?, metric?, time?, expected?, tolerance, toleranceMode, left?, right?, at?, subModelId?, drivers?}],
+  annotations?: [{id, text, color}],
+  loopNames?: {"<verified stable loop ID>": string},
+  tags?: string[], openQuestions?: [{id, text}], backingLinkSettings?: {staleEvidenceMonths},` : ''}
   stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
   flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
   auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
@@ -390,7 +397,7 @@ export function buildAIDesignerPrompt(userMessage, currentModel, conversationHis
   outputGroups: [{id, name, variableIds}],
   layoutHints: {subModelOrder: []},
   ${backingDataSchema}
-  goals: [],
+  goals?: [{id, label, variableId, element?, metric, operator, target}],
   graph: {nodes: {}, edges: []},
   experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}
 }`;
@@ -469,6 +476,8 @@ EDITING RULES:
   return `${task}
 
 Required schema: ${schema}
+
+${allowBackingData ? MODEL_INTERCHANGE_GUIDE : ''}
 ${grammarRules}
 CRITICAL RULES:
 - Loop names: curate a small set of meaningful feedback mechanisms, rather than naming every structural cycle. For a new model, suggest a few only where useful; for an existing model, leave "loopNameChanges" empty unless naming is requested. Preserve existing author names unless explicitly asked to rename or remove them.
@@ -557,10 +566,10 @@ CRITICAL RULES:
 - A stock's "initialEquation" may name a helper auxiliary built only from constants, TIME/DATE, LOOKUP and
   other such helpers — including a subscripted helper evaluated per element. Prefer named steps over one long
   initial expression, and give each helper its own description and evidence.
-${allowBackingData ? `- Always return "referenceModes" as an empty array — these are behavior-over-time trend sketches, populated by human curation inside the app, not by this prompt.
+${allowBackingData ? `- Reference modes are optional: preserve supplied trend sketches and observations, and create them only from information provided or verified; never invent historical data.
 - Prototype freely using the information supplied. Do not independently browse, gather sources, demand proof or delay generation to research. If evidence is requested, preserve genuine sources only; missing sources are not a reason to refuse a provisional model.\n- You MAY populate "evidence" and "assumptions" to back your model's structure, subject to a hard distinction between the two:
   - "evidence" entries are for claims you can ground in a genuine, identifiable source — a real dataset, publication, or named expert judgment. Put that source in the "source" field (e.g. "WHO obesity prevalence report 2023", "domain expert judgment"). NEVER fabricate a citation or invent a source that doesn't exist. If you cannot name a real source for a claim, do not create an evidence record for it — model it as an assumption instead.
-  - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on — these need no source, just clear "text" describing what's being assumed. Set "contested": true if it's a genuinely debatable/uncertain call. Include as many assumptions as are useful.
+  - "assumptions" entries are for any unverified premise, structural choice, or parameter guess you're relying on — these need no source, just clear "text" describing what's being assumed. Record unsupported choices as linked assumptions; do not leave them only in parameterGuesses. Explain their basis and uncertainty rather than repeating an element description. Set "contested": true if it's a genuinely debatable/uncertain call.
   - Give every evidence and assumption record a short, readable "name" (e.g., "Demand growth consensus", "WHO prevalence data") so health warnings and reports can refer to it by name rather than by its internal id.
   - Every evidence/assumption record must have at least one corresponding entry in "backingLinks" ({id, recordType: 'evidence'|'assumption', recordId, targetType, targetId, element?}) connecting it to a real element you defined in this same response (targetType one of stock/flow/variable/causal_link; recordId/targetId matching ids you assigned above).` : `- Always return "referenceModes", "evidence", "assumptions", and "backingLinks" as empty arrays, whether generating a new model or editing an existing one. These are behavior-over-time trends and evidence/assumption tracking, populated by human curation elsewhere in the app (canvas Inspector, Interview tab, Evidence Coverage) — never invent content for them, and any existing content is preserved automatically outside of what you return.`}
 

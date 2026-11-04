@@ -26,6 +26,8 @@ export const promptExampleModel = {
   name: 'Electricity tariff',
   description:
     'A domestic electricity tariff priced from a forward curve: the unit rate is built from named parts — consumption, forward price, load shape, energy cost and network losses — and the resulting rate decides how attractive the tariff is against the market, which in turn drives accounts won and lost. Demonstrates decomposed formulas, described variables and named output sections.',
+  notes: '# Exploring a tariff\n\nHow might the price offered to customers affect the size and margin of a supplier? This teaching model connects a simplified tariff calculation to customers joining and leaving.\n\nRun the baseline, then compare "More customers leaving". Look at customers, unit rate and annual margin together. The saved scenario changes one assumption; it does not predict what customers will do.\n\nAll inputs and the forward curve are illustrative. No market data has been supplied. Check the assumptions before using this structure for a business decision.',
+  scenarios: [{ name: 'More customers leaving', description: 'Increase the assumed monthly leaving rate to 2% and compare customers and annual margin with the baseline.', overrides: { co_churn_rate: 0.02 } }],
   stocks: [
     {
       id: 'st_customers',
@@ -237,7 +239,7 @@ export const promptExampleModel = {
   causalLinks: [],
   goals: [],
   evidence: [],
-  assumptions: [],
+  assumptions: [{ id: 'as_illustrative_inputs', name: 'Illustrative tariff inputs', text: 'The starting account count, consumption and load shape, prices, costs, and joining/leaving rates are chosen to teach the calculation, not estimated from a supplier or market dataset. The forward curve is also invented for this example. Replace these provisional inputs with sourced values and test plausible ranges before drawing business conclusions.', contested: true, confidence: 'low' }],
   backingLinks: [],
   referenceModes: [],
   subModels: [
@@ -266,5 +268,12 @@ export const promptExampleModel = {
   },
   graph: { nodes: {}, edges: [] },
 };
+
+// One shared basis for these inputs, with explicit links rather than an
+// unattached disclaimer or fabricated market evidence.
+promptExampleModel.backingLinks = [
+  ...promptExampleModel.constants.map(v => ({ id: `bl_${v.id}`, recordType: 'assumption', recordId: 'as_illustrative_inputs', targetType: 'variable', targetId: v.id })),
+  { id: 'bl_curve', recordType: 'assumption', recordId: 'as_illustrative_inputs', targetType: 'variable', targetId: 'aux_fwd_curve_price' },
+];
 
 export default promptExampleModel;

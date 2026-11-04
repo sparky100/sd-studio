@@ -96,9 +96,24 @@ describe('buildPromptPackText (external LLM round-trip)', () => {
     expect(p).toContain('these need no source');
   });
 
-  test('still requires referenceModes to stay empty', () => {
+  test('allows supplied reference modes without inventing historical data', () => {
     const p = buildPromptPackText();
-    expect(p).toContain('Always return "referenceModes" as an empty array');
+    expect(p).toContain('Reference modes are optional: preserve supplied trend sketches and observations');
+    expect(p).toContain('never invent historical data');
+  });
+
+  test('unsupported choices are saved as assumptions, separate from descriptions and chat guesses', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('Record unsupported choices as linked assumptions');
+    expect(p).toContain('do not leave them only in parameterGuesses');
+    expect(p).toContain('rather than repeating an element description');
+  });
+
+  test('Overview notes and scenario collections are explicitly optional', () => {
+    const p = buildPromptPackText();
+    expect(p).toContain('notes?: string (Markdown for Overview)');
+    expect(p).toContain('scenarios?: [{name, description, overrides:');
+    expect(p).toContain('notes, scenarios, tests, goals and referenceModes may be omitted');
   });
 
   test('schema block documents the real evidence/assumptions/backingLinks shapes', () => {
