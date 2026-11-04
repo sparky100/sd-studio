@@ -4,8 +4,9 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 import InspectorPanel from '../InspectorPanel.jsx';
 import ModelTab from './ModelTab.jsx';
 import CollapseToggle from './CollapseToggle.jsx';
+import { IconX } from '../../shared/Icon.jsx';
 
-// Unified right-hand panel for the Draw tab's desktop/tablet layout — one
+// Unified inspector for the Draw tab — one
 // panel, two tabs: Model (model-level diagnostics, ModelTab.jsx) and
 // Variable (the existing Variable Inspector, unchanged). Replaces what used
 // to be a bare InspectorPanel mount plus several separate floating overlays
@@ -13,13 +14,8 @@ import CollapseToggle from './CollapseToggle.jsx';
 // behind one shared "Analysis" pill) competing for the same top-right
 // corner of the canvas.
 //
-// Mobile keeps its own existing single-panel bottom-sheet InspectorPanel
-// mount (see VisualDesigner.jsx) rather than this tab shell — the
-// ~360px-default/toolbar-anchored language this whole restructure is
-// specified in reads as desktop-oriented, and mobile's bottom sheet has a
-// different open/close model entirely (auto-opens on selection, no
-// persistent width) that doesn't map cleanly onto "two tabs" without its
-// own design pass.
+// Mobile reuses these tabs and content inside the canvas bottom panel.
+// Its explicit close action does not change desktop collapse preferences.
 //
 // `scope`/`onScopeChange` are lifted to VisualDesigner, not local state
 // here — VisualDesigner's own select()/deselect() (the single choke point
@@ -32,7 +28,7 @@ import CollapseToggle from './CollapseToggle.jsx';
 // ~44px rail. It's optional (omit it and the chevron just doesn't render)
 // so tests that mount RightPanel on its own don't need to stub it.
 export default function RightPanel({
-  scope, onScopeChange, onCollapse,
+  scope, onScopeChange, onCollapse, isMobile = false,
   model, onChange, onSelect,
   // Pass-through props for the Model tab's Links/Loops sections (Step 4) —
   // identical shape to what VisualDesigner.jsx used to hand the floating
@@ -72,16 +68,17 @@ export default function RightPanel({
   }, [scope]);
 
   const tabStyle = active => ({
-    flex: 1, padding: '10px 12px', background: 'none', border: 'none',
+    flex: 1, ...(isMobile ? { minHeight: 44 } : {}), padding: '10px 12px', background: 'none', border: 'none',
     borderBottom: `2px solid ${active ? d.accent : 'transparent'}`,
     color: active ? d.text : d.textMuted, fontWeight: t.fontWeight.bold, fontSize: t.fontSize.sm,
     cursor: 'pointer',
   });
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+    <div style={{ display: 'flex', flexDirection: 'column', ...(isMobile ? { flex: 1, minHeight: 0 } : { height: '100%' }) }}>
       <div role="tablist" aria-label="Right panel" style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, flexShrink: 0, background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, padding: `${t.space.xs} 0 ${t.space.xs} ${t.space.xs}` }}>
-        {onCollapse && <CollapseToggle open onClick={onCollapse} label="Collapse panel" icon="›" />}
+        {onCollapse && isMobile && <button type="button" onClick={onCollapse} aria-label="Close inspector" title="Close inspector" style={{ minWidth: 44, minHeight: 44, background: 'none', border: 'none', color: d.text, cursor: 'pointer' }}><IconX size={18} /></button>}
+        {onCollapse && !isMobile && <CollapseToggle open onClick={onCollapse} label="Collapse panel" icon="›" />}
         <button role="tab" aria-selected={scope === 'model'} style={tabStyle(scope === 'model')} onClick={() => onScopeChange('model')}>Model</button>
         <button role="tab" aria-selected={scope === 'variable'} style={tabStyle(scope === 'variable')} onClick={() => onScopeChange('variable')}>Variable</button>
       </div>
@@ -110,7 +107,7 @@ export default function RightPanel({
         {scope === 'variable' && (
           <InspectorPanel
             selectedId={selectedId} selectedType={selectedType} selectedLoop={selectedLoop} model={model} onChange={onChange}
-            onClose={onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
+            isMobile={isMobile} onClose={isMobile ? null : onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
             onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal}
