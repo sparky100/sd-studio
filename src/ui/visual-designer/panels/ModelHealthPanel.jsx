@@ -36,10 +36,11 @@ export default function ModelHealthPanel({ validation, model = {}, fixedConflict
         style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textAlign: 'left', textDecoration: 'underline', cursor: 'pointer' }}>{message}</button> : message}
     </div>;
   };
-  // A pinned overlap is a layout problem: open the variable on the canvas
+  // Overlaps and legacy ghosts are layout problems: open them on the canvas
   // (onLocate) when the host offers it, falling back to onSelect.
+  const locate = onLocate || onSelect;
   const conflictTarget = (name, subModel = false) => {
-    const go = (!subModel && onLocate) || onSelect;
+    const go = locate;
     const target = go && warningTarget(model, subModel ? `Sub-model '${name}':` : `'${name.replace(/ \(ghost\)$/, '')}':`);
     return target ? <button type="button" onClick={() => go(target.id, target.kind)}
       style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>{name}</button> : name;
@@ -63,8 +64,8 @@ export default function ModelHealthPanel({ validation, model = {}, fixedConflict
             {legacy.length} legacy stock/flow ghost{legacy.length === 1 ? '' : 's'} preserved
           </summary>
           <div style={msgStyle}>New ghosts are allowed only for auxiliaries, constants and table functions. Existing entries have not been changed.</div>
-          {legacy.map(g => <div key={g.id} style={msgStyle}>{onSelect
-            ? <button type="button" onClick={() => onSelect(g.variableId, g.kind)} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>{g.name || 'Unnamed variable'} ({g.kind})</button>
+          {legacy.map(g => <div key={g.id} style={msgStyle}>{locate
+            ? <button type="button" onClick={() => locate(g.variableId, g.kind)} style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textDecoration: 'underline', cursor: 'pointer' }}>{g.name || 'Unnamed variable'} ({g.kind})</button>
             : <>{g.name || 'Unnamed variable'} ({g.kind})</>}</div>)}
         </details>
       )}

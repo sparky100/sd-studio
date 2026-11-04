@@ -112,7 +112,10 @@ export default function ModelTab({
     <div ref={panelRef}>
       {showCausalLinks && causalLinks.length > 0 && (
         <CollapsibleSection title="Links" defaultOpen={false} badge={{ text: String(causalLinks.length), tone: 'muted' }}>
-          <LinksSection model={model} causalLinks={causalLinks} variables={variables} onSelect={onSelect} onDeleteLink={onDeleteLink} />
+          <LinksSection model={model} causalLinks={causalLinks} variables={variables} onDeleteLink={onDeleteLink}
+            // A link's endpoints are found on the canvas (selected and centred);
+            // the link itself keeps plain selection, which opens its editor.
+            onSelect={(id, kind) => (kind !== 'causalLink' && onReveal ? onReveal(id, kind) : onSelect?.(id, kind))} />
         </CollapsibleSection>
       )}
       {showCausalLinks && (
@@ -132,8 +135,9 @@ export default function ModelTab({
             if ((kind === 'evidence' || kind === 'assumption') && onSwitchToForms) onSwitchToForms(id);
             else explore(id, kind, 'Health');
           }}
-          // An overlap is about where things sit, so it goes to the canvas
-          // (selected and centred) rather than the dependency view.
+          // Layout findings (overlaps, legacy ghosts) are about where things
+          // sit, so they go to the canvas (selected and centred). Equation,
+          // unit and structure warnings open the dependency view below.
           onLocate={onReveal} />
       </CollapsibleSection>
 
@@ -183,6 +187,7 @@ export default function ModelTab({
         variableId={focus.kind !== 'causalLink' && focus.kind !== 'subModel' ? focus.id : undefined}
         variableKind={focus.kind} returnFocus={focus.trigger} onClose={returnToPanel}
         returnLabel={`Return to ${focus.section}`}
+        onShowOnCanvas={onReveal ? (id, kind) => { setFocus(null); onReveal(id, kind); } : undefined}
         renderFormulaEditor={(id, formula) => <FormsEditor model={model} onChange={onChange} focusVariableId={id} focusFormula={formula} />} />}
     </div>
   );

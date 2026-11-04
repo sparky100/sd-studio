@@ -6,7 +6,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 
-export default function RelationshipFocus({ model, onChange, linkId, variableId, variableKind, subModelId, onClose, returnFocus, renderFormulaEditor, returnLabel }) {
+export default function RelationshipFocus({ model, onChange, linkId, variableId, variableKind, subModelId, onClose, returnFocus, renderFormulaEditor, returnLabel, onShowOnCanvas }) {
   const { C: palette } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const dialog = useRef(null);
@@ -14,6 +14,13 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
   const [targetId, setTargetId] = useState(subModelId || variableId || link?.toId);
   const [selection, setSelection] = useState({ id: subModelId || variableId || linkId, kind: subModelId ? 'subModel' : variableKind || 'causalLink' });
   const [formula, setFormula] = useState(null);
+  // What "Show on canvas" opens: whatever is selected in Focus, or for a
+  // selected link its target variable (links have no canvas node to centre).
+  const selectedLink = selection.kind === 'causalLink' ? (model.causalLinks || []).find(item => item.id === selection.id) : null;
+  const canvasTarget = selectedLink
+    ? { id: selectedLink.toId, kind: [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'auxiliary'], ['constants', 'constant'], ['tableFunctions', 'tableFunction']]
+        .find(([key]) => (model[key] || []).some(item => item.id === selectedLink.toId))?.[1] }
+    : selection.kind === 'referenceMode' ? null : selection.id ? selection : null;
   const [ready, setReady] = useState(false);
   const mainRef = useRef(null);
 
@@ -79,6 +86,9 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
         <div style={{ display: 'flex', gap: 8, alignItems: 'center', padding: 8, borderBottom: `1px solid ${palette.border}` }}>
           <strong style={{ flex: 1 }}>{subModelId ? `Focus · ${(model.subModels || []).find(item => item.id === subModelId)?.name || 'Sub-model'}` : 'Focus'}</strong>
           {formula && <button type="button" style={buttonStyle} onClick={() => setFormula(null)}>Back to Focus</button>}
+          {onShowOnCanvas && canvasTarget && (
+            <button type="button" style={buttonStyle} onClick={() => onShowOnCanvas(canvasTarget.id, canvasTarget.kind)}>Show on canvas</button>
+          )}
           <button type="button" style={buttonStyle} onClick={onClose}>{returnLabel || 'Close Focus'}</button>
         </div>
         <div ref={mainRef} style={{ flex: 1, minHeight: 0, display: formula ? 'none' : 'flex', flexDirection: isMobile ? 'column' : 'row' }}>
