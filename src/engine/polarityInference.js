@@ -131,6 +131,15 @@ function derivativeSign(node, refName, constantValues) {
           return derivativeSign({ type: 'BinOp', op: '/', left: node.args[0], right: node.args[1] }, refName, constantValues);
         }
       }
+      if (fn === 'LOOKUP') {
+        // LOOKUP(table, x): the curve's shape signs x's effect.
+        const table = constantValues.__tables?.[node.args[0]?.name];
+        const shape = tableMonotonicity(table);
+        if (args[1]?.present && args.every((a, i) => i === 1 || !a.present) && shape !== 'unknown') {
+          return { present: true, sign: shape === '+' ? args[1].sign : flip(args[1].sign) };
+        }
+        return { present: true, sign: 'unknown' };
+      }
       if (['DELAY1', 'DELAY3', 'DELAY_FIXED', 'SMOOTH', 'SMOOTH3', 'SMOOTHI', 'SMOOTH3I'].includes(fn)
           && args[0]?.present && args.slice(1).every(a => !a.present)) {
         return { present: true, sign: args[0].sign };
@@ -146,6 +155,27 @@ function derivativeSign(node, refName, constantValues) {
 export function inferPolarity(ast, refName, constantValues = {}) {
   const result = derivativeSign(ast, refName, constantValues);
   return result.present && result.sign !== 'zero' ? result.sign : 'unknown';
+}
+
+// '+' when every curve of a table function (its default and any per-element
+// override) is non-decreasing and one rises, '-' when every one is
+// non-increasing and one falls, else 'unknown' (flat, a peak or trough, or
+// curves that disagree). Linear extrapolation continues the end segments,
+// so it keeps the shape.
+export function tableMonotonicity(table) {
+  if (!table) return 'unknown';
+  const curves = [table.xyData, ...Object.values(table.exceptTables || {})];
+  let up = false, down = false;
+  for (const points of curves) {
+    if (!Array.isArray(points) || !points.length) return 'unknown';
+    for (let i = 1; i < points.length; i++) {
+      const dy = Number(points[i]?.y) - Number(points[i - 1]?.y);
+      if (!Number.isFinite(dy)) return 'unknown';
+      if (dy > 0) up = true;
+      if (dy < 0) down = true;
+    }
+  }
+  return up && !down ? '+' : down && !up ? '-' : 'unknown';
 }
 
 // Legacy scalar-only convenience. Model-aware callers use modelPolarityContext
@@ -182,6 +212,7 @@ export function modelPolarityContext(model) {
     if (!clamped || variants.some(points => !Array.isArray(points) || !points.length || points.some(p => !Number.isFinite(p.x) || !Number.isFinite(p.y)))) continue;
     context.__bounds[table.name] = unionBounds(variants.map(points => [Math.min(...points.map(p => p.y)), Math.max(...points.map(p => p.y))]));
   }
+  context.__tables = Object.fromEntries((model.tableFunctions || []).map(t => [t.name, t]));
   for (const stock of model.stocks || []) if (stock.nonNegative) context.__bounds[stock.name] = [0, Infinity];
   const variables = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])];
   const names = new Set(variables.map(v => v.name));

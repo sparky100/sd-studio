@@ -60,7 +60,10 @@ describe('detectLoops on reference models (pinned counts)', () => {
     'Order Fulfillment Delays': { reinforcing: 0, balancing: 1 },
     // Non-negative physical stocks and clamped lookup bounds establish the
     // resource-depletion path as balancing; direct net-growth feedback remains uncertain.
-    'Population Collapse': { reinforcing: 1, balancing: 2 },
+    // Re-pinned 2026-11-04: loops now read its two standalone table functions,
+    // adding two real balancing loops (resources → Effect of Resources →
+    // consumption, and resources → Effect of Depletion → carrying capacity).
+    'Population Collapse': { reinforcing: 1, balancing: 4 },
     'Two-Segment Customers': { reinforcing: 1, balancing: 0 },
   };
 
