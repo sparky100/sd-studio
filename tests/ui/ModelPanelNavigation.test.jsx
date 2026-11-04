@@ -135,6 +135,25 @@ test('a pinned overlap opens the variable on the canvas, not the dependency view
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
+test('a sub-model overlap opens the sub-model on the canvas', () => {
+  const onReveal = vi.fn();
+  render(<ModelTab model={fixture()} onChange={vi.fn()} onReveal={onReveal} validation={{ errors: [], warnings: [] }}
+    subModelConflicts={[["Billing", "Gone"]]} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Billing', exact: true }));
+  expect(onReveal).toHaveBeenCalledWith('billing', 'subModel');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
+test('Focus offers Show on canvas, which closes Focus and reveals the variable', () => {
+  const onReveal = vi.fn();
+  render(<ModelTab model={fixture()} onChange={vi.fn()} onReveal={onReveal} validation={{ errors: [], warnings: [] }} />);
+  fireEvent.click(screen.getByRole('button', { name: 'Expand Sub-models' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Explore Billing in Focus' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Show on canvas' }));
+  expect(onReveal).toHaveBeenCalledWith('billing', 'subModel');
+  expect(screen.queryByRole('dialog')).toBeNull();
+});
+
 test('Sub-model summary is concise and Focus opens the requested members and boundary, including an empty group', () => {
   const model = fixture();
   const graph = buildFocusedSubModelGraph(model, 'billing');

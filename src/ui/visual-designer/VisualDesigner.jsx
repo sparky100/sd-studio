@@ -1493,6 +1493,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // eye (or the badge/View menu) brings it back. With the node not
   // rendered, the centering below simply finds nothing to center on.
   const focusOnCanvas = useCallback((id, kind) => {
+    // A sub-model's canvas node is its container, `subModel:<id>`.
+    if (kind === 'subModel') {
+      const nodeId = String(id).startsWith('subModel:') ? id : `subModel:${id}`;
+      select(nodeId, 'subModel');
+      pendingFocusCenterRef.current = nodeId;
+      setFocusCenterTick(t => t + 1);
+      return;
+    }
     select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind] ?? kind);
     if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) setStructureView(false);
     if (kind && !ALWAYS_VISIBLE_KINDS.includes(kind)) {
