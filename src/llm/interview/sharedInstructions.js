@@ -36,6 +36,14 @@ export function leveragePointNudgeInstructions() {
   return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number, so it's worth naming even loosely.`;
 }
 
+// Scope and horizon: the questions that make the difference between a model
+// that explains a problem and one that merely describes a topic. Asked at most
+// once each and only when the conversation has not already settled them, so
+// the interview keeps its one-question-per-turn rhythm.
+export function scopeAndHorizonInstructions() {
+  return `SCOPE AND HORIZON: a good model answers a question, so watch for three gaps and ask about each at most once, only when the conversation has not settled it and only as your single question for that turn. (1) Boundary: once the main causal chain is clear, ask what the model should treat as given from outside (an exogenous input the system does not control) and what is deliberately left out; record the outside inputs as exogenous variables. (2) Time horizon: ask over how long the behaviour matters, in the person's own time unit, because it fixes how long the model has to run. (3) Behaviour to explain: if no reference mode has been captured yet, ask what pattern over time the model has to reproduce, even loosely. Prefer explaining behaviour with feedback the person described over inventing outside drivers that merely replay the pattern. This is conversation, not a checklist: never block the interview on these.`;
+}
+
 // The per-turn response contract every strategy's buildTurnPrompt ends with.
 // One LLM call per turn: the delta of what changed, plus the next question.
 export function responseFormatInstructions() {

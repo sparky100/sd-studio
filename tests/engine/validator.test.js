@@ -868,3 +868,34 @@ describe('readability warnings (W24/W25)', () => {
     expect(warnings).toContain(`Flow 'flow': ${finding.detail.sentence}`);
   });
 });
+
+describe('W2: DT against named time constants', () => {
+  const base = (extra = {}) => ({
+    stocks: [{ id: 's', name: 'stock', units: 'units', initialEquation: 'start', nonNegative: true }],
+    flows: [{ id: 'f', name: 'drain', units: 'units/month', equation: 'stock / adjustment_time', sourceStockId: 's', destStockId: null }],
+    auxiliaries: [],
+    constants: [
+      { id: 'c1', name: 'start', units: 'units', value: 100 },
+      { id: 'c2', name: 'adjustment_time', units: 'months', value: 2 },
+    ],
+    experimentDefaults: { dt: 1, startTime: 0, stopTime: 10, timeUnit: 'months', ...extra },
+  });
+  test('warns when DT is large against a named first-order time constant', () => {
+    const { warnings } = validateModel(base());
+    expect(warnings.some(w => /DT=1 may be too large for delay time 2/.test(w))).toBe(true);
+  });
+  test('warns for a named delay time argument', () => {
+    const model = base();
+    model.flows[0].equation = 'DELAY3(stock, adjustment_time)';
+    expect(validateModel(model).warnings.some(w => /DT=1 may be too large for delay time 2/.test(w))).toBe(true);
+  });
+  test('stays quiet when DT is small enough', () => {
+    const { warnings } = validateModel(base({ dt: 0.25 }));
+    expect(warnings.some(w => /may be too large for delay time/.test(w))).toBe(false);
+  });
+  test('ignores a divisor whose units are not the time unit', () => {
+    const model = base();
+    model.constants[1].units = 'units';
+    expect(validateModel(model).warnings.some(w => /may be too large for delay time/.test(w))).toBe(false);
+  });
+});

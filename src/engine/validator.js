@@ -21,6 +21,40 @@ import { flattenSubscriptedModel } from './subscriptFlatten.js';
 import { outputsOf } from './outputGroups.js';
 import { shapeFindings, thinVariableFindings, findingWarning } from './formulaShape.js';
 
+// W2 reads time constants that are named constants, not only literal numbers:
+// the build rules forbid numbers inside equations, so a model that follows
+// them writes DELAY3(x, delivery_time) and stock / adjustment_time. A constant
+// counts as a time constant when it is the delay argument of a delay function,
+// or when it is a divisor whose units are exactly the model's time unit.
+const NAMED_DELAY_FNS = new Set(['DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N']);
+function namedTimeConstants(ast, constants, timeSym) {
+  const byName = new Map();
+  for (const c of constants || []) {
+    const v = Number(c?.value);
+    if (c?.name && typeof c.value !== 'object' && Number.isFinite(v)) byName.set(c.name, c);
+  }
+  const found = [];
+  const isTimeUnits = c => {
+    if (!timeSym) return false;
+    const u = parseUnitString(c.units);
+    return u !== UNKNOWN && unitsEqual(u, { [timeSym]: 1 }) && Object.keys(u).length === 1;
+  };
+  (function walk(node) {
+    if (!node) return;
+    if (node.type === 'Call' && NAMED_DELAY_FNS.has(node.name) && node.args[1]?.type === 'Var' && byName.has(node.args[1].name)) {
+      found.push(Number(byName.get(node.args[1].name).value));
+    }
+    if (node.type === 'BinOp' && node.op === '/' && node.right?.type === 'Var' && byName.has(node.right.name) && isTimeUnits(byName.get(node.right.name))) {
+      found.push(Number(byName.get(node.right.name).value));
+    }
+    if (node.left) walk(node.left);
+    if (node.right) walk(node.right);
+    if (node.operand) walk(node.operand);
+    if (node.args) node.args.forEach(walk);
+  })(ast);
+  return found;
+}
+
 // `errorsOnly`: stop after the blocking errors and skip the warnings pass
 // (which includes loop detection). Deciding whether a model can RUN needs
 // only the errors, and a run does that on every variant — see
@@ -755,7 +789,7 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       if (!eq) continue;
       const r = parseEquation(eq, allNames);
       if (!r.ok) continue;
-      const tcs = getDelayTimeConstants(r.ast);
+      const tcs = [...getDelayTimeConstants(r.ast), ...namedTimeConstants(r.ast, constants, canonicalTimeSymbol(experimentDefaults.timeUnit))];
       for (const tc of tcs) { if (tc > 0) shortestT = Math.min(shortestT, tc); }
     }
     if (isFinite(shortestT) && experimentDefaults.dt > shortestT / 4) {
