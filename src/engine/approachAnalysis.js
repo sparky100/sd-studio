@@ -28,7 +28,7 @@ import { computeLoopDominance } from './loopDominance.js';
 import { dominancePeriods } from './loopDominanceSummary.js';
 
 const DELAY_CALLS = new Set(['DELAY1', 'DELAY3', 'DELAY_FIXED', 'DELAY_N', 'SMOOTH', 'SMOOTH3', 'SMOOTH_N', 'TREND', 'FORECAST']);
-const NONLINEAR_CALLS = new Set(['MAX', 'MIN', 'ABS', 'IF_THEN_ELSE', 'LOOKUP', 'SQRT', 'EXP', 'LN', 'LOG', 'SIN', 'COS', 'TAN', 'MODULO', 'ROUND', 'INTEGER', 'XIDZ', 'ZIDZ', 'VMAX', 'VMIN']);
+const NONLINEAR_CALLS = new Set(['MAX', 'MIN', 'ABS', 'IF_THEN_ELSE', 'LOOKUP', 'SQRT', 'EXP', 'LN', 'LOG', 'SIN', 'COS', 'TAN', 'ARCSIN', 'ARCCOS', 'ARCTAN', 'FLOOR', 'MODULO', 'ROUND', 'INTEGER', 'XIDZ', 'ZIDZ', 'VMAX', 'VMIN']);
 const TIME_CALLS = new Set(['STEP', 'RAMP', 'PULSE', 'PULSE_TRAIN']);
 const THRESHOLD_OPS = new Set(['>', '<', '>=', '<=', '=', '==', '<>', '!=', 'AND', 'OR']);
 

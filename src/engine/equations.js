@@ -243,6 +243,22 @@ export const FUNCTION_CATALOG = [
     category: 'math', plainName: 'Tangent',
     example: 'TAN(Angle)',
     whenToUse: 'Rare in SD models outside genuine geometry/angle calculations — SIN/COS cover almost every cyclical-behavior use case.' },
+  { name: 'ARCSIN', signature: 'ARCSIN(x)', description: 'Inverse sine, in radians',
+    category: 'math', plainName: 'Inverse sine',
+    example: 'ARCSIN(Ratio)',
+    whenToUse: 'Rare in SD models; mainly here so Stella and Vensim models that use it import unchanged.' },
+  { name: 'ARCCOS', signature: 'ARCCOS(x)', description: 'Inverse cosine, in radians',
+    category: 'math', plainName: 'Inverse cosine',
+    example: 'ARCCOS(Ratio)',
+    whenToUse: 'Rare in SD models; mainly here so Stella and Vensim models that use it import unchanged.' },
+  { name: 'ARCTAN', signature: 'ARCTAN(x)', description: 'Inverse tangent, in radians',
+    category: 'math', plainName: 'Inverse tangent',
+    example: 'ARCTAN(Slope)',
+    whenToUse: 'Rare in SD models; mainly here so Stella and Vensim models that use it import unchanged.' },
+  { name: 'FLOOR', signature: 'FLOOR(x)', description: 'Largest whole number not greater than x',
+    category: 'math', plainName: 'Round down',
+    example: 'FLOOR(TIME / 12)',
+    whenToUse: 'Use to count whole periods elapsed. Unlike INTEGER, which truncates toward zero, FLOOR(-1.5) is -2. This is what XMILE and Stella call INT.' },
   { name: 'MODULO', signature: 'MODULO(a, b)', description: 'Remainder of a divided by b',
     category: 'math', plainName: 'Remainder (modulo)',
     example: 'MODULO(TIME, 7)',
@@ -942,6 +958,10 @@ function evalNode(node, scope, rng, resolvers) {
         case 'SIN': return Math.sin(a[0]);
         case 'COS': return Math.cos(a[0]);
         case 'TAN': return Math.tan(a[0]);
+        case 'ARCSIN': return Math.asin(a[0]);
+        case 'ARCCOS': return Math.acos(a[0]);
+        case 'ARCTAN': return Math.atan(a[0]);
+        case 'FLOOR': return Math.floor(a[0]);
         // Always-non-negative remainder (the SD/Vensim convention) rather
         // than JS's own '%', which can return a negative result for a
         // negative dividend (-1 % 3 === -1 in JS; MODULO(-1, 3) === 2 here).
@@ -1155,6 +1175,10 @@ function builtin(name, callIndex) {
     case 'SIN': return a => Math.sin(a[0]);
     case 'COS': return a => Math.cos(a[0]);
     case 'TAN': return a => Math.tan(a[0]);
+    case 'ARCSIN': return a => Math.asin(a[0]);
+    case 'ARCCOS': return a => Math.acos(a[0]);
+    case 'ARCTAN': return a => Math.atan(a[0]);
+    case 'FLOOR': return a => Math.floor(a[0]);
     case 'MODULO': return a => ((a[0] % a[1]) + a[1]) % a[1];
     case 'ROUND': return a => Math.round(a[0]);
     case 'INTEGER': return a => Math.trunc(a[0]);

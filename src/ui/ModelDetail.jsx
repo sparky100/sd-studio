@@ -9,7 +9,7 @@ import { simulationSignature } from '../engine/modelTests.js';
 import { loadLastSavedRun } from './execute/lastSavedRun.js';
 import { normalizeSubModels } from '../engine/modelNormalize.js';
 import { ensureImportedModelLayout } from './visual-designer/layoutPipeline.js';
-import { modelJsonToXmile } from '../engine/xmile.js';
+import { modelJsonToXmileWithReport } from '../engine/xmile.js';
 import FormsEditor from './editors/FormsEditor.jsx';
 import TableTab from './editors/TableTab.jsx';
 import VisualDesigner from './visual-designer/VisualDesigner.jsx';
@@ -230,6 +230,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   const [confirmingLeave, setConfirmingLeave] = useState(false);
   const [saveError, setSaveError]         = useState('');
   const [exportBadPaths, setExportBadPaths] = useState(null);
+  // What an XMILE export could not carry over exactly (shown after download).
+  const [xmileExportWarnings, setXmileExportWarnings] = useState(null);
   const [exportError, setExportError] = useState('');
   const [nameSaveError, setNameSaveError] = useState('');
 
@@ -733,7 +735,15 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
 
   function handleExportXmile() {
     if (!model) return;
-    const xml = modelJsonToXmile(model);
+    let result;
+    try {
+      result = modelJsonToXmileWithReport(model);
+    } catch (err) {
+      setExportError(err.message || 'XMILE export failed.');
+      return;
+    }
+    const xml = result.xml;
+    if (result.warnings.length) setXmileExportWarnings(result.warnings);
     const blob = new Blob([xml], { type: 'application/xml' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
@@ -1199,6 +1209,16 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       title: "Can't export", cancelLabel: null, confirmLabel: 'OK',
       onClose: () => setExportError(''),
     }, exportError),
+
+    xmileExportWarnings && React.createElement(ConfirmDialog, {
+      title: 'XMILE exported, with notes', cancelLabel: null, confirmLabel: 'OK',
+      onClose: () => setXmileExportWarnings(null),
+    },
+      React.createElement('p', { style: { margin: 0 } }, 'The file was downloaded. These parts may not read the same way in another tool:'),
+      React.createElement('ul', { style: { margin: 0, paddingLeft: '20px' } },
+        ...xmileExportWarnings.map((w, i) => React.createElement('li', { key: i }, w)),
+      ),
+    ),
 
     exportBadPaths && React.createElement(ConfirmDialog, {
       title: "Can't export", cancelLabel: null, confirmLabel: 'OK',

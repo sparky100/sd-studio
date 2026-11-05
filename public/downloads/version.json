@@ -1,5 +1,5 @@
 {
-  "version": "0.8.65",
-  "notes": "The model format guide now says what a good model looks like (purpose, boundary, time, robust formulas, self-checks), the served example is clean under Loop's own checks, and the step-size warning reads named time constants.",
-  "serverSha256": "6531e5289329c6eef90ea04f1e8c58a83bbd2a14c92f6e92f15a875b86ff801d"
+  "version": "0.8.66",
+  "notes": "The engine now has ARCSIN, ARCCOS, ARCTAN and FLOOR (model format 4), so models imported from Stella or Vensim that use them check and run. The model format guide now says what a good model looks like, the served example is clean under Loop's own checks, and the step-size warning reads named time constants.",
+  "serverSha256": "3823cf4dc9a77954c9d8216adfd1ee7532fc79764d962d0c9e1859543fc93256"
 }
