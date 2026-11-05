@@ -378,3 +378,40 @@ test('loop naming guidance curates mechanisms and proposes explicit validated ch
  expect(prompt).toContain('Author name');
  expect(prompt).toContain('Never invent stable IDs');
 });
+
+describe('good-model guidance', () => {
+  test('pack and in-app Describe both say what a good model looks like', () => {
+    for (const p of [buildAIDesignerPrompt('Model a bathtub', {}, []), buildPromptPackText()]) {
+      expect(p).toContain('What a good model looks like');
+      expect(p).toContain('first-order');
+      expect(p).toContain('Avoid on/off switches');
+      expect(p).toContain('Give "min" and "max"');
+    }
+  });
+  test('only the pack, which may write notes and tests, points at them', () => {
+    expect(buildPromptPackText()).toContain('in "notes", state the question');
+    const describe = buildAIDesignerPrompt('Model a bathtub', {}, []);
+    expect(describe).not.toContain('in "notes", state the question');
+    expect(describe).toContain('make the "description" say');
+    expect(describe).not.toContain('"tests" entry');
+  });
+  test('the condition example is no longer an on/off feedback switch', () => {
+    expect(buildPromptPackText()).not.toContain('IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)');
+  });
+});
+
+describe('internal prompts', () => {
+  test('modelSummary carries an abridged notes extract', async () => {
+    const { modelSummary } = await import('../../src/llm/prompts.js');
+    const text = modelSummary({ name: 'M', notes: '# Question\n\nHow fast does it **saturate**?' });
+    expect(text).toContain('Notes (the modeller');
+    expect(text).toContain('How fast does it saturate?');
+  });
+  test('every interview strategy asks about scope and horizon', async () => {
+    const { scopeAndHorizonInstructions } = await import('../../src/llm/interview/sharedInstructions.js');
+    for (const f of ['causalMapping', 'referenceModeFirst', 'structuralIceberg']) {
+      const mod = await import(`../../src/llm/interview/strategies/${f}.js`);
+      expect(mod.buildTurnPrompt({}, 'hello')).toContain(scopeAndHorizonInstructions());
+    }
+  });
+});

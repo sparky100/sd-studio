@@ -733,3 +733,13 @@ describe('loop_statement', () => {
     await expect(statement({ model: model(), sections: ['Nope'] })).rejects.toThrow(/no output section/);
   });
 });
+
+describe('the served example model', () => {
+  test('is clean under Loop\'s own checks', async () => {
+    const { promptExampleModel } = await import('../../src/data/promptExampleModel.js');
+    const { validateModel } = await import('../../src/engine/validator.js');
+    const { errors, warnings } = validateModel({ id: 'example', ...promptExampleModel });
+    expect(errors).toEqual([]);
+    expect(warnings).toEqual([]);
+  });
+});

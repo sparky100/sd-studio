@@ -1,5 +1,5 @@
 {
-  "version": "0.8.65",
-  "notes": "The engine now has ARCSIN, ARCCOS, ARCTAN and FLOOR (model format 4), so models imported from Stella or Vensim that use them check and run.",
-  "serverSha256": "b9b34e9d5fe727c2e565c183c860d9c6a037a16e6cb39d32db1affffd763ba47"
+  "version": "0.8.66",
+  "notes": "The engine now has ARCSIN, ARCCOS, ARCTAN and FLOOR (model format 4), so models imported from Stella or Vensim that use them check and run. The model format guide now says what a good model looks like, the served example is clean under Loop's own checks, and the step-size warning reads named time constants.",
+  "serverSha256": "3823cf4dc9a77954c9d8216adfd1ee7532fc79764d962d0c9e1859543fc93256"
 }
