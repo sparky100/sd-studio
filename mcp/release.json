@@ -1,3 +1,3 @@
 {
-  "notes": "Loop dominance rankings now carry each loop's sign as measured in the run, so the Design loops list can say when a long loop's sign is confirmed or contradicted by the run."
+  "notes": "The model format guide now says what a good model looks like (purpose, boundary, time, robust formulas, self-checks), the served example is clean under Loop's own checks, and the step-size warning reads named time constants."
 }

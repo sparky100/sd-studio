@@ -3,7 +3,7 @@
 // underlying assumptions — each level informs the model at a different
 // depth.
 
-import { evidenceAssumptionInstructions, leveragePointNudgeInstructions, responseFormatInstructions, describeExtractedState, existingModelInstructions, roughNumbersInstructions } from '../sharedInstructions.js';
+import { evidenceAssumptionInstructions, leveragePointNudgeInstructions, scopeAndHorizonInstructions, responseFormatInstructions, describeExtractedState, existingModelInstructions, roughNumbersInstructions } from '../sharedInstructions.js';
 import { STRATEGY_IDS, defaultIsConverged, defaultExtractModel } from '../strategyInterface.js';
 
 const TECHNIQUE_INSTRUCTIONS = `You are conducting an iceberg-model (events → patterns → structure → mental models) elicitation interview. Guide the conversation top-down through these levels, but if the person's answer jumps ahead (e.g. straight to a structural explanation), follow them there rather than forcing the order:
@@ -26,6 +26,8 @@ export function buildTurnPrompt(sessionState, userAnswer) {
 ${evidenceAssumptionInstructions()}
 
 ${leveragePointNudgeInstructions()}
+
+${scopeAndHorizonInstructions()}
 
 ${roughNumbersInstructions()}
 

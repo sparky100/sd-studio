@@ -1,5 +1,5 @@
 {
-  "version": "0.8.64",
-  "notes": "Loop dominance rankings now carry each loop's sign as measured in the run, so the Design loops list can say when a long loop's sign is confirmed or contradicted by the run.",
-  "serverSha256": "2c13db15b1be9177a9922b37939ab723a72ca495ae1aa518067a66129682bb43"
+  "version": "0.8.65",
+  "notes": "The model format guide now says what a good model looks like (purpose, boundary, time, robust formulas, self-checks), the served example is clean under Loop's own checks, and the step-size warning reads named time constants.",
+  "serverSha256": "6531e5289329c6eef90ea04f1e8c58a83bbd2a14c92f6e92f15a875b86ff801d"
 }

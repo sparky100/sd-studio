@@ -31012,6 +31012,7 @@ function valueBounds(node, context) {
       if (fn === "MIN") return [Math.min(...args.map((r) => r[0])), Math.min(...args.map((r) => r[1]))];
       if (fn === "MAX") return [Math.max(...args.map((r) => r[0])), Math.max(...args.map((r) => r[1]))];
       if (fn === "EXP") return [Math.exp(a[0]), Math.exp(a[1])];
+      if (fn === "LOOKUP") return a;
       if (["MEAN", "VMIN", "VMAX"].includes(fn)) return a;
       if (fn === "SUM") {
         return [a[0] >= 0 ? 0 : -Infinity, a[1] <= 0 ? 0 : Infinity];
@@ -31460,7 +31461,7 @@ function consumeLoopNameChanges(model, before = model) {
 
 // ../src/engine/modelInterchange.js
 var MODEL_INTERCHANGE_GUIDE = `OPTIONAL MODEL CONTENT AND ROUND TRIPS:
-- Fields marked ? are optional. In particular, notes, scenarios, tests, goals and referenceModes may be omitted. Do not invent them merely to fill the schema. Preserve supplied content when editing or exchanging JSON.
+- Fields marked ? are optional. In particular, notes, scenarios, tests, goals and referenceModes may be omitted. Do not invent them merely to fill the schema; but a goal for the question the model answers, and a test for a conserved quantity or an impossible outcome, say what the model is for and are worth adding when you know them. Preserve supplied content when editing or exchanging JSON.
 - Overview notes: notes is a Markdown string, not an array or a separate document. When useful or requested, explain the policy/business question, model boundary, main mechanisms, how to run and compare, important outputs and limitations in plain English. A description identifies the model; notes explain how to use and interpret it. Neither replaces evidence or assumptions.
 - Saved scenarios: scenarios is an optional ordered array of {name, description, overrides}. Each needs a nonblank name and at least one finite numeric override. File overrides use constant or stock IDs, not equation names: {"c_growth":0.03,"s_population":100}. An element override uses "id::Element" (multiple dimensions: "id::East|Widget", in declared order). Constants can change; stocks' initial values can change. Scenarios do not change equations, DT or the saved baseline. Describe the intervention and intended comparison without jargon; do not claim an outcome before running it. On app import scenarios become separate saved rows; Export JSON puts them back in the file. Database row IDs, ownership and timestamps are not portable scenario content.
 - Goals: {id, label, variableId, element?, metric, operator, target}. Metrics: always, never, stock final value, stock peak, stock mean, auxiliary final, flow mean. Operators: <, <=, =, >=, >. target is numeric. always/never check recorded samples; without element they check every array element. A goal reports a condition; it does not enforce it or alter model equations.
@@ -34837,6 +34838,34 @@ function findingWarning(finding) {
 
 // ../src/engine/validator.js
 var VALIDATION_LOOP_CAP = 500;
+var NAMED_DELAY_FNS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "SMOOTH", "DELAY_FIXED", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
+function namedTimeConstants(ast, constants, timeSym) {
+  const byName = /* @__PURE__ */ new Map();
+  for (const c of constants || []) {
+    const v = Number(c?.value);
+    if (c?.name && typeof c.value !== "object" && Number.isFinite(v)) byName.set(c.name, c);
+  }
+  const found = [];
+  const isTimeUnits = (c) => {
+    if (!timeSym) return false;
+    const u = parseUnitString(c.units);
+    return u !== UNKNOWN && unitsEqual(u, { [timeSym]: 1 }) && Object.keys(u).length === 1;
+  };
+  (function walk(node) {
+    if (!node) return;
+    if (node.type === "Call" && NAMED_DELAY_FNS.has(node.name) && node.args[1]?.type === "Var" && byName.has(node.args[1].name)) {
+      found.push(Number(byName.get(node.args[1].name).value));
+    }
+    if (node.type === "BinOp" && node.op === "/" && node.right?.type === "Var" && byName.has(node.right.name) && isTimeUnits(byName.get(node.right.name))) {
+      found.push(Number(byName.get(node.right.name).value));
+    }
+    if (node.left) walk(node.left);
+    if (node.right) walk(node.right);
+    if (node.operand) walk(node.operand);
+    if (node.args) node.args.forEach(walk);
+  })(ast);
+  return found;
+}
 function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
@@ -35399,7 +35428,7 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       if (!eq) continue;
       const r = parseEquation(eq, allNames);
       if (!r.ok) continue;
-      const tcs = getDelayTimeConstants(r.ast);
+      const tcs = [...getDelayTimeConstants(r.ast), ...namedTimeConstants(r.ast, constants, canonicalTimeSymbol(experimentDefaults.timeUnit))];
       for (const tc of tcs) {
         if (tc > 0) shortestT = Math.min(shortestT, tc);
       }
@@ -37241,8 +37270,10 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
   integration step with a new key. SAMPLE_IF_TRUE samples at EVERY step while its condition is true;
   a week-long true window does not fix a value once. Keep DT small enough to resolve each event.
 - To express a condition, use IF_THEN_ELSE(condition, valueIfTrue, valueIfFalse), where "condition" is
-  any expression built from comparison/logical operators. Example (thermostat):
-  IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)
+  any expression built from comparison/logical operators. Example (a switch that does not feed back on
+  its own condition): IF_THEN_ELSE(TIME < policy_start_time, 0, policy_rate). For a controller that
+  corrects a gap, prefer a proportional rule such as MAX(0, MIN(max_heating_rate, (setpoint - temperature)
+  / proportional_band * max_heating_rate)) over an on/off switch, which chatters at the step size.
 - Subscripted (array) variables: reference one element with Var[Element] (or Var[ElementA, ElementB] for a
   variable subscripted on 2+ dimensions, in that variable's own declared "subscripts" order), e.g.
   "inventory[East]" or "shipping_cost[East, Widget]". A bare "Var" with no brackets is only valid when the
@@ -37308,7 +37339,7 @@ CRITICAL RULES:
 - "fromId" and "toId" in causalLinks must reference existing variable "id" values.
 - Causal-link polarity: explicitly set every link's "polarity" to "+", "-" (ASCII minus), or "unknown". Derive it from the direct effect of the source in the target's equation, holding all other inputs constant: "+" means increasing the source cannot decrease the target; "-" means increasing it cannot increase the target. Use the stock's initialEquation only for initialization links. Do not leave all signs unspecified or assume a missing sign is positive.
 - Check direction over the model's valid input ranges, including conditional branches, denominators, repeated references and subscript elements/overrides. A single simulation trajectory or starting value does not prove a sign. Flat regions at MIN/MAX limits or zero factors do not make a consistently directed effect unknown. Examples with nonnegative quantities and positive times: active_installers * productivity gives "+" from active_installers; installation_cost - grant gives "-" from grant; trainees / training_time gives "-" from training_time. A flow being an outflow does not make its incoming causal links negative: trainees -> training_dropouts is "+" when more trainees increase dropouts.
-- Use "unknown" only when the direct direction can reverse, required value bounds are unavailable, or the relationship cannot reliably be determined; do not guess. Explain unresolved signs in the target's description or a linked assumption. If there is no actual dependence in the equation, review whether the link belongs rather than assigning a sign. Polarity is direction, not evidence strength, desirability, correlation, or the overall feedback-loop type. Declare physically justified nonNegative stock flags and valid constant bounds; never invent bounds merely to force a sign. Validate the completed model and review polarity warnings before saving.
+- Use "unknown" only when the direct direction can reverse, required value bounds are unavailable, or the relationship cannot reliably be determined; do not guess. Explain unresolved signs in the target's description or a linked assumption. If there is no actual dependence in the equation, review whether the link belongs rather than assigning a sign. Polarity is direction, not evidence strength, desirability, correlation, or the overall feedback-loop type. Declare physically justified nonNegative stock flags and valid constant bounds; never invent bounds merely to force a sign. Loop will validate the completed model and show polarity warnings, so check each sign against its equation before returning it.
 - Every feedback loop must pass through a stock. The engine evaluates auxiliaries and flows in dependency order and REJECTS any circular chain made only of auxiliaries, flows and table functions ("Circular dependency"). SMOOTH, DELAY1, DELAY3, SMOOTH3, DELAY_FIXED and the other delay functions do NOT break such a loop in this engine, even though they do in some other SD tools. A common trap: a target computed from a quantity that itself depends on the thing the target feeds \u2014 e.g. product_inventory_target = target_cover_days * total_demand, where total_demand depends on price, price depends on the inventory ratio, and the inventory ratio depends on that target. Break it by making the intermediate quantity a stock (e.g. an "expected_demand" stock whose inflow adjusts it toward total_demand over an adjustment time) or by basing it on something outside the loop (an exogenous or initial value). Before returning, trace every chain of auxiliaries and flows and confirm no variable can reach itself without passing through a stock.
 - Units: the validator compares unit symbols literally, so spell each unit identically everywhere in the model and use full words \u2014 "years", "days", "people" \u2014 not abbreviations ("yr", "d") or two spellings of one unit. Use "fraction" (or "dimensionless") for pure fractions and ratios; do not mix it with "ratio". A flow's units must be its stock's units per the experiment's "timeUnit" (stock "Mb" with timeUnit "years" \u2192 flow "Mb/year"). A constant that converts between time bases should carry units that cancel (e.g. "days_per_year" in "day/year" turns a "Mb/day" rate into "Mb/year").
 - "experimentDefaults" fields: "outputVariables" must list the ids of all stocks. "startTime"/"stopTime" are
@@ -37380,6 +37411,17 @@ CRITICAL RULES:
   subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
   whole-variable link \u2014 they are separate targets. A total by ONE dimension of a 2-D array is
   SUM(x[Region!]) inside a variable subscripted by the remaining dimensions; do not write one variable per slice.
+- What a good model looks like (Loop assesses every model as Sound, Robust, Substantiated and Readable, and a model that only runs is not yet good):
+  - Purpose first: ${allowBackingData ? 'in "notes", state' : 'make the "description" say'} the question the model answers, the decision or levers it tests, and the behaviour over time it must explain (e.g. "adoption grows slowly, takes off, then saturates within about 10 years"). Add a "goals" entry for the output that answers the question.
+  - Boundary: ${allowBackingData ? 'in "notes", ' : ""}say what the feedback calculates, what is an outside input, and what is left out. Explain behaviour with feedback structure; use LOOKUP(table, TIME) only for genuinely outside drivers, never to force an output to follow a shape.
+  - Time: set a real "timeUnit" whenever durations mean something, because Loop's per-time units checks only run then. Run long enough to show the behaviour (several times the longest delay or adjustment time). Choose "dt" at a quarter or less of the shortest time constant, including first-order ones such as stock / adjustment_time.
+  - Robust formulas: an outflow that drains a stock is first-order (stock / time, or stock * fraction), so the stock cannot be overdrawn; do not rely on "nonNegative" to stop it. Use XIDZ or ZIDZ where a denominator can reach zero, and MIN/MAX for physical limits. A net flow that can run both ways is "biflow": true; otherwise use separate inflows and outflows.
+  - Avoid on/off switches on a rate whose condition depends on the stock it changes; use a proportional band, a smoothed signal or a deadband.
+  - Decisions read perceived values (a SMOOTH or an expectation stock) rather than the true value when the decision-makers only see information late.
+  - Effect curves: make a table's input a ratio to a reference value, pass through (1, 1), and flatten at the ends.
+  - Every constant has a real-world meaning and units, and every equation is dimensionally consistent; no unexplained fudge factors. Give "min" and "max" for any constant that is uncertain or that someone will vary, because sensitivity, calibration and extreme-conditions tests use them.
+  - Self-checks: Loop runs each constant at zero and at its extreme, so formulate the model to stay finite there. ${allowBackingData ? 'Where a quantity is conserved or an outcome is impossible, add a "tests" entry (balance or stock_balance) or a goal with metric "never". ' : 'Where an outcome is impossible, add a goal with metric "never". '}Do not add them only to fill the schema.
+  - Start in equilibrium when the question is a comparison of policies, so differences come from the policy and not from start-up transients.
 - Model credibility: a syntactically valid equation or successful simulation does not establish that the structure, parameter values or conclusions represent reality. Give plausible starting values when necessary and list unverified parameter, unit and structural choices in "parameterGuesses" rather than presenting them as evidenced. Prefer the simplest structure that explains the requested behaviour; do not introduce extra loops, sub-models, subscripts or complexity merely to make the model look thorough.
 - A stock's "initialEquation" may name a helper auxiliary built only from constants, TIME/DATE, LOOKUP and
   other such helpers \u2014 including a subscripted helper evaluated per element. Prefer named steps over one long
@@ -40062,7 +40104,7 @@ var promptExampleModel = {
       id: "aux_load_shape_ratio",
       name: "load_shape_ratio",
       units: "fraction",
-      equation: "customer_shape / base_shape",
+      equation: "XIDZ(customer_shape, base_shape, 1)",
       description: "How this customer's consumption compares with the base shape the published price assumes.",
       subModelId: "sm_pricing"
     },
@@ -40083,10 +40125,18 @@ var promptExampleModel = {
       subModelId: "sm_pricing"
     },
     {
+      id: "aux_billable_volume",
+      name: "billable_volume",
+      units: "kWh/year",
+      equation: "MAX(grossed_up_volume, volume_floor)",
+      description: "The volume the rate is spread over, never below a token floor so the rate stays defined with no accounts.",
+      subModelId: "sm_pricing"
+    },
+    {
       id: "aux_unit_rate",
       name: "unit_rate",
       units: "\xA3/kWh",
-      equation: "(energy_cost + capacity_cost) / grossed_up_volume",
+      equation: "(energy_cost + capacity_cost) / billable_volume",
       description: "The price charged per unit of energy: energy and capacity, spread over the volume bought.",
       subModelId: "sm_pricing"
     },
@@ -40107,10 +40157,18 @@ var promptExampleModel = {
       subModelId: "sm_pricing"
     },
     {
+      id: "aux_compared_rate",
+      name: "compared_rate",
+      units: "\xA3/kWh",
+      equation: "MAX(unit_rate, rate_floor)",
+      description: "The unit rate customers compare with the market, never below a small floor so the comparison cannot explode.",
+      subModelId: "sm_customers"
+    },
+    {
       id: "aux_price_attractiveness",
       name: "price_attractiveness",
       units: "fraction",
-      equation: "MIN(target_rate / unit_rate, max_price_attractiveness)",
+      equation: "MIN(target_rate / compared_rate, max_price_attractiveness)",
       description: "How the tariff looks against the market price: 1 is level with it, above 1 is cheaper for the customer.",
       subModelId: "sm_customers"
     }
@@ -40145,6 +40203,8 @@ var promptExampleModel = {
       name: "capacity_cost",
       units: "\xA3/year",
       value: 42e5,
+      min: 0,
+      max: 1e7,
       description: "The annual cost of holding capacity, recovered through the unit rate.",
       subModelId: "sm_pricing"
     },
@@ -40153,6 +40213,8 @@ var promptExampleModel = {
       name: "loss_factor",
       units: "fraction",
       value: 0.06,
+      min: 0,
+      max: 0.3,
       description: "The share of electricity lost in transmission and distribution.",
       subModelId: "sm_pricing"
     },
@@ -40161,14 +40223,34 @@ var promptExampleModel = {
       name: "unit_cost",
       units: "\xA3/kWh",
       value: 0.085,
+      min: 0,
+      max: 0.3,
       description: "The wholesale cost of the energy itself, per unit.",
       subModelId: "sm_pricing"
+    },
+    {
+      id: "co_volume_floor",
+      name: "volume_floor",
+      units: "kWh/year",
+      value: 1,
+      description: "A token volume that keeps the unit rate defined when there are no accounts.",
+      subModelId: "sm_pricing"
+    },
+    {
+      id: "co_rate_floor",
+      name: "rate_floor",
+      units: "\xA3/kWh",
+      value: 0.01,
+      description: "The lowest rate customers compare against, so a near-zero rate cannot make the comparison explode.",
+      subModelId: "sm_customers"
     },
     {
       id: "co_target_rate",
       name: "target_rate",
       units: "\xA3/kWh",
       value: 0.24,
+      min: 0.05,
+      max: 0.6,
       description: "The market price customers compare this tariff with.",
       subModelId: "sm_customers"
     },
@@ -40177,6 +40259,8 @@ var promptExampleModel = {
       name: "max_price_attractiveness",
       units: "fraction",
       value: 1.5,
+      min: 1,
+      max: 3,
       description: "A ceiling on how much a cheap rate can accelerate accounts won, so growth cannot run away.",
       subModelId: "sm_customers"
     },
@@ -40185,6 +40269,8 @@ var promptExampleModel = {
       name: "acquisition_rate",
       units: "fraction/month",
       value: 0.02,
+      min: 0,
+      max: 0.1,
       description: "The share of customers who would join each month at a rate level with the market.",
       subModelId: "sm_customers"
     },
@@ -40193,6 +40279,8 @@ var promptExampleModel = {
       name: "churn_rate",
       units: "fraction/month",
       value: 0.015,
+      min: 0,
+      max: 0.1,
       description: "The share of customers who leave each month regardless of price.",
       subModelId: "sm_customers"
     }
@@ -40216,10 +40304,37 @@ var promptExampleModel = {
       ]
     }
   ],
-  causalLinks: [],
-  goals: [],
+  causalLinks: [
+    { id: "cl_1", fromId: "st_customers", toId: "fl_churn", polarity: "+" },
+    { id: "cl_2", fromId: "st_customers", toId: "fl_acquisitions", polarity: "+" },
+    { id: "cl_3", fromId: "aux_price_attractiveness", toId: "fl_acquisitions", polarity: "+" },
+    { id: "cl_4", fromId: "st_customers", toId: "aux_blended_kwh", polarity: "+" },
+    { id: "cl_5", fromId: "aux_blended_kwh", toId: "aux_energy_cost", polarity: "+" },
+    { id: "cl_6", fromId: "aux_fwd_curve_price", toId: "aux_energy_cost", polarity: "+" },
+    { id: "cl_7", fromId: "aux_load_shape_ratio", toId: "aux_energy_cost", polarity: "+" },
+    { id: "cl_8", fromId: "aux_blended_kwh", toId: "aux_grossed_up_volume", polarity: "+" },
+    { id: "cl_9", fromId: "aux_grossed_up_volume", toId: "aux_billable_volume", polarity: "+" },
+    { id: "cl_10", fromId: "aux_energy_cost", toId: "aux_unit_rate", polarity: "+" },
+    { id: "cl_11", fromId: "aux_billable_volume", toId: "aux_unit_rate", polarity: "-" },
+    { id: "cl_12", fromId: "aux_unit_rate", toId: "aux_unit_margin", polarity: "+" },
+    { id: "cl_13", fromId: "aux_unit_margin", toId: "aux_annual_margin", polarity: "+" },
+    { id: "cl_14", fromId: "aux_blended_kwh", toId: "aux_annual_margin", polarity: "unknown" },
+    { id: "cl_15", fromId: "aux_unit_rate", toId: "aux_compared_rate", polarity: "+" },
+    { id: "cl_16", fromId: "aux_compared_rate", toId: "aux_price_attractiveness", polarity: "-" }
+  ],
+  goals: [
+    { id: "goal_customers_grow", label: "Customers end above the starting base", variableId: "st_customers", metric: "stock final value", operator: ">=", target: 4e4 }
+  ],
+  tests: [
+    { id: "test_customers_balance", label: "Customers equal the starting base plus accounts won minus lost", kind: "stock_balance", variableId: "st_customers", at: "end", tolerance: 1e-3, toleranceMode: "percent" }
+  ],
   evidence: [],
-  assumptions: [{ id: "as_illustrative_inputs", name: "Illustrative tariff inputs", text: "The starting account count, consumption and load shape, prices, costs, and joining/leaving rates are chosen to teach the calculation, not estimated from a supplier or market dataset. The forward curve is also invented for this example. Replace these provisional inputs with sourced values and test plausible ranges before drawing business conclusions.", contested: true, confidence: "low" }],
+  assumptions: [
+    { id: "as_illustrative_inputs", name: "Illustrative tariff inputs", text: "The starting account count, consumption and load shape, prices, costs, and joining/leaving rates are chosen to teach the calculation, not estimated from a supplier or market dataset. The forward curve is also invented for this example. Replace these provisional inputs with sourced values and test plausible ranges before drawing business conclusions.", contested: true, confidence: "low" },
+    { id: "as_account_flows", name: "Accounts join and leave in proportion", text: "Accounts join and leave at a fixed share of the current base each month, with joining scaled by price attractiveness. Real switching also depends on contract end dates, marketing and seasons; this keeps the loop simple enough to read.", contested: false, confidence: "medium" },
+    { id: "as_price_response", name: "Customers compare one market rate", text: "Customers respond to the ratio of a single market rate to this tariff's unit rate, capped so growth cannot run away. Real customers differ in how closely they shop around, so the response curve should be calibrated before use.", contested: false, confidence: "low" },
+    { id: "as_volume_scaling", name: "Every account uses the same volume", text: "Each account uses the same average volume, so volume, energy cost and the volume the rate is spread over all scale with the number of accounts. Mix changes between large and small customers are left out.", contested: false, confidence: "medium" }
+  ],
   backingLinks: [],
   referenceModes: [],
   subModels: [
@@ -40250,7 +40365,24 @@ var promptExampleModel = {
 };
 promptExampleModel.backingLinks = [
   ...promptExampleModel.constants.map((v) => ({ id: `bl_${v.id}`, recordType: "assumption", recordId: "as_illustrative_inputs", targetType: "variable", targetId: v.id })),
-  { id: "bl_curve", recordType: "assumption", recordId: "as_illustrative_inputs", targetType: "variable", targetId: "aux_fwd_curve_price" }
+  { id: "bl_curve", recordType: "assumption", recordId: "as_illustrative_inputs", targetType: "variable", targetId: "aux_fwd_curve_price" },
+  // The structural premises behind the feedback loops, linked to the arrows
+  // they justify so a loop does not rest on an unexplained link.
+  ...[
+    ["__pipe__fl_acquisitions__out", "as_account_flows"],
+    ["__pipe__fl_churn__feedback", "as_account_flows"],
+    ["cl_1", "as_account_flows"],
+    ["cl_2", "as_account_flows"],
+    ["cl_3", "as_account_flows"],
+    ["cl_15", "as_price_response"],
+    ["cl_16", "as_price_response"],
+    ["cl_4", "as_volume_scaling"],
+    ["cl_5", "as_volume_scaling"],
+    ["cl_8", "as_volume_scaling"],
+    ["cl_9", "as_volume_scaling"],
+    ["cl_10", "as_volume_scaling"],
+    ["cl_11", "as_volume_scaling"]
+  ].map(([link, record2]) => ({ id: `bl_${link}`, recordType: "assumption", recordId: record2, targetType: "causal_link", targetId: link }))
 ];
 
 // ../src/engine/convergenceStudy.js
@@ -43251,7 +43383,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.64";
+var VERSION = "0.8.65";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

@@ -74,11 +74,23 @@ function subModelLine(model) {
   return [`Sub-models: ${parts.join(', ')}`];
 }
 
+// The first part of the Overview notes, flattened to one line. Notes are where
+// a modeller records the question, the boundary and the limits, which an
+// analysis should read against; they are bounded so a long write-up cannot
+// crowd out the run itself.
+const NOTES_EXTRACT_CHARS = 600;
+function notesExtract(model) {
+  const text = typeof model?.notes === 'string' ? model.notes.replace(/^\s*[-*]\s+/gm, '').replace(/[#*_`>|]+/g, '').replace(/\s+/g, ' ').trim() : '';
+  if (!text) return '';
+  return text.length > NOTES_EXTRACT_CHARS ? `${text.slice(0, NOTES_EXTRACT_CHARS - 1)}…` : text;
+}
+
 export function modelSummary(model) {
   const nameOf = id => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].find(v => v.id === id)?.name;
   return [
     `Model: ${model.name}`,
     ...(model.description ? [`Purpose: ${model.description}`] : []),
+    ...(notesExtract(model) ? [`Notes (the modeller's question, boundary and limits, abridged): ${notesExtract(model)}`] : []),
     ...subModelLine(model),
     ...(Object.keys(model.loopNames || {}).length ? [
       `Named mechanisms (bounded selection, not ranked by importance): ${namedMechanisms(model).slice(0, 8).map(loop =>
@@ -146,7 +158,7 @@ export function buildAnomalyPrompt(model, result, anomaly, context) {
 This run has a problem the app has already identified. Explain it and how to fix it in about 150 words of markdown, in three short parts with bold lead-ins:
 1. **What happened**: the problem, with the time and the number that defines it.
 2. **Why**: the mechanism behind it. Use the flows around the event, the equations and the loops in the context below to say what made the value cross the line — don't just restate that it crossed.
-3. **How to fix it**: one or two concrete changes (an equation, a parameter, a delay, a stock that should absorb the imbalance) and what each would do.
+3. **How to fix it**: one or two concrete changes (an equation, a parameter, a delay, a stock that should absorb the imbalance) and what each would do. Prefer a change to the structure over a patch: an outflow proportional to the stock (stock / time) instead of a fixed amount, XIDZ where a denominator can reach zero, a proportional rule instead of an on/off switch. Do not recommend clamping a value or raising a limit just to hide the symptom.
 
 ${WRITING_RULES}
 - Lead with the single most likely cause; if the context does not settle it, name the two most likely and say what would distinguish them.
@@ -416,8 +428,10 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
   integration step with a new key. SAMPLE_IF_TRUE samples at EVERY step while its condition is true;
   a week-long true window does not fix a value once. Keep DT small enough to resolve each event.
 - To express a condition, use IF_THEN_ELSE(condition, valueIfTrue, valueIfFalse), where "condition" is
-  any expression built from comparison/logical operators. Example (thermostat):
-  IF_THEN_ELSE(temperature < setpoint, max_heating_rate, 0)
+  any expression built from comparison/logical operators. Example (a switch that does not feed back on
+  its own condition): IF_THEN_ELSE(TIME < policy_start_time, 0, policy_rate). For a controller that
+  corrects a gap, prefer a proportional rule such as MAX(0, MIN(max_heating_rate, (setpoint - temperature)
+  / proportional_band * max_heating_rate)) over an on/off switch, which chatters at the step size.
 - Subscripted (array) variables: reference one element with Var[Element] (or Var[ElementA, ElementB] for a
   variable subscripted on 2+ dimensions, in that variable's own declared "subscripts" order), e.g.
   "inventory[East]" or "shipping_cost[East, Widget]". A bare "Var" with no brackets is only valid when the
@@ -490,7 +504,7 @@ CRITICAL RULES:
 - "fromId" and "toId" in causalLinks must reference existing variable "id" values.
 - Causal-link polarity: explicitly set every link's "polarity" to "+", "-" (ASCII minus), or "unknown". Derive it from the direct effect of the source in the target's equation, holding all other inputs constant: "+" means increasing the source cannot decrease the target; "-" means increasing it cannot increase the target. Use the stock's initialEquation only for initialization links. Do not leave all signs unspecified or assume a missing sign is positive.
 - Check direction over the model's valid input ranges, including conditional branches, denominators, repeated references and subscript elements/overrides. A single simulation trajectory or starting value does not prove a sign. Flat regions at MIN/MAX limits or zero factors do not make a consistently directed effect unknown. Examples with nonnegative quantities and positive times: active_installers * productivity gives "+" from active_installers; installation_cost - grant gives "-" from grant; trainees / training_time gives "-" from training_time. A flow being an outflow does not make its incoming causal links negative: trainees -> training_dropouts is "+" when more trainees increase dropouts.
-- Use "unknown" only when the direct direction can reverse, required value bounds are unavailable, or the relationship cannot reliably be determined; do not guess. Explain unresolved signs in the target's description or a linked assumption. If there is no actual dependence in the equation, review whether the link belongs rather than assigning a sign. Polarity is direction, not evidence strength, desirability, correlation, or the overall feedback-loop type. Declare physically justified nonNegative stock flags and valid constant bounds; never invent bounds merely to force a sign. Validate the completed model and review polarity warnings before saving.
+- Use "unknown" only when the direct direction can reverse, required value bounds are unavailable, or the relationship cannot reliably be determined; do not guess. Explain unresolved signs in the target's description or a linked assumption. If there is no actual dependence in the equation, review whether the link belongs rather than assigning a sign. Polarity is direction, not evidence strength, desirability, correlation, or the overall feedback-loop type. Declare physically justified nonNegative stock flags and valid constant bounds; never invent bounds merely to force a sign. Loop will validate the completed model and show polarity warnings, so check each sign against its equation before returning it.
 - Every feedback loop must pass through a stock. The engine evaluates auxiliaries and flows in dependency order and REJECTS any circular chain made only of auxiliaries, flows and table functions ("Circular dependency"). SMOOTH, DELAY1, DELAY3, SMOOTH3, DELAY_FIXED and the other delay functions do NOT break such a loop in this engine, even though they do in some other SD tools. A common trap: a target computed from a quantity that itself depends on the thing the target feeds — e.g. product_inventory_target = target_cover_days * total_demand, where total_demand depends on price, price depends on the inventory ratio, and the inventory ratio depends on that target. Break it by making the intermediate quantity a stock (e.g. an "expected_demand" stock whose inflow adjusts it toward total_demand over an adjustment time) or by basing it on something outside the loop (an exogenous or initial value). Before returning, trace every chain of auxiliaries and flows and confirm no variable can reach itself without passing through a stock.
 - Units: the validator compares unit symbols literally, so spell each unit identically everywhere in the model and use full words — "years", "days", "people" — not abbreviations ("yr", "d") or two spellings of one unit. Use "fraction" (or "dimensionless") for pure fractions and ratios; do not mix it with "ratio". A flow's units must be its stock's units per the experiment's "timeUnit" (stock "Mb" with timeUnit "years" → flow "Mb/year"). A constant that converts between time bases should carry units that cancel (e.g. "days_per_year" in "day/year" turns a "Mb/day" rate into "Mb/year").
 - "experimentDefaults" fields: "outputVariables" must list the ids of all stocks. "startTime"/"stopTime" are
@@ -562,6 +576,17 @@ CRITICAL RULES:
   subscripted variable, set "aggregate": "sum" or "mean" instead. Never attach several segments' figures to one
   whole-variable link — they are separate targets. A total by ONE dimension of a 2-D array is
   SUM(x[Region!]) inside a variable subscripted by the remaining dimensions; do not write one variable per slice.
+- What a good model looks like (Loop assesses every model as Sound, Robust, Substantiated and Readable, and a model that only runs is not yet good):
+  - Purpose first: ${allowBackingData ? 'in "notes", state' : 'make the "description" say'} the question the model answers, the decision or levers it tests, and the behaviour over time it must explain (e.g. "adoption grows slowly, takes off, then saturates within about 10 years"). Add a "goals" entry for the output that answers the question.
+  - Boundary: ${allowBackingData ? 'in "notes", ' : ''}say what the feedback calculates, what is an outside input, and what is left out. Explain behaviour with feedback structure; use LOOKUP(table, TIME) only for genuinely outside drivers, never to force an output to follow a shape.
+  - Time: set a real "timeUnit" whenever durations mean something, because Loop's per-time units checks only run then. Run long enough to show the behaviour (several times the longest delay or adjustment time). Choose "dt" at a quarter or less of the shortest time constant, including first-order ones such as stock / adjustment_time.
+  - Robust formulas: an outflow that drains a stock is first-order (stock / time, or stock * fraction), so the stock cannot be overdrawn; do not rely on "nonNegative" to stop it. Use XIDZ or ZIDZ where a denominator can reach zero, and MIN/MAX for physical limits. A net flow that can run both ways is "biflow": true; otherwise use separate inflows and outflows.
+  - Avoid on/off switches on a rate whose condition depends on the stock it changes; use a proportional band, a smoothed signal or a deadband.
+  - Decisions read perceived values (a SMOOTH or an expectation stock) rather than the true value when the decision-makers only see information late.
+  - Effect curves: make a table's input a ratio to a reference value, pass through (1, 1), and flatten at the ends.
+  - Every constant has a real-world meaning and units, and every equation is dimensionally consistent; no unexplained fudge factors. Give "min" and "max" for any constant that is uncertain or that someone will vary, because sensitivity, calibration and extreme-conditions tests use them.
+  - Self-checks: Loop runs each constant at zero and at its extreme, so formulate the model to stay finite there. ${allowBackingData ? 'Where a quantity is conserved or an outcome is impossible, add a "tests" entry (balance or stock_balance) or a goal with metric "never". ' : 'Where an outcome is impossible, add a goal with metric "never". '}Do not add them only to fill the schema.
+  - Start in equilibrium when the question is a comparison of policies, so differences come from the policy and not from start-up transients.
 - Model credibility: a syntactically valid equation or successful simulation does not establish that the structure, parameter values or conclusions represent reality. Give plausible starting values when necessary and list unverified parameter, unit and structural choices in "parameterGuesses" rather than presenting them as evidenced. Prefer the simplest structure that explains the requested behaviour; do not introduce extra loops, sub-models, subscripts or complexity merely to make the model look thorough.
 - A stock's "initialEquation" may name a helper auxiliary built only from constants, TIME/DATE, LOOKUP and
   other such helpers — including a subscripted helper evaluated per element. Prefer named steps over one long
@@ -633,7 +658,7 @@ ${generatedPrompt}
 export function buildAIDesignerSuggestionsPrompt(model) {
   return `${SYSTEM_BASE}
 
-Propose exactly 3-4 short, concrete enhancement ideas for the following System Dynamics model — things a modeller might plausibly want to add or change next (e.g. a missing feedback loop, a plausible new stock or flow, a policy lever worth testing). Ground every suggestion in the model's actual structure below; do not suggest anything already present. Prefer changes that answer the model purpose; do not add feedback loops or complexity merely to increase the loop count. Suggest naming existing mechanisms when that would improve understanding. Respond ONLY with a JSON array of short strings (each ≤12 words), no preamble, no markdown fences.
+Propose exactly 3-4 short, concrete enhancement ideas for the following System Dynamics model — things a modeller might plausibly want to add or change next (e.g. a missing feedback loop, a plausible new stock or flow, a policy lever worth testing). Ground every suggestion in the model's actual structure below; do not suggest anything already present. Prefer changes that answer the model purpose; do not add feedback loops or complexity merely to increase the loop count. Where it fits, include a check that would make the model more trustworthy (a goal for the question it answers, a conserved quantity worth a test, or an outside driver that should come from feedback instead), not only new structure. Suggest naming existing mechanisms when that would improve understanding. Respond ONLY with a JSON array of short strings (each ≤12 words), no preamble, no markdown fences.
 
 ${fenceModelContent(modelSummary(model))}`;
 }

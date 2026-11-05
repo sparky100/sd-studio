@@ -43,6 +43,9 @@ export function valueBounds(node, context) {
       if (fn === 'MIN') return [Math.min(...args.map(r => r[0])), Math.min(...args.map(r => r[1]))];
       if (fn === 'MAX') return [Math.max(...args.map(r => r[0])), Math.max(...args.map(r => r[1]))];
       if (fn === 'EXP') return [Math.exp(a[0]), Math.exp(a[1])];
+      // A clamped table's bounds are on its name (see modelPolarityContext), so a
+      // LOOKUP stays inside the curve's authored y range.
+      if (fn === 'LOOKUP') return a;
       if (['MEAN', 'VMIN', 'VMAX'].includes(fn)) return a;
       if (fn === 'SUM') {
         // The reduction size is not encoded here. Keep only its sign.
