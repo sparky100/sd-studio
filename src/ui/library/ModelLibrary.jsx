@@ -236,6 +236,9 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   const [polarityResult, setPolarityResult] = useState(null);
   const [copied, setCopied] = useState(false);
   const [importingXmile, setImportingXmile] = useState(false);
+  // An imported XMILE/.mdl file waiting for the user to read its report
+  // (what was changed, dropped, or needs review) before it is created.
+  const [interchangeImport, setInterchangeImport] = useState(null);
   const jsonInputRef = useRef(null);
   const xmileInputRef = useRef(null);
   const nameInputRef = useRef(null);
@@ -449,26 +452,27 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     const isMdl = /\.mdl$/i.test(file.name);
     try {
       const text = await file.text();
-      const { model: modelJson, warnings } = isMdl ? mdlToModelJson(text) : xmileToModelJson(text);
+      const { model: modelJson, warnings, ...rest } = isMdl ? mdlToModelJson(text) : xmileToModelJson(text);
       // No causal-link/position backfill here: createFromJson below runs
       // prepareNewModelJson over whatever it's given, which does both —
       // filling in a layout for anything without one while leaving the
       // <view> x/y coordinates xmileToModelJson already carried over (see
       // xmile.js) untouched.
       //
-      // The actual warning text matters here, not just a count — a dialect-
-      // translation warning (see xmileDialect.js) tells the user exactly
-      // what to go check (an assumed PULSE height, an equation that
-      // couldn't be translated at all and needs manual review), which a
-      // bare "N warnings" was silently throwing away.
-      if (warnings.length > 0) {
-        const shown = warnings.slice(0, 5).map(w => `• ${w}`).join('\n');
-        const more = warnings.length > 5 ? `\n…and ${warnings.length - 5} more.` : '';
-        setImportError(`Imported with ${warnings.length} warning(s):\n${shown}${more}`);
+      // The import report is shown before the model is created, so the
+      // user sees what was changed, dropped or needs a look. (Creating
+      // straight away opened the model and lost the warnings.)
+      const report = isMdl ? { changed: [], dropped: [], review: warnings } : (rest.report || { changed: [], dropped: [], review: warnings });
+      const name = newName || modelJson.name || file.name.replace(/\.(xml|xmile|stmx|mdl)$/i, '');
+      const description = newDesc || modelJson.description || '';
+      if (report.changed.length || report.dropped.length || report.review.length) {
+        setInterchangeImport({ modelJson, name, description, report, fileName: file.name });
+      } else {
+        await createFromJson(modelJson, 'visual', name, description);
       }
-      await createFromJson(modelJson, 'visual', newName || modelJson.name || file.name.replace(/\.(xml|xmile|stmx|mdl)$/i, ''), newDesc || modelJson.description || '');
     } catch (err) {
       setImportError(err.message || (isMdl ? 'Failed to import .mdl.' : 'Failed to import XMILE.'));
+      setInterchangeImport(null);
     } finally { setImportingXmile(false); }
   }
 
@@ -509,6 +513,30 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     ),
     React.createElement('div', { style: { fontSize: 10, color: d.textMuted, marginTop: 6 } },
       'Copy sends the errors plus a fix request you can paste back to the LLM. Import anyway opens the model in the editor so you can fix it there.'),
+  );
+
+  const interchangeSection = (title, items, color) => items.length > 0 && React.createElement('details', { open: true, style: { marginTop: 8 } },
+    React.createElement('summary', { style: { cursor: 'pointer', fontSize: 12, fontWeight: 700, color } }, `${title} (${items.length})`),
+    React.createElement('ul', { style: { margin: '6px 0 0', paddingLeft: 20, maxHeight: 160, overflowY: 'auto', fontSize: 12, color: d.text, userSelect: 'text' } },
+      ...items.map((w, i) => React.createElement('li', { key: i, style: { marginBottom: 4, wordBreak: 'break-word' } }, w))));
+  const interchangePanel = interchangeImport && React.createElement('div', {
+    role: 'status', 'data-testid': 'interchange-import-report',
+    style: { border: `1px solid ${d.border}`, background: d.bg, borderRadius: 8, padding: 12, marginTop: 8, textAlign: 'left' },
+  },
+    React.createElement('div', { style: { fontSize: 12, fontWeight: 700, color: d.text } }, `Import report for ${interchangeImport.fileName}`),
+    React.createElement('div', { style: { fontSize: 11, color: d.textMuted, marginTop: 2 } }, 'Read what Loop changed, left out, or needs you to check, then create the model.'),
+    interchangeSection('Needs review', interchangeImport.report.review, d.danger),
+    interchangeSection('Not imported', interchangeImport.report.dropped, d.danger),
+    interchangeSection('Changed to fit Loop', interchangeImport.report.changed, d.textMuted),
+    React.createElement('div', { style: { display: 'flex', gap: 8, marginTop: 10, flexWrap: 'wrap' } },
+      React.createElement('button', {
+        type: 'button', disabled: creating, style: primaryBtn, 'data-testid': 'interchange-import-create',
+        onClick: async () => { const p = interchangeImport; setInterchangeImport(null); await createFromJson(p.modelJson, 'visual', p.name, p.description); },
+      }, creating ? 'Creating…' : 'Create model'),
+      React.createElement('button', { type: 'button', onClick: () => setInterchangeImport(null), style: btnStyle }, 'Cancel'),
+    ),
+    React.createElement('div', { style: { fontSize: 10, color: d.textMuted, marginTop: 6 } },
+      'Larger arrayed models, or ones using conveyors or queues, are better brought in through the AI route: download the AI Prompt Pack, or connect an assistant through Loop\'s MCP server, and have it rebuild the model as Loop JSON.'),
   );
 
   const tabs = [
@@ -815,6 +843,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
 
               importError && React.createElement('p', { style: { fontSize: 12, color: d.danger, textAlign: 'left', whiteSpace: 'pre-line' } }, importError),
               importReportPanel,
+              interchangePanel,
 
               React.createElement('div', { style: { display: 'flex', justifyContent: 'flex-end', gap: 10 } },
                 React.createElement('button', { type: 'button', onClick: () => setShowCreate(false), style: btnStyle }, 'Cancel'),

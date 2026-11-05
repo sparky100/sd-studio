@@ -1,3 +1,3 @@
 {
-  "notes": "Loop dominance rankings now carry each loop's sign as measured in the run, so the Design loops list can say when a long loop's sign is confirmed or contradicted by the run."
+  "notes": "The engine now has ARCSIN, ARCCOS, ARCTAN and FLOOR (model format 4), so models imported from Stella or Vensim that use them check and run."
 }

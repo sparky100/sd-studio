@@ -103,20 +103,24 @@ describe('XMILE round-trip', () => {
   });
 });
 
-describe('XMILE export — multi-dimensional subscripts fail loudly (Phase 3)', () => {
-  test('rejects a variable with 2+ subscript dimensions', () => {
+describe('XMILE export — multi-dimensional subscripts and per-element equations', () => {
+  test('a variable on 2 dimensions exports and imports back onto both', () => {
     const m = richModel();
     m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }, { id: 'product', name: 'Product', elements: ['Widget'] }];
     m.stocks[0].subscripts = ['region', 'product'];
-    expect(() => modelJsonToXmile(m)).toThrow(/2 subscript dimensions/);
+    const { model } = xmileToModelJson(modelJsonToXmile(m));
+    expect(byName(model.stocks, 'Inventory').subscripts).toEqual(['dim_region', 'dim_product']);
   });
 
-  test('rejects a variable with a per-element equation override (exceptEquations)', () => {
+  test('a per-element equation override exports as <element>s and imports back as the same override', () => {
     const m = richModel();
-    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West'] }];
+    m.subscriptRanges = [{ id: 'region', name: 'Region', elements: ['East', 'West', 'North'] }];
     m.stocks[0].subscript = 'region';
     m.stocks[0].exceptEquations = { East: '999' };
-    expect(() => modelJsonToXmile(m)).toThrow(/per-element equation overrides/);
+    const { model } = xmileToModelJson(modelJsonToXmile(m));
+    const inv = byName(model.stocks, 'Inventory');
+    expect(inv.initialEquation).toBe('100');
+    expect(inv.exceptEquations).toEqual({ East: '999' });
   });
 
   test('a single-dimension subscripted model is unaffected by the multi-dim guard (pre-existing gap, not this check)', () => {
@@ -165,16 +169,16 @@ describe('XMILE import — dialect translation end-to-end (Phase 4)', () => {
     expect(warnings.some(w => /assumed Vensim/i.test(w))).toBe(true);
   });
 
-  test('a Stella-header 2-argument PULSE is left unchanged and warns, rather than guessing', () => {
+  test('a Stella-header PULSE(amount, start) becomes a one-step Loop PULSE moving the same amount, and the report says so', () => {
     const xml = xmlWithVendor('isee systems, inc. (Stella)', 'PULSE(3, 2)');
-    const { model, warnings } = xmileToModelJson(xml);
+    const { model, report } = xmileToModelJson(xml);
     const a = byName(model.auxiliaries, 'a');
-    expect(a.equation).toBe('PULSE(3, 2)');
-    expect(warnings.some(w => /confident mapping/i.test(w))).toBe(true);
+    expect(a.equation).toBe('PULSE((3 / 1), 2, 1)');
+    expect(report.changed.some(w => /PULSE/.test(w))).toBe(true);
   });
 
   test('a file with no dialect markers at all (e.g. this app\'s own round-tripped export) imports with no dialect warnings', () => {
-    const xml = xmlWithVendor('Loop', 'rate * 2');
+    const xml = xmlWithVendor('Loop', 'rate * 2').replace('</variables>', '<aux name="rate"><eqn>1</eqn></aux></variables>');
     const { model, warnings } = xmileToModelJson(xml);
     expect(byName(model.auxiliaries, 'a').equation).toBe('rate * 2');
     expect(warnings).toEqual([]);
@@ -199,9 +203,9 @@ describe('XMILE import — unsupported constructs fail loudly', () => {
     expect(() => xmileToModelJson(xml)).toThrow(/'region'.*declared/i);
   });
 
-  test('rejects a 2-dimensional variable with a specific error', () => {
-    const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><dimensions><dim name="region"><elem name="North"/></dim><dim name="product"><elem name="A"/></dim></dimensions><model><variables><aux name="X"><dimensions><dim name="region"/><dim name="product"/></dimensions><eqn>1</eqn></aux></variables></model></xmile>`;
-    expect(() => xmileToModelJson(xml)).toThrow(/2\+ subscript dimensions/i);
+  test('rejects a conveyor with a pointer to the AI route', () => {
+    const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables><stock name="S"><eqn>0</eqn><conveyor/></stock></variables></model></xmile>`;
+    expect(() => xmileToModelJson(xml)).toThrow(/prompt pack/i);
   });
 
   test('rejects a conveyor stock with a specific error', () => {
@@ -209,14 +213,10 @@ describe('XMILE import — unsupported constructs fail loudly', () => {
     expect(() => xmileToModelJson(xml)).toThrow(/conveyor/i);
   });
 
-  test('rejects a macro definition with a specific error', () => {
-    const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><macro name="M"><eqn>0</eqn></macro><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables/></model></xmile>`;
-    expect(() => xmileToModelJson(xml)).toThrow(/macro/i);
-  });
-
-  test('rejects a multi-module file (more than one top-level <model>) with a specific error', () => {
-    const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables/></model><model><variables/></model></xmile>`;
-    expect(() => xmileToModelJson(xml)).toThrow(/multi-module/i);
+  test('a model nobody uses as a module is reported as dropped', () => {
+    const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>X</name></header><sim_specs><stop>10</stop><dt>1</dt></sim_specs><model><variables/></model><model name="spare"><variables/></model></xmile>`;
+    const { report } = xmileToModelJson(xml);
+    expect(report.dropped.some(w => /spare/.test(w))).toBe(true);
   });
 
   test('rejects completely malformed input with a clear error, not a crash', () => {

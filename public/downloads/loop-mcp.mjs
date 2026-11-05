@@ -29981,6 +29981,42 @@ var FUNCTION_CATALOG = [
     whenToUse: "Rare in SD models outside genuine geometry/angle calculations \u2014 SIN/COS cover almost every cyclical-behavior use case."
   },
   {
+    name: "ARCSIN",
+    signature: "ARCSIN(x)",
+    description: "Inverse sine, in radians",
+    category: "math",
+    plainName: "Inverse sine",
+    example: "ARCSIN(Ratio)",
+    whenToUse: "Rare in SD models; mainly here so Stella and Vensim models that use it import unchanged."
+  },
+  {
+    name: "ARCCOS",
+    signature: "ARCCOS(x)",
+    description: "Inverse cosine, in radians",
+    category: "math",
+    plainName: "Inverse cosine",
+    example: "ARCCOS(Ratio)",
+    whenToUse: "Rare in SD models; mainly here so Stella and Vensim models that use it import unchanged."
+  },
+  {
+    name: "ARCTAN",
+    signature: "ARCTAN(x)",
+    description: "Inverse tangent, in radians",
+    category: "math",
+    plainName: "Inverse tangent",
+    example: "ARCTAN(Slope)",
+    whenToUse: "Rare in SD models; mainly here so Stella and Vensim models that use it import unchanged."
+  },
+  {
+    name: "FLOOR",
+    signature: "FLOOR(x)",
+    description: "Largest whole number not greater than x",
+    category: "math",
+    plainName: "Round down",
+    example: "FLOOR(TIME / 12)",
+    whenToUse: "Use to count whole periods elapsed. Unlike INTEGER, which truncates toward zero, FLOOR(-1.5) is -2. This is what XMILE and Stella call INT."
+  },
+  {
     name: "MODULO",
     signature: "MODULO(a, b)",
     description: "Remainder of a divided by b",
@@ -30592,6 +30628,14 @@ function evalNode(node, scope, rng, resolvers) {
           return Math.cos(a[0]);
         case "TAN":
           return Math.tan(a[0]);
+        case "ARCSIN":
+          return Math.asin(a[0]);
+        case "ARCCOS":
+          return Math.acos(a[0]);
+        case "ARCTAN":
+          return Math.atan(a[0]);
+        case "FLOOR":
+          return Math.floor(a[0]);
         // Always-non-negative remainder (the SD/Vensim convention) rather
         // than JS's own '%', which can return a negative result for a
         // negative dividend (-1 % 3 === -1 in JS; MODULO(-1, 3) === 2 here).
@@ -30863,6 +30907,14 @@ function builtin(name, callIndex) {
       return (a) => Math.cos(a[0]);
     case "TAN":
       return (a) => Math.tan(a[0]);
+    case "ARCSIN":
+      return (a) => Math.asin(a[0]);
+    case "ARCCOS":
+      return (a) => Math.acos(a[0]);
+    case "ARCTAN":
+      return (a) => Math.atan(a[0]);
+    case "FLOOR":
+      return (a) => Math.floor(a[0]);
     case "MODULO":
       return (a) => (a[0] % a[1] + a[1]) % a[1];
     case "ROUND":
@@ -41139,7 +41191,7 @@ ${errors.join("\n")}`);
 
 // ../src/engine/approachAnalysis.js
 var DELAY_CALLS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "DELAY_FIXED", "DELAY_N", "SMOOTH", "SMOOTH3", "SMOOTH_N", "TREND", "FORECAST"]);
-var NONLINEAR_CALLS = /* @__PURE__ */ new Set(["MAX", "MIN", "ABS", "IF_THEN_ELSE", "LOOKUP", "SQRT", "EXP", "LN", "LOG", "SIN", "COS", "TAN", "MODULO", "ROUND", "INTEGER", "XIDZ", "ZIDZ", "VMAX", "VMIN"]);
+var NONLINEAR_CALLS = /* @__PURE__ */ new Set(["MAX", "MIN", "ABS", "IF_THEN_ELSE", "LOOKUP", "SQRT", "EXP", "LN", "LOG", "SIN", "COS", "TAN", "ARCSIN", "ARCCOS", "ARCTAN", "FLOOR", "MODULO", "ROUND", "INTEGER", "XIDZ", "ZIDZ", "VMAX", "VMIN"]);
 var TIME_CALLS = /* @__PURE__ */ new Set(["STEP", "RAMP", "PULSE", "PULSE_TRAIN"]);
 var THRESHOLD_OPS = /* @__PURE__ */ new Set([">", "<", ">=", "<=", "=", "==", "<>", "!=", "AND", "OR"]);
 function parse3(eq, names) {
@@ -43215,7 +43267,7 @@ function whatWouldBeLost(previous, next) {
 }
 
 // ../src/engine/modelFormat.js
-var MODEL_FORMAT_VERSION = 3;
+var MODEL_FORMAT_VERSION = 4;
 var FORMAT_FIELD = "loopFormat";
 function fileFormatVersion(model) {
   const v = Number(model?.[FORMAT_FIELD]);

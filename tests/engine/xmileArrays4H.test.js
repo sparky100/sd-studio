@@ -46,16 +46,23 @@ describe('modelJsonToXmile — 1-D array export', () => {
     expect(xml).toContain('<eqn>20</eqn>');
   });
 
-  test('a 2-dimensional variable is still rejected', () => {
+  test('a 2-dimensional constant exports one <element> per element pair', () => {
     const m = arrayedModel();
+    m.subscriptRanges.push({ id: 'product', name: 'Product', elements: ['A', 'B'] });
     m.constants[0].subscripts = ['region', 'product'];
-    expect(() => modelJsonToXmile(m)).toThrow(/2 subscript dimensions/);
+    m.constants[0].value = { 'North|A': 1, 'North|B': 2, 'South|A': 3, 'South|B': 4, 'East|A': 5, 'East|B': 6 };
+    const xml = modelJsonToXmile(m);
+    expect(xml).toContain('subscript="North, B"');
+    const { model } = xmileToModelJson(xml);
+    expect(model.constants.find(c => c.name === 'pop').value).toEqual(m.constants[0].value);
   });
 
-  test('a per-element equation override (exceptEquations) is still rejected on export', () => {
+  test('a per-element equation override exports as <element>s and round-trips', () => {
     const m = arrayedModel();
     m.auxiliaries[0].exceptEquations = { North: 'pop * 5' };
-    expect(() => modelJsonToXmile(m)).toThrow(/per-element equation overrides/);
+    const { model } = xmileToModelJson(modelJsonToXmile(m));
+    const doubled = model.auxiliaries.find(a => a.name === 'doubled');
+    expect(doubled.exceptEquations).toEqual({ North: 'pop * 5' });
   });
 });
 
@@ -119,9 +126,12 @@ describe('xmileToModelJson — 1-D array import', () => {
     expect(() => xmileToModelJson(xml)).toThrow(/'Region'.*declared/i);
   });
 
-  test('2 dimensions on one variable is still rejected, even with both declared', () => {
+  test('a variable on 2 dimensions imports onto both, in declared order', () => {
     const xml = `<?xml version="1.0"?><xmile version="1.0"><header><name>T</name></header><sim_specs><start>0</start><stop>3</stop><dt>1</dt></sim_specs><dimensions><dim name="Region"><elem name="North"/></dim><dim name="Product"><elem name="A"/></dim></dimensions><model><variables><aux name="x"><dimensions><dim name="Region"/><dim name="Product"/></dimensions><eqn>1</eqn></aux></variables></model></xmile>`;
-    expect(() => xmileToModelJson(xml)).toThrow(/2\+ subscript dimensions/);
+    const { model } = xmileToModelJson(xml);
+    const x = model.constants.find(c => c.name === 'x');
+    expect(x.subscripts).toEqual(['dim_region', 'dim_product']);
+    expect(x.value).toEqual({ 'North|A': 1 });
   });
 
   test('the dims="…" attribute shorthand is accepted the same as a <dimensions> child, when declared', () => {

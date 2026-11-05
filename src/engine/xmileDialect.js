@@ -43,9 +43,11 @@
 //    left unchanged with a warning, same "only well-documented cases"
 //    restraint as PULSE.
 
-import { FUNCTION_CATALOG, BARE_IDENT_RE } from './equations.js';
+import { FUNCTION_CATALOG, BARE_IDENT_RE, FN_ALIASES } from './equations.js';
+import { canonicalXmileName } from './xmileNames.js';
 
 const CANONICAL_FN_BY_UPPER = new Map(FUNCTION_CATALOG.map(f => [f.name, f.name])); // already uppercase keys
+const FN_ALIAS_BY_UPPER = FN_ALIASES;
 const KEYWORDS = new Set(['IF', 'THEN', 'ELSE', 'AND', 'OR', 'NOT']);
 
 // ── Tokeniser ─────────────────────────────────────────────────────────────
@@ -58,8 +60,18 @@ const TT = {
   NUM: 'NUM', IDENT: 'IDENT', COMPARE: 'COMPARE',
   PLUS: '+', MINUS: '-', STAR: '*', SLASH: '/', CARET: '^',
   LPAREN: '(', RPAREN: ')', COMMA: ',',
-  LBRACKET: '[', RBRACKET: ']', EOF: 'EOF',
+  LBRACKET: '[', RBRACKET: ']', BANG: '!', EOF: 'EOF',
 };
+
+// XMILE equations may carry {curly-brace comments} (Stella writes
+// "{Enter equation…}" placeholders this way). They are not part of the
+// expression; strip them, and note it so the caller re-serializes.
+function stripComments(src, state) {
+  if (!src.includes('{')) return src;
+  const out = src.replace(/\{[^}]*\}/g, ' ');
+  if (out !== src) state.transformed = true;
+  return out;
+}
 
 function tokenise(src, state) {
   const tokens = [];
@@ -117,13 +129,24 @@ function tokenise(src, state) {
       while (i < src.length && (
         (src[i] >= 'A' && src[i] <= 'Z') || (src[i] >= 'a' && src[i] <= 'z') ||
         (src[i] >= '0' && src[i] <= '9') || src[i] === '_'
-      )) s += src[i++];
+      )) {
+        s += src[i++];
+        // XMILE module references, module.variable, are one name.
+        if (state.xmile && src[i] === '.' && /[A-Za-z_]/.test(src[i + 1] || '')) s += src[i++];
+      }
       tokens.push({ type: TT.IDENT, value: s });
       continue;
     }
 
-    if ('+-*/^(),[]'.includes(c)) {
+    if ('+-*/^(),[]!'.includes(c)) {
       tokens.push({ type: c, value: c });
+      i++;
+      continue;
+    }
+
+    if (c === '≠' || c === '≤' || c === '≥') {
+      tokens.push({ type: TT.COMPARE, value: c === '≠' ? '<>' : c === '≤' ? '<=' : '>=' });
+      state.transformed = true;
       i++;
       continue;
     }
@@ -134,6 +157,7 @@ function tokenise(src, state) {
       if (c === '<' && src[i] === '=') { s = '<='; i++; }
       else if (c === '<' && src[i] === '>') { s = '<>'; i++; }
       else if (c === '>' && src[i] === '=') { s = '>='; i++; }
+      else if (c === '=' && src[i] === '=') { s = '='; i++; state.transformed = true; }
       tokens.push({ type: TT.COMPARE, value: s });
       continue;
     }
@@ -193,6 +217,24 @@ function createParser(tokens, state) {
     return pairs;
   }
 
+  // One subscript position: an element or dimension name, a number,
+  // `*` (every element) or `Dim!` (Loop's whole-dimension marker).
+  function parseIndex() {
+    const t = next();
+    if (t.type === TT.STAR) return '*';
+    if (t.type === TT.NUM) return String(t.value);
+    if (t.type !== TT.IDENT) throw new Error(`Expected a subscript but found '${t.value || t.type}'.`);
+    if (peek().type === TT.BANG) { next(); return `${t.value}!`; }
+    return state.xmile?.resolveElement ? state.xmile.resolveElement(t.value, state) : t.value;
+  }
+  function resolveVar(rawName, quoted) {
+    if (!state.xmile) return rawName;
+    const resolved = state.xmile.resolveName(rawName, quoted);
+    if (resolved == null) { state.xmile.unresolved(rawName); return rawName; }
+    if (resolved !== rawName) state.transformed = true;
+    return resolved;
+  }
+
   function parseOr() {
     let left = parseAnd();
     while (identIs('OR')) { next(); left = { type: 'BinOp', op: 'OR', left, right: parseAnd() }; }
@@ -219,16 +261,46 @@ function createParser(tokens, state) {
   }
   function parseTerm() {
     let left = parsePower();
-    while (peek().type === TT.STAR || peek().type === TT.SLASH) { const op = next().value; left = { type: 'BinOp', op, left, right: parsePower() }; }
-    return left;
+    for (;;) {
+      if (peek().type === TT.STAR || peek().type === TT.SLASH) { const op = next().value; left = { type: 'BinOp', op, left, right: parsePower() }; continue; }
+      // XMILE's infix `a MOD b` (same precedence as * and /). In operand
+      // position MOD can only be the MOD(a, b) function, so seeing it
+      // here, right after a complete operand, means the infix operator.
+      if (identIs('MOD')) {
+        next();
+        state.transformed = true;
+        const right = parsePower();
+        left = state.xmile ? mapXmileCall('MOD', [left, right], state) : { type: 'Call', name: 'MODULO', args: [left, right] };
+        continue;
+      }
+      return left;
+    }
+  }
+  // XMILE (like ordinary maths) binds ^ tighter than unary minus: -2^2 is
+  // -4. Loop's own grammar reads it as (-2)^2, so a non-Loop file is read
+  // the XMILE way and re-written with explicit brackets.
+  function parseSignedPower() {
+    if (peek().type === TT.MINUS) {
+      next();
+      const operand = parseSignedPower();
+      if (operand.type === 'BinOp' && operand.op === '^') state.transformed = true;
+      return { type: 'Unary', op: '-', operand };
+    }
+    if (peek().type === TT.PLUS) { next(); state.transformed = true; return parseSignedPower(); }
+    const base = parseBase();
+    if (peek().type === TT.CARET) { next(); return { type: 'BinOp', op: '^', left: base, right: parseSignedPower() }; }
+    return base;
   }
   function parsePower() {
+    if (state.xmile && state.xmile.vendorKind !== 'loop') return parseSignedPower();
     const base = parseUnary();
     if (peek().type === TT.CARET) { next(); return { type: 'BinOp', op: '^', left: base, right: parsePower() }; }
     return base;
   }
   function parseUnary() {
     if (peek().type === TT.MINUS) { next(); return { type: 'Unary', op: '-', operand: parseUnary() }; }
+    // Unary plus (`+.72`) is valid XMILE but not Loop syntax: drop it.
+    if (peek().type === TT.PLUS) { next(); state.transformed = true; return parseUnary(); }
     return parseBase();
   }
 
@@ -309,7 +381,19 @@ function createParser(tokens, state) {
       }
 
       next();
-      const rawName = t.value;
+      let rawName = t.value;
+
+      // Vensim-style function or macro names with spaces ("EXPRESSION
+      // MACRO(…)"): bare words running up to a '(' are one name.
+      if (state.xmile && !t.quoted && peek().type === TT.IDENT) {
+        let j = pos;
+        const words = [rawName];
+        while (tokens[j].type === TT.IDENT && !tokens[j].quoted) { words.push(tokens[j].value); j++; }
+        if (tokens[j].type === TT.LPAREN && !words.some(w => KEYWORDS.has(w.toUpperCase()))) {
+          rawName = words.join(' ');
+          pos = j;
+        }
+      }
 
       if (peek().type === TT.LPAREN) {
         next();
@@ -319,6 +403,7 @@ function createParser(tokens, state) {
           while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
         }
         expect(TT.RPAREN);
+        if (state.xmile) return mapXmileCall(rawName, args, state);
         const canonical = CANONICAL_FN_BY_UPPER.get(rawName.toUpperCase());
         let name = canonical || rawName;
         if (canonical && canonical !== rawName) state.transformed = true;
@@ -331,17 +416,24 @@ function createParser(tokens, state) {
 
       if (peek().type === TT.LBRACKET) {
         next();
-        const indices = [expect(TT.IDENT).value];
-        while (peek().type === TT.COMMA) { next(); indices.push(expect(TT.IDENT).value); }
+        const indices = [parseIndex()];
+        while (peek().type === TT.COMMA) { next(); indices.push(parseIndex()); }
         expect(TT.RBRACKET);
-        return { type: 'IndexedVar', name: rawName, indices };
+        return { type: 'IndexedVar', name: resolveVar(rawName, t.quoted), indices };
       }
 
       const upper = rawName.toUpperCase();
+      if (state.xmile) {
+        const resolved = state.xmile.resolveName(rawName, t.quoted);
+        if (resolved != null) { if (resolved !== rawName) state.transformed = true; return { type: 'Var', name: resolved }; }
+        const builtin = !t.quoted && xmileBuiltinValue(upper, state);
+        if (builtin) { state.transformed = true; return builtin; }
+      }
       if (!t.quoted && (upper === 'TIME' || upper === 'DATE')) {
         if (upper !== rawName) state.transformed = true;
         return { type: 'Var', name: upper };
       }
+      if (state.xmile) state.xmile.unresolved(rawName);
       return { type: 'Var', name: rawName };
     }
 
@@ -349,6 +441,222 @@ function createParser(tokens, state) {
   }
 
   return { parseOr, getPos: () => pos };
+}
+
+// ── XMILE import: function names and built-in constants ─────────────────
+// Used only when the caller passes xmile options (xmile.js does). Maps the
+// XMILE v1.0 standard library, plus the Stella and Vensim spellings that
+// appear in real files, to Loop's own functions. Every rewrite that
+// changes meaning or drops an argument is reported through
+// state.xmile.note(kind, key, message), which xmile.js turns into the
+// import report; a plain rename (SMTH1 -> SMOOTH) is reported once per
+// function, not once per equation.
+
+const num = (value) => ({ type: 'Num', value });
+const call = (name, args) => ({ type: 'Call', name, args });
+const bin = (op, left, right) => ({ type: 'BinOp', op, left, right });
+
+// XMILE name -> Loop name, for calls whose arguments line up one-for-one.
+const XMILE_RENAMES = {
+  SMTH1: 'SMOOTH', SMTH3: 'SMOOTH3', INIT: 'INITIAL', MOD: 'MODULO',
+  LOG10: 'LOG', INT: 'FLOOR', EXPRND: 'EXPONENTIAL',
+  ARCSIN: 'ARCSIN', ARCCOS: 'ARCCOS', ARCTAN: 'ARCTAN',
+  ASIN: 'ARCSIN', ACOS: 'ARCCOS', ATAN: 'ARCTAN',
+  INTEGER: 'INTEGER', MODULO: 'MODULO',
+};
+
+// Bare XMILE built-ins that are not variables: replaced by their value.
+// A model variable of the same name always wins (resolveName runs first).
+function xmileBuiltinValue(upper, state) {
+  const specs = state.xmile.simSpecs || {};
+  if (upper === 'PI') return num(Math.PI);
+  if (upper === 'DT' && Number.isFinite(specs.dt)) { state.xmile.note('changed', 'builtin:DT', `DT was replaced by its value, ${specs.dt}, since Loop equations cannot read the time step.`); return num(specs.dt); }
+  if ((upper === 'STARTTIME' || upper === 'INITIAL_TIME') && Number.isFinite(specs.start)) { state.xmile.note('changed', `builtin:${upper}`, `${upper} was replaced by the start time, ${specs.start}.`); return num(specs.start); }
+  if ((upper === 'STOPTIME' || upper === 'FINAL_TIME') && Number.isFinite(specs.stop)) { state.xmile.note('changed', `builtin:${upper}`, `${upper} was replaced by the stop time, ${specs.stop}.`); return num(specs.stop); }
+  if (upper === 'INF') return num(1e300);
+  return null;
+}
+
+// x[*] (every element) -> x, Loop's whole-array argument form.
+function wholeArray(node) {
+  if (node?.type === 'IndexedVar' && node.indices.every(i => i === '*')) return { type: 'Var', name: node.name };
+  return node;
+}
+
+function mapXmileCall(rawName, args, state) {
+  const x = state.xmile;
+  state.transformed = true;
+  const upper = rawName.toUpperCase().replace(/\s+/g, '_');
+
+  const macro = x.macro ? x.macro(rawName) : null;
+  if (macro) return expandMacro(macro, args, state);
+
+  // A graphical function applied to an expression: effect(x) -> LOOKUP(effect, x).
+  const table = x.resolveTable ? x.resolveTable(rawName) : null;
+  if (table && args.length === 1) {
+    return call('LOOKUP', [{ type: 'Var', name: table }, args[0]]);
+  }
+
+  const renamed = (loopName, extra = '') => {
+    if (loopName !== upper) x.note('changed', `fn:${upper}`, `${upper} was imported as Loop's ${loopName}.${extra}`);
+    return call(loopName, args);
+  };
+  const dropTail = (loopName, keep, what) => {
+    if (args.length > keep) x.note('review', `fn:${upper}:${args.length}`, `${upper}: Loop's ${loopName} takes ${keep} argument(s), so the ${what} was dropped. Please check the result.`);
+    else if (loopName !== upper) x.note('changed', `fn:${upper}`, `${upper} was imported as Loop's ${loopName}.`);
+    return call(loopName, args.slice(0, keep));
+  };
+
+  switch (upper) {
+    case 'IF_THEN_ELSE': return call('IF_THEN_ELSE', args);
+    case 'SMTHN':
+    case 'SMOOTH_N':
+    case 'SMOOTHN':
+      return dropTail('SMOOTH_N', 3, 'initial value');
+    case 'DELAYN':
+    case 'DELAY_N':
+      return dropTail('DELAY_N', 3, 'initial value');
+    case 'DELAY': {
+      // XMILE DELAY(input, delay time[, initial]) is a pipeline delay; with
+      // no initial value it starts at the input's own initial value.
+      x.note('changed', 'fn:DELAY', "DELAY (a fixed pipeline delay in XMILE) was imported as Loop's DELAY_FIXED.");
+      return call('DELAY_FIXED', [args[0], args[1], args[2] ?? args[0]]);
+    }
+    case 'DELAY_FIXED':
+      return call('DELAY_FIXED', [args[0], args[1], args[2] ?? args[0]]);
+    case 'SAFEDIV':
+      x.note('changed', 'fn:SAFEDIV', "SAFEDIV was imported as Loop's XIDZ (with a fallback value) or ZIDZ (without one).");
+      return args.length >= 3 ? call('XIDZ', args.slice(0, 3)) : call('ZIDZ', args.slice(0, 2));
+    case 'PI': return num(Math.PI);
+    case 'SINH':
+    case 'COSH':
+    case 'TANH': {
+      // No hyperbolic functions in Loop: written out with EXP, exactly.
+      x.note('changed', `fn:${upper}`, `${upper} was written out with EXP, since Loop has no ${upper}.`);
+      const ep = call('EXP', [args[0]]);
+      const en = call('EXP', [{ type: 'Unary', op: '-', operand: args[0] }]);
+      if (upper === 'SINH') return bin('/', bin('-', ep, en), num(2));
+      if (upper === 'COSH') return bin('/', bin('+', ep, en), num(2));
+      return bin('/', bin('-', ep, en), bin('+', ep, en));
+    }
+    case 'INT':
+      // XMILE's INT is floor; Vensim's INTEGER (which xmutil writes as INT)
+      // truncates toward zero.
+      if (x.vendorKind === 'vensim') { x.note('changed', 'fn:INT', "INT from a Vensim file was imported as Loop's INTEGER (truncate toward zero), as Vensim computes it."); return call('INTEGER', args); }
+      x.note('changed', 'fn:INT', "INT was imported as Loop's FLOOR, the XMILE meaning (round down).");
+      return call('FLOOR', args);
+    case 'MOD':
+    case 'MODULO':
+      if (x.vendorKind === 'vensim') {
+        // Vensim's MODULO keeps the dividend's sign; Loop's is never negative.
+        x.note('changed', 'fn:MOD', "MODULO from a Vensim file keeps the sign of the number being divided, so it was written as a - b * INTEGER(a / b).");
+        return bin('-', args[0], bin('*', args[1], call('INTEGER', [bin('/', args[0], args[1])])));
+      }
+      return renamed('MODULO');
+    case 'LOG':
+      // XMILE LOG(x, base); a one-argument LOG is base 10, as in Loop.
+      if (args.length === 2) return bin('/', call('LN', [args[0]]), call('LN', [args[1]]));
+      return call('LOG', args);
+    case 'NORMAL': return dropTail('NORMAL', 2, 'seed');
+    case 'UNIFORM': return dropTail('UNIFORM', 2, 'seed');
+    case 'POISSON': return dropTail('POISSON', 1, 'seed');
+    case 'EXPRND': return dropTail('EXPONENTIAL', 1, 'seed');
+    case 'TRIANGULAR': return dropTail('TRIANGULAR', 3, 'seed');
+    case 'LOGNORMAL': {
+      // XMILE/Stella LOGNORMAL(mean, stddev[, seed]) gives the mean and
+      // standard deviation of the distribution itself; Loop's takes the
+      // log-space mu and sigma. Convert exactly.
+      x.note('changed', 'fn:LOGNORMAL', "LOGNORMAL(mean, sd) was converted to Loop's log-space LOGNORMAL(mu, sigma); the distribution is the same.");
+      const [m, sd] = args;
+      const v = call('LN', [bin('+', num(1), bin('^', bin('/', sd, m), num(2)))]);
+      return call('LOGNORMAL', [bin('-', call('LN', [m]), bin('/', v, num(2))), call('SQRT', [v])]);
+    }
+    case 'TREND':
+      return call('TREND', [args[0], args[1], args[2] ?? num(0)]);
+    case 'FORECAST':
+      return call('FORECAST', args.slice(0, 3));
+    case 'NPV':
+      return dropTail('NPV', 2, 'initial value and factor');
+    case 'MIN':
+    case 'MAX':
+      if (args.length === 1) {
+        x.note('changed', `fn:${upper}1`, `One-argument ${upper} over an array was imported as Loop's V${upper}.`);
+        return call(`V${upper}`, [wholeArray(args[0])]);
+      }
+      return call(upper, args);
+    case 'SUM':
+    case 'MEAN':
+      return call(upper, [wholeArray(args[0])]);
+    case 'RAMP':
+      return call('RAMP', args);
+    case 'PULSE':
+      return mapXmilePulse(args, state);
+    case 'STEP':
+      return call('STEP', args);
+    default: break;
+  }
+
+  if (XMILE_RENAMES[upper]) return renamed(XMILE_RENAMES[upper]);
+  const canonical = CANONICAL_FN_BY_UPPER.get(upper) || CANONICAL_FN_BY_UPPER.get(FN_ALIAS_BY_UPPER[upper]);
+  if (canonical) return call(canonical, args);
+  x.note('review', `fn:unknown:${upper}`, `${rawName}() has no Loop equivalent, so equations using it were imported unchanged and will not run until you rewrite them.`);
+  return call(rawName, args);
+}
+
+// An XMILE expression macro, expanded where it is called: its body is
+// parsed with each parameter bound to the caller's argument expression.
+function expandMacro(macro, args, state) {
+  if (args.length !== macro.params.length) {
+    throw new Error(`Macro ${macro.name} takes ${macro.params.length} argument(s) but was called with ${args.length}.`);
+  }
+  const MARK = '\u0000macro:';
+  const bindings = new Map(macro.params.map((p, i) => [p, args[i]]));
+  const outer = state.xmile;
+  const inner = {
+    ...state,
+    transformed: false,
+    macroDepth: (state.macroDepth || 0) + 1,
+    xmile: { ...outer, resolveName: (raw, quoted) => (bindings.has(canonicalXmileName(raw)) ? `${MARK}${canonicalXmileName(raw)}` : outer.resolveName(raw, quoted)) },
+  };
+  if (inner.macroDepth > 20) throw new Error(`Macro ${macro.name} calls itself too deeply.`);
+  const tokens = tokenise(stripComments(String(macro.body).trim(), inner), inner);
+  const parser = createParser(tokens, inner);
+  const ast = parser.parseOr();
+  if (tokens[parser.getPos()].type !== TT.EOF) throw new Error(`Macro ${macro.name}'s equation could not be read.`);
+  const substitute = (node) => {
+    if (!node || typeof node !== 'object') return node;
+    if (node.type === 'Var' && node.name.startsWith(MARK)) return bindings.get(node.name.slice(MARK.length));
+    const out = { ...node };
+    for (const k of ['left', 'right', 'operand']) if (out[k]) out[k] = substitute(out[k]);
+    if (out.args) out.args = out.args.map(substitute);
+    return out;
+  };
+  outer.note('changed', `macro:${macro.name}`, `Calls to the macro ${macro.name} were expanded into their equations.`);
+  return substitute(ast);
+}
+
+// XMILE PULSE(magnitude, first time[, interval]) moves `magnitude` units
+// in one time step (its value is magnitude/DT for one DT), repeating every
+// `interval` when that is above zero. Loop's PULSE(height, start, width)
+// holds `height` for `width`. Vensim's own 2-argument PULSE(start, width)
+// and a Loop file's own 3-argument PULSE keep their existing handling.
+function mapXmilePulse(args, state) {
+  const x = state.xmile;
+  const vendor = (state.vendor || '').toLowerCase();
+  if (x.vendorKind === 'loop') return call('PULSE', args);
+  if (vendor.includes('vensim') && args.length === 2) return call('PULSE', remapPulseArgs(args, state));
+  const dt = x.simSpecs?.dt;
+  if (!Number.isFinite(dt) || args.length < 2 || args.length > 3) {
+    x.note('review', `pulse:${args.length}`, `PULSE with ${args.length} argument(s) could not be converted; please rewrite it as Loop's PULSE(height, start, width).`);
+    return call('PULSE', args);
+  }
+  const height = bin('/', args[0], num(dt));
+  const rk4 = x.simSpecs?.method === 'rk4';
+  x.note('changed', 'pulse', `XMILE PULSE(amount, start[, interval]) was converted to Loop's PULSE(amount / DT, start, DT), or PULSE_TRAIN when it repeats, so the same amount moves in one time step (DT = ${dt}).${rk4 ? ' The model uses RK4, which smooths a one-step pulse; Euler gives the exact XMILE result.' : ''}`);
+  const interval = args[2];
+  const isZero = !interval || (interval.type === 'Num' && interval.value <= 0);
+  if (isZero) return call('PULSE', [height, args[1], num(dt)]);
+  return call('PULSE_TRAIN', [height, args[1], num(dt), interval]);
 }
 
 // Vensim's documented 2-argument PULSE(start, duration) produces a pulse of
@@ -395,6 +703,36 @@ function remapRandomArgs(kind, args, state) {
   return { type: 'Call', name: 'NORMAL', args: [args[2], args[3]] };
 }
 
+// After parsing an XMILE equation: lets the importer settle what needs
+// the whole model to decide (a dimension name used as a subscript, a
+// numeric subscript, a stock read in another stock's initial value).
+// inAggregate marks the array argument of SUM/MEAN/VMIN/VMAX.
+const AGGREGATE_FNS = new Set(['SUM', 'MEAN', 'VMIN', 'VMAX']);
+function finalizeXmileAst(node, state, inAggregate) {
+  const x = state.xmile;
+  switch (node.type) {
+    case 'IndexedVar': {
+      const out = x.finalizeIndexed ? x.finalizeIndexed(node, inAggregate) : null;
+      if (out) { state.transformed = true; return out; }
+      return node;
+    }
+    case 'Var': {
+      const out = x.finalizeVar ? x.finalizeVar(node) : null;
+      if (out) { state.transformed = true; return out; }
+      return node;
+    }
+    case 'Call': {
+      const agg = AGGREGATE_FNS.has(node.name);
+      // LOOKUP's first argument names a table; it is not a value.
+      return { ...node, args: node.args.map((a, i) => (node.name === 'LOOKUP' && i === 0 ? a : finalizeXmileAst(a, state, agg && i === 0))) };
+    }
+    case 'BinOp': return { ...node, left: finalizeXmileAst(node.left, state, false), right: finalizeXmileAst(node.right, state, false) };
+    case 'Unary':
+    case 'Not': return { ...node, operand: finalizeXmileAst(node.operand, state, false) };
+    default: return node;
+  }
+}
+
 // ── Serializer ────────────────────────────────────────────────────────────
 // Deliberately over-parenthesizes rather than trying to reproduce minimal,
 // precedence-aware output — a correctness/simplicity trade-off, not an
@@ -424,12 +762,18 @@ function serialize(node) {
     case 'Var': return BARE_IDENT_RE.test(node.name) ? node.name : `"${node.name}"`;
     case 'IndexedVar': {
       const name = BARE_IDENT_RE.test(node.name) ? node.name : `"${node.name}"`;
-      return `${name}[${node.indices.join(', ')}]`;
+      const index = (i) => {
+        const bang = i.endsWith('!') ? '!' : '';
+        const base = bang ? i.slice(0, -1) : i;
+        return `${BARE_IDENT_RE.test(base) || base === '*' ? base : `"${base}"`}${bang}`;
+      };
+      return `${name}[${node.indices.map(index).join(', ')}]`;
     }
     case 'Unary': return `-(${serialize(node.operand)})`;
     case 'Not': return `NOT (${serialize(node.operand)})`;
     case 'BinOp': return `(${serialize(node.left)} ${node.op} ${serialize(node.right)})`;
     case 'Call': return `${node.name}(${node.args.map(serialize).join(', ')})`;
+    case 'Raw': return `(${node.text})`;
     default: throw new Error(`Cannot serialize AST node type '${node.type}'.`);
   }
 }
@@ -441,19 +785,22 @@ function serialize(node) {
 // never replaces it.
 // vendor: xmile.js's parsed header.vendor (a free-text string, may be
 // undefined for a file with no vendor declared).
-export function translateXmileEquation(eqnText, warnings, vendor) {
+export function translateXmileEquation(eqnText, warnings, vendor, xmileOptions = null) {
   if (typeof eqnText !== 'string' || eqnText.trim() === '') return eqnText;
-  const state = { transformed: false, warnings, vendor };
+  const state = { transformed: false, warnings, vendor, xmile: xmileOptions };
   try {
-    const tokens = tokenise(eqnText.trim(), state);
+    const src = stripComments(eqnText.trim(), state);
+    if (xmileOptions && (src.trim() === '' || /^\?+$/.test(src.trim()))) { xmileOptions.placeholder?.(eqnText); return '0'; }
+    const tokens = tokenise(src, state);
     const parser = createParser(tokens, state);
     const ast = parser.parseOr();
     const pos = parser.getPos();
     if (tokens[pos].type !== TT.EOF) {
       throw new Error(`Unexpected content after a complete expression (starting at '${tokens[pos].value || tokens[pos].type}').`);
     }
+    const finalAst = xmileOptions ? finalizeXmileAst(ast, state, false) : ast;
     if (!state.transformed) return eqnText; // byte-identical no-op — nothing to change
-    return serialize(ast);
+    return serialize(finalAst);
   } catch (e) {
     warnings.push(`Could not translate equation "${eqnText}" — imported as-is, please review: ${e.message}`);
     return eqnText;
@@ -537,4 +884,121 @@ export function parseVensimNetTerms(text) {
   } catch {
     return null;
   }
+}
+
+// ── Export: Loop equation -> XMILE equation ──────────────────────────────
+// loopEquationToXmile(text, ctx) writes a Loop equation in XMILE's own
+// vocabulary, so Stella and other XMILE tools read it with the same
+// meaning: SMOOTH -> SMTH1, XIDZ/ZIDZ -> SAFEDIV, INITIAL -> INIT,
+// IF_THEN_ELSE -> IF … THEN … ELSE, PULSE (height for a width) -> an
+// explicit IF on TIME, LOOKUP(table, x) -> table(x), and names in XMILE
+// identifier form.
+//
+// ctx: {
+//   nameFor(loopName) -> XMILE identifier text for a variable,
+//   elementFor(element) -> XMILE subscript text,
+//   dimCount(loopName) -> number of dimensions of a variable (for x[*]),
+//   note(kind, key, message): report hook (same shape as import's),
+// }
+// Returns the original text unchanged when nothing needed rewriting.
+export function loopEquationToXmile(eqnText, ctx) {
+  if (typeof eqnText !== 'string' || eqnText.trim() === '') return eqnText;
+  const state = { transformed: false, warnings: [], vendor: 'Loop' };
+  let ast;
+  try {
+    const tokens = tokenise(eqnText.trim(), state);
+    const parser = createParser(tokens, state);
+    ast = parser.parseOr();
+    if (tokens[parser.getPos()].type !== TT.EOF) throw new Error('unexpected text after the equation');
+  } catch (e) {
+    ctx.note('review', `export-parse:${eqnText}`, `An equation couldn't be read for export and was written unchanged: ${eqnText} (${e.message}).`);
+    return eqnText;
+  }
+  const out = { changed: false };
+  const text = toXmile(ast, ctx, out);
+  return out.changed ? text : eqnText;
+}
+
+function toXmile(node, ctx, out) {
+  const w = (n) => toXmile(n, ctx, out);
+  const changed = () => { out.changed = true; };
+  switch (node.type) {
+    case 'Num': return formatNumber(node.value);
+    case 'Var': {
+      if (node.name === 'TIME') return 'TIME';
+      if (node.name === 'DATE') {
+        ctx.note('review', 'export:DATE', 'DATE has no XMILE equivalent and was written unchanged; other tools will not recognise it.');
+        return 'DATE';
+      }
+      const name = ctx.nameFor(node.name);
+      if (name !== node.name) changed();
+      return name;
+    }
+    case 'IndexedVar': {
+      changed();
+      const idx = node.indices.map(i => (i.endsWith('!') ? '*' : ctx.elementFor(i)));
+      return `${ctx.nameFor(node.name)}[${idx.join(', ')}]`;
+    }
+    case 'Unary': changed(); return `(-${w(node.operand)})`;
+    case 'Not': changed(); return `(NOT ${w(node.operand)})`;
+    case 'BinOp': return `(${w(node.left)} ${node.op} ${w(node.right)})`;
+    case 'Call': return callToXmile(node, ctx, out, w);
+    default: throw new Error(`Cannot write AST node type '${node.type}'.`);
+  }
+}
+
+// Loop name -> XMILE name, for calls whose arguments line up one-for-one.
+const LOOP_TO_XMILE = {
+  SMOOTH: 'SMTH1', SMOOTH3: 'SMTH3', SMOOTH_N: 'SMTHN', DELAY_N: 'DELAYN', DELAY_FIXED: 'DELAY',
+  INITIAL: 'INIT', MODULO: 'MOD', LOG: 'LOG10', FLOOR: 'INT', EXPONENTIAL: 'EXPRND',
+};
+const NO_XMILE_EQUIVALENT = new Set(['SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE']);
+
+function callToXmile(node, ctx, out, w) {
+  const a = node.args;
+  const changed = () => { out.changed = true; };
+  const whole = (arg) => {
+    // SUM(x) -> SUM(x[*]); x[Dim!] already writes as x[*].
+    if (arg?.type === 'Var') {
+      const n = Math.max(1, ctx.dimCount(arg.name));
+      return `${ctx.nameFor(arg.name)}[${Array(n).fill('*').join(', ')}]`;
+    }
+    return w(arg);
+  };
+  switch (node.name) {
+    case 'IF_THEN_ELSE': changed(); return `(IF ${w(a[0])} THEN ${w(a[1])} ELSE ${w(a[2])})`;
+    case 'XIDZ': changed(); return `SAFEDIV(${w(a[0])}, ${w(a[1])}, ${w(a[2])})`;
+    case 'ZIDZ': changed(); return `SAFEDIV(${w(a[0])}, ${w(a[1])})`;
+    case 'INTEGER':
+      // Loop's INTEGER truncates toward zero; XMILE's INT rounds down.
+      changed();
+      ctx.note('changed', 'export:INTEGER', 'INTEGER (truncate toward zero) was written as IF x < 0 THEN -INT(-x) ELSE INT(x), since XMILE INT rounds down.');
+      return `(IF ${w(a[0])} < 0 THEN -INT(-${w(a[0])}) ELSE INT(${w(a[0])}))`;
+    case 'PULSE':
+      // Loop's PULSE holds `height` from start for `width`; XMILE's PULSE
+      // is a one-step impulse, so write Loop's meaning out explicitly.
+      changed();
+      return `(IF TIME >= ${w(a[1])} AND TIME < ${w(a[1])} + ${w(a[2])} THEN ${w(a[0])} ELSE 0)`;
+    case 'PULSE_TRAIN':
+      changed();
+      return `(IF TIME >= ${w(a[1])} AND MOD(TIME - ${w(a[1])}, ${w(a[3])}) < ${w(a[2])} THEN ${w(a[0])} ELSE 0)`;
+    case 'LOOKUP': changed(); return `${ctx.nameFor(a[0].name)}(${w(a[1])})`;
+    case 'LOGNORMAL': {
+      // Loop's log-space (mu, sigma) -> XMILE's (mean, sd) of the distribution.
+      changed();
+      const mu = w(a[0]), sg = w(a[1]);
+      const mean = `EXP(${mu} + (${sg} ^ 2) / 2)`;
+      return `LOGNORMAL(${mean}, ${mean} * SQRT(EXP(${sg} ^ 2) - 1))`;
+    }
+    case 'VMAX': changed(); return `MAX(${whole(a[0])})`;
+    case 'VMIN': changed(); return `MIN(${whole(a[0])})`;
+    case 'SUM':
+    case 'MEAN': changed(); return `${node.name}(${whole(a[0])})`;
+    default: break;
+  }
+  if (LOOP_TO_XMILE[node.name]) { changed(); return `${LOOP_TO_XMILE[node.name]}(${a.map(w).join(', ')})`; }
+  if (NO_XMILE_EQUIVALENT.has(node.name)) {
+    ctx.note('review', `export:${node.name}`, `${node.name} has no XMILE equivalent and was written unchanged; other tools will not recognise it.`);
+  }
+  return `${node.name}(${a.map(w).join(', ')})`;
 }

@@ -1,5 +1,27 @@
 # SD Studio — Sprint Log and Decisions
 
+## XMILE: Stella names, XMILE functions, modules, macros, 2-D arrays, import report
+**Date:** November 2026 | **Status:** In review
+
+### Problem
+Real Stella and Vensim XMILE files failed silently: names were matched exactly
+(so `birth_rate` did not find `Birth Rate` and flows came in disconnected),
+functions travelled under Loop's names (`SMOOTH`, not `SMTH1`), XMILE's PULSE
+meant something else, Stella graphical functions came in empty, and the
+Library opened the new model straight away, losing the warnings. 7 of the 123
+SDXorg XMILE test files reproduced their reference output.
+
+### What shipped (ADR-048)
+- XMILE name rules on import (`xmileNames.js`); Stella-style identifiers on export.
+- Function mapping both ways, with vendor-aware INT/MOD and an exact PULSE conversion; ARCSIN, ARCCOS, ARCTAN and FLOOR added to the engine (model format 4, MCP 0.8.65).
+- Modules flattened into sub-models; groups <-> sub-models; expression macros expanded; arrays of any dimension with per-element equations both ways; Stella graphical functions; Euler as the XMILE default; pre-1.0 Stella files.
+- An import report (changed / not imported / needs review) shown before the model is created; export notes after download; the AI route suggested for models Loop can't take.
+
+### Verification
+`tests/engine/xmileConformance.test.js` runs 22 SDXorg files against their reference output, directly and after a round trip; `tests/engine/xmileInterchange.test.js` covers each mapping; `tests/ui/ModelLibrary.xmileImportReport.test.jsx` the report. Across the whole SDXorg suite 90 of 123 files now match (the rest are broken conversions, missing macro bodies, or Stella's non-negative semantics). Engine 1941 tests, UI 3201 + 2 tests, build, and the MCP check and e2e tests pass.
+
+---
+
 ## Dependency view: cap expansion of high fan-in variables
 **Date:** October 2026 | **Status:** In review (stacked on the boundary view PRs)
 

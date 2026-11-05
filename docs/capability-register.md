@@ -54,7 +54,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 | Subscripted variables | ✓ Supported | Multi-dimensional (ADR-004, ADR-033); `Var[Element]` indexing; same-dimension bare references; per-element equation overrides (`exceptEquations`); `SUM`/`MEAN`/`VMAX`/`VMIN` aggregation |
 | Arrayed scenario and sweep overrides | ✓ Supported | `id::element` override keys |
 | Marked-dimension aggregation (`SUM(x[dim!])`), dimension mapping, subranges | ✗ Not supported | ADR-033 deferrals |
-| Multi-dimensional XMILE (2-D) | ✗ Not supported | 1-D arrayed import and export are supported. 2-D is rejected on **both** import and export, and per-element equation overrides are accepted on import but rejected on export. Deferred as **M6a**; JSON export/import is the supported path for a 2-D segment model today |
+| Multi-dimensional XMILE (2-D) | ✓ Supported | Any number of dimensions on import and export, with per-element equations and values (ADR-048). `x[Dim]` references become bare references or per-element equations; subrange mapping depends on the file declaring the subrange |
 
 ## 4. Analysis and validation
 
@@ -93,7 +93,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 
 | Capability | Status | Notes |
 |---|---|---|
-| XMILE import / export | ✓ Supported — scalar + 1-D arrays | ADR-003, ADR-037, with a real dialect translator (`xmileDialect.js`). Flow direction (`biflow` ↔ `<non_negative/>`), flow and constant descriptions, constant ranges and the time unit round-trip. Macros, conveyors, queues, leakage flows, multi-module files and 2-D dimensions are rejected with a specific error, never partially imported. 2-D is deferred as **M6a**. **Known gaps (Oct 2026 audit):** names are matched exactly, so a Stella file's `Customer_Base` does not resolve to `Customer Base`; equations travel in Loop's function names rather than XMILE's (`SMOOTH` not `SMTH1`); XMILE's 3-argument `PULSE` differs from Loop's; Stella's `<xscale>` graphical functions and expression inputs to tables are not read |
+| XMILE import / export | ✓ Supported | ADR-003, ADR-037, ADR-048. Names resolve by XMILE's rules (case-insensitive; spaces, underscores and `\n` alike). Functions map both ways (`SMTH1`, `SAFEDIV`, `INIT`, `DELAY`, `PULSE`, `INT`, `MOD`, `LOG10`, `IF … THEN … ELSE`, `table(x)`). Modules flatten into sub-models; groups ↔ sub-models; expression macros are expanded; Stella graphical functions (`<xscale>`, `sep`, standalone `<gf>`, expression inputs) are read. An import report lists what was changed, dropped or needs review, before the model is created. Conveyors, queues and leakage flows are rejected with a pointer to the AI route. 90 of the 123 SDXorg XMILE test files reproduce their reference output (the rest are broken conversions or need Stella's non-negative semantics) |
 | **Vensim `.mdl` import** | ✓ Supported — scalar | ADR-037. The native Vensim text format: `INTEG` net decomposition, `WITH LOOKUP` synthesis, control-variable capture. Diagram (sketch) coordinates, subscripted Vensim variables, macros, conveyors and multi-module files are rejected. Subscripted `.mdl` is deferred as **M6b** |
 | Model export — JSON | ✓ Supported | Access & Sharing → Export JSON; round-trips through the library's Import JSON, including saved scenarios |
 | Results export | ✓ Supported | CSV (with a Date column in calendar mode, and comparison runs joined by time value), run-analysis JSON and Markdown, chart PNG |
@@ -105,12 +105,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 
 ### Interchange deferral: M6
 
-**2-D XMILE and subscripted `.mdl` import are deliberately deferred as M6**, in two slices:
-
-- **M6a — 2-D XMILE.** Extend the existing 1-D array mapping to multiple dimensions, composite element keys in each variable's own subscript order, and per-element equations/constants on both import and export. This is mechanical but detailed: the model already stores plural `subscripts` and composite keys, so no schema change is expected.
-- **M6b — `.mdl` arrays.** Parse Vensim `:SUBSCRIPT:` declarations and subscripted variables, map dimension names to Loop ranges, and translate `Var[Dim]`, per-element constants and `SUM(Var[Dim!])`. This is the riskier half because Vensim's text format has vendor variation.
-
-Until then, both paths **fail loudly with a specific error** rather than dropping a dimension. A segment model can still be exchanged through **Export JSON / Import JSON**, which round-trips arrays, per-element values and scenarios. Subranges and dimension mapping (**M3.3**) should land before M6 because they decide the dimension semantics 2-D interchange must follow.
+**M6a (2-D XMILE) landed in ADR-048.** **M6b — `.mdl` arrays** is still deferred: parse Vensim `:SUBSCRIPT:` declarations and subscripted variables, map dimension names to Loop ranges, and translate `Var[Dim]`, per-element constants and `SUM(Var[Dim!])`. Until then a subscripted `.mdl` fails loudly; export it from Vensim as XMILE, or use Export JSON / Import JSON or the AI route.
 
 ## 7. Results, runs and reproducibility
 
@@ -195,9 +190,8 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
 - **External data sources** — no Excel, database, REST or live connection.
   Proposed design and build order: ADR-047 (data in evidence records, read by
   `DATA()`, refreshed on request, never fetched during a run).
-- **2-D XMILE and subscripted `.mdl` import (M6)** — 1-D XMILE and scalar
-  `.mdl` work; 2-D and Vensim arrays are rejected, not partly imported. JSON is
-  the supported exchange path for segment models until M6a/M6b land.
+- **Subscripted `.mdl` import (M6b)** — XMILE arrays of any dimension and
+  scalar `.mdl` work; Vensim `.mdl` arrays are rejected, not partly imported.
 - **Code-first export** — no Python, no HTTP run API.
 - **User macros and functions.**
 - **Policy / scenario optimisation** — calibration exists, search does not.
