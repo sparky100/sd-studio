@@ -20,7 +20,6 @@ import { validateModel } from './validator.js';
 import { warningCounts, warningDimension } from './warningDimensions.js';
 import { readabilityFindings } from './formulaShape.js';
 import { nonFiniteSeries, clampWarnings, clampKinds, oscillationArtifacts, dtConvergence } from './behaviourChecks.js';
-import { evaluateGoals } from './goalsEvaluation.js';
 import { overallFit } from './fitSummary.js';
 import { conclusionFlipFindings } from './conclusionFlip.js';
 
@@ -53,6 +52,9 @@ function backingCoverage(model) {
     ...(model?.stocks || []).map(v => `stock:${v.id}`),
     ...(model?.flows || []).map(v => `flow:${v.id}`),
     ...(model?.auxiliaries || []).map(v => `variable:${v.id}`),
+    // Constants are the numbers a model rests on; leaving them out let a model
+    // with every constant unbacked read as fully backed.
+    ...(model?.constants || []).map(v => `variable:${v.id}`),
     ...(model?.causalLinks || []).map(l => `causal_link:${l.id}`),
   ];
   const backed = new Set((model?.backingLinks || []).map(b => `${b.targetType}:${b.targetId}`));
@@ -117,7 +119,6 @@ function substantiatedArea(finding) {
   if (finding.id === 'substantiated:evidence-warnings') {
     return `${finding.detail?.warningCount ?? 0} evidence warnings`;
   }
-  if (finding.id === 'substantiated:goals') return 'a goal this run misses';
   if (finding.id === 'substantiated:fit') return 'the fit against the data';
   if (finding.id.startsWith('substantiated:flip')) return 'a conclusion that moves with an unbacked number';
   return null;
@@ -284,21 +285,8 @@ function substantiatedVerdict(model, result, comparison, validation, flipVariant
     });
   }
 
-  if (result) {
-    const outcomes = evaluateGoals(model.goals || [], result, model);
-    const failed = outcomes.filter(g => g.evaluated && !g.pass);
-    if (failed.length > 0) {
-      findings.push({
-        id: 'substantiated:goals',
-        dimension: 'substantiated',
-        severity: 'attention',
-        scope: {},
-        message: `${failed.length} goal${failed.length === 1 ? '' : 's'} not met by this run: ${failed.slice(0, 3).map(g => g.label || 'goal').join('; ')}.`,
-        variables: failed.map(g => g.variableId).filter(Boolean),
-        detail: { failed: failed.length, evaluated: outcomes.length },
-      });
-    }
-  }
+  // Goals are targets, not evidence: whether a run meets them is shown with the
+  // results (GoalsPanel), not here.
 
   if (comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0) {
     const fit = overallFit(comparison.comparisons);
@@ -323,7 +311,11 @@ function substantiatedVerdict(model, result, comparison, validation, flipVariant
   }
 
   if (findings.length === 0) {
-    return verdict('good', 'The numbers are backed, and the run holds up against its goals and data.', [], { coverage, flip });
+    // Say only what was checked: coverage is counted, and the fit is checked only
+    // when data was compared. Neither is a claim about the run's goals.
+    const fitChecked = !!(comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0);
+    const headline = `${coverage.backed} of ${coverage.total} elements are backed. ${fitChecked ? 'The run is close to the data.' : 'No data is attached, so the fit is not checked.'}`;
+    return verdict('good', headline, [], { coverage, flip, fitChecked });
   }
   return verdict('attention', summarise(findings, substantiatedArea), findings, { coverage, flip });
 }

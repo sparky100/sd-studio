@@ -4,6 +4,7 @@ import ApproachCard from '../overview/ApproachCard.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { assessModel, stateWords } from '../../engine/assessModel.js';
 import { validateModel } from '../../engine/validator.js';
+import { compareEmpiricalData } from '../../engine/compareData.js';
 import { useSimulation } from './useSimulation.js';
 import { runConfigFor } from './FitToDataPanel.jsx';
 import { callLLM, isAiConfigured } from '../../llm/apiClient.js';
@@ -53,9 +54,11 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   }, [sim.result, setHalvedRun]);
 
   const halved = halvedRun && halvedRun.model === model && halvedRun.baseline === result ? halvedRun.result : null;
+  // The fit against any attached data, so Substantiated can judge it.
+  const comparison = useMemo(() => (result ? compareEmpiricalData(model, result) : null), [model, result]);
   const assessment = useMemo(
-    () => assessModel(model, { validation, result, halvedResult: halved }),
-    [model, validation, result, halved],
+    () => assessModel(model, { validation, result, halvedResult: halved, comparison }),
+    [model, validation, result, halved, comparison],
   );
 
   function checkStepSize() {
