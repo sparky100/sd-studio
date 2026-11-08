@@ -38597,6 +38597,9 @@ function backingCoverage(model) {
     ...(model?.stocks || []).map((v) => `stock:${v.id}`),
     ...(model?.flows || []).map((v) => `flow:${v.id}`),
     ...(model?.auxiliaries || []).map((v) => `variable:${v.id}`),
+    // Constants are the numbers a model rests on; leaving them out let a model
+    // with every constant unbacked read as fully backed.
+    ...(model?.constants || []).map((v) => `variable:${v.id}`),
     ...(model?.causalLinks || []).map((l) => `causal_link:${l.id}`)
   ];
   const backed = new Set((model?.backingLinks || []).map((b) => `${b.targetType}:${b.targetId}`));
@@ -38647,7 +38650,6 @@ function substantiatedArea(finding) {
   if (finding.id === "substantiated:evidence-warnings") {
     return `${finding.detail?.warningCount ?? 0} evidence warnings`;
   }
-  if (finding.id === "substantiated:goals") return "a goal this run misses";
   if (finding.id === "substantiated:fit") return "the fit against the data";
   if (finding.id.startsWith("substantiated:flip")) return "a conclusion that moves with an unbacked number";
   return null;
@@ -38792,21 +38794,6 @@ function substantiatedVerdict(model, result, comparison, validation, flipVariant
       detail: { warningCount: counts.evidence }
     });
   }
-  if (result) {
-    const outcomes = evaluateGoals(model.goals || [], result, model);
-    const failed = outcomes.filter((g) => g.evaluated && !g.pass);
-    if (failed.length > 0) {
-      findings.push({
-        id: "substantiated:goals",
-        dimension: "substantiated",
-        severity: "attention",
-        scope: {},
-        message: `${failed.length} goal${failed.length === 1 ? "" : "s"} not met by this run: ${failed.slice(0, 3).map((g) => g.label || "goal").join("; ")}.`,
-        variables: failed.map((g) => g.variableId).filter(Boolean),
-        detail: { failed: failed.length, evaluated: outcomes.length }
-      });
-    }
-  }
   if (comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0) {
     const fit = overallFit(comparison.comparisons);
     if (fit && fit.verdict && fit.verdict !== "close") {
@@ -38826,7 +38813,9 @@ function substantiatedVerdict(model, result, comparison, validation, flipVariant
     findings.push(...flip2.findings);
   }
   if (findings.length === 0) {
-    return verdict("good", "The numbers are backed, and the run holds up against its goals and data.", [], { coverage, flip: flip2 });
+    const fitChecked = !!(comparison && Array.isArray(comparison.comparisons) && comparison.comparisons.length > 0);
+    const headline = `${coverage.backed} of ${coverage.total} elements are backed. ${fitChecked ? "The run is close to the data." : "No data is attached, so the fit is not checked."}`;
+    return verdict("good", headline, [], { coverage, flip: flip2, fitChecked });
   }
   return verdict("attention", summarise(findings, substantiatedArea), findings, { coverage, flip: flip2 });
 }
@@ -43435,7 +43424,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.66";
+var VERSION = "0.8.67";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -45151,7 +45140,8 @@ async function assess(args, folder) {
       }
     }).filter(Boolean);
   }
-  const assessment = assessModel(model, { validation, result, halvedResult: halved, flipVariants });
+  const comparison = compareEmpiricalData(model, result);
+  const assessment = assessModel(model, { validation, result, halvedResult: halved, flipVariants, comparison });
   if (args.format === "json") {
     return asJson({
       name: model.name || "model",

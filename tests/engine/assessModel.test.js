@@ -136,14 +136,28 @@ describe('substantiated', () => {
     expect(verdicts.substantiated.state).toBe('good');
   });
 
-  test('a missed goal is reported with the goal', () => {
+  test('a missed goal is not evidence, so it does not move Substantiated', () => {
     const model = base({
       ...backing(),
       goals: [{ id: 'g1', label: 'Stay under ten', variableId: 's', metric: 'stock final value', operator: '<', target: 5 }],
     });
     const { verdicts } = assessModel(model, { result: run([10, 9, 8]) });
-    expect(verdicts.substantiated.state).toBe('attention');
-    expect(verdicts.substantiated.findings[0].message).toMatch(/not met.*Stay under ten/);
+    expect(verdicts.substantiated.state).toBe('good');
+    expect(verdicts.substantiated.findings.some(f => /goal/.test(f.id))).toBe(false);
+  });
+
+  test('unbacked constants count against coverage', () => {
+    const model = base({ backingLinks: [] });
+    const { verdicts } = assessModel(model, { result: run([10, 9, 8]) });
+    expect(verdicts.substantiated.findings.map(f => f.id)).toContain('substantiated:coverage');
+    expect(verdicts.substantiated.detail.coverage.total).toBeGreaterThan(4);
+  });
+
+  test('without attached data the headline says the fit is not checked', () => {
+    const { verdicts } = assessModel(base(backing()), { result: run([10, 9, 8]) });
+    expect(verdicts.substantiated.state).toBe('good');
+    expect(verdicts.substantiated.headline).toMatch(/fit is not checked/);
+    expect(verdicts.substantiated.headline).not.toMatch(/holds up|against its goals/);
   });
 });
 
