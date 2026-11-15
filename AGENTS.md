@@ -1,5 +1,24 @@
 # SD Studio — Sprint Log and Decisions
 
+## Stochastic parity with Stella/Vensim: per-run noise, pink noise, sampler tests
+**Date:** November 2026 | **Status:** In review
+
+### Problem
+Monte Carlo ran every run on the same seed, so noise in equations was the
+identical stream in every run and contributed nothing to the bands. There was
+no pink (correlated) noise function. Only NORMAL and UNIFORM had statistical
+tests.
+
+### What shipped (ADR-049)
+- `buildMonteCarloRuns(..., { noise: 'per-run' })`: run i uses `runNoiseSeed(batchSeed, i)`; reproducible, parameter draws unchanged. Sensitivity → Monte Carlo shows **Random noise** (default *Varies between runs*) when stochastic terms are on; MCP `loop_monte_carlo` takes `noise` (MCP 0.8.68).
+- `PINK_NOISE(mean, sd, correlationTime)`: exact first-order (OU) step, sd and lag correlation independent of DT, one step per outer step via the draw cache. Vensim `RANDOM PINK NOISE` imports to it; XMILE export flags it. Model format 5.
+- `tests/engine/samplerStatistics.test.js`: moments and Kolmogorov-Smirnov tests for TRIANGULAR, EXPONENTIAL, POISSON, LOGNORMAL (and NORMAL's shape).
+
+### Verification
+`tests/engine/pinkNoise.test.js`, `tests/engine/monteCarloNoise.test.js`, `tests/ui/SensitivityPanel.noise.test.jsx`. Engine 2489 tests, UI 3206 tests, build, MCP check and e2e pass.
+
+---
+
 ## XMILE: Stella names, XMILE functions, modules, macros, 2-D arrays, import report
 **Date:** November 2026 | **Status:** In review
 

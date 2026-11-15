@@ -378,6 +378,24 @@ function createParser(tokens, state) {
           state.transformed = true;
           return remapRandomArgs(kind, args, state);
         }
+        // ADR-049: Vensim's RANDOM PINK NOISE(mean, sd, correlation time,
+        // seed) is Loop's PINK_NOISE(mean, sd, correlation time); the seed
+        // goes, as for the other RANDOM forms.
+        const third = tokens[pos + 2];
+        if (kind === 'PINK' && third && third.type === TT.IDENT && !third.quoted && third.value.toUpperCase() === 'NOISE') {
+          next(); next(); next(); // 'RANDOM' 'PINK' 'NOISE'
+          expect(TT.LPAREN);
+          const args = [];
+          if (peek().type !== TT.RPAREN) {
+            args.push(parseOr());
+            while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
+          }
+          expect(TT.RPAREN);
+          if (args.length !== 3 && args.length !== 4) throw new Error(`RANDOM PINK NOISE: expected 4 arguments (mean, sd, correlation time, seed), found ${args.length}.`);
+          if (args.length === 4) state.warnings.push('RANDOM PINK NOISE(mean, sd, correlation time, seed) rewritten as PINK_NOISE(mean, sd, correlation time) — Loop seeds an entire run, not one call, so the seed argument was dropped.');
+          state.transformed = true;
+          return { type: 'Call', name: 'PINK_NOISE', args: args.slice(0, 3) };
+        }
       }
 
       next();
@@ -952,7 +970,7 @@ const LOOP_TO_XMILE = {
   SMOOTH: 'SMTH1', SMOOTH3: 'SMTH3', SMOOTH_N: 'SMTHN', DELAY_N: 'DELAYN', DELAY_FIXED: 'DELAY',
   INITIAL: 'INIT', MODULO: 'MOD', LOG: 'LOG10', FLOOR: 'INT', EXPONENTIAL: 'EXPRND',
 };
-const NO_XMILE_EQUIVALENT = new Set(['SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE']);
+const NO_XMILE_EQUIVALENT = new Set(['SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE', 'PINK_NOISE']);
 
 function callToXmile(node, ctx, out, w) {
   const a = node.args;

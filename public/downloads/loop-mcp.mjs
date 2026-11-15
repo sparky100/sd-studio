@@ -29641,6 +29641,22 @@ function lognormalQuantile(mu, sigma, u) {
   if (sigma <= 0) return Math.exp(mu);
   return Math.exp(normalQuantile(mu, sigma, u));
 }
+function pinkNoiseStep(prev, mean, sd, tau, dt, rng, steps = 1) {
+  if (!(sd > 0)) return mean;
+  if (!(tau > 0) || !Number.isFinite(tau)) return sampleNormal(mean, sd, rng);
+  const a = Math.exp(-(steps * dt) / tau);
+  const z = sampleNormal(0, 1, rng);
+  return mean + a * (prev - mean) + sd * Math.sqrt(1 - a * a) * z;
+}
+function runNoiseSeed(batchSeed, runIndex) {
+  let h = (batchSeed | 0) ^ Math.imul(runIndex + 1 | 0, 2654435761);
+  h ^= h >>> 16;
+  h = Math.imul(h, 2246822507);
+  h ^= h >>> 13;
+  h = Math.imul(h, 3266489909);
+  h ^= h >>> 16;
+  return h | 0;
+}
 
 // ../src/engine/equations.js
 var TT = {
@@ -29870,6 +29886,15 @@ var FUNCTION_CATALOG = [
     plainName: "Lognormal random draw",
     example: "LOGNORMAL(0, 0.5)",
     whenToUse: "Use for positive, right-skewed quantities (task durations, incomes, sizes). Without stochastic terms enabled, returns the median e^mu."
+  },
+  {
+    name: "PINK_NOISE",
+    signature: "PINK_NOISE(mean, stddev, correlationTime)",
+    description: "Correlated (pink) noise: normal noise smoothed over the correlation time, with the given mean and standard deviation whatever DT is",
+    category: "randomness",
+    plainName: "Pink (correlated) noise",
+    example: "PINK_NOISE(100, 10, 4)",
+    whenToUse: "Use for random variation that persists \u2014 demand, weather, prices \u2014 rather than jumping independently every DT. Values a correlation time apart are about 37% correlated. Starts at the mean; without stochastic terms enabled, stays at the mean."
   },
   {
     name: "DELAY1",
@@ -30190,7 +30215,7 @@ var FUNCTION_CATALOG = [
 ];
 var DELAY_FNS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "SMOOTH", "DELAY_FIXED", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
 var STATEFUL_FNS = /* @__PURE__ */ new Set(["TREND", "FORECAST", "NPV", "SAMPLE_IF_TRUE", "SAMPLE_ON_CHANGE"]);
-var STOCHASTIC_FNS = /* @__PURE__ */ new Set(["NORMAL", "UNIFORM", "TRIANGULAR", "EXPONENTIAL", "POISSON", "LOGNORMAL"]);
+var STOCHASTIC_FNS = /* @__PURE__ */ new Set(["NORMAL", "UNIFORM", "TRIANGULAR", "EXPONENTIAL", "POISSON", "LOGNORMAL", "PINK_NOISE"]);
 var FN_ALIASES = { DELAY1I: "DELAY1", DELAY3I: "DELAY3", SMOOTHI: "SMOOTH", SMOOTH3I: "SMOOTH3" };
 var AGGREGATION_FNS = /* @__PURE__ */ new Set(["SUM", "MEAN", "VMAX", "VMIN"]);
 var BUILTIN_FNS = new Set(FUNCTION_CATALOG.map((f) => f.name));
@@ -30614,6 +30639,11 @@ function evalNode(node, scope, rng, resolvers) {
           return rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("POISSON", a, node.callIndex) : samplePoisson(a[0], rng) : a[0];
         case "LOGNORMAL":
           return rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("LOGNORMAL", a, node.callIndex) : sampleLognormal(a[0], a[1], rng) : Math.exp(a[0]);
+        // ADR-049: pink noise is stateful, so it only varies under the
+        // integrator's per-call-site cache; elsewhere (stock initials,
+        // direct evaluation) it is at its starting value, the mean.
+        case "PINK_NOISE":
+          return rng && resolvers?.sampleDraw ? resolvers.sampleDraw("PINK_NOISE", a, node.callIndex) : a[0];
         case "SQRT":
           return Math.sqrt(a[0]);
         case "EXP":
@@ -30893,6 +30923,8 @@ function builtin(name, callIndex) {
       return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("POISSON", a, callIndex) : samplePoisson(a[0], rng) : a[0];
     case "LOGNORMAL":
       return (a, TIME, rng, resolvers) => rng ? resolvers?.sampleDraw ? resolvers.sampleDraw("LOGNORMAL", a, callIndex) : sampleLognormal(a[0], a[1], rng) : Math.exp(a[0]);
+    case "PINK_NOISE":
+      return (a, TIME, rng, resolvers) => rng && resolvers?.sampleDraw ? resolvers.sampleDraw("PINK_NOISE", a, callIndex) : a[0];
     case "SQRT":
       return (a) => Math.sqrt(a[0]);
     case "EXP":
@@ -32595,7 +32627,7 @@ function runModel(model, config2) {
   function getOrCreateDraw(key, fnName, sArgs) {
     const hit = drawCache[key];
     if (hit && hit.epoch === drawEpoch) return hit.value;
-    const value = sampleByName(fnName, sArgs);
+    const value = fnName === "PINK_NOISE" ? hit ? pinkNoiseStep(hit.value, sArgs[0], sArgs[1], sArgs[2], dt, rng, drawEpoch - hit.epoch) : sArgs[0] : sampleByName(fnName, sArgs);
     drawCache[key] = { epoch: drawEpoch, value };
     return value;
   }
@@ -33508,7 +33540,7 @@ function formatUnitFactor(factor) {
   const rounded = Math.abs(factor - Math.round(factor)) < 1e-9 ? Math.round(factor) : Number(factor.toPrecision(6));
   return String(rounded);
 }
-var MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
+var MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1], PINK_NOISE: [0, 1] };
 var PASSTHROUGH_FNS = /* @__PURE__ */ new Set([
   "ABS",
   "DELAY1",
@@ -39769,9 +39801,11 @@ function shuffleInPlace(arr, rng) {
 }
 function buildMonteCarloRuns(paramSpecs, model, config2, nRuns, seed, options = {}) {
   const sampling = options.sampling === "lhs" ? "lhs" : "independent";
+  const perRunNoise = options.noise === "per-run";
   const rng = createPrng(seed);
   const runs = [];
   const draws = [];
+  const noiseSeeds = [];
   let perParamValues = null;
   if (sampling === "lhs") {
     perParamValues = paramSpecs.map((spec) => {
@@ -39793,13 +39827,15 @@ function buildMonteCarloRuns(paramSpecs, model, config2, nRuns, seed, options = 
       labelParts.push(`${spec.name}=${Math.round(value * 1e3) / 1e3}`);
     }
     draws.push(drawn);
+    const noiseSeed = perRunNoise ? runNoiseSeed(seed, i) : config2?.seed ?? null;
+    noiseSeeds.push(noiseSeed);
     runs.push({
       label: `Run ${i + 1} (${labelParts.join(", ")})`,
       modelJson: applyOverrides(model, overrides).model,
-      config: config2
+      config: perRunNoise ? { ...config2, seed: noiseSeed } : config2
     });
   }
-  return { runs, draws };
+  return { runs, draws, noiseSeeds };
 }
 
 // ../src/engine/sensitivityRanking.js
@@ -40688,7 +40724,8 @@ var STATEFUL_CALLS = /* @__PURE__ */ new Set([
   "TRIANGULAR",
   "EXPONENTIAL",
   "POISSON",
-  "LOGNORMAL"
+  "LOGNORMAL",
+  "PINK_NOISE"
 ]);
 var MAX_ANALYSIS_STEPS = 5e3;
 var MAX_SEARCH_INTERVALS = 400;
@@ -43388,7 +43425,7 @@ function whatWouldBeLost(previous, next) {
 }
 
 // ../src/engine/modelFormat.js
-var MODEL_FORMAT_VERSION = 4;
+var MODEL_FORMAT_VERSION = 5;
 var FORMAT_FIELD = "loopFormat";
 function fileFormatVersion(model) {
   const v = Number(model?.[FORMAT_FIELD]);
@@ -43424,7 +43461,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.67";
+var VERSION = "0.8.68";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -45465,7 +45502,9 @@ async function monteCarlo(args, folder) {
   const config2 = runConfig(model, args);
   guardTotalSteps(model, config2, nRuns);
   const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : 1;
-  const { runs, draws } = buildMonteCarloRuns(specs, model, config2, nRuns, seed, { sampling: args.sampling === "independent" ? "independent" : "lhs" });
+  const stochastic = !!(config2.stochasticTerms ?? model.experimentDefaults?.stochasticTerms);
+  const noise = stochastic ? args.noise === "same" ? "same" : "per-run" : null;
+  const { runs, draws } = buildMonteCarloRuns(specs, model, config2, nRuns, seed, { sampling: args.sampling === "independent" ? "independent" : "lhs", noise: noise || "same" });
   const results = runBatch(runs);
   const ok = results.filter((r) => r.result);
   const outputs = pickOutputs(model, args.outputs);
@@ -45500,13 +45539,14 @@ async function monteCarlo(args, folder) {
       succeeded: ok.length,
       seed,
       sampling: args.sampling === "independent" ? "independent" : "lhs",
+      noise,
       parameters: specs.map((s) => ({ name: s.name, distribution: s.distribution })),
       outputs: summary,
       goals
     });
   }
   const lines = [
-    `Monte Carlo: ${nRuns} runs of "${model.name || "model"}" to ${timeLabel(ok[0]?.result.timeAxis.at(-1) ?? 0, unit)}, ${args.sampling === "independent" ? "independent" : "Latin hypercube"} sampling, seed ${seed}${ok.length < nRuns ? ` \u2014 ${nRuns - ok.length} runs failed and are left out` : ""}.`,
+    `Monte Carlo: ${nRuns} runs of "${model.name || "model"}" to ${timeLabel(ok[0]?.result.timeAxis.at(-1) ?? 0, unit)}, ${args.sampling === "independent" ? "independent" : "Latin hypercube"} sampling, seed ${seed}${noise === "per-run" ? ", random noise varied between runs" : noise === "same" ? ", the same random noise in every run" : ""}${ok.length < nRuns ? ` \u2014 ${nRuns - ok.length} runs failed and are left out` : ""}.`,
     "Parameters:",
     ...specs.map((s) => `- ${s.name}: ${describeDistribution(s.distribution)}`)
   ];
@@ -45920,6 +45960,7 @@ server.registerTool("loop_monte_carlo", {
     runs: external_exports.number().int().min(10).max(MAX_MONTE_CARLO_RUNS).optional().describe("Default 100"),
     spread: external_exports.number().optional().describe("For parameters given by name only: the \xB1 percentage (default 20)"),
     sampling: external_exports.enum(["lhs", "independent"]).optional(),
+    noise: external_exports.enum(["per-run", "same"]).optional().describe("Only for models with stochastic terms on. per-run (default): each run gets its own noise seed from `seed`, so noise in equations (NORMAL, PINK_NOISE, \u2026) widens the bands. same: the noise is identical in every run, so only the parameters vary."),
     seed: external_exports.number().optional(),
     outputs: outputsArg,
     format: formatArg,

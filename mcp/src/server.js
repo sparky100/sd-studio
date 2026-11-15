@@ -329,6 +329,8 @@ server.registerTool('loop_monte_carlo', {
     runs: z.number().int().min(10).max(MAX_MONTE_CARLO_RUNS).optional().describe('Default 100'),
     spread: z.number().optional().describe('For parameters given by name only: the ± percentage (default 20)'),
     sampling: z.enum(['lhs', 'independent']).optional(),
+    noise: z.enum(['per-run', 'same']).optional()
+      .describe('Only for models with stochastic terms on. per-run (default): each run gets its own noise seed from `seed`, so noise in equations (NORMAL, PINK_NOISE, …) widens the bands. same: the noise is identical in every run, so only the parameters vary.'),
     seed: z.number().optional(),
     outputs: outputsArg, format: formatArg, ...runArgs,
   },
