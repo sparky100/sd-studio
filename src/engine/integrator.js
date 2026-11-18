@@ -25,7 +25,7 @@ import { cachedTopologicalSort } from './modelCache.js';
 // distributions.js is a leaf module (imports nothing), so a static import
 // here is cycle-safe — the inlined createPrng copy at the bottom of this
 // file predates that observation and stays for now (CR-24, Phase 5).
-import { sampleNormal, sampleUniform, sampleTriangular, sampleExponential, samplePoisson, sampleLognormal } from './distributions.js';
+import { sampleNormal, sampleUniform, sampleTriangular, sampleExponential, samplePoisson, sampleLognormal, pinkNoiseStep } from './distributions.js';
 import { createDelay, createStatefulState } from './delays.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
 import { interpolateTable } from './tableInterpolation.js';
@@ -465,7 +465,14 @@ export function runModel(model, config) {
   function getOrCreateDraw(key, fnName, sArgs) {
     const hit = drawCache[key];
     if (hit && hit.epoch === drawEpoch) return hit.value;
-    const value = sampleByName(fnName, sArgs);
+    // ADR-049: PINK_NOISE carries state between steps. It starts at its
+    // mean the first time the call site is evaluated and then advances one
+    // exact first-order step per outer step (several at once if the call
+    // site went unevaluated, e.g. inside an IF branch), so its statistics
+    // do not depend on DT or on which branch ran.
+    const value = fnName === 'PINK_NOISE'
+      ? (hit ? pinkNoiseStep(hit.value, sArgs[0], sArgs[1], sArgs[2], dt, rng, drawEpoch - hit.epoch) : sArgs[0])
+      : sampleByName(fnName, sArgs);
     drawCache[key] = { epoch: drawEpoch, value };
     return value;
   }

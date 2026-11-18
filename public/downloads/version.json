@@ -1,5 +1,5 @@
 {
-  "version": "0.8.67",
-  "notes": "The assessment's Substantiated check now counts constants as elements, drops goals (they are shown with the results), and checks the fit against any attached data. It says when no data was compared. Results are unchanged.",
-  "serverSha256": "3823584b031046b242027a1ab8580c56f5ab5dd384907b28b3fe5db5f9d6e1f2"
+  "version": "0.8.68",
+  "notes": "New PINK_NOISE(mean, sd, correlation time) function for correlated noise. Monte Carlo on a model with stochastic terms now gives each run its own noise seed by default (noise: \"same\" keeps the old behaviour), so equation noise shows in the bands. Models using PINK_NOISE need this version.",
+  "serverSha256": "57bab63af63c7f5a43c2af5e95f1eaa8f1a04036f466e5856dcc4040bbe00ece"
 }

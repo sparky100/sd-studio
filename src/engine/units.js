@@ -432,7 +432,7 @@ export function formatUnitFactor(factor) {
 }
 
 // ── Equation-level inference: a second pass over equations.js's AST ────────
-const MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1] };
+const MATCHING_ARG_FNS = { MAX: [0, 1], MIN: [0, 1], IF_THEN_ELSE: [1, 2], NORMAL: [0, 1], UNIFORM: [0, 1], PINK_NOISE: [0, 1] };
 const PASSTHROUGH_FNS = new Set(['ABS', 'DELAY1', 'DELAY3', 'SMOOTH', 'DELAY_FIXED', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N', 'ROUND', 'INTEGER', 'INITIAL',
   // 3I (FN-08): an aggregation of people is people.
   'SUM', 'MEAN', 'VMAX', 'VMIN']);

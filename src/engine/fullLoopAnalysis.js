@@ -54,7 +54,7 @@ import { cachedValidationErrors } from './modelCache.js';
 
 const EXP_DELAYS = new Set(['DELAY1', 'SMOOTH', 'DELAY3', 'SMOOTH3', 'DELAY_N', 'SMOOTH_N']);
 const STATEFUL_CALLS = new Set([...EXP_DELAYS, 'DELAY_FIXED', 'INITIAL', 'TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE',
-  'NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL', 'POISSON', 'LOGNORMAL']);
+  'NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL', 'POISSON', 'LOGNORMAL', 'PINK_NOISE']);
 
 // The special run saves every DT step up to this many; beyond it the
 // model's own SAVEPER is kept (and the result says so).

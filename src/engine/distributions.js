@@ -175,3 +175,53 @@ export function lognormalQuantile(mu, sigma, u) {
   if (sigma <= 0) return Math.exp(mu);
   return Math.exp(normalQuantile(mu, sigma, u));
 }
+
+// ── Pink (correlated) noise — ADR-049 ─────────────────────────────────────────
+// White noise passed through a first-order exponential smooth: Sterman's
+// "pink noise" (Business Dynamics, 2000, Appendix B), the standard way SD
+// models represent random variation that persists for a while rather than
+// jumping independently every DT. Sterman's structure scales the white noise
+// by sqrt(24 * tau / DT) so the smoothed output has the requested standard
+// deviation whatever DT is; the step below uses the exact discretisation of
+// the same process (an Ornstein-Uhlenbeck process sampled every DT), so the
+// standard deviation is exactly sd and the autocorrelation at lag L is
+// exactly exp(-L / tau), for every DT, rather than approximately so as
+// DT/tau → 0. `steps` lets a caller skip ahead several DTs in one draw (a
+// call site that went unevaluated for a while, e.g. inside an IF branch)
+// without changing the statistics.
+
+/**
+ * pinkNoiseStep(prev, mean, sd, tau, dt, rng, steps = 1) → next value.
+ * prev is the previous output (start the process at `mean`). tau <= 0 or
+ * a non-finite tau degrades to white noise N(mean, sd); sd <= 0 returns
+ * mean.
+ */
+export function pinkNoiseStep(prev, mean, sd, tau, dt, rng, steps = 1) {
+  if (!(sd > 0)) return mean;
+  if (!(tau > 0) || !Number.isFinite(tau)) return sampleNormal(mean, sd, rng);
+  const a = Math.exp(-(steps * dt) / tau);
+  const z = sampleNormal(0, 1, rng);
+  return mean + a * (prev - mean) + sd * Math.sqrt(1 - a * a) * z;
+}
+
+// ── Per-run noise seeds for Monte Carlo — ADR-049 ─────────────────────────────
+// Each Monte Carlo run needs its own noise stream (Vensim varies NOISE SEED
+// per simulation; Stella reseeds unseeded random functions each run), but
+// the whole batch must still be reproducible from the one batch seed. Run i's
+// seed is a fixed function of (batchSeed, i): a 32-bit integer hash
+// (the murmur3 finaliser) of the pair, so neighbouring runs get unrelated
+// streams and the parameter draws, which use createPrng(batchSeed) itself,
+// are not disturbed.
+
+/**
+ * runNoiseSeed(batchSeed, runIndex) → 32-bit signed integer seed.
+ */
+export function runNoiseSeed(batchSeed, runIndex) {
+  let h = (batchSeed | 0) ^ Math.imul((runIndex + 1) | 0, 0x9E3779B1);
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x85EBCA6B);
+  h ^= h >>> 13;
+  h = Math.imul(h, 0xC2B2AE35);
+  h ^= h >>> 16;
+  return h | 0;
+}

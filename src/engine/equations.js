@@ -194,6 +194,10 @@ export const FUNCTION_CATALOG = [
     category: 'randomness', plainName: 'Lognormal random draw',
     example: 'LOGNORMAL(0, 0.5)',
     whenToUse: 'Use for positive, right-skewed quantities (task durations, incomes, sizes). Without stochastic terms enabled, returns the median e^mu.' },
+  { name: 'PINK_NOISE', signature: 'PINK_NOISE(mean, stddev, correlationTime)', description: 'Correlated (pink) noise: normal noise smoothed over the correlation time, with the given mean and standard deviation whatever DT is',
+    category: 'randomness', plainName: 'Pink (correlated) noise',
+    example: 'PINK_NOISE(100, 10, 4)',
+    whenToUse: 'Use for random variation that persists — demand, weather, prices — rather than jumping independently every DT. Values a correlation time apart are about 37% correlated. Starts at the mean; without stochastic terms enabled, stays at the mean.' },
   { name: 'DELAY1', signature: 'DELAY1(input, delayTime, [initial])', description: 'First-order exponential delay',
     category: 'delays', plainName: 'Simple exponential delay',
     example: 'DELAY1(Orders, 4)',
@@ -343,7 +347,7 @@ const STATEFUL_FNS = new Set(['TREND', 'FORECAST', 'NPV', 'SAMPLE_IF_TRUE', 'SAM
 // 3A (CR-10): stochastic builtins get a parse-time callIndex (see the Call
 // branch in createParser) so the integrator can key its per-outer-step draw
 // cache by call site — the RK4 fix for noise re-drawn inside sub-stages.
-const STOCHASTIC_FNS = new Set(['NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL', 'POISSON', 'LOGNORMAL']);
+const STOCHASTIC_FNS = new Set(['NORMAL', 'UNIFORM', 'TRIANGULAR', 'EXPONENTIAL', 'POISSON', 'LOGNORMAL', 'PINK_NOISE']);
 // 3E (FN-02): Vensim's explicit initial-value delay spellings, accepted as
 // parse-time aliases of the 3-argument forms (DELAY1(input, T, initial)
 // etc. — the initialOverride plumbing has existed since the CR-04 fix).
@@ -951,6 +955,10 @@ function evalNode(node, scope, rng, resolvers) {
         case 'EXPONENTIAL': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('EXPONENTIAL', a, node.callIndex) : sampleExponential(a[0], rng)) : a[0];
         case 'POISSON': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('POISSON', a, node.callIndex) : samplePoisson(a[0], rng)) : a[0];
         case 'LOGNORMAL': return rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('LOGNORMAL', a, node.callIndex) : sampleLognormal(a[0], a[1], rng)) : Math.exp(a[0]);
+        // ADR-049: pink noise is stateful, so it only varies under the
+        // integrator's per-call-site cache; elsewhere (stock initials,
+        // direct evaluation) it is at its starting value, the mean.
+        case 'PINK_NOISE': return rng && resolvers?.sampleDraw ? resolvers.sampleDraw('PINK_NOISE', a, node.callIndex) : a[0];
         case 'SQRT': return Math.sqrt(a[0]);
         case 'EXP': return Math.exp(a[0]);
         case 'LN': return Math.log(a[0]);
@@ -1168,6 +1176,7 @@ function builtin(name, callIndex) {
     case 'EXPONENTIAL': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('EXPONENTIAL', a, callIndex) : sampleExponential(a[0], rng)) : a[0];
     case 'POISSON': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('POISSON', a, callIndex) : samplePoisson(a[0], rng)) : a[0];
     case 'LOGNORMAL': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('LOGNORMAL', a, callIndex) : sampleLognormal(a[0], a[1], rng)) : Math.exp(a[0]);
+    case 'PINK_NOISE': return (a, TIME, rng, resolvers) => rng && resolvers?.sampleDraw ? resolvers.sampleDraw('PINK_NOISE', a, callIndex) : a[0];
     case 'SQRT': return a => Math.sqrt(a[0]);
     case 'EXP': return a => Math.exp(a[0]);
     case 'LN': return a => Math.log(a[0]);

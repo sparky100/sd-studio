@@ -267,7 +267,10 @@ export async function monteCarlo(args, folder) {
   const config = runConfig(model, args);
   guardTotalSteps(model, config, nRuns);
   const seed = Number.isFinite(Number(args.seed)) ? Number(args.seed) : 1;
-  const { runs, draws } = buildMonteCarloRuns(specs, model, config, nRuns, seed, { sampling: args.sampling === 'independent' ? 'independent' : 'lhs' });
+  // ADR-049: with stochastic terms on, each run's noise differs by default.
+  const stochastic = !!(config.stochasticTerms ?? model.experimentDefaults?.stochasticTerms);
+  const noise = stochastic ? (args.noise === 'same' ? 'same' : 'per-run') : null;
+  const { runs, draws } = buildMonteCarloRuns(specs, model, config, nRuns, seed, { sampling: args.sampling === 'independent' ? 'independent' : 'lhs', noise: noise || 'same' });
   const results = runBatch(runs);
   const ok = results.filter(r => r.result);
   const outputs = pickOutputs(model, args.outputs);
@@ -295,12 +298,13 @@ export async function monteCarlo(args, folder) {
     return asJson({
       ok: true, model: { name: model.name || 'model' }, runs: nRuns, succeeded: ok.length, seed,
       sampling: args.sampling === 'independent' ? 'independent' : 'lhs',
+      noise,
       parameters: specs.map(s => ({ name: s.name, distribution: s.distribution })),
       outputs: summary, goals,
     });
   }
   const lines = [
-    `Monte Carlo: ${nRuns} runs of "${model.name || 'model'}" to ${timeLabel(ok[0]?.result.timeAxis.at(-1) ?? 0, unit)}, ${args.sampling === 'independent' ? 'independent' : 'Latin hypercube'} sampling, seed ${seed}${ok.length < nRuns ? ` — ${nRuns - ok.length} runs failed and are left out` : ''}.`,
+    `Monte Carlo: ${nRuns} runs of "${model.name || 'model'}" to ${timeLabel(ok[0]?.result.timeAxis.at(-1) ?? 0, unit)}, ${args.sampling === 'independent' ? 'independent' : 'Latin hypercube'} sampling, seed ${seed}${noise === 'per-run' ? ', random noise varied between runs' : noise === 'same' ? ', the same random noise in every run' : ''}${ok.length < nRuns ? ` — ${nRuns - ok.length} runs failed and are left out` : ''}.`,
     'Parameters:', ...specs.map(s => `- ${s.name}: ${describeDistribution(s.distribution)}`),
   ];
   for (const o of summary) {

@@ -6,7 +6,7 @@
 // those exist purely to dodge a circular import from inside the equation
 // evaluator; no such concern calling distributions.js from here).
 
-import { createPrng, sampleNormal, sampleUniform, sampleTriangular, sampleLognormal, uniformQuantile, triangularQuantile, normalQuantile, lognormalQuantile } from './distributions.js';
+import { createPrng, runNoiseSeed, sampleNormal, sampleUniform, sampleTriangular, sampleLognormal, uniformQuantile, triangularQuantile, normalQuantile, lognormalQuantile } from './distributions.js';
 import { applyOverrides } from './applyOverrides.js';
 
 // distribution: { kind: 'uniform', min, max } | { kind: 'normal', mean, stddev }
@@ -66,16 +66,30 @@ function shuffleInPlace(arr, rng) {
 // sampling stays the default: LHS is offered as an explicit, labelled
 // choice rather than silently changing existing callers' behaviour.
 //
-// Returns { runs, draws }: `runs` is runBatch-ready, `draws[i]` is
+// options.noise: 'same' (default) | 'per-run' (ADR-049). With 'same', every
+// run uses config.seed, so in-equation noise (NORMAL(), PINK_NOISE(), ...) is
+// the identical stream in every run and only the sampled parameters spread
+// the bands — common random numbers, right for isolating parameter effects.
+// With 'per-run', run i uses runNoiseSeed(seed, i) instead, so the noise
+// differs between runs and its spread shows in the bands too (Vensim's
+// varying NOISE SEED; Stella's reseeding each run). Both are reproducible
+// from the batch seed. Only matters when config.stochasticTerms is on.
+//
+// Returns { runs, draws, noiseSeeds }: noiseSeeds[i] is the seed run i's
+// noise used (under 'same', config.seed, or null when the config leaves
+// the seed to the model's own experiment settings).
+// `runs`/`draws`: `runs` is runBatch-ready, `draws[i]` is
 // `{ [paramId]: value }` for runs[i] — returned structurally (not just
 // baked into the label string) so sensitivityRanking.js can correlate each
 // parameter's actual drawn value against the run's output without
 // re-parsing it back out of display text.
 export function buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed, options = {}) {
   const sampling = options.sampling === 'lhs' ? 'lhs' : 'independent';
+  const perRunNoise = options.noise === 'per-run';
   const rng = createPrng(seed);
   const runs = [];
   const draws = [];
+  const noiseSeeds = [];
 
   // perParamValues[p][i] = parameter p's value for run i, precomputed for
   // every parameter before any run is assembled (LHS's stratification is a
@@ -102,13 +116,15 @@ export function buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed, opti
       labelParts.push(`${spec.name}=${Math.round(value * 1000) / 1000}`);
     }
     draws.push(drawn);
+    const noiseSeed = perRunNoise ? runNoiseSeed(seed, i) : (config?.seed ?? null);
+    noiseSeeds.push(noiseSeed);
     runs.push({
       label: `Run ${i + 1} (${labelParts.join(', ')})`,
       modelJson: applyOverrides(model, overrides).model,
-      config,
+      config: perRunNoise ? { ...config, seed: noiseSeed } : config,
     });
   }
-  return { runs, draws };
+  return { runs, draws, noiseSeeds };
 }
 
 // runResults: [{ label, result, error }] from useBatchSimulation. Percentile

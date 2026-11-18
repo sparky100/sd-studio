@@ -236,6 +236,12 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   // 4F: 'independent' (default, unchanged behaviour) | 'lhs' — Latin
   // Hypercube Sampling, offered as an explicit better-coverage choice.
   const [mcSampling, setMcSampling] = useState('independent');
+  // ADR-049: 'per-run' (default) gives each run its own noise seed, derived
+  // from the batch seed, so in-equation noise spreads the bands too;
+  // 'same' holds the noise fixed so only the sampled parameters vary.
+  // Only offered when the model's stochastic terms are on.
+  const [mcNoise, setMcNoise] = useState('per-run');
+  const stochasticOn = !!model.experimentDefaults?.stochasticTerms;
   // Which output statistic the tornado ranking below correlates against —
   // independent of statKey above, which drives the 2D heatmap's shading.
   const [mcStatKey, setMcStatKey] = useState('final');
@@ -395,8 +401,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       const nRuns = Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100));
       const seed = Number.isFinite(Number(mcSeed)) ? Number(mcSeed) : (ed.seed ?? 42);
       setGridDims(null);
-      const { runs, draws } = buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed, { sampling: mcSampling });
-      setMcDims({ paramSpecs, nRuns, seed, draws, sampling: mcSampling });
+      const noise = stochasticOn ? mcNoise : 'same';
+      const { runs, draws } = buildMonteCarloRuns(paramSpecs, model, config, nRuns, seed, { sampling: mcSampling, noise });
+      setMcDims({ paramSpecs, nRuns, seed, draws, sampling: mcSampling, noise });
       run(runs);
     } else {
       setGridDims(null);
@@ -684,6 +691,15 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                   <option value="lhs">Latin Hypercube (better coverage)</option>
                 </select>
               </div>
+              {stochasticOn && (
+                <div>
+                  <span style={{ ...labelStyle, color: d.textMuted }}>Random noise</span>
+                  <select value={mcNoise} onChange={e => setMcNoise(e.target.value)} style={selectStyle} aria-label="Random noise" title="Varies between runs: each run gets its own noise seed, derived from the seed above, so noise in equations (NORMAL, PINK_NOISE, …) widens the bands. Same in every run: only the sampled parameters vary.">
+                    <option value="per-run">Varies between runs</option>
+                    <option value="same">Same in every run</option>
+                  </select>
+                </div>
+              )}
             </div>
           </div>
         )}

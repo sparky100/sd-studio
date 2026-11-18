@@ -17,7 +17,7 @@
 
 import { FUNCTION_CATALOG } from './equations.js';
 
-export const MODEL_FORMAT_VERSION = 4;
+export const MODEL_FORMAT_VERSION = 5;
 
 // The field a model file carries its format version in. A file-level
 // field, like `scenarios`: it is stripped on import and never stored in
