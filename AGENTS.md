@@ -1,5 +1,47 @@
 # SD Studio — Sprint Log and Decisions
 
+## Equation editor: a half-typed function call no longer crashes the app
+**Date:** November 2026 | **Status:** Complete
+
+### Problem
+Entering a function before its arguments were in — which is exactly what the
+**Insert Function** menu produces, since it inserts `IF_THEN_ELSE()` with the
+caret inside the parens — unmounted the app. The units pass compared the
+arguments of MAX/MIN/IF_THEN_ELSE/NORMAL/UNIFORM (and XIDZ/ZIDZ) by index; a
+missing argument made one side `undefined`, `undefined !== UNKNOWN` passed the
+guard, and `unitsEqual(undefined, …)` called `Object.keys(undefined)`. The
+`TypeError` was thrown out of `validateModel`, which `ModelDetail` runs in a
+`useMemo` during render, so there was nothing to catch it.
+
+The reported symptom was specific to `IF_THEN_ELSE`, but every function whose
+arguments must match crashed the same way: `IF_THEN_ELSE()`,
+`IF_THEN_ELSE(x)`, `MAX(x)`, `MIN(x)`, `NORMAL(x)`, `UNIFORM(x)`, `XIDZ(x)`,
+`ZIDZ(x)`. `MAX(0, x)` and a complete `IF_THEN_ELSE(a > b, a, b)` were fine.
+
+### Fix
+`src/engine/units.js`: both argument-indexed branches return `UNKNOWN` when
+either side is missing, before any comparison. Unit inference's own contract is
+"never throws"; a malformed call has no second unit to compare, so it cannot
+contribute a mismatch either. The guard is placed before the comparison so the
+literal-wildcard rule (`MAX(0, x)`) is unchanged.
+
+### Not changed
+Arity is still not validated: `IF_THEN_ELSE()` parses, shows the editor's green
+tick, and validates with no error (the evaluator's existing malformed-call
+fallback returns `undefined`; a malformed `MAX(x)` would produce NaN). Turning
+arity into a validation error is a separate change with its own blast radius.
+
+### Verification
+`tests/engine/units.test.js` (+1: all ten missing-argument forms return
+`UNKNOWN` with no mismatch), `tests/engine/validator.test.js` (+1:
+`validateModel` does not throw for any of them — the app-crash regression).
+Engine 147 files / 2,488 passing with `LOOP_SKIP_PERF_ASSERTIONS=1`; the three
+skipped are the wall-clock guards (the synthetic stress benchmark measured
+174 s on this machine under load — the known environmental failure, not this
+change). MCP **0.8.69** repacked, `check` current, e2e 25/25.
+
+---
+
 ## Stochastic parity with Stella/Vensim: per-run noise, pink noise, sampler tests
 **Date:** November 2026 | **Status:** In review
 

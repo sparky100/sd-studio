@@ -490,6 +490,14 @@ export function inferUnits(ast, unitScope) {
           const iIsLiteral = node.args[i]?.type === 'Num';
           const jIsLiteral = node.args[j]?.type === 'Num';
           const a = argUnits[i], b = argUnits[j];
+          // A call with a missing argument has no second unit to compare.
+          // The editor inserts IF_THEN_ELSE() and MAX() with the caret inside
+          // the parens, and a formula is half-typed at least once on its way
+          // to being written, so this is a normal state, not an edge case.
+          // Returning UNKNOWN keeps this function's "never throws" contract —
+          // a malformed call crashing unitsEqual used to take the whole app
+          // down through validateModel — and leaves arity to the parser.
+          if (a === undefined || b === undefined) return UNKNOWN;
           if (!iIsLiteral && !jIsLiteral && a !== UNKNOWN && b !== UNKNOWN && !unitsEqual(a, b)) {
             mismatches.push({ op: node.name, left: a, right: b });
             return UNKNOWN;
@@ -503,6 +511,9 @@ export function inferUnits(ast, unitScope) {
         if (node.name in RATIO_ARG_FNS) {
           const [i, j] = RATIO_ARG_FNS[node.name];
           const a = argUnits[i], b = argUnits[j];
+          // Same missing-argument case as the matching-arg functions above
+          // (XIDZ(a) while it is still being typed): a ratio needs both sides.
+          if (a === undefined || b === undefined) return UNKNOWN;
           return (a === UNKNOWN || b === UNKNOWN) ? UNKNOWN : combine(a, b, -1);
         }
         // RAMP, SQRT/EXP/LN/LOG/SIN/COS/TAN/MODULO, and anything else — too

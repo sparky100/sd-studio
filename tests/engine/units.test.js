@@ -169,6 +169,25 @@ describe('inferUnits', () => {
     expect(zidz).toEqual(bare);
   });
 
+  // Regression: the equation editor's Insert Function menu inserts
+  // "IF_THEN_ELSE()" with the caret inside the parens, and every matching-arg
+  // function passes through a half-typed state. Reading a missing argument
+  // used to call unitsEqual(undefined, …) -> Object.keys(undefined), throwing
+  // out of validateModel and unmounting the app. A malformed call is the
+  // parser's business; unit inference must return UNKNOWN and carry on.
+  test('a call with a missing argument returns UNKNOWN instead of throwing', () => {
+    const scope = { a: { people: 1 }, b: { month: 1 } };
+    for (const expr of [
+      'IF_THEN_ELSE()', 'IF_THEN_ELSE(a)', 'IF_THEN_ELSE(a, b)',
+      'MAX()', 'MAX(a)', 'MIN(a)', 'NORMAL(a)', 'UNIFORM(a)',
+      'XIDZ(a)', 'ZIDZ(a)',
+    ]) {
+      const { unit, mismatches } = inferUnits(ast(expr, ['a', 'b']), scope);
+      expect(unit, expr).toBe(UNKNOWN);
+      expect(mismatches, expr).toEqual([]);
+    }
+  });
+
   test('SQRT/EXP/LN/LOG/SIN/COS/TAN/MODULO are UNKNOWN — too complex to derive safely, matching RAMP', () => {
     for (const fn of ['SQRT', 'EXP', 'LN', 'LOG', 'SIN', 'COS', 'TAN']) {
       expect(inferUnits(ast(`${fn}(a)`, ['a']), { a: { people: 1 } }).unit).toBe(UNKNOWN);

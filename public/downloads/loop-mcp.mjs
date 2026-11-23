@@ -33599,6 +33599,7 @@ function inferUnits(ast, unitScope) {
           const iIsLiteral = node.args[i]?.type === "Num";
           const jIsLiteral = node.args[j]?.type === "Num";
           const a = argUnits[i], b = argUnits[j];
+          if (a === void 0 || b === void 0) return UNKNOWN;
           if (!iIsLiteral && !jIsLiteral && a !== UNKNOWN && b !== UNKNOWN && !unitsEqual(a, b)) {
             mismatches.push({ op: node.name, left: a, right: b });
             return UNKNOWN;
@@ -33612,6 +33613,7 @@ function inferUnits(ast, unitScope) {
         if (node.name in RATIO_ARG_FNS) {
           const [i, j] = RATIO_ARG_FNS[node.name];
           const a = argUnits[i], b = argUnits[j];
+          if (a === void 0 || b === void 0) return UNKNOWN;
           return a === UNKNOWN || b === UNKNOWN ? UNKNOWN : combine(a, b, -1);
         }
         return UNKNOWN;
@@ -43461,7 +43463,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.68";
+var VERSION = "0.8.69";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

@@ -263,6 +263,18 @@ describe('validateModel', () => {
     expect(warnings.some(w => /incompatible units/.test(w))).toBe(false);
   });
 
+  // Regression: the equation editor's Insert Function menu inserts
+  // "IF_THEN_ELSE()" with the caret inside the parens, so validation runs on
+  // a formula whose arguments do not exist yet. The units pass used to throw
+  // out of validateModel on exactly that input, which unmounted the app.
+  test('W7: a function call with a missing argument does not throw', () => {
+    for (const equation of ['IF_THEN_ELSE()', 'IF_THEN_ELSE(S)', 'MAX(S)', 'MIN(S)', 'NORMAL(S)', 'UNIFORM(S)', 'XIDZ(S)', 'ZIDZ(S)']) {
+      const m = minimal();
+      m.auxiliaries.push({ id: 'a1', name: 'A', units: 'people', equation });
+      expect(() => validateModel(m), equation).not.toThrow();
+    }
+  });
+
   test('W8: a variable referencing a deleted sub-model → warning (legacy sectors/sectorId fixture)', () => {
     // Exercises the legacy-field fallback (see ADR-024) — a raw fixture
     // using the pre-migration field names must still be validated correctly.
