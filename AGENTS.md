@@ -1,5 +1,68 @@
 # SD Studio — Sprint Log and Decisions
 
+## A model can end its own run: `stopWhen`
+**Date:** November 2026 | **Status:** Complete
+
+### Problem
+The UK supplier essence model sold its last customer in 2027 and then simulated
+four more years: 1e-92 accounts, `margin_per_account` around −1e27, and every
+derived ratio arithmetic on a company that no longer exists. The model already
+had a latched `Failed` stock — nothing consumed it, so the run went on. Guarding
+the divisor or formatting the table would have hidden the symptom; the honest
+answer is that there is no model after the failure.
+
+### What shipped
+- **`experimentDefaults.stopWhen = { variableId, operator, threshold }`** in the
+  engine (`integrator.js`). One comparison per step, after the state the step
+  would record; the first step that satisfies it is kept and the run ends there.
+  `result.meta.stopped = { variableId, variable, operator, threshold, value,
+  time, step }`, or `null` for a completed run.
+- **No condition language.** The model computes the signal — and any latch — in
+  its equations; the setting only names a scalar variable and a comparison.
+  Operators: `<`, `<=`, `>`, `>=`, `=`, `==`, `!=`.
+- **A stop between saved steps is recorded.** Without it the series would end at
+  an earlier saved state and disagree with the reported stop time.
+- **Warmup is not tested** (it is a settling period), and reaching `stopTime` is
+  a completed run, not an early stop.
+- **A typo fails the run, loudly**: unknown variable, subscripted variable, bad
+  operator and non-numeric threshold each throw a `Stop rule: …` error.
+- **Every surface agrees**: the Run tab's `RunStopNotice` (with the date in the
+  model's calendar), a line in the run report (HTML and Markdown), and the MCP's
+  `loop_run_model` text and JSON. The rule is stored in the run record and
+  carried back by `runConfigFromRecord`, so Reproduce ends in the same place.
+- **Config plumbing**: `runConfigFor`, ExecutePanel, ScenarioPanel and
+  SensitivityPanel pass `stopWhen`, so a normal run, a scenario, a sweep and a
+  published simulator all end at the same event.
+- **The supplier essence model** (`models/uk-electricity-supplier/`) uses
+  `Failed >= 0.99`. `Failed` rises over `failure_time` (0.02 years), so it
+  approaches 1 asymptotically and `= 1` would never fire; 0.99 stops about three
+  weeks after cash runs out.
+
+### Not changed
+- Comparisons, the difference view, published-case wording, Monte Carlo bands
+  and the calibration objective take a stopped run as a simply shorter run for
+  now. Their policy for unequal lengths is a follow-up, deliberately not decided
+  here. A calibration run that stops before the data is a known gap.
+- The trigger is still the model's (`free_cash < 0`). `liquidity < 0` — cannot
+  pay, respecting the facility — is the better test and is the model owner's
+  call.
+- Prompt pack and `loop_get_format` mention the setting but do not require it.
+
+### Verification
+`tests/engine/stopWhen.test.js` (13: the firing step, truncation, no rule,
+never true, true at the start, true only at the final step, between saved steps,
+auxiliary/flow conditions, warmup, four config errors),
+`tests/engine/electricitySupplierEssence.test.js` (3: baseline runs to the
+horizon and never fails; the under-hedged shock stops in late 2027 with
+`Failed >= 0.99`; without the rule the same run carries on to 1e-92 accounts),
+`tests/engine/reproduce.test.js` (+1), `tests/ui/RunStopNotice.test.jsx` (3),
+`tests/reports/reportGenerator.test.js` (+3), `tests/mcp/loopMcpTools.test.js`
+(+3: text, JSON, completed run null). Engine suite green with
+`LOOP_SKIP_PERF_ASSERTIONS=1`; production build succeeds; MCP **0.8.70**
+repacked, `check` current, e2e 25/25.
+
+---
+
 ## Equation editor: a half-typed function call no longer crashes the app
 **Date:** November 2026 | **Status:** Complete
 

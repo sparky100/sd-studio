@@ -31,6 +31,14 @@ describe('runConfigFromRecord', () => {
     expect(cfg.seed).toBe(99);
   });
 
+  // A run stopped by the model's rule must reproduce as a stopped run: without
+  // this the fresh run would carry on to stopTime and differ from the stored one.
+  test('a stored stop rule is carried through', () => {
+    const stopWhen = { variableId: 's_Failed', operator: '>=', threshold: 0.99 };
+    expect(runConfigFromRecord({ experiment_config: { stopWhen } }).stopWhen).toEqual(stopWhen);
+    expect(runConfigFromRecord({ experiment_config: {} })).not.toHaveProperty('stopWhen');
+  });
+
   // buildModel merges {...experimentDefaults, ...config}, so a key the
   // record never stored must be left OUT of the config — otherwise the
   // reproduction silently overwrites the snapshot's own value (startTime

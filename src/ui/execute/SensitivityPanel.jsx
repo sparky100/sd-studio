@@ -378,6 +378,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       warmupPeriod: ed.warmupPeriod || 0, seed: ed.seed ?? 42,
       stochasticTerms: !!ed.stochasticTerms,
       outputVariables: Array.from(new Set([...(ed.outputVariables || []), outputId])),
+      // Every step of a sweep uses the model's own stop rule, so the runs'
+      // ends are comparable with a normal run's.
+      stopWhen: ed.stopWhen,
     };
 
     if (mode === 'twoParam') {

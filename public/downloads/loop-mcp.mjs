@@ -32438,6 +32438,15 @@ function topologicalSort(auxiliaries, flows, constants, stocks = [], tableFuncti
   }
   return sorted;
 }
+var STOP_OPERATORS = {
+  "<": (a, b) => a < b,
+  "<=": (a, b) => a <= b,
+  ">": (a, b) => a > b,
+  ">=": (a, b) => a >= b,
+  "=": (a, b) => a === b,
+  "==": (a, b) => a === b,
+  "!=": (a, b) => a !== b
+};
 function runModel(model, config2) {
   const {
     stopTime = 100,
@@ -32467,6 +32476,13 @@ function runModel(model, config2) {
     // arguments and (exponential delays) its stage levels — the state a
     // finished run otherwise doesn't keep. Off for every ordinary run.
     traceCalls = false,
+    // Stop rule (experimentDefaults.stopWhen): end the run when one of the
+    // model's own variables crosses a value — { variableId, operator,
+    // threshold }. The condition logic, and any latch, lives in the model's
+    // equations, so this is one comparison rather than a second expression
+    // language. A stopped run is a shorter run: the series end at the stop
+    // step, and meta.stopped says which variable and when.
+    stopWhen = null,
     // Called as onProgress(stepsDone, stepsTotal) about every 1% of the
     // run, so a worker can report a long run's progress. Reads nothing
     // back; the run's numbers are the same with or without it.
@@ -33056,12 +33072,58 @@ function runModel(model, config2) {
   const reportProgress = typeof onProgress === "function" ? (step) => {
     if (step % progressEvery === 0) onProgress(step, nSteps);
   } : null;
+  const stopRule = (() => {
+    if (stopWhen == null) return null;
+    if (typeof stopWhen !== "object" || Array.isArray(stopWhen)) {
+      throw new Error("Stop rule: stopWhen must be an object { variableId, operator, threshold }.");
+    }
+    const { variableId, operator = ">=", threshold } = stopWhen;
+    if (!variableId) throw new Error("Stop rule: stopWhen.variableId is required.");
+    const variable = variableById[variableId];
+    if (!variable) throw new Error(`Stop rule: unknown variable '${variableId}'.`);
+    if (hasSubscripts(variable)) {
+      throw new Error(`Stop rule: '${variable.name}' is subscripted; the stop variable must be a scalar.`);
+    }
+    if (typeof threshold !== "number" || !Number.isFinite(threshold)) {
+      throw new Error(`Stop rule: threshold must be a finite number (got ${threshold}).`);
+    }
+    const test = STOP_OPERATORS[operator];
+    if (!test) {
+      throw new Error(`Stop rule: unknown operator '${operator}'. Use one of ${Object.keys(STOP_OPERATORS).join(", ")}.`);
+    }
+    const kind = stocks.includes(variable) ? "stock" : flows.includes(variable) ? "flow" : auxiliaries.includes(variable) ? "auxiliary" : constants.includes(variable) ? "constant" : null;
+    if (!kind) throw new Error(`Stop rule: '${variable.name}' is not a stock, flow, auxiliary or constant.`);
+    return { variableId, variable: variable.name, operator, threshold, kind, ref: variable, test };
+  })();
+  let stopped = null;
+  function stopReached(stockVals, flowVals, auxScope, time3, step) {
+    if (!stopRule || stopped) return false;
+    if (time3 < startTime + warmupPeriod - dt * 1e-3) return false;
+    if (step >= nSteps) return false;
+    const value = stopRule.kind === "stock" ? stockVals[stopRule.ref.id] ?? 0 : stopRule.kind === "flow" ? flowVals[stopRule.ref.id] ?? 0 : stopRule.kind === "auxiliary" ? auxScope[stopRule.ref.name] ?? 0 : typeof stopRule.ref.value === "number" ? stopRule.ref.value : NaN;
+    if (!Number.isFinite(value) || !stopRule.test(value, stopRule.threshold)) return false;
+    stopped = {
+      variableId: stopRule.variableId,
+      variable: stopRule.variable,
+      operator: stopRule.operator,
+      threshold: stopRule.threshold,
+      value,
+      time: time3,
+      step
+    };
+    return true;
+  }
   if (integrationMethod === "rk4") {
     for (let step = 0; step <= nSteps; step++) {
       drawEpoch++;
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
       constrainOutflowsForNonNegative(stockValues, fv, dt);
-      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
+      const snapshotDue = step % saveEvery === 0 || step === nSteps;
+      if (snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+      if (stopReached(stockValues, fv, sc, t, step)) {
+        if (!snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+        break;
+      }
       if (step === nSteps) break;
       if (reportProgress) reportProgress(step);
       const r1 = computeNetRates(fv);
@@ -33093,7 +33155,12 @@ function runModel(model, config2) {
       drawEpoch++;
       const { scope: sc, flowValues: fv, arraysSnapshot: as0 } = evaluateAuxsAndFlows(stockValues, t);
       constrainOutflowsForNonNegative(stockValues, fv, dt);
-      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
+      const snapshotDue = step % saveEvery === 0 || step === nSteps;
+      if (snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+      if (stopReached(stockValues, fv, sc, t, step)) {
+        if (!snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+        break;
+      }
       if (step === nSteps) break;
       if (reportProgress) reportProgress(step);
       const rates = computeNetRates(fv);
@@ -33123,6 +33190,9 @@ function runModel(model, config2) {
       warmupPeriod,
       stepsTotal: nSteps,
       stepsRecorded: timeAxis.length,
+      // null when the run reached stopTime; otherwise why and when it ended
+      // early (experimentDefaults.stopWhen).
+      stopped,
       wallClockMs
     },
     warnings,
@@ -37341,7 +37411,7 @@ function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = 
   ${backingDataSchema}
   goals?: [{id, label, variableId, element?, metric, operator, target}],
   graph: {nodes: {}, edges: []},
-  experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}
+  experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: [], stopWhen: null}
 }`;
   const history = conversationHistory.map((m) => `${m.role}: ${m.content}`).join("\n");
   const grammarRules = `
@@ -37440,7 +37510,12 @@ CRITICAL RULES:
   or neither; only set them when the user gives or clearly implies a real start date (e.g. "starting January
   2024"). Omit "warmupPeriod", "seed", "stochasticTerms", and "hiddenSliderParams" unless the user's request
   specifically calls for a warm-up period, a fixed random seed, stochastic terms, or hiding specific
-  parameters from the slider panel.
+  parameters from the slider panel. "stopWhen" (optional) ends a run when one of the model's own variables
+  crosses a value: {"variableId", "operator" ("<", "<=", ">", ">=", "=" or "!="), "threshold"}. Use it only
+  when the request implies the model has no meaning past an event (a supplier that fails, a resource that
+  runs out). Put the condition \u2014 and any latch that stops a transient dip from ending the run \u2014 in the
+  model's equations (e.g. a "Failed" stock that rises to 1) and point "stopWhen" at that scalar variable;
+  never put an expression in the setting. The run's series then end at the stop, and Loop says why and when.
 - No hard-coded numbers inside equations. Every meaningful value \u2014 a rate, a fraction, a time constant, a target, a threshold, a STEP/PULSE/RAMP height or time, a unit conversion \u2014 must be its own named constant (with units) that the equation references, so it can be seen, documented, varied and calibrated. Only trivial numbers such as 0 and 1 may appear in an equation (e.g. "1 - churn_fraction", "MAX(0, gap)"). Write "population * birth_rate", not "population * 0.03"; "inventory / adjustment_time", not "inventory / 4"; "daily_demand * days_per_year", not "daily_demand * 365". A stock's initial value may be a plain number, or a named constant when it is a meaningful assumption.
 - Formula shape: give a nested sub-calculation its own named variable instead of burying it in a longer formula. Depth is the test, not length \u2014 a long flat sum ("a + b + c + d") reads fine and should stay one formula, but a formula that nests an operation inside an operation inside an operation is hard to follow however short it is. When a subexpression has three or more operands, or contains a nested block of its own, name it for what it is and let the formula reference it: each named part then appears in the Inspector, can be described, varied and calibrated on its own, and reads correctly in the model documentation. For an electricity tariff, write the unit rate as named steps \u2014
   blended_kwh       = customers * customer_shape
@@ -43463,7 +43538,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.69";
+var VERSION = "0.8.70";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -43880,6 +43955,10 @@ function runData(model, result, changes = []) {
       end: result.timeAxis?.at(-1) ?? null,
       timeUnit: model.experimentDefaults?.timeUnit || null
     },
+    // Set when the model's own stop rule ended the run before stopTime
+    // (experimentDefaults.stopWhen). Nothing after `stopped.time` exists, so
+    // an assistant must not describe or compare the rest of the horizon.
+    stopped: result.meta?.stopped ?? null,
     changes,
     // The output sections, in the same order the Results table and the report
     // use. A model nobody has arranged reads by sub-model, so this is never
@@ -44242,6 +44321,13 @@ function negativeStockLines(model, result) {
   const unit = model.experimentDefaults?.timeUnit;
   return negativeStocks(model, result).map((s) => `- ${s.name} goes negative at ${timeLabel(s.at, unit)}. If it can't be negative in reality, the outflow needs to stop when it's empty (or set "nonNegative": true).`);
 }
+function stoppedLine(model, result) {
+  const s = result?.meta?.stopped;
+  if (!s) return null;
+  const unit = model.experimentDefaults?.timeUnit;
+  const value = Number.isFinite(s.value) ? fmt(Number(s.value.toPrecision(4))) : "\u2014";
+  return `The run stopped at ${timeLabel(s.time, unit)}: ${s.variable} reached ${value} (stop rule ${s.operator} ${s.threshold}). Nothing after that point is simulated.`;
+}
 var MAX_CHART_POINTS = 500;
 function chartData(model, result, names, points) {
   const time3 = result?.timeAxis || [];
@@ -44276,8 +44362,10 @@ async function run(args, folder) {
   const chart = args.points ? chartData(model, result, args.outputs, args.points) : null;
   if (args.format === "json") return asJson({ ...runData(model, result, changes), ...chart ? { timeSeries: chart } : {} });
   const checks = negativeStockLines(model, result);
+  const stopNote = stoppedLine(model, result);
   return [
     `Ran "${model.name || "model"}".`,
+    ...stopNote ? [stopNote] : [],
     ...changedLine(changes),
     digestResults(result, model),
     ...goalLines(model, result),

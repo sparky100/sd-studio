@@ -179,6 +179,19 @@ export function topologicalSort(auxiliaries, flows, constants, stocks = [], tabl
 }
 
 // ── Main integration entry point ──────────────────────────────────────────────
+// The comparisons a stop rule may use (experimentDefaults.stopWhen). `=` and
+// `==` are the same test on purpose: a stop is written by hand or by an
+// assistant, and neither should have to know which spelling this file chose.
+const STOP_OPERATORS = {
+  '<': (a, b) => a < b,
+  '<=': (a, b) => a <= b,
+  '>': (a, b) => a > b,
+  '>=': (a, b) => a >= b,
+  '=': (a, b) => a === b,
+  '==': (a, b) => a === b,
+  '!=': (a, b) => a !== b,
+};
+
 export function runModel(model, config) {
   const {
     stopTime = 100,
@@ -208,6 +221,13 @@ export function runModel(model, config) {
     // arguments and (exponential delays) its stage levels — the state a
     // finished run otherwise doesn't keep. Off for every ordinary run.
     traceCalls = false,
+    // Stop rule (experimentDefaults.stopWhen): end the run when one of the
+    // model's own variables crosses a value — { variableId, operator,
+    // threshold }. The condition logic, and any latch, lives in the model's
+    // equations, so this is one comparison rather than a second expression
+    // language. A stopped run is a shorter run: the series end at the stop
+    // step, and meta.stopped says which variable and when.
+    stopWhen = null,
     // Called as onProgress(stepsDone, stepsTotal) about every 1% of the
     // run, so a worker can report a long run's progress. Reads nothing
     // back; the run's numbers are the same with or without it.
@@ -1036,6 +1056,64 @@ export function runModel(model, config) {
     ? step => { if (step % progressEvery === 0) onProgress(step, nSteps); }
     : null;
 
+  // ── Stop rule ────────────────────────────────────────────────────────────────
+  // Resolved once, so a typo fails the run with a clear message rather than
+  // silently running to stopTime. The variable is compared at the recorded
+  // state of each step (stocks before the step's integration, flows and
+  // auxiliaries as computed for that step), which is the state a reader sees
+  // on the step the run ends.
+  const stopRule = (() => {
+    if (stopWhen == null) return null;
+    if (typeof stopWhen !== 'object' || Array.isArray(stopWhen)) {
+      throw new Error('Stop rule: stopWhen must be an object { variableId, operator, threshold }.');
+    }
+    const { variableId, operator = '>=', threshold } = stopWhen;
+    if (!variableId) throw new Error('Stop rule: stopWhen.variableId is required.');
+    const variable = variableById[variableId];
+    if (!variable) throw new Error(`Stop rule: unknown variable '${variableId}'.`);
+    if (hasSubscripts(variable)) {
+      throw new Error(`Stop rule: '${variable.name}' is subscripted; the stop variable must be a scalar.`);
+    }
+    if (typeof threshold !== 'number' || !Number.isFinite(threshold)) {
+      throw new Error(`Stop rule: threshold must be a finite number (got ${threshold}).`);
+    }
+    const test = STOP_OPERATORS[operator];
+    if (!test) {
+      throw new Error(`Stop rule: unknown operator '${operator}'. Use one of ${Object.keys(STOP_OPERATORS).join(', ')}.`);
+    }
+    const kind = stocks.includes(variable) ? 'stock'
+      : flows.includes(variable) ? 'flow'
+        : auxiliaries.includes(variable) ? 'auxiliary'
+          : constants.includes(variable) ? 'constant' : null;
+    if (!kind) throw new Error(`Stop rule: '${variable.name}' is not a stock, flow, auxiliary or constant.`);
+    return { variableId, variable: variable.name, operator, threshold, kind, ref: variable, test };
+  })();
+
+  let stopped = null;
+  // True when the rule fires on this step; records `stopped` as a side effect.
+  function stopReached(stockVals, flowVals, auxScope, time, step) {
+    if (!stopRule || stopped) return false;
+    // Warmup is a settling period, not a result — the same cut collectSnapshot
+    // makes. Reaching stopTime is a completed run, not an early stop.
+    if (time < startTime + warmupPeriod - dt * 0.001) return false;
+    if (step >= nSteps) return false;
+    const value = stopRule.kind === 'stock' ? (stockVals[stopRule.ref.id] ?? 0)
+      : stopRule.kind === 'flow' ? (flowVals[stopRule.ref.id] ?? 0)
+        : stopRule.kind === 'auxiliary' ? (auxScope[stopRule.ref.name] ?? 0)
+          : (typeof stopRule.ref.value === 'number' ? stopRule.ref.value : NaN);
+    if (!Number.isFinite(value) || !stopRule.test(value, stopRule.threshold)) return false;
+    stopped = {
+      variableId: stopRule.variableId,
+      variable: stopRule.variable,
+      operator: stopRule.operator,
+      threshold: stopRule.threshold,
+      value,
+      time,
+      step,
+    };
+    return true;
+  }
+
   if (integrationMethod === 'rk4') {
     for (let step = 0; step <= nSteps; step++) {
       // 3A (CR-10): new outer step → new draws. The snapshot evaluation
@@ -1049,7 +1127,15 @@ export function runModel(model, config) {
       constrainOutflowsForNonNegative(stockValues, fv, dt);
       // 3D (FN-01): record only every saveEvery-th step (integer step-index
       // modulo — see the savePer config comment), plus always the final step.
-      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t);
+      const snapshotDue = step % saveEvery === 0 || step === nSteps;
+      if (snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+      if (stopReached(stockValues, fv, sc, t, step)) {
+        // The rule can fire between saved steps: record the state it fired on,
+        // or the series would end at an earlier, different state than the
+        // stop time the run reports.
+        if (!snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+        break;
+      }
 
       if (step === nSteps) break;
       if (reportProgress) reportProgress(step);
@@ -1113,7 +1199,12 @@ export function runModel(model, config) {
       // 3C (D8): under Euler this constraint is exact — the stock lands at
       // exactly 0 instead of overshooting and being clamped after the fact.
       constrainOutflowsForNonNegative(stockValues, fv, dt);
-      if (step % saveEvery === 0 || step === nSteps) collectSnapshot(stockValues, fv, sc, as0, t); // 3D (FN-01)
+      const snapshotDue = step % saveEvery === 0 || step === nSteps;
+      if (snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t); // 3D (FN-01)
+      if (stopReached(stockValues, fv, sc, t, step)) {
+        if (!snapshotDue) collectSnapshot(stockValues, fv, sc, as0, t);
+        break;
+      }
 
       if (step === nSteps) break;
       if (reportProgress) reportProgress(step);
@@ -1145,6 +1236,9 @@ export function runModel(model, config) {
       startTime, savePer: saveEvery * dt, // 3D: effective values (savePer reported post-snapping)
       warmupPeriod, stepsTotal: nSteps,
       stepsRecorded: timeAxis.length,
+      // null when the run reached stopTime; otherwise why and when it ended
+      // early (experimentDefaults.stopWhen).
+      stopped,
       wallClockMs,
     },
     warnings,

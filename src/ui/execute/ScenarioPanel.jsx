@@ -303,6 +303,8 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
       integrationMethod: ed.integrationMethod || 'rk4',
       warmupPeriod: ed.warmupPeriod || 0, seed: ed.seed ?? 42,
       stochasticTerms: !!ed.stochasticTerms,
+      // The model's stop rule applies to every case in the comparison.
+      stopWhen: ed.stopWhen,
       // No outputVariables union needed — the engine records every
       // stock/flow/auxiliary unconditionally regardless of this field; only
       // UI-side default-hidden logic (computeDefaultHiddenKeys, below)

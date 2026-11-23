@@ -1,3 +1,3 @@
 {
-  "notes": "A formula with a function call still missing an argument (IF_THEN_ELSE(), MAX(x)) no longer makes validation crash; unit inference returns unknown for it. Also carries PINK_NOISE and per-run Monte Carlo noise seeds, so models using PINK_NOISE need this version."
+  "notes": "A model can end its own run: experimentDefaults.stopWhen stops when a variable crosses a value (for example a supplier's Failed stock), and the run, report and MCP output say why and when. A stopped run is a shorter run; nothing after the event is described. Also carries the validator fix for a function call still missing an argument."
 }

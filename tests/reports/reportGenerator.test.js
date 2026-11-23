@@ -255,3 +255,28 @@ describe('run report — sub-model links, descriptions and number formatting', (
     expect(reportNumber(NaN)).toBe('—');
   });
 });
+
+describe('run report — a run stopped by the model', () => {
+  const stopped = () => ({
+    ...result(),
+    meta: { stopped: { variableId: 's1', variable: 'Cash', operator: '>=', threshold: 4, value: 4, time: 1 } },
+  });
+  const cfg = { ...config, startDate: '2026-01-01', timeUnit: 'months' };
+
+  test('the HTML says why and when the run ended', async () => {
+    const html = runReportHtml(await buildRunReport(model(), stopped(), cfg, runMeta()));
+    expect(html).toContain('Run stopped early');
+    expect(html).toMatch(/Cash reached 4\.0 \(stop rule &gt;= 4\)/);
+    expect(html).toMatch(/Nothing after that point is simulated/);
+  });
+
+  test('the Markdown carries the same sentence', async () => {
+    const md = runReportMarkdown(await buildRunReport(model(), stopped(), cfg, runMeta()));
+    expect(md).toMatch(/Run ended \| The run ended at .*Cash reached 4\.0/);
+  });
+
+  test('a completed run says nothing about stopping', async () => {
+    const html = runReportHtml(await buildRunReport(model(), result(), cfg, runMeta()));
+    expect(html).not.toContain('Run stopped early');
+  });
+});

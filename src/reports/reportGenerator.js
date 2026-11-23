@@ -21,6 +21,7 @@ import { buildStatement } from '../engine/statementTable.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
 import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 import { explainSubModel } from '../engine/modelExplanation.js';
+import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
 import { robustnessFor } from './robustnessSummary.js';
 
 // Every number in the report goes through here, so the statement, the results
@@ -185,7 +186,22 @@ export async function buildRunReport(model, result, experimentConfig, runMeta) {
     statement: (result && statementTable && statementTable.calendar && statementTable.rows.some(r => r.kind === 'line')) ? statementTable : null,
     goalRows, recommendations,
     robustness: robustnessFor(model, result),
+    // Why and when the run ended before stopTime (experimentDefaults.stopWhen
+    // in the run's own configuration), or null for a completed run.
+    stopped: result?.meta?.stopped || null,
   };
+}
+
+// One sentence for a run that ended early: the report must not present the
+// stop as the model's own horizon.
+function stoppedSentence(model, cfg, stopped) {
+  if (!stopped) return '';
+  const startDate = cfg?.startDate ?? model?.experimentDefaults?.startDate;
+  const timeUnit = cfg?.timeUnit ?? model?.experimentDefaults?.timeUnit;
+  const date = isCalendarModeEnabled({ startDate, timeUnit }) ? dateForTime(startDate, stopped.time, timeUnit) : null;
+  const when = date ? date.format('D MMM YYYY') : `${stopped.time} time units`;
+  const value = Number.isFinite(stopped.value) ? reportNumber(stopped.value) : '—';
+  return `The run ended at ${when}: ${stopped.variable} reached ${value} (stop rule ${stopped.operator} ${stopped.threshold}). Nothing after that point is simulated.`;
 }
 
 // The statement page: the modeller's sections as rows, years across. Print has
@@ -252,7 +268,7 @@ function loopCountsText({ reinforcing, balancing }) {
 export function runReportHtml(report) {
   const {
     model, experimentConfig, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, imageDataUrl, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations, robustness,
+    narrativeText, modelDescriptionText, dateStr, imageDataUrl, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations, robustness, stopped,
   } = report;
 
   return `<!DOCTYPE html>
@@ -327,6 +343,7 @@ ${narrativeText ? `<p>${esc(narrativeText)}</p>` : '<p><em>Narrative not generat
 
 <h2>5. Statistical Notes</h2>
 <p>Integration: ${esc(experimentConfig?.integrationMethod?.toUpperCase())} with DT = ${esc(experimentConfig?.dt)}. Warmup period: ${esc(experimentConfig?.warmupPeriod)} time units. PRNG: ${esc(prnAlgorithm)}, seed: ${esc(seed)}.</p>
+${stopped ? `<p class="provenance"><strong>Run stopped early.</strong> ${esc(stoppedSentence(model, experimentConfig, stopped))}</p>` : ''}
 
 <h2>6. Recommendations</h2>
 ${recommendations.length > 0
@@ -372,7 +389,7 @@ function mdTable(headers, rows) {
 export function runReportMarkdown(report) {
   const {
     model, experimentConfig: cfg, runId, runLabel, engineVersion, seed, prnAlgorithm,
-    narrativeText, modelDescriptionText, dateStr, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations, robustness,
+    narrativeText, modelDescriptionText, dateStr, loopCounts, subModels, varStats, hasSections, statement, goalRows, recommendations, robustness, stopped,
   } = report;
   const out = [];
   out.push(`# ${md(model.name)}`, '', '**Simulation Analysis Report**', '',
@@ -398,6 +415,7 @@ export function runReportMarkdown(report) {
   out.push('## 2. Experiment Configuration', '', mdTable(['Parameter', 'Value'], [
     ['Stop time', cfg?.stopTime], ['DT', cfg?.dt], ['Integration method', cfg?.integrationMethod],
     ['Warmup period', cfg?.warmupPeriod], ['Seed', seed], ['PRNG algorithm', prnAlgorithm], ['Engine version', engineVersion],
+    ...(stopped ? [['Run ended', stoppedSentence(model, cfg, stopped)]] : []),
   ]), '');
 
   out.push('## 3. Results', '');

@@ -26,6 +26,9 @@ export function runConfigFor(model) {
     outputVariables: ed.outputVariables || [],
     timeUnit: ed.timeUnit,
     startDate: ed.startDate,
+    // The model's own stop rule travels with every run, including the ones
+    // this panel starts: a saved run and a fresh one must end in the same place.
+    stopWhen: ed.stopWhen,
   };
 }
 

@@ -53,6 +53,9 @@ export function runConfigFromRecord(record) {
   if (cfg.outputVariables) out.outputVariables = cfg.outputVariables;
   if (cfg.timeUnit != null) out.timeUnit = cfg.timeUnit;
   if (cfg.startDate != null) out.startDate = cfg.startDate;
+  // A run stopped by the model's rule must reproduce as a stopped run, not
+  // run on to stopTime.
+  if (cfg.stopWhen != null) out.stopWhen = cfg.stopWhen;
 
   if (record && record.base_seed != null) out.seed = record.base_seed;
 

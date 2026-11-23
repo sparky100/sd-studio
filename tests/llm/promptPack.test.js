@@ -260,7 +260,7 @@ describe('Subscripts', () => {
 describe('experimentDefaults', () => {
   test('schema documents the full field list', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
-    expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}');
+    expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: [], stopWhen: null}');
   });
 
   test('CRITICAL RULES explain startTime/stopTime bounds and dt', () => {
@@ -287,7 +287,7 @@ describe('experimentDefaults', () => {
 
   test('the exported prompt pack inherits the full experimentDefaults schema and rules', () => {
     const p = buildPromptPackText();
-    expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}');
+    expect(p).toContain('experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: [], stopWhen: null}');
     expect(p).toContain('startTime must be less than stopTime');
   });
 });
