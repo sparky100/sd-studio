@@ -37,6 +37,15 @@ answer is that there is no model after the failure.
   `Failed >= 0.99`. `Failed` rises over `failure_time` (0.02 years), so it
   approaches 1 asymptotically and `= 1` would never fire; 0.99 stops about three
   weeks after cash runs out.
+- **Run → Settings → Run** has the editor: a checkbox, a variable picker (scalar
+  stocks, flows and auxiliaries; constants are left out because a fixed number
+  either fires at once or never), a comparison and a threshold. Disabling it
+  removes the key, so an unruled model is unchanged. The collapsed panel's
+  summary reads "… · stop at Failed ≥ 0.99", so a closed panel does not claim
+  the run will certainly reach the horizon.
+- **Deleting the stop variable clears the rule** (`resolveNodesDelete`), as it
+  already clears goals, tests and output-group membership; a rule left pointing
+  at a missing id would make every run throw.
 
 ### Not changed
 - Comparisons, the difference view, published-case wording, Monte Carlo bands
