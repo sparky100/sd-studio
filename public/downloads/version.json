@@ -1,5 +1,5 @@
 {
-  "version": "0.8.68",
-  "notes": "New PINK_NOISE(mean, sd, correlation time) function for correlated noise. Monte Carlo on a model with stochastic terms now gives each run its own noise seed by default (noise: \"same\" keeps the old behaviour), so equation noise shows in the bands. Models using PINK_NOISE need this version.",
-  "serverSha256": "57bab63af63c7f5a43c2af5e95f1eaa8f1a04036f466e5856dcc4040bbe00ece"
+  "version": "0.8.69",
+  "notes": "A formula with a function call still missing an argument (IF_THEN_ELSE(), MAX(x)) no longer makes validation crash; unit inference returns unknown for it. Also carries PINK_NOISE and per-run Monte Carlo noise seeds, so models using PINK_NOISE need this version.",
+  "serverSha256": "c3235dc39a5aa06786c5d84678e45829fba25d43f06c74326ab5c0e8116780ff"
 }
