@@ -58,6 +58,24 @@ describe('digestResults / modelEquations', () => {
     expect(eq).toContain('infection (flow, outside → Infected) = beta * Infected');
     expect(eq).toContain('beta = 0.3 (constant)');
   });
+
+  // Every analysis prompt reads this digest. A stopped run must not read as a
+  // full-horizon one, or an answer describes years that were never simulated.
+  test('a run the model stopped says so before the series', () => {
+    const text = digestResults({
+      timeAxis: [0, 1],
+      timeSeries: { s1: [10, 5] },
+      meta: { stopped: { variable: 'Infected', operator: '>=', threshold: 0.99, value: 0.99, time: 1 } },
+    }, model);
+    expect(text).toContain('ended early at week 1');
+    expect(text).toContain('Infected reached 0.99 (stop rule >= 0.99)');
+    expect(text).toContain('do not describe or extrapolate beyond it');
+  });
+
+  test('a completed run carries no stop sentence', () => {
+    const text = digestResults({ timeAxis: [0, 1], timeSeries: { s1: [10, 5] } }, model);
+    expect(text).not.toContain('ended early');
+  });
 });
 
 describe('output variables come first', () => {

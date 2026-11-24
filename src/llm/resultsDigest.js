@@ -211,7 +211,17 @@ export function digestResults(results, model = null) {
   const ordered = entries.map((e, i) => [e, i]).sort((a, b) => a[0].priority - b[0].priority || a[1] - b[1]).map(([e]) => e);
   const { lines, omitted } = groupBySubModel(ordered, model, MAX_LINES);
   if (omitted > 0) lines.push(`…and ${omitted} more variables (flows and auxiliaries outside the model's outputs) not listed`);
-  const axis = results.timeAxis?.length ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.\n` : '';
+  // A run that ended under the model's own stop rule is not a full-horizon
+  // run, and every analysis prompt reads this digest — so the stop is stated
+  // here, once, before any series. Without it an answer describes a series
+  // that ends in 2027 as if it ran to the configured stop time.
+  const stopped = results.meta?.stopped;
+  const stopNote = stopped
+    ? ` The run ended early at ${timeLabel(stopped.time, timeUnit)}: ${stopped.variable} reached ${Number.isFinite(stopped.value) ? formatNumber(stopped.value) : '—'} (stop rule ${stopped.operator} ${stopped.threshold}). Nothing after that point is simulated — do not describe or extrapolate beyond it.`
+    : '';
+  const axis = results.timeAxis?.length
+    ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.${stopNote}\n`
+    : stopNote ? `${stopNote.trim()}\n` : '';
   let text = axis + lines.join('\n');
   // result.warnings (e.g. "Stock 'X' clamped at zero (nonNegative)") — a
   // floor-clamped plateau is not an equilibrium, so it's flagged as such.

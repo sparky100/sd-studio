@@ -129,6 +129,20 @@ describe('buildAnalysisGrounding — fit, validation, goals', () => {
     const grounding = buildAnalysisGrounding(model, result);
     expect(grounding.goals[0]).toMatchObject({ label: 'Pop < 200', pass: true, evaluated: true });
   });
+
+  // A stopped run has no data past the stop; the grounding says so as its own
+  // fact so an answer can name what ended the run and cannot use the
+  // configured horizon as its length.
+  test('a stopped run is reported as its own fact, and a completed one as null', () => {
+    const result = {
+      timeSeries: { pop: [100, 110] }, timeAxis: [0, 1],
+      meta: { stopped: { variable: 'pop', operator: '>=', threshold: 105, value: 110, time: 1 } },
+    };
+    const grounding = buildAnalysisGrounding(loopModel(), result);
+    expect(grounding.runStopped).toMatchObject({ variable: 'pop', operator: '>=', threshold: 105, time: 1 });
+    expect(grounding.runStopped.note).toMatch(/nothing after this point is simulated/i);
+    expect(buildAnalysisGrounding(loopModel(), { timeSeries: { pop: [100, 110] }, timeAxis: [0, 1] }).runStopped).toBeNull();
+  });
 });
 
 describe('groundingBlockText', () => {

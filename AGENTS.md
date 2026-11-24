@@ -1,5 +1,57 @@
 # SD Studio — Sprint Log and Decisions
 
+## AI analysis and the MCP: a stopped run is not a full-horizon run
+**Date:** November 2026 | **Status:** Complete
+
+### Problem
+A run the model ended itself (experimentDefaults.stopWhen) has no data past
+the stop, but every AI path still described it as a full run. `runLine` told
+the narrative prompt **“Stop time: 5”** while the series ended at year 1.14;
+`digestResults` said where each series ended but never why; the grounding
+bundle had no stop fact; and the MCP's comparison and sensitivity answers
+carried per-run values with no indication that a case had ended early. The MCP
+could also not *set* the rule: `loop_edit_model`'s `set_run` whitelist omitted
+it, and the save guard did not notice a rewrite that dropped it.
+
+### What shipped
+- **`digestResults`** states the stop once, before the series: “The run ended
+  early at year 1.14: Failed reached 0.991 (stop rule >= 0.99). Nothing after
+  that point is simulated — do not describe or extrapolate beyond it.” Every
+  analysis prompt reads this digest (narrative, anomaly, Q&A, comparison,
+  assessment, recommendations), so one sentence fixes all of them.
+- **`runLine`** replaces the configured stop time with the real end when the
+  run stopped (“Stopped at year 1.14 (configured stop time 5) …”), and the
+  narrative prompt passes the result.
+- **`buildAnalysisGrounding`** gains `runStopped` (`time`, `variable`,
+  `operator`, `threshold`, `value`, a note), or `null` — a fact an answer can
+  use and cannot mistake for the horizon.
+- **MCP comparison**: each run carries `stopped`, and the text names the cases
+  that ended early.
+- **MCP sensitivity**: the JSON header carries `stopped: { base, runs }`, and
+  the text says how many sweeps ended early; every summary uses its own run's
+  end.
+- **`loop_edit_model` `set_run`** accepts `stopWhen` (`{ variableId, operator,
+  threshold }`, variable by name or id; scalar only; operator and threshold
+  validated) or `null` to clear it.
+- **`whatWouldBeLost`** reports “the run's stop rule” when a rewrite drops it.
+
+### Not changed
+- The assessor's verdicts do not treat a stop as a finding — ending a run at
+  failure is not a model defect. `loop_assess_model` still reports the run it
+  was given.
+- Calibration/fit policy for uneven run lengths remains the follow-up recorded
+  under the stop-rule entry above.
+
+### Verification
+`tests/llm/resultsDigest.test.js` (+2), `tests/llm/prompts.test.js` (+1: the
+real end replaces the configured stop time), `tests/llm/analysisGrounding.test.js`
+(+1), `tests/mcp/loopMcpTools.test.js` (+2: comparison text/JSON, sensitivity
+header/text), `tests/mcp/loopMcpEdit.test.js` (+2: set/clear/refuse, the save
+guard). `tests/llm` + `tests/mcp` 24 files / 421 passing; production build
+succeeds; MCP **0.8.71** repacked, `check` current, e2e 25/25.
+
+---
+
 ## A model can end its own run: `stopWhen`
 **Date:** November 2026 | **Status:** Complete
 

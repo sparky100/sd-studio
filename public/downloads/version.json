@@ -1,5 +1,5 @@
 {
-  "version": "0.8.70",
-  "notes": "A model can end its own run: experimentDefaults.stopWhen stops when a variable crosses a value (for example a supplier's Failed stock), and the run, report and MCP output say why and when. A stopped run is a shorter run; nothing after the event is described. Also carries the validator fix for a function call still missing an argument.",
-  "serverSha256": "621cf22646974d98bbb567a961d4cebe76d838ae91415f68306367bb5b94563a"
+  "version": "0.8.71",
+  "notes": "AI analysis and the MCP now know when a run ended under the model's stop rule: the run summary says when and why, comparisons carry each case's stop, and sensitivity reports runs that stopped early. loop_edit_model's set_run accepts stopWhen. A save that would drop the stop rule is refused unless allowLoss.",
+  "serverSha256": "b4b044a604a57306d3c861e1dcd2fd3a784b49329e9ecc2eac1dfe9049c14bab"
 }

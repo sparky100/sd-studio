@@ -207,7 +207,22 @@ export function buildAnalysisGrounding(model, result, extras = {}) {
       : cappedList(extras.sensitivityRanking).map(r => (typeof r === 'string' ? r : { name: r.name, rho: r.rho, n: r.n }));
   }
 
-  return { loops, loopCatalogue, loopDominance, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
+  return {
+    loops, loopCatalogue, loopDominance, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking,
+    // A run the model ended itself (experimentDefaults.stopWhen) has no data
+    // past the stop. Stated as its own fact so an answer can say what ended
+    // the run, and cannot treat the configured horizon as the run's length.
+    runStopped: result?.meta?.stopped
+      ? {
+          time: result.meta.stopped.time,
+          variable: result.meta.stopped.variable,
+          operator: result.meta.stopped.operator,
+          threshold: result.meta.stopped.threshold,
+          value: result.meta.stopped.value,
+          note: 'The run ended early under the model\'s own stop rule; nothing after this point is simulated.',
+        }
+      : null,
+  };
 }
 
 // 3 significant figures in the JSON too — "rmse": 12.3456789 invites the

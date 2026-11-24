@@ -75,6 +75,17 @@ describe('buildNarrativePrompt', () => {
     expect(p.length).toBeGreaterThan(50);
   });
 
+  // The prompt used to say "Stop time: 100" for a run the model ended at t=3,
+  // so an answer could describe 100 time units that were never simulated.
+  test('a stopped run is given its real end, not the configured stop time', () => {
+    const stopped = { ...results, meta: { stopped: { variable: 'Susceptible', operator: '>=', threshold: 0.99, value: 0.99, time: 3 } } };
+    const p = buildNarrativePrompt(model, { stopTime: 100 }, stopped);
+    expect(p).toContain('Stopped at t=3 (configured stop time 100)');
+    expect(p).toContain('Susceptible reached 0.99');
+    expect(p).toContain('nothing after that point is simulated');
+    expect(p).not.toContain('Stop time: 100,');
+  });
+
   // Regression: summariseResults (used to build the "Results summary: ..."
   // line) used to spread the full time series as Math.min/max call
   // arguments, which blows V8's call-stack limit past roughly 100k

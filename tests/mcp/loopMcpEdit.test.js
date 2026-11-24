@@ -347,3 +347,22 @@ describe('evidence backed by an aggregate', () => {
     expect(model.backingLinks[0].element).toBeUndefined();
   });
 });
+
+  test('set_run sets and clears the stop rule, and refuses a bad one', () => {
+    const before = withExtras();
+    const { model, log } = applyEdits(before, [{ op: 'set_run', stopWhen: { variableId: 'customers', operator: '>=', threshold: 1000 } }]);
+    expect(model.experimentDefaults.stopWhen).toEqual({ variableId: 'customers', operator: '>=', threshold: 1000 });
+    expect(log.join('\n')).toMatch(/stopWhen = customers >= 1000/);
+    const { model: cleared } = applyEdits(model, [{ op: 'set_run', stopWhen: null }]);
+    expect(cleared.experimentDefaults).not.toHaveProperty('stopWhen');
+    expect(() => applyEdits(before, [{ op: 'set_run', stopWhen: { variableId: 'nope', threshold: 1 } }])).toThrow(/no .* called "nope"/i);
+    expect(() => applyEdits(before, [{ op: 'set_run', stopWhen: { variableId: 'customers', operator: '><', threshold: 1 } }])).toThrow(/operator/);
+    expect(() => applyEdits(before, [{ op: 'set_run', stopWhen: { variableId: 'customers', threshold: 'x' } }])).toThrow(/threshold/);
+  });
+
+  test('a rewrite that drops the stop rule is reported as lost', () => {
+    const before = { ...withExtras(), experimentDefaults: { ...withExtras().experimentDefaults, stopWhen: { variableId: 'customers', operator: '>=', threshold: 100 } } };
+    const after = { ...before, experimentDefaults: { ...before.experimentDefaults } };
+    delete after.experimentDefaults.stopWhen;
+    expect(whatWouldBeLost(before, after)).toContain("the run's stop rule");
+  });
