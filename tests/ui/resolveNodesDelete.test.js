@@ -32,6 +32,15 @@ describe('resolveNodesDelete — what else goes with a variable', () => {
     expect(m.subModels).toEqual([{ id: 'sm', name: 'G', headlineVariableId: null }, { id: 'sm2', name: 'H', headlineVariableId: 's' }]);
   });
 
+  // A stop rule naming the deleted variable would make every run throw
+  // ("Stop rule: unknown variable"), so the rule goes with its trigger. A rule
+  // on another variable is untouched.
+  test('a stop rule on the deleted variable goes with it, and one on another variable stays', () => {
+    const m = { ...model(), experimentDefaults: { ...model().experimentDefaults, stopWhen: { variableId: 'a', operator: '>=', threshold: 1 } } };
+    expect(resolveNodesDelete(m, ['a']).experimentDefaults).not.toHaveProperty('stopWhen');
+    expect(resolveNodesDelete(m, ['s']).experimentDefaults.stopWhen).toEqual({ variableId: 'a', operator: '>=', threshold: 1 });
+  });
+
   test('a model without those fields does not gain them', () => {
     const { tests: _t, subModels: _s, experimentDefaults: _e, ...bare } = model();
     const m = resolveNodesDelete(bare, ['a']);

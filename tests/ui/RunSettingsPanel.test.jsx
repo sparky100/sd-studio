@@ -250,3 +250,60 @@ describe('RunSettingsPanel — run length', () => {
     expect(screen.getByText(/^400 steps per run, about 30 s a run on this device\. Each slider change re-runs it/)).toBeTruthy();
   });
 });
+
+describe('RunSettingsPanel — the stop rule', () => {
+  const withVariables = (experimentDefaults = {}) => ({
+    stocks: [
+      { id: 's1', name: 'Failed', units: 'dimensionless', initialEquation: '0' },
+      { id: 's2', name: 'Customers', units: 'accounts', initialEquation: '100', subscripts: ['seg'] },
+    ],
+    flows: [{ id: 'f1', name: 'growth', units: 'u/year', equation: '1' }],
+    auxiliaries: [{ id: 'a1', name: 'ratio', units: 'dimensionless', equation: '1' }],
+    constants: [{ id: 'c1', name: 'rate', value: 0.1 }],
+    experimentDefaults,
+  });
+
+  test('ticking it writes a rule on the first scalar variable, with a readable default', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={withVariables()} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText(/Stop the run when a variable crosses a value/));
+    expect(onChange.mock.calls[0][0].experimentDefaults.stopWhen).toEqual({ variableId: 's1', operator: '>=', threshold: 1 });
+  });
+
+  test('the variable, comparison and threshold are editable, and the select omits subscripted variables', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={withVariables({ stopWhen: { variableId: 's1', operator: '>=', threshold: 1 } })} onChange={onChange} />);
+    const variable = screen.getByLabelText('Stop-run variable');
+    expect([...variable.options].map(o => o.value)).toEqual(['s1', 'f1', 'a1']);
+    fireEvent.change(variable, { target: { value: 'a1' } });
+    expect(onChange.mock.calls[0][0].experimentDefaults.stopWhen.variableId).toBe('a1');
+    fireEvent.change(screen.getByLabelText('Stop-run comparison'), { target: { value: '<=' } });
+    expect(onChange.mock.calls[1][0].experimentDefaults.stopWhen.operator).toBe('<=');
+    fireEvent.change(screen.getByLabelText('Stop-run threshold'), { target: { value: '0.5' } });
+    expect(onChange.mock.calls[2][0].experimentDefaults.stopWhen.threshold).toBe(0.5);
+  });
+
+  test('unticking it removes the key entirely, so an unruled model is unchanged', () => {
+    const onChange = vi.fn();
+    render(<RunSettingsPanel model={withVariables({ stopWhen: { variableId: 's1', operator: '>=', threshold: 1 } })} onChange={onChange} />);
+    fireEvent.click(screen.getByLabelText(/Stop the run when a variable crosses a value/));
+    expect(onChange.mock.calls[0][0].experimentDefaults).not.toHaveProperty('stopWhen');
+  });
+
+  test('the closed panel summary says the run is conditional', () => {
+    localStorage.clear();
+    render(<RunSettingsPanel model={withVariables({ stopTime: 5, stopWhen: { variableId: 's1', operator: '>=', threshold: 0.99 } })} onChange={() => {}} />);
+    expect(screen.getByText(/stop at Failed ≥ 0\.99/)).toBeTruthy();
+  });
+
+  test('a rule naming a variable that is gone is called out, not silently dropped', () => {
+    render(<RunSettingsPanel model={withVariables({ stopWhen: { variableId: 'gone', operator: '>=', threshold: 1 } })} onChange={() => {}} />);
+    expect(screen.getByText(/names a variable that is not in this model/)).toBeTruthy();
+  });
+
+  test('a model with nothing scalar to stop on says so and disables the rule', () => {
+    render(<RunSettingsPanel model={{ ...withVariables(), stocks: [withVariables().stocks[1]], flows: [], auxiliaries: [] }} onChange={() => {}} />);
+    expect(screen.getByLabelText(/Stop the run when a variable crosses a value/).disabled).toBe(true);
+    expect(screen.getByText(/no single-valued stock, flow or auxiliary/)).toBeTruthy();
+  });
+});

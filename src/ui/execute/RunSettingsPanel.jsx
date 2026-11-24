@@ -65,6 +65,30 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
   const ed = model.experimentDefaults || {};
   const costNote = runCostNote(model, ed, lastRunMeta);
   function update(patch) { onChange({ ...model, experimentDefaults: { ...ed, ...patch } }); }
+
+  // ── Stop rule (engine/integrator.js) ────────────────────────────────────────
+  // End the run when one of the model's own variables crosses a value. Only
+  // scalar stocks/flows/auxiliaries are offered — the engine compares one
+  // number — and the condition itself, plus any latch so a transient dip
+  // cannot end the run, belongs in the model's equations. Constants are left
+  // out: a rule on a fixed number either fires at once or never.
+  const stopCandidates = [
+    ...(model.stocks || []),
+    ...(model.flows || []),
+    ...(model.auxiliaries || []),
+  ].filter(v => !(v.subscripts && v.subscripts.length));
+  const stopWhen = ed.stopWhen && typeof ed.stopWhen === 'object' ? ed.stopWhen : null;
+  const stopVariable = stopWhen ? stopCandidates.find(v => v.id === stopWhen.variableId) : null;
+  const stopMissing = !!stopWhen && !stopVariable;
+  const STOP_OPERATORS = [['>=', '≥'], ['>', '>'], ['<=', '≤'], ['<', '<'], ['=', '='], ['!=', '≠']];
+  const stopOperatorLabel = stopWhen ? (STOP_OPERATORS.find(o => o[0] === stopWhen.operator) || ['', stopWhen.operator || '>='])[1] : '';
+  function setStopWhen(next) {
+    const experimentDefaults = { ...ed };
+    if (next) experimentDefaults.stopWhen = next;
+    else delete experimentDefaults.stopWhen;
+    onChange({ ...model, experimentDefaults });
+  }
+  const nameOf = id => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])].find(v => v.id === id)?.name;
   const allOutputVars = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
   // The modeller's output sections (engine/outputGroups.js). A model that has
   // never been arranged reads as one "Outputs" section, so this is also the
@@ -105,7 +129,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
   return (
     <div style={{ maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
       <SettingsGroup
-        id="run" first title="Run settings" summary={runSettingsSummary(ed)}
+        id="run" first title="Run settings" summary={runSettingsSummary(ed, nameOf)}
         open={openPanels.run} onToggle={() => togglePanel('run')}
       >
       <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'repeat(2, minmax(0, 1fr))', gap: t.space.md }}>
@@ -175,6 +199,74 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
             Calendar dates won't appear in charts, tables, or CSV until Time unit is set to something other than Unitless.
           </div>
         )}
+        <div style={{ gridColumn: isMobile ? undefined : '1 / -1', borderTop: `1px solid ${d.border}`, paddingTop: t.space.sm }}>
+          <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: d.text, fontWeight: t.fontWeight.medium, cursor: stopCandidates.length ? 'pointer' : 'default' }}>
+            <input
+              type="checkbox"
+              checked={!!stopWhen}
+              disabled={stopCandidates.length === 0}
+              onChange={e => {
+                if (!e.target.checked) { setStopWhen(null); return; }
+                setStopWhen({ variableId: stopCandidates[0].id, operator: '>=', threshold: 1 });
+              }}
+            />
+            Stop the run when a variable crosses a value
+          </label>
+          {stopWhen && (
+            <>
+              <div style={{ display: 'grid', gridTemplateColumns: isMobile ? 'minmax(0, 1fr)' : 'minmax(0, 2fr) minmax(0, 1fr) minmax(0, 1fr)', gap: t.space.sm, marginTop: t.space.xs }}>
+                <label style={fieldLabelStyle}>
+                  Variable
+                  <select
+                    aria-label="Stop-run variable"
+                    value={stopVariable ? stopWhen.variableId : ''}
+                    onChange={e => setStopWhen({ ...stopWhen, variableId: e.target.value })}
+                    style={fieldControlStyle}
+                  >
+                    {!stopVariable && <option value="">(not in this model)</option>}
+                    {stopCandidates.map(v => <option key={v.id} value={v.id}>{v.name}</option>)}
+                  </select>
+                </label>
+                <label style={fieldLabelStyle}>
+                  Is
+                  <select
+                    aria-label="Stop-run comparison"
+                    value={stopWhen.operator || '>='}
+                    onChange={e => setStopWhen({ ...stopWhen, operator: e.target.value })}
+                    style={fieldControlStyle}
+                  >
+                    {STOP_OPERATORS.map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                </label>
+                <label style={fieldLabelStyle}>
+                  Threshold
+                  <input
+                    aria-label="Stop-run threshold"
+                    type="number" step="any"
+                    value={stopWhen.threshold ?? ''}
+                    onChange={e => setStopWhen({ ...stopWhen, threshold: e.target.value === '' ? 0 : Number(e.target.value) })}
+                    style={fieldControlStyle}
+                  />
+                </label>
+              </div>
+              {stopMissing ? (
+                <div style={{ marginTop: 4, fontSize: t.fontSize.xs, color: d.warning }}>
+                  The rule names a variable that is not in this model. Pick another, or untick to remove it.
+                </div>
+              ) : (
+                <div style={{ marginTop: 4, fontSize: t.fontSize.xs, color: d.textMuted }}>
+                  {`The run ends at the first step ${stopVariable.name} ${stopOperatorLabel} ${stopWhen.threshold} holds. Put the condition — and any latch — in the model's equations; this only ends the run. Subscripted variables are not offered.`}
+                  <button type="button" onClick={() => setStopWhen(null)} style={{ ...linkButton, marginLeft: '6px' }}>Remove</button>
+                </div>
+              )}
+            </>
+          )}
+          {stopCandidates.length === 0 && (
+            <div style={{ marginTop: 4, fontSize: t.fontSize.xs, color: d.textMuted }}>
+              This model has no single-valued stock, flow or auxiliary to stop on.
+            </div>
+          )}
+        </div>
         {costNote && (
           <div style={{ gridColumn: isMobile ? undefined : '1 / -1', display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: costNote.heavy ? d.warning : d.textMuted }}>
             {costNote.heavy && <IconAlertTriangle size={12} />}

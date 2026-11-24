@@ -14,7 +14,7 @@ function formatStartDate(iso) {
   return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
 }
 
-export function runSettingsSummary(ed = {}) {
+export function runSettingsSummary(ed = {}, nameOf = null) {
   const parts = [];
   const unit = ed.timeUnit && ed.timeUnit !== 'unitless' ? ` ${ed.timeUnit}` : '';
   if (ed.stopTime === undefined || ed.stopTime === null || ed.stopTime === '') {
@@ -27,6 +27,14 @@ export function runSettingsSummary(ed = {}) {
   const startDate = formatStartDate(ed.startDate);
   if (startDate) parts.push(`from ${startDate}`);
   if (ed.stochasticTerms) parts.push('stochastic');
+  // A conditional run must say so with the panel closed, or "0 to 5 years"
+  // reads as a run that will certainly reach five years.
+  const stop = ed.stopWhen && typeof ed.stopWhen === 'object' ? ed.stopWhen : null;
+  if (stop) {
+    const glyph = { '>=': '≥', '<=': '≤', '!=': '≠' }[stop.operator] || stop.operator || '>=';
+    const name = (typeof nameOf === 'function' ? nameOf(stop.variableId) : null) || stop.variableId;
+    parts.push(`stop at ${name} ${glyph} ${stop.threshold}`);
+  }
   return parts.join(' · ');
 }
 

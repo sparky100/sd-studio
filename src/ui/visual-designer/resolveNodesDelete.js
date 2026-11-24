@@ -11,6 +11,10 @@ function withoutVariable(experimentDefaults, id) {
   for (const key of ['outputVariables', 'hiddenSliderParams']) {
     if (Array.isArray(ed[key])) ed[key] = ed[key].filter(v => v !== id);
   }
+  // A stop rule that names this variable would make every run throw
+  // ("Stop rule: unknown variable"), so it goes with the variable. The rule is
+  // the modeller's, but the trigger no longer exists.
+  if (ed.stopWhen && ed.stopWhen.variableId === id) delete ed.stopWhen;
   return ed;
 }
 
