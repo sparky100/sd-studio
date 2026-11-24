@@ -454,6 +454,36 @@ describe('structured JSON output', () => {
     expect(out.changes).toEqual(['birth_rate 0.1 → 0.3']);
   });
 
+  // experimentDefaults.stopWhen: the model's own rule ends the run, and an
+  // assistant must not describe or compare the rest of the horizon.
+  const stopping = {
+    ...growth,
+    experimentDefaults: {
+      ...growth.experimentDefaults,
+      stopWhen: { variableId: 's_pop', operator: '>=', threshold: 500 },
+    },
+  };
+
+  test('a run stopped by the model rule says so in text', async () => {
+    const out = await run({ model: stopping });
+    expect(out).toMatch(/The run stopped at/);
+    expect(out).toMatch(/population reached/);
+    expect(out).toMatch(/Nothing after that point is simulated/);
+  });
+
+  test('a stopped run carries why and when as data', async () => {
+    const out = parsed(await run({ model: stopping, format: 'json' }));
+    expect(out.stopped).toMatchObject({ variable: 'population', operator: '>=', threshold: 500 });
+    expect(out.stopped.time).toBe(out.range.end);
+    expect(out.range.end).toBeLessThan(50);
+    expect(out.stopped.value).toBeGreaterThanOrEqual(500);
+  });
+
+  test('a completed run reports stopped: null', async () => {
+    const out = parsed(await run({ model: growth, format: 'json' }));
+    expect(out.stopped).toBeNull();
+  });
+
   test('compare scenarios returns the base, each scenario and goals per run', async () => {
     const out = parsed(await compareScenarios({ model: growth, scenarios: [{ name: 'Low births', set: { birth_rate: 0.02 } }], outputs: ['population'], format: 'json' }));
     expect(out.ok).toBe(true);

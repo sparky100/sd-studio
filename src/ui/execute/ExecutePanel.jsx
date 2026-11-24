@@ -8,6 +8,7 @@ import RealityChecksPanel from './RealityChecksPanel.jsx';
 import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsCanvas from './ResultsCanvas.jsx';
 import RunRobustNotice from './RunRobustNotice.jsx';
+import RunStopNotice from './RunStopNotice.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
@@ -164,6 +165,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       outputVariables: ed.outputVariables || [],
       timeUnit: ed.timeUnit,
       startDate: ed.startDate,
+      stopWhen: ed.stopWhen,
     };
 
     isSliderRun.current = !!overrides;
@@ -206,6 +208,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         outputVariables: ed.outputVariables || [],
         timeUnit: ed.timeUnit,
         startDate: ed.startDate,
+        // Persisted so a reproduced run ends where this one did.
+        stopWhen: ed.stopWhen,
         // E follow-up: lets HistoryPanel show a "Slider" source badge
         // without sniffing the run_label string for a literal "Slider"
         // prefix — a real marker survives an inline rename intact.
@@ -244,6 +248,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           outputVariables: ed.outputVariables || [],
           timeUnit: ed.timeUnit,
           startDate: ed.startDate,
+          stopWhen: ed.stopWhen,
         },
         results: result,
         run_label: runLabel,
@@ -489,6 +494,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             </p>
           )}
 
+          {!zenMode && <RunStopNotice model={model} result={displayResult} />}
           {!zenMode && <RunRobustNotice model={model} result={displayResult} />}
 
           {!zenMode && result && reportRun && !isSliderRun.current && (

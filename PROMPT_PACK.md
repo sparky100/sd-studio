@@ -53,7 +53,7 @@ Required schema: {
   backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],
   goals?: [{id, label, variableId, element?, metric, operator, target}],
   graph: {nodes: {}, edges: []},
-  experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: []}
+  experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: [], stopWhen: null}
 }
 
 OPTIONAL MODEL CONTENT AND ROUND TRIPS:
@@ -132,7 +132,12 @@ CRITICAL RULES:
   or neither; only set them when the user gives or clearly implies a real start date (e.g. "starting January
   2024"). Omit "warmupPeriod", "seed", "stochasticTerms", and "hiddenSliderParams" unless the user's request
   specifically calls for a warm-up period, a fixed random seed, stochastic terms, or hiding specific
-  parameters from the slider panel.
+  parameters from the slider panel. "stopWhen" (optional) ends a run when one of the model's own variables
+  crosses a value: {"variableId", "operator" ("<", "<=", ">", ">=", "=" or "!="), "threshold"}. Use it only
+  when the request implies the model has no meaning past an event (a supplier that fails, a resource that
+  runs out). Put the condition — and any latch that stops a transient dip from ending the run — in the
+  model's equations (e.g. a "Failed" stock that rises to 1) and point "stopWhen" at that scalar variable;
+  never put an expression in the setting. The run's series then end at the stop, and Loop says why and when.
 - No hard-coded numbers inside equations. Every meaningful value — a rate, a fraction, a time constant, a target, a threshold, a STEP/PULSE/RAMP height or time, a unit conversion — must be its own named constant (with units) that the equation references, so it can be seen, documented, varied and calibrated. Only trivial numbers such as 0 and 1 may appear in an equation (e.g. "1 - churn_fraction", "MAX(0, gap)"). Write "population * birth_rate", not "population * 0.03"; "inventory / adjustment_time", not "inventory / 4"; "daily_demand * days_per_year", not "daily_demand * 365". A stock's initial value may be a plain number, or a named constant when it is a meaningful assumption.
 - Formula shape: give a nested sub-calculation its own named variable instead of burying it in a longer formula. Depth is the test, not length — a long flat sum ("a + b + c + d") reads fine and should stay one formula, but a formula that nests an operation inside an operation inside an operation is hard to follow however short it is. When a subexpression has three or more operands, or contains a nested block of its own, name it for what it is and let the formula reference it: each named part then appears in the Inspector, can be described, varied and calibrated on its own, and reads correctly in the model documentation. For an electricity tariff, write the unit rate as named steps —
   blended_kwh       = customers * customer_shape

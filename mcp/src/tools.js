@@ -43,7 +43,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.69';
+export const VERSION = '0.8.70';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -524,6 +524,10 @@ export function runData(model, result, changes = []) {
       end: result.timeAxis?.at(-1) ?? null,
       timeUnit: model.experimentDefaults?.timeUnit || null,
     },
+    // Set when the model's own stop rule ended the run before stopTime
+    // (experimentDefaults.stopWhen). Nothing after `stopped.time` exists, so
+    // an assistant must not describe or compare the rest of the horizon.
+    stopped: result.meta?.stopped ?? null,
     changes,
     // The output sections, in the same order the Results table and the report
     // use. A model nobody has arranged reads by sub-model, so this is never
@@ -893,6 +897,16 @@ function negativeStockLines(model, result) {
   return negativeStocks(model, result).map(s => `- ${s.name} goes negative at ${timeLabel(s.at, unit)}. If it can't be negative in reality, the outflow needs to stop when it's empty (or set "nonNegative": true).`);
 }
 
+// Why a run ended before stopTime, or null. The model's own stop rule
+// (experimentDefaults.stopWhen) is the reason; nothing after it was simulated.
+function stoppedLine(model, result) {
+  const s = result?.meta?.stopped;
+  if (!s) return null;
+  const unit = model.experimentDefaults?.timeUnit;
+  const value = Number.isFinite(s.value) ? fmt(Number(s.value.toPrecision(4))) : '—';
+  return `The run stopped at ${timeLabel(s.time, unit)}: ${s.variable} reached ${value} (stop rule ${s.operator} ${s.threshold}). Nothing after that point is simulated.`;
+}
+
 export const MAX_CHART_POINTS = 500;
 
 // The values over time, for drawing a chart: the chosen outputs (default:
@@ -934,8 +948,10 @@ export async function run(args, folder) {
   const chart = args.points ? chartData(model, result, args.outputs, args.points) : null;
   if (args.format === 'json') return asJson({ ...runData(model, result, changes), ...(chart ? { timeSeries: chart } : {}) });
   const checks = negativeStockLines(model, result);
+  const stopNote = stoppedLine(model, result);
   return [
     `Ran "${model.name || 'model'}".`,
+    ...(stopNote ? [stopNote] : []),
     ...changedLine(changes),
     digestResults(result, model),
     ...goalLines(model, result),

@@ -29,3 +29,16 @@ unchanged.
 The model retains exponential smoothing as an approximation to the cap's
 observation-window average. A cap event is captured at the first integration
 step on or after its scheduled time, so DT still determines event resolution.
+
+## Essence model
+
+`uk_electricity_supplier_essence.json` is the reduced copy: 9 stocks, 21 flows,
+48 auxiliaries. It keeps the survival story and drops the segment detail, and
+it is the model that exercises the engine's stop rule.
+
+`Failed` is a stock that latches once cash runs out and rises over
+`failure_time` (0.02 years — about a week); it never reaches 1 exactly.
+`experimentDefaults.stopWhen` therefore tests `Failed >= 0.99`, not `Failed = 1`:
+the under-hedged price shock stops on 22 November 2027 instead of simulating
+three more years of an empty supplier (1e-92 accounts, a meaningless margin per
+account). A completed baseline still runs to the five-year horizon.
