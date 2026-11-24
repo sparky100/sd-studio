@@ -4,7 +4,7 @@ import { namedMechanisms } from '../engine/loopPaths.js';
 import { MODEL_INTERCHANGE_GUIDE } from '../engine/modelInterchange.js';
 import { FUNCTION_CATALOG } from '../engine/equations.js';
 import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
-import { digestResults, digestSweep, modelEquations, formatNumber } from './resultsDigest.js';
+import { digestResults, digestSweep, modelEquations, formatNumber, timeLabel } from './resultsDigest.js';
 import { renderExplanationContext } from '../engine/modelExplanation.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.
@@ -46,10 +46,17 @@ const WRITING_RULES = `Writing rules:
 - Explain cause and effect from the equations and loops given; don't just restate values.
 - If something can't be determined from the data below, say so in one short clause where it matters. Don't end with a paragraph of general caveats; mention a data-quality issue (unbacked links, validation warnings) only if it would change the conclusion.`;
 
-function runLine(config, model) {
+function runLine(config, model, result) {
   const ed = model?.experimentDefaults || {};
   const unit = ed.timeUnit && ed.timeUnit !== 'unitless' ? ed.timeUnit : 'time units';
-  return `Stop time: ${config?.stopTime ?? ed.stopTime ?? '?'}, DT: ${config?.dt ?? ed.dt ?? '?'}, method: ${config?.integrationMethod ?? ed.integrationMethod ?? 'rk4'} (time unit: ${unit})`;
+  const stopped = result?.meta?.stopped;
+  // The configured stop time is not the run's horizon when the model ended
+  // the run itself — saying "Stop time: 5" here is how an answer comes to
+  // describe a five-year run that stopped in 2027.
+  const bounds = stopped
+    ? `Stopped at ${timeLabel(stopped.time, ed.timeUnit)} (configured stop time ${config?.stopTime ?? ed.stopTime ?? '?'}): ${stopped.variable} reached ${formatNumber(stopped.value)} (stop rule ${stopped.operator} ${stopped.threshold}) — nothing after that point is simulated`
+    : `Stop time: ${config?.stopTime ?? ed.stopTime ?? '?'}`;
+  return `${bounds}, DT: ${config?.dt ?? ed.dt ?? '?'}, method: ${config?.integrationMethod ?? ed.integrationMethod ?? 'rk4'} (time unit: ${unit})`;
 }
 
 // "Demand (14 variables; inputs: price; outputs: orders)" — the sub-models
@@ -134,7 +141,7 @@ Interpret this simulation run for the modeller in about 200 words of markdown, i
 ${WRITING_RULES}
 
 ${fenceModelContent(modelSummary(model))}
-${runLine(config, model)}
+${runLine(config, model, results)}
 
 Equations:
 ${fenceModelContent(modelEquations(model))}

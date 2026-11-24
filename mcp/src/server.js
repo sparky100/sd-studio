@@ -395,7 +395,7 @@ server.registerTool('loop_edit_model', {
 - remove_element { range, element } — remove it with its values and per-element equations; equations that index it are left for you to fix
 - declare_interface { subModel } — give a sub-model named ports: an input-port auxiliary ("<sub-model> <variable>") for each outside variable it reads, and its outputs and boundary flows flagged; the validator then warns about any crossing that skips a port. Runs are unchanged
 - remove_interface { subModel } — back to plain grouping; input-port auxiliaries stay as ordinary auxiliaries
-- set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }
+- set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed?, stopWhen? } - stopWhen is { variableId, operator, threshold } (a scalar stock/flow/auxiliary; operator one of <, <=, >, >=, =, !=) or null to remove the model's own stop rule
 With \`file\`, the file is edited in place and the previous version kept as "<file>.bak". With \`saveAs\`, the result is saved as a new model and the original untouched. With an inline \`model\`, the edited model is returned. Edits that would add validation errors are refused unless allowErrors.`,
   inputSchema: {
     model: modelArg,

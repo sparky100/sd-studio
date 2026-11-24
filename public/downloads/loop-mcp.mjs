@@ -36643,7 +36643,10 @@ function digestResults(results, model = null) {
   const ordered = entries.map((e, i) => [e, i]).sort((a, b) => a[0].priority - b[0].priority || a[1] - b[1]).map(([e]) => e);
   const { lines, omitted } = groupBySubModel(ordered, model, MAX_LINES);
   if (omitted > 0) lines.push(`\u2026and ${omitted} more variables (flows and auxiliaries outside the model's outputs) not listed`);
-  const axis = results.timeAxis?.length ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.
+  const stopped = results.meta?.stopped;
+  const stopNote = stopped ? ` The run ended early at ${timeLabel(stopped.time, timeUnit)}: ${stopped.variable} reached ${Number.isFinite(stopped.value) ? formatNumber3(stopped.value) : "\u2014"} (stop rule ${stopped.operator} ${stopped.threshold}). Nothing after that point is simulated \u2014 do not describe or extrapolate beyond it.` : "";
+  const axis = results.timeAxis?.length ? `Run from ${timeLabel(results.timeAxis[0], timeUnit)} to ${timeLabel(results.timeAxis.at(-1), timeUnit)}.${stopNote}
+` : stopNote ? `${stopNote.trim()}
 ` : "";
   let text2 = axis + lines.join("\n");
   if (results.warnings?.length) {
@@ -36788,7 +36791,27 @@ function buildAnalysisGrounding(model, result, extras = {}) {
   if (extras.sensitivityRanking) {
     sensitivityRanking = extras.sensitivityRanking.length === 0 ? "Ranking unavailable (too few surviving runs to correlate)." : cappedList(extras.sensitivityRanking).map((r) => typeof r === "string" ? r : { name: r.name, rho: r.rho, n: r.n });
   }
-  return { loops, loopCatalogue, loopDominance: loopDominance2, leverageTiers, fit, validation: validationSummary, goals, sensitivityRanking };
+  return {
+    loops,
+    loopCatalogue,
+    loopDominance: loopDominance2,
+    leverageTiers,
+    fit,
+    validation: validationSummary,
+    goals,
+    sensitivityRanking,
+    // A run the model ended itself (experimentDefaults.stopWhen) has no data
+    // past the stop. Stated as its own fact so an answer can say what ended
+    // the run, and cannot treat the configured horizon as the run's length.
+    runStopped: result?.meta?.stopped ? {
+      time: result.meta.stopped.time,
+      variable: result.meta.stopped.variable,
+      operator: result.meta.stopped.operator,
+      threshold: result.meta.stopped.threshold,
+      value: result.meta.stopped.value,
+      note: "The run ended early under the model's own stop rule; nothing after this point is simulated."
+    } : null
+  };
 }
 
 // ../src/engine/variableUsage.js
@@ -42691,6 +42714,7 @@ function withoutVariable(experimentDefaults, id) {
   for (const key of ["outputVariables", "hiddenSliderParams"]) {
     if (Array.isArray(ed[key])) ed[key] = ed[key].filter((v) => v !== id);
   }
+  if (ed.stopWhen && ed.stopWhen.variableId === id) delete ed.stopWhen;
   return ed;
 }
 function withoutGroupMember(outputGroups, id) {
@@ -43061,6 +43085,17 @@ var KINDS = [
 ];
 var TARGET_TYPE = { stock: "stock", flow: "flow", auxiliary: "variable", constant: "variable" };
 var RUN_SETTINGS = ["startTime", "stopTime", "dt", "savePer", "timeUnit", "startDate", "integrationMethod", "seed"];
+var STOP_OPERATORS2 = ["<", "<=", ">", ">=", "=", "==", "!="];
+function stopRuleFrom(model, spec) {
+  if (!spec || typeof spec !== "object" || Array.isArray(spec)) {
+    throw new EditError("stopWhen must be { variableId, operator, threshold } (a variable name or id), or null to remove it.");
+  }
+  const { v } = requireVariable(model, spec.variableId ?? spec.variable ?? spec.name, { kinds: ["stock", "flow", "auxiliary"] });
+  if (v.subscripts?.length) throw new EditError(`"${v.name}" is subscripted; the stop variable must be a scalar.`);
+  const operator = spec.operator ?? ">=";
+  if (!STOP_OPERATORS2.includes(operator)) throw new EditError(`stopWhen operator must be one of ${STOP_OPERATORS2.join(", ")} (got "${operator}").`);
+  return { variableId: v.id, operator, threshold: requireNumber(spec.threshold, "stopWhen threshold") };
+}
 function findVariable4(model, name, { kinds } = {}) {
   const k = String(name ?? "").trim();
   const pools = KINDS.filter(([, kind]) => !kinds || kinds.includes(kind));
@@ -43440,8 +43475,17 @@ var OPS = {
   set_run(m, op) {
     const patch = {};
     for (const k of RUN_SETTINGS) if (op[k] !== void 0) patch[k] = ["timeUnit", "startDate", "integrationMethod"].includes(k) ? String(op[k]) : requireNumber(op[k], k);
-    if (!Object.keys(patch).length) throw new EditError(`"set_run" changes nothing. You can set: ${RUN_SETTINGS.join(", ")}.`);
-    return { model: { ...m, experimentDefaults: { ...m.experimentDefaults || {}, ...patch } }, log: `Run settings: ${Object.entries(patch).map(([k, v]) => `${k} = ${v}`).join(", ")}.` };
+    let clearStop = false;
+    if (op.stopWhen !== void 0) {
+      if (op.stopWhen === null) clearStop = true;
+      else patch.stopWhen = stopRuleFrom(m, op.stopWhen);
+    }
+    if (!Object.keys(patch).length && !clearStop) throw new EditError(`"set_run" changes nothing. You can set: ${[...RUN_SETTINGS, "stopWhen"].join(", ")}.`);
+    const experimentDefaults = { ...m.experimentDefaults || {}, ...patch };
+    if (clearStop) delete experimentDefaults.stopWhen;
+    const parts = Object.entries(patch).map(([k, v]) => k === "stopWhen" ? `stopWhen = ${v.variableId} ${v.operator} ${v.threshold}` : `${k} = ${v}`);
+    if (clearStop) parts.push("stopWhen removed");
+    return { model: { ...m, experimentDefaults }, log: `Run settings: ${parts.join(", ")}.` };
   }
 };
 function updatableFields(kind) {
@@ -43496,6 +43540,7 @@ function whatWouldBeLost(previous, next) {
     lost.push(layout(next) === 0 ? "the canvas layout" : `the canvas positions of ${layout(previous) - layout(next)} elements`);
   }
   if (String(previous?.notes || "").trim() && !String(next?.notes || "").trim()) lost.push("the Overview notes");
+  if (previous?.experimentDefaults?.stopWhen && !next?.experimentDefaults?.stopWhen) lost.push("the run's stop rule");
   const names = (m) => Object.keys(m?.loopNames || {}).length;
   if (names(next) < names(previous)) lost.push(`${names(previous) - names(next)} loop names`);
   return lost;
@@ -43538,7 +43583,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.70";
+var VERSION = "0.8.71";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44031,7 +44076,10 @@ function compareData(model, runs, outputs) {
       name: r.name,
       description: r.description || null,
       changes: r.changes,
-      overrides: r.overrides || {}
+      overrides: r.overrides || {},
+      // A case the model ended itself has no data past the stop; its summaries
+      // below are its own, not the base run's horizon.
+      stopped: r.result.meta?.stopped ?? null
     })),
     outputs: outputs.map((o) => {
       const scale = scaleOf2(runs.map((r) => seriesOf2(r.result, o.id)));
@@ -44114,6 +44162,10 @@ async function compareScenarios(args, folder) {
   const base = runs[0];
   const lines = [`Compared ${runs.length} runs of "${model.name || "model"}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ""];
   for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(", ") : "the model as it is"}${r.description ? ` \u2014 ${r.description}` : ""}`);
+  for (const r of runs) {
+    const s = r.result.meta?.stopped;
+    if (s) lines.push(`- ${r.name} ended early at ${timeLabel(s.time, unit)}: ${s.variable} reached ${fmt(s.value)} (stop rule ${s.operator} ${s.threshold}). Nothing after that point is simulated.`);
+  }
   for (const o of outputs) {
     const scale = scaleOf2(runs.map((r) => seriesOf2(r.result, o.id)));
     const baseVals = seriesOf2(base.result, o.id);
@@ -44189,13 +44241,24 @@ async function sensitivity(args, folder) {
   const rangeText = (p, vals) => `${p.name}${p.kind === "stock-initial" ? " (starting value)" : ""} from ${fmt(vals[0])} to ${fmt(vals.at(-1))} in ${vals.length} steps (model's own value ${fmt(p.value)})`;
   const lines = [`Varied ${rangeText(p1, v1)}${p2 ? `, and ${rangeText(p2, v2)} \u2014 ${total} runs` : ""}, from ${timeLabel(base.timeAxis[0], unit)} to ${timeLabel(base.timeAxis.at(-1), unit)}.`];
   const failed = grid.flat().filter((r) => r.error);
+  const stoppedRuns = grid.flat().filter((r) => r.result?.meta?.stopped);
   if (failed.length) lines.push(`${failed.length} run${failed.length === 1 ? "" : "s"} failed (e.g. ${p1.name} = ${fmt(failed[0].a)}: ${failed[0].error.replace(/^The model didn't run: /, "")}).`);
+  if (base.meta?.stopped) {
+    const s = base.meta.stopped;
+    lines.push(`The model's own stop rule ended the base run early at ${timeLabel(s.time, unit)}: ${s.variable} reached ${fmt(s.value)} (${s.operator} ${s.threshold}). Nothing after that point is simulated.`);
+  }
+  if (stoppedRuns.length) {
+    lines.push(`${stoppedRuns.length} of ${total} run${total === 1 ? "" : "s"} ended early under that rule; every summary uses that run's own end.`);
+  }
   if (args.format === "json") {
     const header = {
       ok: true,
       model: { name: model.name || "model" },
       range: { start: base.timeAxis[0], end: base.timeAxis.at(-1), timeUnit: unit || null },
-      parameter: { id: p1.id, name: p1.name, kind: p1.kind, value: p1.value, swept: v1 }
+      parameter: { id: p1.id, name: p1.name, kind: p1.kind, value: p1.value, swept: v1 },
+      // Per-run stop information: a run that ended early is shorter, and its
+      // end value must not be read as the value at the configured stop time.
+      stopped: { base: base.meta?.stopped ?? null, runs: stoppedRuns.length }
     };
     if (!p2) {
       const row = grid[0];
@@ -46114,7 +46177,7 @@ server.registerTool("loop_edit_model", {
 - remove_element { range, element } \u2014 remove it with its values and per-element equations; equations that index it are left for you to fix
 - declare_interface { subModel } \u2014 give a sub-model named ports: an input-port auxiliary ("<sub-model> <variable>") for each outside variable it reads, and its outputs and boundary flows flagged; the validator then warns about any crossing that skips a port. Runs are unchanged
 - remove_interface { subModel } \u2014 back to plain grouping; input-port auxiliaries stay as ordinary auxiliaries
-- set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed? }
+- set_run { startTime?, stopTime?, dt?, savePer?, timeUnit?, startDate?, integrationMethod?, seed?, stopWhen? } - stopWhen is { variableId, operator, threshold } (a scalar stock/flow/auxiliary; operator one of <, <=, >, >=, =, !=) or null to remove the model's own stop rule
 With \`file\`, the file is edited in place and the previous version kept as "<file>.bak". With \`saveAs\`, the result is saved as a new model and the original untouched. With an inline \`model\`, the edited model is returned. Edits that would add validation errors are refused unless allowErrors.`,
   inputSchema: {
     model: modelArg,

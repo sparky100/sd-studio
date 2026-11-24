@@ -773,3 +773,34 @@ describe('the served example model', () => {
     expect(warnings).toEqual([]);
   });
 });
+
+describe('stopped runs in comparisons and sweeps', () => {
+  const parsed = text => JSON.parse(text);
+  const stopping = {
+    ...growth,
+    experimentDefaults: {
+      ...growth.experimentDefaults,
+      stopWhen: { variableId: 's_pop', operator: '>=', threshold: 500 },
+    },
+  };
+
+  // A comparison must say which cases the model ended itself; otherwise the
+  // end value of a stopped case reads as the value at the configured horizon.
+  test('a comparison carries each run\'s stop, and says so in text', async () => {
+    const args = { model: stopping, scenarios: [{ name: 'Faster', set: { birth_rate: 0.12 } }] };
+    const out = parsed(await compareScenarios({ ...args, format: 'json' }));
+    expect(out.runs[0].stopped).toMatchObject({ variable: 'population', operator: '>=', threshold: 500 });
+    expect(out.runs[1].stopped).toMatchObject({ variable: 'population' });
+    const text = await compareScenarios(args);
+    expect(text).toMatch(/ended early at .*population reached/);
+    expect(text).toMatch(/Nothing after that point is simulated/);
+  });
+
+  test('a sensitivity sweep reports runs the model stopped', async () => {
+    const out = parsed(await sensitivity({ model: stopping, parameter: 'birth_rate', range: [0.05, 0.15], steps: 2, format: 'json' }));
+    expect(out.stopped.base).toMatchObject({ variable: 'population' });
+    expect(out.stopped.runs).toBeGreaterThan(0);
+    const text = await sensitivity({ model: stopping, parameter: 'birth_rate', range: [0.05, 0.15], steps: 2 });
+    expect(text).toMatch(/ended early under that rule/);
+  });
+});

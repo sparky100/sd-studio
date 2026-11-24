@@ -43,7 +43,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.70';
+export const VERSION = '0.8.71';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -612,6 +612,9 @@ export function compareData(model, runs, outputs) {
       description: r.description || null,
       changes: r.changes,
       overrides: r.overrides || {},
+      // A case the model ended itself has no data past the stop; its summaries
+      // below are its own, not the base run's horizon.
+      stopped: r.result.meta?.stopped ?? null,
     })),
     outputs: outputs.map(o => {
       const scale = scaleOf(runs.map(r => seriesOf(r.result, o.id)));
@@ -682,6 +685,10 @@ export async function compareScenarios(args, folder) {
   const base = runs[0];
   const lines = [`Compared ${runs.length} runs of "${model.name || 'model'}" from ${timeLabel(base.result.timeAxis[0], unit)} to ${timeLabel(base.result.timeAxis.at(-1), unit)}. The model is deterministic, so every difference below is real, not chance.`, ''];
   for (const r of runs) lines.push(`- ${r.name}: ${r.changes.length ? r.changes.join(', ') : 'the model as it is'}${r.description ? ` — ${r.description}` : ''}`);
+  for (const r of runs) {
+    const s = r.result.meta?.stopped;
+    if (s) lines.push(`- ${r.name} ended early at ${timeLabel(s.time, unit)}: ${s.variable} reached ${fmt(s.value)} (stop rule ${s.operator} ${s.threshold}). Nothing after that point is simulated.`);
+  }
   for (const o of outputs) {
     const scale = scaleOf(runs.map(r => seriesOf(r.result, o.id)));
     const baseVals = seriesOf(base.result, o.id);
@@ -768,7 +775,15 @@ export async function sensitivity(args, folder) {
   const rangeText = (p, vals) => `${p.name}${p.kind === 'stock-initial' ? ' (starting value)' : ''} from ${fmt(vals[0])} to ${fmt(vals.at(-1))} in ${vals.length} steps (model's own value ${fmt(p.value)})`;
   const lines = [`Varied ${rangeText(p1, v1)}${p2 ? `, and ${rangeText(p2, v2)} — ${total} runs` : ''}, from ${timeLabel(base.timeAxis[0], unit)} to ${timeLabel(base.timeAxis.at(-1), unit)}.`];
   const failed = grid.flat().filter(r => r.error);
+  const stoppedRuns = grid.flat().filter(r => r.result?.meta?.stopped);
   if (failed.length) lines.push(`${failed.length} run${failed.length === 1 ? '' : 's'} failed (e.g. ${p1.name} = ${fmt(failed[0].a)}: ${failed[0].error.replace(/^The model didn't run: /, '')}).`);
+  if (base.meta?.stopped) {
+    const s = base.meta.stopped;
+    lines.push(`The model's own stop rule ended the base run early at ${timeLabel(s.time, unit)}: ${s.variable} reached ${fmt(s.value)} (${s.operator} ${s.threshold}). Nothing after that point is simulated.`);
+  }
+  if (stoppedRuns.length) {
+    lines.push(`${stoppedRuns.length} of ${total} run${total === 1 ? '' : 's'} ended early under that rule; every summary uses that run's own end.`);
+  }
 
   if (args.format === 'json') {
     const header = {
@@ -776,6 +791,9 @@ export async function sensitivity(args, folder) {
       model: { name: model.name || 'model' },
       range: { start: base.timeAxis[0], end: base.timeAxis.at(-1), timeUnit: unit || null },
       parameter: { id: p1.id, name: p1.name, kind: p1.kind, value: p1.value, swept: v1 },
+      // Per-run stop information: a run that ended early is shorter, and its
+      // end value must not be read as the value at the configured stop time.
+      stopped: { base: base.meta?.stopped ?? null, runs: stoppedRuns.length },
     };
     if (!p2) {
       const row = grid[0];

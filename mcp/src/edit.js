@@ -37,6 +37,21 @@ const KINDS = [
 const TARGET_TYPE = { stock: 'stock', flow: 'flow', auxiliary: 'variable', constant: 'variable' };
 
 const RUN_SETTINGS = ['startTime', 'stopTime', 'dt', 'savePer', 'timeUnit', 'startDate', 'integrationMethod', 'seed'];
+const STOP_OPERATORS = ['<', '<=', '>', '>=', '=', '==', '!='];
+
+// experimentDefaults.stopWhen: the engine stops at the first step the
+// comparison holds. Validated here so a typo fails the edit, not every later
+// run ("Stop rule: unknown variable" after the fact).
+function stopRuleFrom(model, spec) {
+  if (!spec || typeof spec !== 'object' || Array.isArray(spec)) {
+    throw new EditError('stopWhen must be { variableId, operator, threshold } (a variable name or id), or null to remove it.');
+  }
+  const { v } = requireVariable(model, spec.variableId ?? spec.variable ?? spec.name, { kinds: ['stock', 'flow', 'auxiliary'] });
+  if (v.subscripts?.length) throw new EditError(`"${v.name}" is subscripted; the stop variable must be a scalar.`);
+  const operator = spec.operator ?? '>=';
+  if (!STOP_OPERATORS.includes(operator)) throw new EditError(`stopWhen operator must be one of ${STOP_OPERATORS.join(', ')} (got "${operator}").`);
+  return { variableId: v.id, operator, threshold: requireNumber(spec.threshold, 'stopWhen threshold') };
+}
 
 function findVariable(model, name, { kinds } = {}) {
   const k = String(name ?? '').trim();
@@ -452,8 +467,19 @@ const OPS = {
   set_run(m, op) {
     const patch = {};
     for (const k of RUN_SETTINGS) if (op[k] !== undefined) patch[k] = ['timeUnit', 'startDate', 'integrationMethod'].includes(k) ? String(op[k]) : requireNumber(op[k], k);
-    if (!Object.keys(patch).length) throw new EditError(`"set_run" changes nothing. You can set: ${RUN_SETTINGS.join(', ')}.`);
-    return { model: { ...m, experimentDefaults: { ...(m.experimentDefaults || {}), ...patch } }, log: `Run settings: ${Object.entries(patch).map(([k, v]) => `${k} = ${v}`).join(', ')}.` };
+    let clearStop = false;
+    if (op.stopWhen !== undefined) {
+      if (op.stopWhen === null) clearStop = true;
+      else patch.stopWhen = stopRuleFrom(m, op.stopWhen);
+    }
+    if (!Object.keys(patch).length && !clearStop) throw new EditError(`"set_run" changes nothing. You can set: ${[...RUN_SETTINGS, 'stopWhen'].join(', ')}.`);
+    const experimentDefaults = { ...(m.experimentDefaults || {}), ...patch };
+    if (clearStop) delete experimentDefaults.stopWhen;
+    const parts = Object.entries(patch).map(([k, v]) => (
+      k === 'stopWhen' ? `stopWhen = ${v.variableId} ${v.operator} ${v.threshold}` : `${k} = ${v}`
+    ));
+    if (clearStop) parts.push('stopWhen removed');
+    return { model: { ...m, experimentDefaults }, log: `Run settings: ${parts.join(', ')}.` };
   },
 };
 
@@ -526,6 +552,10 @@ export function whatWouldBeLost(previous, next) {
     lost.push(layout(next) === 0 ? 'the canvas layout' : `the canvas positions of ${layout(previous) - layout(next)} elements`);
   }
   if (String(previous?.notes || '').trim() && !String(next?.notes || '').trim()) lost.push('the Overview notes');
+  // A stop rule is the modeller's run setting, not something an overwrite
+  // should silently remove - the run would then continue past the event the
+  // model was built to stop at.
+  if (previous?.experimentDefaults?.stopWhen && !next?.experimentDefaults?.stopWhen) lost.push('the run\'s stop rule');
   const names = m => Object.keys(m?.loopNames || {}).length;
   if (names(next) < names(previous)) lost.push(`${names(previous) - names(next)} loop names`);
   return lost;
