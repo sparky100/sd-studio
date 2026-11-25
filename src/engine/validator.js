@@ -998,7 +998,15 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       if (!dependencyLinks.has(id)) dependencyLinks.set(id, { id, fromId: loop.nodeIds[i], toId: loop.nodeIds[(i + 1) % loop.nodeIds.length] });
     }
     const dependencyLabels = new Map([...stocks, ...flows, ...auxiliaries, ...constants].map(v => [v.id, v.name]));
+    // A flow's edge into its own stock (`__pipe__{flow}__out` into the
+    // destination, `__pipe__{flow}__feedback` out of the source) is stock-flow
+    // accounting: the stock integrates its flows by definition. It makes no
+    // causal claim of its own, so it is never asked for backing. The claims
+    // that drive the flow (its equation's inputs, including `__pipe__{flow}__in`)
+    // are still checked.
+    const isStockAccountingEdge = id => id.startsWith('__pipe__') && (id.endsWith('__out') || id.endsWith('__feedback'));
     for (const link of dependencyLinks.values()) {
+      if (isStockAccountingEdge(link.id)) continue;
       const loopCount = loopCountByLinkId[link.id] || 0;
       if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
         warnings.push(`Causal link '${dependencyLabels.get(link.fromId) || link.fromId}' → '${dependencyLabels.get(link.toId) || link.toId}': participates in ${detected.truncated ? 'at least ' : ''}${loopCount} feedback loops but has no evidence or assumption backing it.`);
