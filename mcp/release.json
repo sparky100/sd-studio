@@ -1,3 +1,3 @@
 {
-  "notes": "AI analysis and the MCP now know when a run ended under the model's stop rule: the run summary says when and why, comparisons carry each case's stop, and sensitivity reports runs that stopped early. loop_edit_model's set_run accepts stopWhen. A save that would drop the stop rule is refused unless allowLoss."
+  "notes": "The validator no longer asks for evidence on a flow's own edge into its stock (stock-flow accounting with no drawn arrow): one false warning per flow in a loop is gone. The flow's inputs are still checked."
 }

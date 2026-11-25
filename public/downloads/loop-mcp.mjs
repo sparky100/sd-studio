@@ -35720,7 +35720,9 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       if (!dependencyLinks.has(id)) dependencyLinks.set(id, { id, fromId: loop.nodeIds[i], toId: loop.nodeIds[(i + 1) % loop.nodeIds.length] });
     }
     const dependencyLabels = new Map([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => [v.id, v.name]));
+    const isStockAccountingEdge = (id) => id.startsWith("__pipe__") && (id.endsWith("__out") || id.endsWith("__feedback"));
     for (const link of dependencyLinks.values()) {
+      if (isStockAccountingEdge(link.id)) continue;
       const loopCount = loopCountByLinkId[link.id] || 0;
       if (loopCount >= 2 && !backedCausalLinkIds.has(link.id)) {
         warnings.push(`Causal link '${dependencyLabels.get(link.fromId) || link.fromId}' \u2192 '${dependencyLabels.get(link.toId) || link.toId}': participates in ${detected.truncated ? "at least " : ""}${loopCount} feedback loops but has no evidence or assumption backing it.`);
@@ -43583,7 +43585,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.71";
+var VERSION = "0.8.72";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
