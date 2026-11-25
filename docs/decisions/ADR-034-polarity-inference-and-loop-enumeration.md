@@ -155,6 +155,13 @@ existing synthetic edge IDs for backing targets. Such findings open the consumer
 when no arrow exists. Backing-target resolution is independent of the loop search
 cap. Truncated loop counts remain lower bounds; evidence gaps remain in Evidence.
 
+W12 skips a flow's edges into its own stocks (`__pipe__{flow}__out` and
+`__pipe__{flow}__feedback`). They are stock-flow accounting, true by definition,
+and no drawn arrow exists to attach a record to, so they produced one
+unanswerable warning per flow in a loop (21 on the supplier essence model).
+The flow's inputs, including `__pipe__{flow}__in`, are still checked. Backing
+links on the accounting edges still resolve and still count for W13.
+
 ### November 2026: bounded factors and repeated effects
 
 The GB electricity model exposed remaining gaps after #378. Value-domain proofs

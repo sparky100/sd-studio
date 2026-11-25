@@ -473,6 +473,49 @@ describe('validateModel', () => {
     expect(warnings.some(w => w.includes('cl1') && w.includes('no evidence or assumption'))).toBe(false);
   });
 
+  // A flow's edge into its own stock is accounting, not a causal claim.
+  function stockFlowLoopsModel() {
+    const m = minimal();
+    m.stocks = [{ id: 's1', name: 'Customers', units: 'u', initialEquation: '100', nonNegative: false }];
+    // churn_rate → departures sits in two loops: via pressure and directly.
+    m.auxiliaries = [
+      { id: 'a1', name: 'pressure', units: '1/year', equation: 'Customers / 500' },
+      { id: 'a2', name: 'churn_rate', units: 'u/year', equation: 'Customers / 10 + pressure' },
+    ];
+    m.constants = [];
+    m.flows = [
+      { id: 'f1', name: 'departures', units: 'u/year', sourceStockId: 's1', destStockId: null, equation: 'churn_rate' },
+    ];
+    m.causalLinks = [];
+    return m;
+  }
+
+  test('W12: implicit flow → stock edges are never asked for backing', () => {
+    const m = stockFlowLoopsModel();
+    const { reinforcing, balancing } = detectLoops(m);
+    const loops = [...reinforcing, ...balancing];
+    // The outflow's edge back into Customers sits in both loops.
+    expect(loops.filter(l => l.linkIds.includes('__pipe__f1__feedback')).length).toBeGreaterThanOrEqual(2);
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes("'departures' → 'Customers'"))).toBe(false);
+  });
+
+  test('W12: the dependencies driving a flow are still checked', () => {
+    const m = stockFlowLoopsModel();
+    const { warnings } = validateModel(m);
+    const w12 = warnings.filter(w => w.includes('feedback loops but has no evidence'));
+    expect(w12.some(w => w.includes("'churn_rate' → 'departures'"))).toBe(true);
+    expect(w12.every(w => !w.includes("→ 'Customers'"))).toBe(true);
+  });
+
+  test('a backing link on an implicit flow → stock edge still resolves', () => {
+    const m = stockFlowLoopsModel();
+    m.assumptions = [{ id: 'as1', text: 'churn drains customers', contested: false, confidence: 0.6 }];
+    m.backingLinks = [{ id: 'bl1', recordType: 'assumption', recordId: 'as1', targetType: 'causal_link', targetId: '__pipe__f1__feedback' }];
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => w.includes('bl1'))).toBe(false);
+  });
+
   // ── W13: contested assumption spanning multiple loops ─────────────────────────
 
   test('W13: contested assumption spanning 2+ loops via a causal_link target → warning', () => {
