@@ -301,6 +301,9 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
     // reference the source — a stale arrow, W22's territory) shows nothing
     // here rather than a guess.
     let inferredPolarity = null;
+    // A drawn sign the equation can't prove and nobody confirmed leaves every
+    // loop through this arrow marked R?/B? (loops.js): offer to confirm it.
+    let unprovenSign = false;
     const toVar = allVars.find(v => v.id === link.toId);
     const isEquationOwner = (model.flows || []).some(f => f.id === toVar?.id) || (model.auxiliaries || []).some(a => a.id === toVar?.id);
     if (isEquationOwner && toVar?.equation?.trim()) {
@@ -309,6 +312,7 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
       if (result.ok) {
         const inferred = inferPolarity(result.ast, nameOf(link.fromId), modelPolarityContext(model));
         if (inferred !== 'unknown' && inferred !== (link.polarity || '+')) inferredPolarity = inferred;
+        if (inferred === 'unknown' && (link.polarity === '+' || link.polarity === '-') && link.polaritySource !== 'manual') unprovenSign = true;
       }
     }
 
@@ -369,6 +373,17 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
               onClick={() => updateLink({ polarity: inferredPolarity, polaritySource: 'equation' })}
               style={{ padding: '2px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
             >Accept</button>
+          </div>
+        )}
+
+        {unprovenSign && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.xs, marginTop: `-${t.space.xs}`, marginBottom: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
+            <IconAlertTriangle size={12} />
+            <span style={{ flex: '1 1 12em' }}>Loop can&apos;t check this sign from the equation, so loops through this arrow are marked R?/B?.</span>
+            <button
+              onClick={() => updateLink({ polaritySource: 'manual' })}
+              style={{ padding: '2px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >{`Confirm '${link.polarity === '-' ? '−' : '+'}'`}</button>
           </div>
         )}
 

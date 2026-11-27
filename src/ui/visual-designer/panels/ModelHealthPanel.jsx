@@ -3,6 +3,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 import { summariseWarnings } from '../../../engine/warningDimensions.js';
 import { legacyGhosts } from '../ghosts.js';
 import { warningTarget } from './warningTarget.js';
+import PolarityUncertaintyRow from './PolarityUncertaintyRow.jsx';
 
 // 3J (FN-18): the "Model health" scorecard — one glance covering what Vensim
 // users get from the "Check Model" ritual. No new computation: it aggregates
@@ -23,13 +24,17 @@ export const summariseHealth = summariseWarnings;
 // own usage) — removed once AnalysisPanel was retired (Step 1,
 // design-panel-consolidation sprint) left it with no callers, same cleanup
 // EvidenceCoveragePanel.jsx's own standalone pill mode already got.
-export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onLocate, onRefreshPolarities }) {
+export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onLocate, onRefreshPolarities, onConfirmSigns }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
   const legacy = legacyGhosts(model);
 
   const msgStyle = { fontSize: t.fontSize.xs, color: d.text, padding: '3px 2px', borderTop: `1px solid ${d.border}` };
   const messageRow = (message, index, danger = false) => {
+    // Hundreds of loops can share a few unsigned links: show the links.
+    if (validation?.polarityUncertainty && message.startsWith('Loop polarity uncertain:')) {
+      return <PolarityUncertaintyRow key={index} summary={validation.polarityUncertainty} model={model} onSelect={onSelect} onConfirmSigns={onConfirmSigns} rowStyle={msgStyle} />;
+    }
     const target = onSelect && warningTarget(model, message);
     return <div key={index} style={{ ...msgStyle, ...(danger ? { color: d.danger } : {}) }}>
       {target ? <button type="button" onClick={() => onSelect(target.id, target.kind)}

@@ -31579,6 +31579,8 @@ function deepFreeze(result) {
       Object.freeze(l.nodeIds);
       Object.freeze(l.linkIds);
       Object.freeze(l.unsignedLinkIds);
+      for (const u of l.unsignedLinks) Object.freeze(u);
+      Object.freeze(l.unsignedLinks);
       Object.freeze(l);
     }
     Object.freeze(loops);
@@ -31622,6 +31624,7 @@ function findLoops(model, maxLoops) {
   const adj = {};
   for (const id of nodeIds) adj[id] = [];
   const push = (from, edge) => {
+    edge.from = from;
     (adj[from] || (adj[from] = [])).push(edge);
   };
   const byName = /* @__PURE__ */ new Map();
@@ -31744,10 +31747,14 @@ function findLoops(model, maxLoops) {
     let negativeCount = 0;
     const linkIds = [];
     const unsignedLinkIds = [];
+    const unsignedLinks = [];
     for (const edge of cycle.edges) {
       if (edge.negative) negativeCount++;
       linkIds.push(edge.linkId);
-      if (edge.uncertain) unsignedLinkIds.push(edge.linkId);
+      if (edge.uncertain) {
+        unsignedLinkIds.push(edge.linkId);
+        unsignedLinks.push({ id: edge.linkId, fromId: edge.from, toId: edge.to });
+      }
     }
     const isBalancing = negativeCount % 2 !== 0;
     const loop = {
@@ -31755,6 +31762,9 @@ function findLoops(model, maxLoops) {
       label: isBalancing ? `B${bCount}` : `R${rCount}`,
       polarityUncertain: unsignedLinkIds.length > 0,
       unsignedLinkIds,
+      // The same links with their ends, so a report can name them even when
+      // the id is synthetic (an equation-only dependency has no drawn arrow).
+      unsignedLinks,
       nodeIds: cycle.nodeIds,
       linkIds,
       stableId: linkIds.slice().sort().join("|"),
@@ -34992,6 +35002,65 @@ function findingWarning(finding) {
   return `${labelFor(finding.scope.kind)} '${finding.scope.variableName}': ${finding.detail.sentence}`;
 }
 
+// ../src/engine/polarityUncertainty.js
+var POLARITY_LOOPS_LISTED = 5;
+var POLARITY_LINKS_LISTED = 3;
+function summarisePolarityUncertainty(model, detected) {
+  const loops = [...detected?.reinforcing || [], ...detected?.balancing || []];
+  const uncertain = loops.filter((l) => l.polarityUncertain);
+  if (!uncertain.length) return null;
+  const names = /* @__PURE__ */ new Map();
+  for (const list of ["stocks", "flows", "auxiliaries", "constants", "tableFunctions"]) {
+    for (const v of model[list] || []) names.set(v.id, v.name);
+  }
+  const drawn = new Map((model.causalLinks || []).map((l) => [l.id, l]));
+  const byId = /* @__PURE__ */ new Map();
+  for (const loop of uncertain) {
+    const ends = loop.unsignedLinks || (loop.unsignedLinkIds || []).map((id) => ({ id }));
+    for (const end of ends) {
+      let entry = byId.get(end.id);
+      if (!entry) {
+        const link = drawn.get(end.id);
+        const fromId = end.fromId ?? link?.fromId ?? null;
+        const toId = end.toId ?? link?.toId ?? null;
+        entry = {
+          id: end.id,
+          fromId,
+          toId,
+          fromName: names.get(fromId) ?? fromId ?? "?",
+          toName: names.get(toId) ?? toId ?? "?",
+          loops: 0,
+          causalLinkId: link ? link.id : null,
+          polarity: link && (link.polarity === "+" || link.polarity === "-") ? link.polarity : null
+        };
+        byId.set(end.id, entry);
+      }
+      entry.loops++;
+    }
+  }
+  const links = [...byId.values()].sort((a, b) => b.loops - a.loops || a.fromName.localeCompare(b.fromName) || a.toName.localeCompare(b.toName));
+  return {
+    loopCount: loops.length,
+    uncertainCount: uncertain.length,
+    truncated: !!detected.truncated,
+    uncertainLabels: uncertain.map((l) => l.label),
+    links
+  };
+}
+var plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+function linkLabel(link) {
+  return `'${link.fromName}' \u2192 '${link.toName}'`;
+}
+function polarityUncertaintyWarning(summary) {
+  if (!summary) return null;
+  const { loopCount, uncertainCount, truncated, uncertainLabels, links } = summary;
+  const loopsPart = uncertainCount <= POLARITY_LOOPS_LISTED ? `${uncertainLabels.join(", ")}` : uncertainCount === loopCount ? truncated ? `all of the first ${loopCount} loops found` : `all ${loopCount} loops` : `${uncertainCount} of ${truncated ? `the first ${loopCount} loops found` : `${loopCount} loops`}`;
+  const shown = links.slice(0, POLARITY_LINKS_LISTED).map((l) => `${linkLabel(l)} (${plural(l.loops, "loop")})`);
+  const more = links.length - shown.length;
+  const linksPart = links.length === 1 ? `The cause is one link whose sign can't be read from its equation: ${shown[0]}.` : `${links.length} links have a sign that can't be read from their equations; ${more > 0 ? "the most widespread are " : ""}${shown.join(", ")}${more > 0 ? `, and ${more} more` : ""}.`;
+  return `Loop polarity uncertain: ${loopsPart}, so R/B labels are provisional. ${linksPart} Confirm each link's sign to settle them.${truncated ? " More loops may be present." : ""}`;
+}
+
 // ../src/engine/validator.js
 var VALIDATION_LOOP_CAP = 500;
 var NAMED_DELAY_FNS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "SMOOTH", "DELAY_FIXED", "SMOOTH3", "DELAY_N", "SMOOTH_N"]);
@@ -35025,6 +35094,7 @@ function namedTimeConstants(ast, constants, timeSym) {
 function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
+  let polarityUncertainty = null;
   if (!modelJson || typeof modelJson !== "object") {
     return { errors: ["Model is not a valid object"], warnings: [] };
   }
@@ -35659,8 +35729,8 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
     const detected = detectLoops(modelJson, refersToLoops ? {} : { maxLoops: VALIDATION_LOOP_CAP });
     const { reinforcing, balancing } = detected;
     const allLoops2 = [...reinforcing, ...balancing];
-    const uncertain = allLoops2.filter((l) => l.polarityUncertain);
-    if (uncertain.length) warnings.push(`Loop polarity uncertain: ${uncertain.map((l) => l.label).join(", ")}. Each contains a dependency whose sign is unknown; R/B labels are provisional.${detected.truncated ? " More loops may be present." : ""}`);
+    polarityUncertainty = summarisePolarityUncertainty(modelJson, detected);
+    if (polarityUncertainty) warnings.push(polarityUncertaintyWarning(polarityUncertainty));
     const evidenceIdSet = new Set(evidence.map((e) => e.id));
     const assumptionIdSet = new Set(assumptions.map((a) => a.id));
     const dependencyTargetIds = new Set(causalLinks.map((l) => l.id));
@@ -35835,7 +35905,7 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
   for (const finding of [...shapeFindings(modelJson), ...thinVariableFindings(modelJson)]) {
     warnings.push(findingWarning(finding));
   }
-  return { errors, warnings };
+  return polarityUncertainty ? { errors, warnings, polarityUncertainty } : { errors, warnings };
 }
 
 // ../src/engine/goalsEvaluation.js
@@ -43585,7 +43655,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.72";
+var VERSION = "0.8.73";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

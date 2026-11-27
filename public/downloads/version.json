@@ -1,5 +1,5 @@
 {
-  "version": "0.8.72",
-  "notes": "The validator no longer asks for evidence on a flow's own edge into its stock (stock-flow accounting with no drawn arrow): one false warning per flow in a loop is gone. The flow's inputs are still checked.",
-  "serverSha256": "8ff459123ca63349242571ceb54fc5096e8e5fa0ac7db9ecc516b76710bad8be"
+  "version": "0.8.73",
+  "notes": "The \"Loop polarity uncertain\" warning now names the links behind it (with how many loops each affects) and gives a count, instead of listing every loop label on large models.",
+  "serverSha256": "ee4f127423e2f7a644154e6ce4043cc9096aeab878716cbf5e397893c262d9f8"
 }
