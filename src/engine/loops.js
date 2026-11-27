@@ -93,7 +93,7 @@ function structureKey(model, maxLoops) {
 
 function deepFreeze(result) {
   for (const loops of [result.reinforcing, result.balancing]) {
-    for (const l of loops) { Object.freeze(l.nodeIds); Object.freeze(l.linkIds); Object.freeze(l.unsignedLinkIds); Object.freeze(l); }
+    for (const l of loops) { Object.freeze(l.nodeIds); Object.freeze(l.linkIds); Object.freeze(l.unsignedLinkIds); for (const u of l.unsignedLinks) Object.freeze(u); Object.freeze(l.unsignedLinks); Object.freeze(l); }
     Object.freeze(loops);
   }
   Object.freeze(result.staleLinkIds);
@@ -147,7 +147,7 @@ function findLoops(model, maxLoops) {
   const nodeSet = new Set(nodeIds);
   const adj = {};
   for (const id of nodeIds) adj[id] = [];
-  const push = (from, edge) => { (adj[from] || (adj[from] = [])).push(edge); };
+  const push = (from, edge) => { edge.from = from; (adj[from] || (adj[from] = [])).push(edge); };
 
   const byName = new Map();
   for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableVars]) byName.set(v.name, v);
@@ -286,10 +286,14 @@ function findLoops(model, maxLoops) {
     let negativeCount = 0;
     const linkIds = [];
     const unsignedLinkIds = [];
+    const unsignedLinks = [];
     for (const edge of cycle.edges) {
       if (edge.negative) negativeCount++;
       linkIds.push(edge.linkId);
-      if (edge.uncertain) unsignedLinkIds.push(edge.linkId);
+      if (edge.uncertain) {
+        unsignedLinkIds.push(edge.linkId);
+        unsignedLinks.push({ id: edge.linkId, fromId: edge.from, toId: edge.to });
+      }
     }
 
     const isBalancing = negativeCount % 2 !== 0;
@@ -298,6 +302,9 @@ function findLoops(model, maxLoops) {
       label: isBalancing ? `B${bCount}` : `R${rCount}`,
       polarityUncertain: unsignedLinkIds.length > 0,
       unsignedLinkIds,
+      // The same links with their ends, so a report can name them even when
+      // the id is synthetic (an equation-only dependency has no drawn arrow).
+      unsignedLinks,
       nodeIds: cycle.nodeIds,
       linkIds,
       stableId: linkIds.slice().sort().join('|'),

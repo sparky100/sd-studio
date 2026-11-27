@@ -128,7 +128,8 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel onRefreshPolarities={onChange ? () => onChange({ ...model, causalLinks: refreshArrowPolarities(model) }) : undefined} validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts}
+        <ModelHealthPanel onRefreshPolarities={onChange ? () => onChange({ ...model, causalLinks: refreshArrowPolarities(model) }) : undefined}
+          onConfirmSigns={onChange ? ids => { const set = new Set(ids); onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => set.has(l.id) ? { ...l, polaritySource: 'manual' } : l) }); } : undefined} validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts}
           onSelect={(id, kind) => {
             // Evidence and assumption records aren't canvas elements, so they
             // open on their own card in Define rather than in Focus.

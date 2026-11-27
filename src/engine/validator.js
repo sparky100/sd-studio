@@ -20,6 +20,7 @@ import { getSubscripts, hasSubscripts, subscriptsEqual, subscriptsEqualOrdered, 
 import { flattenSubscriptedModel } from './subscriptFlatten.js';
 import { outputsOf } from './outputGroups.js';
 import { shapeFindings, thinVariableFindings, findingWarning } from './formulaShape.js';
+import { summarisePolarityUncertainty, polarityUncertaintyWarning } from './polarityUncertainty.js';
 
 // W2 reads time constants that are named constants, not only literal numbers:
 // the build rules forbid numbers inside equations, so a model that follows
@@ -63,6 +64,7 @@ function namedTimeConstants(ast, constants, timeSym) {
 export function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
+  let polarityUncertainty = null; // set by the loop checks below
 
   if (!modelJson || typeof modelJson !== 'object') {
     return { errors: ['Model is not a valid object'], warnings: [] };
@@ -927,8 +929,10 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     const { reinforcing, balancing } = detected;
     const allLoops = [...reinforcing, ...balancing];
 
-    const uncertain = allLoops.filter(l => l.polarityUncertain);
-    if (uncertain.length) warnings.push(`Loop polarity uncertain: ${uncertain.map(l => l.label).join(', ')}. Each contains a dependency whose sign is unknown; R/B labels are provisional.${detected.truncated ? ' More loops may be present.' : ''}`);
+    // Reported by link, not by loop: on a large model a few unsigned links sit
+    // in hundreds of loops (see polarityUncertainty.js).
+    polarityUncertainty = summarisePolarityUncertainty(modelJson, detected);
+    if (polarityUncertainty) warnings.push(polarityUncertaintyWarning(polarityUncertainty));
 
     // W10: every backing link's record and target must resolve to something real.
     const evidenceIdSet = new Set(evidence.map(e => e.id));
@@ -1145,5 +1149,5 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     warnings.push(findingWarning(finding));
   }
 
-  return { errors, warnings };
+  return polarityUncertainty ? { errors, warnings, polarityUncertainty } : { errors, warnings };
 }
