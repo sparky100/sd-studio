@@ -217,6 +217,10 @@ describe('LoopDominancePanel', () => {
     m.flows = m.flows.map(f => f.id === 'births' ? { ...f, equation: 'SMOOTH(pop * 0.1, 2)' } : f);
     const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
     render(<LoopDominancePanel model={m} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
+    // Collapsed into one row until asked for.
+    expect(screen.queryByTestId('dominance-unscored')).toBeNull();
+    expect(screen.getByTestId('dominance-unscored-toggle').textContent).toMatch(/1 loop can’t be scored/);
+    fireEvent.click(screen.getByTestId('dominance-unscored-toggle'));
     const box = screen.getByTestId('dominance-unscored');
     expect(box.textContent).toMatch(/can’t be scored/);
     expect(box.textContent).toMatch(/births uses a delay or smoothing function/);
@@ -232,23 +236,34 @@ describe('LoopDominancePanel — many loops', () => {
     result = buildModel(covid, { stopTime: d.stopTime, dt: d.dt, integrationMethod: d.integrationMethod, seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
   });
 
-  test('lists the top 10 loops that matter, then the rest on request; the minor ones are behind one collapsed row', () => {
+  test('lists the top 5 loops that matter; the rest that matter, and the minor ones, are each behind one collapsed row', () => {
     render(<LoopDominancePanel model={covid} result={result} />);
     const matter = Number(screen.getByTestId('dominance-loop-count').textContent.match(/^(\d+) of 37 scored loops matter/)[1]);
-    expect(matter).toBeGreaterThan(10);
+    expect(matter).toBeGreaterThan(5);
     expect(matter).toBeLessThan(37);
-    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(10);
-    expect(screen.queryByTestId('dominance-minor-toggle')).toBeNull();
-    const more = screen.getByTestId('dominance-more-toggle');
-    expect(more.textContent).toMatch(new RegExp(`Show ${matter - 10} more`));
-    fireEvent.click(more);
-    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(matter);
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(5);
     const toggle = screen.getByTestId('dominance-minor-toggle');
     expect(toggle.textContent).toMatch(new RegExp(`${37 - matter} minor loops`));
+    expect(toggle.getAttribute('aria-expanded')).toBe('false');
+    const more = screen.getByTestId('dominance-more-toggle');
+    expect(more.textContent).toMatch(new RegExp(`${matter - 5} more loops that matter`));
+    fireEvent.click(more);
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(matter);
     fireEvent.click(toggle);
     expect(screen.getAllByTestId('dominance-loop-row').length).toBe(37);
     fireEvent.click(screen.getByTestId('dominance-more-toggle'));
-    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(10);
+    fireEvent.click(screen.getByTestId('dominance-minor-toggle'));
+    expect(screen.getAllByTestId('dominance-loop-row')).toHaveLength(5);
+  });
+
+  test('a row is one tight line: short type tag, short stats, and "Name it" only on the selected loop', () => {
+    render(<LoopDominancePanel model={covid} result={result} onChange={() => {}} />);
+    const rows = screen.getAllByTestId('dominance-loop-row');
+    expect(rows.map(r => r.textContent).join(' ')).not.toMatch(/Polarity uncertain|Sign confirmed by the run/);
+    expect(rows[0].textContent).toMatch(/in charge \d+% · (\d+%|no score) at end/);
+    expect(screen.getAllByRole('button', { name: /^Name loop/ })).toHaveLength(1);
+    fireEvent.click(rows[1]);
+    expect(screen.getAllByTestId('dominance-loop-row')[1].querySelector('button[aria-label^="Name loop"]')).toBeTruthy();
   });
 
   test('a shortened loop name opens out to the full loop without selecting the row', () => {

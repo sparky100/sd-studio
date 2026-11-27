@@ -71,14 +71,46 @@ function SubscriptedHelp({ reason, d }) {
 
 // How many loops get their own band in the chart; the rest share "Other".
 const TOP_LOOPS = 5;
-// The loop list shows this many rows until the person asks for the rest.
-const LIST_LIMIT = 10;
+// The loop list opens on this many of the loops that matter (the chart's
+// loops, in the same colours); the rest are one click away.
+const LIST_TOP = TOP_LOOPS;
+
+const capitalise = text => text.replace(/^./, c => c.toUpperCase());
+const typeWord = type => (type === 'R' ? 'Reinforcing' : 'Balancing');
+
+// The tag keeps a row to one line: the loop's type, and "uncertain" when its
+// sign rests on a link of unknown sign. The full story is in the tooltip.
+export function loopTypeTag(loop) {
+  if (loop.polarityUncertain && loop.runType && loop.runType !== loop.type) return `${typeWord(loop.type)} (run says ${typeWord(loop.runType).toLowerCase()})`;
+  return typeWord(loop.type) + (loop.polarityUncertain ? ' (uncertain)' : '');
+}
+
+function loopTypeTitle(loop) {
+  const lines = [capitalise(loopTypeWords(loop)) + '.'];
+  if (loop.polarityUncertain) {
+    lines.push(loop.runType && loop.runType !== loop.type
+      ? `Its links make it ${loop.type === 'R' ? 'reinforcing' : 'balancing'}, but the run measured it as ${loop.runType === 'R' ? 'reinforcing' : 'balancing'}.`
+      : 'At least one link in it has a sign the equations can’t show.');
+  }
+  if (loop.polarityFromRun) lines.push('One or more links have a sign the equations alone can’t show; the run confirmed it.');
+  return lines.join(' ');
+}
 
 function TypeTag({ loop, d }) {
   return (
-    <span style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', border: `1px solid ${d.border}`, color: d.textMuted, whiteSpace: 'nowrap', flexShrink: 0 }}>
-      {loopTypeWords(loop).replace(/^./, c => c.toUpperCase())}
+    <span title={loopTypeTitle(loop)} style={{ fontSize: '10px', padding: '1px 6px', borderRadius: '999px', border: `1px solid ${d.border}`, color: d.textMuted, whiteSpace: 'nowrap', flexShrink: 0 }}>
+      {loopTypeTag(loop)}
     </span>
+  );
+}
+
+// One collapsed row that stands for a group of loops.
+function GroupToggle({ open, onToggle, testId, children, d }) {
+  return (
+    <button
+      type="button" data-testid={testId} aria-expanded={open} onClick={onToggle}
+      style={{ textAlign: 'left', border: `1px dashed ${d.border}`, background: 'none', color: d.textMuted, borderRadius: t.radius.sm, padding: '6px 8px', fontSize: t.fontSize.xs, cursor: 'pointer', marginTop: '4px' }}
+    >{open ? '▾ ' : '▸ '}{children}</button>
   );
 }
 
@@ -292,6 +324,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const [typeFilter, setTypeFilter] = useState('');
   const [showMinor, setShowMinor] = useState(false);
   const [showAll, setShowAll] = useState(false);
+  const [showUnscored, setShowUnscored] = useState(false);
   // Rows whose shortened (or custom) name is opened out to the full loop.
   const [expandedIds, setExpandedIds] = useState(() => new Set());
   const toggleExpanded = id => setExpandedIds(prev => {
@@ -308,10 +341,10 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const minor = split.matters.length ? split.minor : [];
   const shownMatters = filterLoopEntries(matters, filters, nameOf);
   const shownMinor = filterLoopEntries(minor, filters, nameOf);
-  // Long lists stop at the top LIST_LIMIT; the minor loops only come after
-  // every loop that matters is on show.
-  const capped = !showAll && shownMatters.length > LIST_LIMIT;
-  const listedMatters = capped ? shownMatters.slice(0, LIST_LIMIT) : shownMatters;
+  // The list opens on the top few; a search or filter shows every match.
+  const capped = !filtering && !showAll && shownMatters.length > LIST_TOP;
+  const listedMatters = capped ? shownMatters.slice(0, LIST_TOP) : shownMatters;
+  const notListed = dom?.loopsNotShown || 0;
   const throughOptions = useMemo(() => {
     const ids = new Set(ranking.scored.flatMap(e => e.loop.baseNodeIds || e.loop.nodeIds));
     const vars = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])];
@@ -367,8 +400,8 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
               onKeyDown={e => e.stopPropagation()}
               style={{ marginLeft: '6px', border: 'none', background: 'none', padding: 0, color: d.accent, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.normal, cursor: 'pointer' }}
             >{expanded
-              ? (copies ? 'Hide loop and copies' : 'Hide full loop')
-              : (copies ? `Show full loop and its ${copies.length} segment copies` : `Show full loop (${l.nodeNames?.length || 1} variables)`)}</button>
+              ? 'Hide'
+              : (copies ? `Full loop + ${copies.length} copies` : 'Full loop')}</button>
           )}
           {expanded && (
             <span data-testid="dominance-loop-chain" style={{ display: 'block', marginTop: '2px', color: d.textMuted, fontWeight: t.fontWeight.normal }}>{fullChain}</span>
@@ -388,16 +421,12 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
         </span>
         <TypeTag loop={l} d={d} />
         {scored ? (
-          <span style={{ color: d.textMuted, whiteSpace: 'nowrap' }}>
-            {`in charge ${Math.round(entry.dominantFraction * 100)}% of the run · ${share == null ? 'no score' : `${Math.round(share * 100)}%`} at the end`}
+          <span style={{ color: d.textMuted, whiteSpace: 'nowrap' }} title="Share of the run this loop is in charge · its share of the behaviour at the end">
+            {`in charge ${Math.round(entry.dominantFraction * 100)}% · ${share == null ? 'no score' : `${Math.round(share * 100)}%`} at end`}
           </span>
         ) : (
           <span style={{ color: d.textMuted, flexBasis: '100%', paddingLeft: '18px' }}>{unscoredReason(l)}</span>
         )}
-        {l.polarityUncertain && <span style={{ color: d.textMuted, flexBasis: '100%' }}>{l.runType && l.runType !== l.type
-          ? `Polarity uncertain: ${l.type === 'R' ? 'reinforcing' : 'balancing'} by structure, but the run measured it as ${l.runType === 'R' ? 'reinforcing' : 'balancing'}.`
-          : 'Polarity uncertain: at least one dependency has an unknown sign.'}</span>}
-        {l.polarityFromRun && <span style={{ color: d.textMuted, flexBasis: '100%' }}>Sign confirmed by the run: one or more links have a sign the equations alone can't show.</span>}
         {(() => {
           const related = relatedNamedLoops(l, loopNames);
           return related.length > 0 && (
@@ -409,7 +438,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
             {`Through ${l.via.map(v => `${v.fn} in ${v.ownerName}`).join(', ')}`}
           </span>
         )}
-        <LoopNameEditor loop={l} name={nameOf(l)} hasCustom={hasCustom} onRename={renameLoop} d={d} />
+        {isSel && <LoopNameEditor loop={l} name={nameOf(l)} hasCustom={hasCustom} onRename={renameLoop} d={d} />}
       </div>
     );
   }
@@ -544,7 +573,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
             </div>
 
             <div ref={loopList} data-testid="dominance-loop-list" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-              <span style={sectionLabel}>Loops that matter, most influential first — click one to see it on the diagram</span>
+              <span style={sectionLabel}>Top loops, most influential first — select one to see it on the diagram</span>
               {ranking.scored.length > 1 && (
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, margin: '4px 0' }}>
                   <input
@@ -565,53 +594,54 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                   </select>
                 </div>
               )}
-              <span data-testid="dominance-loop-count" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
+              <span data-testid="dominance-loop-count" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}
+                title={`A loop matters when it is in charge at some point, or explains ${Math.round(MATTERS_THRESHOLD * 100)}% or more of the behaviour at some point.`}>
                 {filtering
-                  ? `Showing ${listedMatters.length + (!capped && showMinor ? shownMinor.length : 0)} of ${ranking.scored.length} scored loops`
+                  ? `Showing ${listedMatters.length + (showMinor ? shownMinor.length : 0)} of ${ranking.scored.length} scored loops`
                   : split.matters.length
-                    ? `${matters.length} of ${ranking.scored.length} scored loops matter (in charge at some point, or ${Math.round(MATTERS_THRESHOLD * 100)}% or more of the behaviour at some point)`
+                    ? `${matters.length} of ${ranking.scored.length} scored loops matter${capped ? `; the top ${LIST_TOP} are shown` : ''}`
                     : `No loop stands out in this run; all ${ranking.scored.length} are listed`}
               </span>
               {listedMatters.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
-              {shownMatters.length > LIST_LIMIT && (
-                <button
-                  type="button" data-testid="dominance-more-toggle" aria-expanded={showAll}
-                  onClick={() => setShowAll(v => !v)}
-                  style={{ textAlign: 'left', border: `1px dashed ${d.border}`, background: 'none', color: d.textMuted, borderRadius: t.radius.sm, padding: '4px 8px', fontSize: t.fontSize.xs, cursor: 'pointer', marginTop: '2px' }}
-                >
-                  {showAll ? `▾ Show the top ${LIST_LIMIT} only` : `▸ Show ${shownMatters.length - LIST_LIMIT} more`}
-                </button>
+              {!filtering && shownMatters.length > LIST_TOP && (
+                <GroupToggle testId="dominance-more-toggle" open={showAll} onToggle={() => setShowAll(v => !v)} d={d}>
+                  {showAll ? `Show the top ${LIST_TOP} only` : `${shownMatters.length - LIST_TOP} more loop${shownMatters.length - LIST_TOP === 1 ? '' : 's'} that matter`}
+                </GroupToggle>
               )}
               {filtering && shownMatters.length === 0 && shownMinor.length === 0 && (
                 <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>No loops match.</span>
               )}
-              {!capped && shownMinor.length > 0 && (
-                <button
-                  type="button" data-testid="dominance-minor-toggle" aria-expanded={showMinor}
-                  onClick={() => setShowMinor(v => !v)}
-                  style={{ textAlign: 'left', border: `1px dashed ${d.border}`, background: 'none', color: d.textMuted, borderRadius: t.radius.sm, padding: '4px 8px', fontSize: t.fontSize.xs, cursor: 'pointer', marginTop: '2px' }}
-                >
-                  {`${showMinor ? '▾' : '▸'} ${shownMinor.length} minor loop${shownMinor.length === 1 ? '' : 's'} — never in charge and never ${Math.round(MATTERS_THRESHOLD * 100)}% of the behaviour; still counted under “Other”`}
-                </button>
+              {(shownMinor.length > 0 || (!filtering && (notListed > 0 || dom.enumerationTruncated))) && (
+                <GroupToggle testId="dominance-minor-toggle" open={showMinor} onToggle={() => setShowMinor(v => !v)} d={d}>
+                  {[
+                    shownMinor.length > 0 && `${shownMinor.length} minor loop${shownMinor.length === 1 ? '' : 's'}`,
+                    !filtering && notListed > 0 && `${notListed.toLocaleString()} not listed`,
+                    !filtering && !notListed && dom.enumerationTruncated && 'more not listed',
+                  ].filter(Boolean).join(' · ')}
+                  {' — counted under “Other”'}
+                </GroupToggle>
               )}
-              {!capped && showMinor && shownMinor.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+              {showMinor && shownMinor.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored />)}
+              {showMinor && !filtering && (notListed > 0 || dom.enumerationTruncated) && (
+                <div data-testid="dominance-not-shown" style={{ fontSize: t.fontSize.xs, color: d.textMuted, padding: '4px 8px' }}>
+                  {notListed > 0 && `${notListed.toLocaleString()} of ${dom.totalLoops.toLocaleString()} loops aren’t listed (the lowest ranked). `}
+                  {dom.enumerationTruncated && 'This model has more loops than can be listed, so the shares leave out the rest.'}
+                </div>
+              )}
+              {ranking.unscored.length > 0 && (
+                <GroupToggle testId="dominance-unscored-toggle" open={showUnscored} onToggle={() => setShowUnscored(v => !v)} d={d}>
+                  {`${ranking.unscored.length} loop${ranking.unscored.length === 1 ? '' : 's'} can’t be scored`}
+                </GroupToggle>
+              )}
+              {ranking.unscored.length > 0 && showUnscored && (
+                <div data-testid="dominance-unscored" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
+                  <p style={{ margin: '4px 8px', fontSize: t.fontSize.xs, color: d.textMuted }}>
+                    These loops can’t be scored from a finished run, but may still matter. To judge one, try Sensitivity on a number in it, or a scenario that cuts it.
+                  </p>
+                  {ranking.unscored.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored={false} />)}
+                </div>
+              )}
             </div>
-
-            {(dom.loopsNotShown > 0 || dom.enumerationTruncated) && (
-              <div data-testid="dominance-not-shown" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>
-                {dom.loopsNotShown > 0 && `${dom.loopsNotShown} of ${dom.totalLoops} loops not shown (the lowest ranked). Their share is counted under “Other”. `}
-                {dom.enumerationTruncated && 'This model has more loops than can be listed, so the shares leave out the rest.'}
-              </div>
-            )}
-            {ranking.unscored.length > 0 && (
-              <div data-testid="dominance-unscored" style={{ display: 'flex', flexDirection: 'column', gap: '2px' }}>
-                <span style={sectionLabel}>{`Loops that can’t be scored (${ranking.unscored.length})`}</span>
-                <p style={{ margin: '0 0 4px', fontSize: t.fontSize.xs, color: d.textMuted }}>
-                  These loops still matter — this method just can’t measure them from a finished run. To judge one, try Sensitivity on a number in the loop, or a scenario that cuts it.
-                </p>
-                {ranking.unscored.map(entry => <LoopRow key={entry.loop.id} entry={entry} scored={false} />)}
-              </div>
-            )}
 
             {selected && (
               <div ref={diagramSection} data-testid="dominance-diagram-section">
