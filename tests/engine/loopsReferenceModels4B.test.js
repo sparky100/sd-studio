@@ -65,6 +65,11 @@ describe('detectLoops on reference models (pinned counts)', () => {
     // consumption, and resources → Effect of Depletion → carrying capacity).
     'Population Collapse': { reinforcing: 1, balancing: 4 },
     'Two-Segment Customers': { reinforcing: 1, balancing: 0 },
+    'Bathtub (First Steps)': { reinforcing: 0, balancing: 1 },
+    'Fishery (Tragedy of the Commons)': { reinforcing: 2, balancing: 4 },
+    'Project Rework Cycle': { reinforcing: 1, balancing: 3 },
+    'Growth and Underinvestment': { reinforcing: 2, balancing: 2 },
+    'Fixes That Fail': { reinforcing: 1, balancing: 2 },
   };
 
   for (const [name, expected] of Object.entries(EXPECTED)) {

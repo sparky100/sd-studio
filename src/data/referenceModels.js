@@ -3,6 +3,67 @@
 
 export const referenceModels = [
   {
+    id: 'ref-bathtub',
+    name: 'Bathtub (First Steps)',
+    tags: ['beginner', 'goal seeking', 'stocks and flows'],
+    description: 'The simplest stock-and-flow model: a bath filling from a tap and emptying down a drain. Open the tap wider and watch the water level climb to a new level and settle there.',
+    notes: `## What this model shows
+
+The simplest stock-and-flow system there is. A tap pours water into a bath and a drain lets it out. The water starts at 50 litres, balanced because the tap (5 litres a minute) matches the drain (50 / 10 = 5 litres a minute). At minute 20 the tap is opened wider, to 10 litres a minute. The level climbs and settles at **100 litres**, about 93 litres by minute 40 and 99.9 by minute 80.
+
+## How it works
+
+One stock, **water**, with one inflow and one outflow.
+
+- **tap** = tap_flow + STEP(tap_increase, step_time): a steady inflow that jumps at **step_time**.
+- **drain** = water / drain_time: the fuller the bath, the faster it drains.
+- The water settles where the drain matches the tap, which is **tap_flow** plus **tap_increase**, times **drain_time**: 10 x 10 = 100 litres.
+
+## Feedback loops
+
+- **Drain (balancing):** more water means a faster drain, which lowers the water. This one balancing loop is why the level settles smoothly instead of rising forever, and why the approach slows down as it nears the new level.
+
+## Things to try
+
+- Set **drain_time** to 20: the drain is half as quick, the level heads for 200 litres, and it is only at about 157 litres by minute 40 and about 194 by minute 80. A slower drain means a higher level and a slower approach.
+- Set **tap_increase** to 0: the tap never changes and the water stays at exactly 50 litres. Nothing in a stock changes unless its flows differ.
+- Set **drain_time** to 5: the drain now matches a 10-litre tap at 50 litres, so the water stays at 50 and the wider tap has no lasting effect.`,
+    stocks: [
+      { id: 'water', name: 'water', units: 'litres', initialEquation: '50', nonNegative: true, description: 'Water in the bath' },
+    ],
+    flows: [
+      { id: 'tap', name: 'tap', units: 'litres/minute', equation: 'tap_flow + STEP(tap_increase, step_time)', sourceStockId: null, destStockId: 'water', biflow: false, description: 'Water running in; the tap is opened wider at step_time' },
+      { id: 'drain', name: 'drain', units: 'litres/minute', equation: 'water / drain_time', sourceStockId: 'water', destStockId: null, biflow: false, description: 'Water leaving: faster the deeper the water' },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'tap_flow', name: 'tap_flow', units: 'litres/minute', value: 5, description: 'Water running in at the start' },
+      { id: 'tap_increase', name: 'tap_increase', units: 'litres/minute', value: 5, description: 'Extra flow when the tap is opened wider' },
+      { id: 'step_time', name: 'step_time', units: 'minute', value: 20, description: 'When the tap is opened wider' },
+      { id: 'drain_time', name: 'drain_time', units: 'minute', value: 10, min: 1, max: 60, description: 'Average minutes a litre stays in the bath' },
+    ],
+    tableFunctions: [],
+    causalLinks: [],
+    goals: [
+      { id: 'goal-bt-level', label: 'Water settles near 100 litres', metric: 'stock final value', variableId: 'water', operator: '>=', target: 95 },
+    ],
+    assumptions: [
+      { id: 'as-bt-structure', name: 'One bath, one tap, one drain', text: 'Water enters at a flow set by the tap and leaves at a rate proportional to how much water there is, as if the drain ran faster under more pressure. Nothing overflows and the bath never runs dry.' },
+      { id: 'as-bt-values', name: 'Illustrative values', text: 'The starting 50 litres, the 5 litres a minute tap and the 10 minute drain time are teaching values, not a measured bath; no evidence is attached.' },
+    ],
+    backingLinks: [
+      { id: 'bl-bt-structure-1', recordType: 'assumption', recordId: 'as-bt-structure', targetType: 'flow', targetId: 'tap' },
+      { id: 'bl-bt-structure-2', recordType: 'assumption', recordId: 'as-bt-structure', targetType: 'flow', targetId: 'drain' },
+      { id: 'bl-bt-structure-3', recordType: 'assumption', recordId: 'as-bt-structure', targetType: 'variable', targetId: 'drain_time' },
+      { id: 'bl-bt-values-4', recordType: 'assumption', recordId: 'as-bt-values', targetType: 'variable', targetId: 'tap_flow' },
+      { id: 'bl-bt-values-5', recordType: 'assumption', recordId: 'as-bt-values', targetType: 'variable', targetId: 'tap_increase' },
+      { id: 'bl-bt-values-6', recordType: 'assumption', recordId: 'as-bt-values', targetType: 'variable', targetId: 'step_time' },
+    ],
+    experimentDefaults: { warmupPeriod: 0, seed: null, stochasticTerms: false, integrationMethod: 'rk4', stopTime: 80, dt: 0.25, timeUnit: 'minutes', outputVariables: ['water', 'tap', 'drain'] },
+    graph: { nodes: {  }, edges: [] },
+  },
+
+  {
     id: 'ref-sir-epidemic',
     name: 'SIR Epidemic',
     tags: ['health', 's-curve', 'beginner'],
@@ -1044,5 +1105,335 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
       stochasticTerms: false,
       outputVariables: ['customers', 'total_customers', 'new_customers'],
     },
+  },
+
+  {
+    id: 'ref-fishery',
+    name: 'Fishery (Tragedy of the Commons)',
+    tags: ['ecology', 'overshoot', 'archetype'],
+    description: 'A common fishing ground: ships are added while fishing pays and scrapped when it does not. The fleet overshoots, the fish stock is hit hard, and the system settles at a lower stock and a bigger fleet than the fish alone would support.',
+    notes: `## What this model shows
+
+The "tragedy of the commons". Fish regrow naturally, ships catch them, and profit decides whether the fleet grows. With the default settings the fleet of 2 ships grows to about **49 ships by year 5**, the catch peaks at about **278 tonnes a year in year 4**, and the fish stock is pushed down from 1,000 tonnes to a low of about **335 tonnes in year 8**. It then recovers and settles at **500 tonnes with 25 ships**, catching 125 tonnes a year.
+
+## How it works
+
+Two stocks: **fish** and **ships**.
+
+- **regrowth** = regrowth_rate x fish x (1 - fish / carrying_capacity): growth is fastest at half of capacity and zero at full capacity.
+- **catch** = ships x **catch_per_ship**, where catch_per_ship = catchability x fish, so each ship catches more when fish are plentiful.
+- **profitability** = price x catch_per_ship / cost_per_ship - 1: positive means fishing pays.
+- **ship_building** grows the fleet in proportion to positive profit and **ship_scrapping** shrinks it when profit is negative.
+- Profit is zero, and the fleet stops changing, when catch_per_ship x price = cost_per_ship, which here happens at 500 tonnes of fish.
+
+## Feedback loops
+
+- **Fleet growth (reinforcing):** new ships are bought in proportion to the fleet already there, so while fishing pays the fleet grows faster and faster. This is the boom.
+- **Depletion (balancing):** more ships take more fish, fewer fish mean less catch per ship, lower profit, and fewer new ships.
+- **Regrowth (balancing, polarity provisional):** the sign of the link from fish to regrowth depends on whether the stock is below or above half of capacity, so the model reports it as uncertain.
+- Nobody owns the fish. Each owner reacts to their own profit and nobody counts the cost to the shared stock, which is why the stock is hit before the fleet adjusts.
+
+## Things to try
+
+- Raise **price** to 150: the boom is much bigger, the fish stock crashes to about 89 tonnes in year 6, and the system settles lower, at 333 tonnes with 33 ships.
+- Raise **catchability** to 0.02 (better technology): the stock falls to about 21 tonnes in year 6, a near collapse, before settling at about 248 tonnes.
+- Set **investment_rate** to 0.25: the fleet reacts slowly, the stock only dips to about 477 tonnes in year 23, and there is hardly any overshoot. Slow response to profit gives the fish time.
+- Lower **cost_per_ship** to 400: cheaper ships push the stock down to a low of about 175 tonnes, and it settles at 400 with 30 ships.`,
+    stocks: [
+      { id: 'fish', name: 'fish', units: 'tonne', initialEquation: '1000', nonNegative: true, description: 'Fish stock in the fishery' },
+      { id: 'ships', name: 'ships', units: 'ships', initialEquation: '2', nonNegative: true, description: 'Fishing fleet' },
+    ],
+    flows: [
+      { id: 'regrowth', name: 'regrowth', units: 'tonne/year', equation: 'regrowth_rate * fish * (1 - fish / carrying_capacity)', sourceStockId: null, destStockId: 'fish', biflow: false, description: 'Natural regrowth, slowing as the fishery fills up' },
+      { id: 'catch', name: 'catch', units: 'tonne/year', equation: 'ships * catch_per_ship', sourceStockId: 'fish', destStockId: null, biflow: false, description: 'Fish taken by the fleet' },
+      { id: 'ship_building', name: 'ship_building', units: 'ships/year', equation: 'ships * investment_rate * MAX(0, profitability)', sourceStockId: null, destStockId: 'ships', biflow: false, description: 'New ships bought out of profits' },
+      { id: 'ship_scrapping', name: 'ship_scrapping', units: 'ships/year', equation: 'ships * exit_rate * MAX(0, -profitability)', sourceStockId: 'ships', destStockId: null, biflow: false, description: 'Ships scrapped when fishing loses money' },
+    ],
+    auxiliaries: [
+      { id: 'catch_per_ship', name: 'catch_per_ship', units: 'tonne/ship/year', equation: 'catchability * fish', description: 'What each ship catches: more when fish are plentiful' },
+      { id: 'profitability', name: 'profitability', units: '1', equation: 'price * catch_per_ship / cost_per_ship - 1', description: 'Revenue per ship over its cost, minus 1: positive when fishing pays, negative when it loses money' },
+    ],
+    constants: [
+      { id: 'regrowth_rate', name: 'regrowth_rate', units: '1/year', value: 0.5, description: 'Fastest the fish regrow when the fishery is nearly empty' },
+      { id: 'carrying_capacity', name: 'carrying_capacity', units: 'tonne', value: 1000, description: 'Fish stock the sea supports with no fishing' },
+      { id: 'catchability', name: 'catchability', units: 'tonne/ship/year/tonne', value: 0.01, description: 'Share of the stock one ship takes each year' },
+      { id: 'price', name: 'price', units: 'dollars/tonne', value: 100, description: 'Price per tonne' },
+      { id: 'cost_per_ship', name: 'cost_per_ship', units: 'dollars/ship/year', value: 500, description: 'Yearly cost of running one ship' },
+      { id: 'investment_rate', name: 'investment_rate', units: '1/year', value: 1, description: 'How fast profits turn into new ships' },
+      { id: 'exit_rate', name: 'exit_rate', units: '1/year', value: 0.5, description: 'How fast losses lead to ships being scrapped' },
+    ],
+    tableFunctions: [],
+    causalLinks: [
+      { id: 'cl-fi-fish-catchpership', fromId: 'fish', toId: 'catch_per_ship', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-fi-catchpership-profit', fromId: 'catch_per_ship', toId: 'profitability', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-fi-ships-catch', fromId: 'ships', toId: 'catch', polarity: '+', polaritySource: 'equation' },
+    ],
+    goals: [
+      { id: 'goal-fi-stock', label: 'Fish stock ends at or above 400 tonnes', metric: 'stock final value', variableId: 'fish', operator: '>=', target: 400 },
+    ],
+    assumptions: [
+      { id: 'as-fi-regrowth', name: 'Logistic regrowth', text: 'Fish regrow in proportion to the stock and to the room left below carrying_capacity (1,000 tonnes), the standard logistic form. There is no minimum viable population, so the fish can fall very low and still recover.' },
+      { id: 'as-fi-catch', name: 'Catch per ship rises with the stock', text: 'Each ship catches catchability x fish, a fixed share of the stock per year. In real fisheries ships find fish more easily than this when the stock is low, which would make collapse more likely.' },
+      { id: 'as-fi-fleet', name: 'Fleet follows profit', text: 'Ships are added at investment_rate times the profit margin and scrapped at exit_rate times a loss, with no delay in building or scrapping and no limit on the number of ships. One fishery, one price, no quotas or regulation.' },
+      { id: 'as-fi-values', name: 'Illustrative values', text: 'Prices, costs, rates and the starting 1,000 tonnes are teaching values, not data for a real fishery; no evidence is attached.' },
+    ],
+    backingLinks: [
+      { id: 'bl-fi-regrowth-7', recordType: 'assumption', recordId: 'as-fi-regrowth', targetType: 'flow', targetId: 'regrowth' },
+      { id: 'bl-fi-regrowth-8', recordType: 'assumption', recordId: 'as-fi-regrowth', targetType: 'variable', targetId: 'carrying_capacity' },
+      { id: 'bl-fi-catch-9', recordType: 'assumption', recordId: 'as-fi-catch', targetType: 'causal_link', targetId: 'cl-fi-fish-catchpership' },
+      { id: 'bl-fi-catch-10', recordType: 'assumption', recordId: 'as-fi-catch', targetType: 'causal_link', targetId: 'cl-fi-ships-catch' },
+      { id: 'bl-fi-catch-11', recordType: 'assumption', recordId: 'as-fi-catch', targetType: 'variable', targetId: 'catch_per_ship' },
+      { id: 'bl-fi-fleet-12', recordType: 'assumption', recordId: 'as-fi-fleet', targetType: 'causal_link', targetId: 'cl-fi-catchpership-profit' },
+      { id: 'bl-fi-fleet-13', recordType: 'assumption', recordId: 'as-fi-fleet', targetType: 'flow', targetId: 'ship_building' },
+      { id: 'bl-fi-fleet-14', recordType: 'assumption', recordId: 'as-fi-fleet', targetType: 'flow', targetId: 'ship_scrapping' },
+      { id: 'bl-fi-values-15', recordType: 'assumption', recordId: 'as-fi-values', targetType: 'variable', targetId: 'price' },
+      { id: 'bl-fi-values-16', recordType: 'assumption', recordId: 'as-fi-values', targetType: 'variable', targetId: 'cost_per_ship' },
+    ],
+    experimentDefaults: { warmupPeriod: 0, seed: null, stochasticTerms: false, integrationMethod: 'rk4', stopTime: 100, dt: 0.125, timeUnit: 'years', outputVariables: ['fish', 'ships', 'catch'] },
+    graph: { nodes: {  }, edges: [] },
+  },
+
+  {
+    id: 'ref-project-rework',
+    name: 'Project Rework Cycle',
+    tags: ['project management', 'delays', 'archetype'],
+    description: 'A project in which some finished work is wrong but not yet known to be wrong. The flawed tasks come back later as rework, so the project reaches 90% quickly and then takes a long time to finish.',
+    notes: `## What this model shows
+
+The "rework cycle" that makes projects feel nearly done for a long time. A team of 10 people completes 50 tasks a week from a scope of 1,000 tasks, and 20% of what they finish is flawed without anyone knowing. The flaws are found on average 12 weeks later and sent back. The project looks about 99% complete by week 24 (**tasks_to_do** is down to about 10), but only about **900 tasks** are really finished, since about **90 flawed tasks** are hidden in **undiscovered_rework**. The last 100 tasks take until about week 50.
+
+## How it works
+
+Three stocks: **tasks_to_do**, **tasks_done** and **undiscovered_rework**.
+
+- **completion** = MIN(staff x productivity, tasks_to_do / min_completion_time): the team finishes tasks at its capacity until the work runs out.
+- **good_work** = completion x quality moves finished tasks to **tasks_done**.
+- **flawed_work** = completion x (1 - quality) moves them into undiscovered rework, where they look finished.
+- **discovery** = undiscovered_rework / discovery_time sends flaws back to tasks_to_do to be done again.
+
+## Feedback loops
+
+- **Completion (balancing):** the more work there is to do, the more the team completes each week, until the work to do runs out.
+- **Rework (reinforcing):** flawed work comes back into tasks_to_do, and 20% of the redone work is flawed again, so some of it returns once more as hidden rework. This is what makes the tail long.
+
+## Things to try
+
+- Set **quality** to 1: no hidden flaws, and all 1,000 tasks are done by week 20.
+- Set **quality** to 0.9: hidden rework peaks at about 49 tasks and tasks_done is about 987 by week 40.
+- Set **quality** to 0.6: hidden rework peaks at about 210 tasks around week 25, and tasks_done is only about 885 at week 40.
+- Set **discovery_time** to 4: flaws come back quickly, so hidden rework peaks at about 40 tasks and 997 tasks are done by week 40. With **discovery_time** at 24 it is about 138 tasks and only 920 done at week 40. Finding problems early is what shortens the tail.`,
+    stocks: [
+      { id: 'tasks_to_do', name: 'tasks_to_do', units: 'tasks', initialEquation: 'project_size', nonNegative: true, description: 'Work still to do, including work sent back for rework' },
+      { id: 'tasks_done', name: 'tasks_done', units: 'tasks', initialEquation: '0', nonNegative: true, description: 'Work finished correctly' },
+      { id: 'undiscovered_rework', name: 'undiscovered_rework', units: 'tasks', initialEquation: '0', nonNegative: true, description: 'Work that looks finished but is flawed; nobody knows yet' },
+    ],
+    flows: [
+      { id: 'good_work', name: 'good_work', units: 'tasks/week', equation: 'completion * quality', sourceStockId: 'tasks_to_do', destStockId: 'tasks_done', biflow: false, description: 'Tasks completed correctly' },
+      { id: 'flawed_work', name: 'flawed_work', units: 'tasks/week', equation: 'completion * (1 - quality)', sourceStockId: 'tasks_to_do', destStockId: 'undiscovered_rework', biflow: false, description: 'Tasks completed with a flaw nobody has spotted' },
+      { id: 'discovery', name: 'discovery', units: 'tasks/week', equation: 'undiscovered_rework / discovery_time', sourceStockId: 'undiscovered_rework', destStockId: 'tasks_to_do', biflow: false, description: 'Flaws found later, sending the task back to be redone' },
+    ],
+    auxiliaries: [
+      { id: 'completion', name: 'completion', units: 'tasks/week', equation: 'MIN(staff * productivity, tasks_to_do / min_completion_time)', description: 'Tasks the team finishes each week, whether or not they are right' },
+    ],
+    constants: [
+      { id: 'project_size', name: 'project_size', units: 'tasks', value: 1000, description: 'Tasks in the original scope' },
+      { id: 'staff', name: 'staff', units: 'people', value: 10, description: 'People on the project' },
+      { id: 'productivity', name: 'productivity', units: 'tasks/person/week', value: 5, description: 'Tasks one person completes in a week' },
+      { id: 'quality', name: 'quality', units: '1', value: 0.8, min: 0, max: 1, description: 'Share of finished tasks that are actually right' },
+      { id: 'discovery_time', name: 'discovery_time', units: 'week', value: 12, description: 'Average weeks before a flaw is found' },
+      { id: 'min_completion_time', name: 'min_completion_time', units: 'week', value: 1, description: 'Fastest the last tasks can be finished' },
+    ],
+    tableFunctions: [],
+    causalLinks: [
+      { id: 'cl-pr-todo-completion', fromId: 'tasks_to_do', toId: 'completion', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-pr-completion-flawed', fromId: 'completion', toId: 'flawed_work', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-pr-undiscovered-discovery', fromId: 'undiscovered_rework', toId: 'discovery', polarity: '+', polaritySource: 'equation' },
+    ],
+    goals: [
+      { id: 'goal-pr-done', label: 'At least 990 tasks really done by week 80', metric: 'stock final value', variableId: 'tasks_done', operator: '>=', target: 990 },
+    ],
+    assumptions: [
+      { id: 'as-pr-quality', name: 'Fixed share of work is flawed', text: 'Each finished task is flawed with probability 1 - quality, a constant 20%. In real projects quality falls under schedule pressure and fatigue, which would make the tail longer.' },
+      { id: 'as-pr-discovery', name: 'Flaws are found after a delay', text: 'Hidden flaws are discovered at undiscovered_rework / discovery_time, an average of 12 weeks, and each flaw sent back needs the full task redone, and redone work can be flawed too.' },
+      { id: 'as-pr-team', name: 'A fixed team', text: 'Staff and productivity stay constant: nobody is added, no overtime, no learning. The team always works at capacity until the work runs out.' },
+      { id: 'as-pr-values', name: 'Illustrative values', text: 'Scope, team size, quality and discovery time are teaching values, not data from a real project; no evidence is attached.' },
+    ],
+    backingLinks: [
+      { id: 'bl-pr-quality-17', recordType: 'assumption', recordId: 'as-pr-quality', targetType: 'flow', targetId: 'good_work' },
+      { id: 'bl-pr-quality-18', recordType: 'assumption', recordId: 'as-pr-quality', targetType: 'flow', targetId: 'flawed_work' },
+      { id: 'bl-pr-quality-19', recordType: 'assumption', recordId: 'as-pr-quality', targetType: 'variable', targetId: 'quality' },
+      { id: 'bl-pr-quality-20', recordType: 'assumption', recordId: 'as-pr-quality', targetType: 'causal_link', targetId: 'cl-pr-completion-flawed' },
+      { id: 'bl-pr-discovery-21', recordType: 'assumption', recordId: 'as-pr-discovery', targetType: 'flow', targetId: 'discovery' },
+      { id: 'bl-pr-discovery-22', recordType: 'assumption', recordId: 'as-pr-discovery', targetType: 'variable', targetId: 'discovery_time' },
+      { id: 'bl-pr-discovery-23', recordType: 'assumption', recordId: 'as-pr-discovery', targetType: 'causal_link', targetId: 'cl-pr-undiscovered-discovery' },
+      { id: 'bl-pr-team-24', recordType: 'assumption', recordId: 'as-pr-team', targetType: 'variable', targetId: 'completion' },
+      { id: 'bl-pr-team-25', recordType: 'assumption', recordId: 'as-pr-team', targetType: 'causal_link', targetId: 'cl-pr-todo-completion' },
+      { id: 'bl-pr-team-26', recordType: 'assumption', recordId: 'as-pr-team', targetType: 'variable', targetId: 'staff' },
+      { id: 'bl-pr-team-27', recordType: 'assumption', recordId: 'as-pr-team', targetType: 'variable', targetId: 'productivity' },
+      { id: 'bl-pr-values-28', recordType: 'assumption', recordId: 'as-pr-values', targetType: 'variable', targetId: 'project_size' },
+    ],
+    experimentDefaults: { warmupPeriod: 0, seed: null, stochasticTerms: false, integrationMethod: 'rk4', stopTime: 80, dt: 0.125, timeUnit: 'weeks', outputVariables: ['tasks_to_do', 'tasks_done', 'undiscovered_rework'] },
+    graph: { nodes: {  }, edges: [] },
+  },
+
+  {
+    id: 'ref-growth-underinvestment',
+    name: 'Growth and Underinvestment',
+    tags: ['business', 'archetype', 'delays'],
+    description: 'A growing business that adds capacity only after it has noticed the strain. Poor service slows growth, and the slow response keeps capacity behind demand.',
+    notes: `## What this model shows
+
+The "growth and underinvestment" archetype. Customers recommend the business and it grows, but capacity is only added once management has seen the strain for a while, and by then service has already slowed growth. Starting with 100 customers and capacity for 150, the load (customers per unit of capacity) rises to about **1.9 by month 29** and stays near **1.8**. Customers reach about **1,130 by month 120**, while capacity is only about **630**, and the business serves about twice as many customers as it was built for.
+
+## How it works
+
+Two stocks: **customers** and **capacity**.
+
+- **new_customers** = customers x growth_rate x service_effect: word of mouth, throttled by **service_effect**.
+- **service_effect** reads a table of the **load** (customers / capacity): no slowdown up to 1, half at 1.5 and none growing at 2.
+- **perceived_load** is the load smoothed over **perception_time** months: strain is noticed slowly.
+- **capacity_added** = capacity x investment_rate x MAX(0, perceived_load - 1): capacity is only built once the perceived load is above 1.
+
+## Feedback loops
+
+- **Word of mouth (reinforcing):** more customers bring in more customers.
+- **Service (balancing):** more customers raise the load, which cuts service_effect and so slows growth.
+- **Investment (balancing):** a higher perceived load adds capacity, which lowers the load again, but only after perception_time and at a rate set by investment_rate.
+
+The business never sees the cost of the delay: growth that is slowed looks like a weak market, not a missing investment.
+
+## Things to try
+
+- Raise **investment_rate** to 0.1 (five times faster): capacity chases demand, load falls to about 1.4, and customers reach about 17,400 by month 120.
+- Shorten **perception_time** to 6: only a small effect on its own (about 1,380 customers at month 120), because the slow building rate is the real limit.
+- Do both, **investment_rate** 0.1 and **perception_time** 6: load peaks at about 1.6 and customers reach about 25,000. Fast, well-informed investment is what lets the growth continue.`,
+    stocks: [
+      { id: 'customers', name: 'customers', units: 'customers', initialEquation: '100', nonNegative: true, description: 'Customers served' },
+      { id: 'capacity', name: 'capacity', units: 'customers', initialEquation: '150', nonNegative: true, description: 'Customers the business can serve well' },
+    ],
+    flows: [
+      { id: 'new_customers', name: 'new_customers', units: 'customers/month', equation: 'customers * growth_rate * service_effect', sourceStockId: null, destStockId: 'customers', biflow: false, description: 'Word of mouth brings in new customers, fewer when service is poor' },
+      { id: 'capacity_added', name: 'capacity_added', units: 'customers/month', equation: 'capacity * investment_rate * MAX(0, perceived_load - 1)', sourceStockId: null, destStockId: 'capacity', biflow: false, description: 'Capacity added, but only once the strain has been seen for some time' },
+    ],
+    auxiliaries: [
+      { id: 'load', name: 'load', units: '1', equation: 'customers / capacity', description: 'Customers per unit of capacity: above 1 the business is overstretched' },
+      { id: 'perceived_load', name: 'perceived_load', units: '1', equation: 'SMOOTH(load, perception_time)', description: 'The strain management has noticed, averaged over perception_time months' },
+      { id: 'service_effect', name: 'service_effect', units: '1', equation: 'LOOKUP(service_table, load)', description: 'How much service quality slows growth: 1 means no slowdown, 0 means growth stops' },
+    ],
+    constants: [
+      { id: 'growth_rate', name: 'growth_rate', units: '1/month', value: 0.08, description: 'Fastest customers grow when service is good' },
+      { id: 'investment_rate', name: 'investment_rate', units: '1/month', value: 0.02, description: 'How hard management builds capacity once it sees strain' },
+      { id: 'perception_time', name: 'perception_time', units: 'month', value: 18, description: 'Months before strain is noticed' },
+    ],
+    tableFunctions: [
+      { id: 'service_table', name: 'service_table', inputVariableId: 'load', outputUnits: '1', interpolation: 'linear', description: 'Growth slows as the business gets overstretched, and stops at twice its capacity.', xyData: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1.5, y: 0.5 }, { x: 2, y: 0 }, { x: 3, y: 0 }] },
+    ],
+    causalLinks: [
+      { id: 'cl-gu-customers-load', fromId: 'customers', toId: 'load', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-gu-capacity-load', fromId: 'capacity', toId: 'load', polarity: '-', polaritySource: 'equation' },
+      { id: 'cl-gu-load-service', fromId: 'load', toId: 'service_effect', polarity: '-', polaritySource: 'equation' },
+      { id: 'cl-gu-service-new', fromId: 'service_effect', toId: 'new_customers', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-gu-load-perceived', fromId: 'load', toId: 'perceived_load', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-gu-perceived-added', fromId: 'perceived_load', toId: 'capacity_added', polarity: '+', polaritySource: 'equation' },
+    ],
+    goals: [
+      { id: 'goal-gu-load', label: 'Load stays at or below 1.2', metric: 'variable peak', variableId: 'load', operator: '<=', target: 1.2 },
+    ],
+    assumptions: [
+      { id: 'as-gu-growth', name: 'Growth by word of mouth', text: 'Customers grow at growth_rate (8% a month) times a service factor, with no market limit. Real markets saturate, which this model leaves out so that the limit shown is purely about capacity.' },
+      { id: 'as-gu-service', name: 'Service falls as load rises', text: 'The service table is a judgement: no slowdown while load is at or under 1, half the growth at a load of 1.5, none at 2. It is not calibrated to a real business.' },
+      { id: 'as-gu-invest', name: 'Capacity responds to perceived strain', text: 'Capacity is added in proportion to the perceived load above 1, smoothed over perception_time months, with no delay in building and no limit on spending. A cautious board that sets targets from past performance would underinvest further.' },
+      { id: 'as-gu-values', name: 'Illustrative values', text: 'Rates, delays and starting values are teaching values; no evidence is attached.' },
+    ],
+    backingLinks: [
+      { id: 'bl-gu-growth-29', recordType: 'assumption', recordId: 'as-gu-growth', targetType: 'flow', targetId: 'new_customers' },
+      { id: 'bl-gu-growth-30', recordType: 'assumption', recordId: 'as-gu-growth', targetType: 'variable', targetId: 'growth_rate' },
+      { id: 'bl-gu-service-31', recordType: 'assumption', recordId: 'as-gu-service', targetType: 'variable', targetId: 'service_effect' },
+      { id: 'bl-gu-service-32', recordType: 'assumption', recordId: 'as-gu-service', targetType: 'causal_link', targetId: 'cl-gu-load-service' },
+      { id: 'bl-gu-service-33', recordType: 'assumption', recordId: 'as-gu-service', targetType: 'causal_link', targetId: 'cl-gu-service-new' },
+      { id: 'bl-gu-invest-34', recordType: 'assumption', recordId: 'as-gu-invest', targetType: 'flow', targetId: 'capacity_added' },
+      { id: 'bl-gu-invest-35', recordType: 'assumption', recordId: 'as-gu-invest', targetType: 'variable', targetId: 'perception_time' },
+      { id: 'bl-gu-invest-36', recordType: 'assumption', recordId: 'as-gu-invest', targetType: 'variable', targetId: 'investment_rate' },
+      { id: 'bl-gu-invest-37', recordType: 'assumption', recordId: 'as-gu-invest', targetType: 'causal_link', targetId: 'cl-gu-perceived-added' },
+      { id: 'bl-gu-invest-38', recordType: 'assumption', recordId: 'as-gu-invest', targetType: 'causal_link', targetId: 'cl-gu-load-perceived' },
+      { id: 'bl-gu-values-39', recordType: 'assumption', recordId: 'as-gu-values', targetType: 'variable', targetId: 'load' },
+    ],
+    experimentDefaults: { warmupPeriod: 0, seed: null, stochasticTerms: false, integrationMethod: 'rk4', stopTime: 120, dt: 0.125, timeUnit: 'months', outputVariables: ['customers', 'capacity', 'load'] },
+    graph: { nodes: {  }, edges: [] },
+  },
+
+  {
+    id: 'ref-fixes-that-fail',
+    name: 'Fixes That Fail',
+    tags: ['archetype', 'delays', 'policy resistance'],
+    description: 'A quick fix that works at first and then makes things worse. Each fix closes cases but adds a hidden side effect, which feeds back into more cases than before.',
+    notes: `## What this model shows
+
+The "fixes that fail" archetype. A problem starts at 50 open cases, well over its target of 20, and the quick fix closes cases. The problem falls fast, to a low of about **24 cases in week 9**, and it looks solved. But each fix leaves hidden damage in **side_effect**, which fades slowly and creates new cases. The problem is back at its starting 50 by about week 60 and keeps climbing, to about **118 by week 150**, with side_effect at about 312.
+
+## How it works
+
+Two stocks: **problem** and **side_effect**.
+
+- **new_problems** = base_inflow + side_effect_gain x side_effect: a steady 5 cases a week plus extra cases caused by the side effect.
+- **quick_fix** = MIN(problem / min_fix_time, fix_effort x problem / target_problem): the further above the target, the harder the fix works.
+- **side_effect_build** = quick_fix x side_effect_per_fix: each fix adds damage.
+- **side_effect_decay** = side_effect / decay_time: the damage fades over about 40 weeks.
+
+## Feedback loops
+
+- **Quick fix (balancing):** more problem means more fix effort, which closes cases and lowers the problem. This is the loop everyone sees, and it works.
+- **Side effect (reinforcing):** more fixes mean more side effect, which means more new problems, which means more fixes. It is slow and unseen, and it is what turns the improvement round.
+
+## Things to try
+
+- Set **side_effect_per_fix** to 0: no side effect, and the problem settles at about 17 cases and stays there.
+- Set **decay_time** to 10: the damage fades quickly and the problem settles near 24 cases, so the fix works.
+- Raise **fix_effort** to 12: the problem falls to a low of about 12, but the extra effort builds more damage, and by week 150 the problem is about 64 and side_effect about 337.
+- Raise **side_effect_gain** to 0.2: the problem is about 172 by week 60 and thousands by week 150.`,
+    stocks: [
+      { id: 'problem', name: 'problem', units: 'cases', initialEquation: '50', nonNegative: true, description: 'The symptom: open cases of the problem' },
+      { id: 'side_effect', name: 'side_effect', units: 'units', initialEquation: '0', nonNegative: true, description: 'Hidden damage the quick fix builds up' },
+    ],
+    flows: [
+      { id: 'new_problems', name: 'new_problems', units: 'cases/week', equation: 'base_inflow + side_effect_gain * side_effect', sourceStockId: null, destStockId: 'problem', biflow: false, description: 'New cases: a steady background plus extra caused by the side effect' },
+      { id: 'quick_fix', name: 'quick_fix', units: 'cases/week', equation: 'MIN(problem / min_fix_time, fix_effort * problem / target_problem)', sourceStockId: 'problem', destStockId: null, biflow: false, description: 'Cases closed by the quick fix: more effort the further above target' },
+      { id: 'side_effect_build', name: 'side_effect_build', units: 'units/week', equation: 'quick_fix * side_effect_per_fix', sourceStockId: null, destStockId: 'side_effect', biflow: false, description: 'Each fix adds a little hidden damage' },
+      { id: 'side_effect_decay', name: 'side_effect_decay', units: 'units/week', equation: 'side_effect / decay_time', sourceStockId: 'side_effect', destStockId: null, biflow: false, description: 'The damage fades only slowly' },
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: 'base_inflow', name: 'base_inflow', units: 'cases/week', value: 5, description: 'New cases each week with no side effect' },
+      { id: 'side_effect_gain', name: 'side_effect_gain', units: 'cases/week/unit', value: 0.1, description: 'Extra cases per week for each unit of side effect' },
+      { id: 'fix_effort', name: 'fix_effort', units: 'cases/week', value: 6, description: 'Cases the quick fix closes each week when the problem is at its target' },
+      { id: 'target_problem', name: 'target_problem', units: 'cases', value: 20, description: 'Level of the problem considered acceptable' },
+      { id: 'min_fix_time', name: 'min_fix_time', units: 'week', value: 1, description: 'Fastest the fix can close the last cases' },
+      { id: 'side_effect_per_fix', name: 'side_effect_per_fix', units: 'units/case', value: 0.3, description: 'Hidden damage added per case fixed' },
+      { id: 'decay_time', name: 'decay_time', units: 'week', value: 40, description: 'Weeks for the damage to fade' },
+    ],
+    tableFunctions: [],
+    causalLinks: [
+      { id: 'cl-ff-problem-fix', fromId: 'problem', toId: 'quick_fix', polarity: '+', polaritySource: 'equation' },
+    ],
+    goals: [
+      { id: 'goal-ff-problem', label: 'Problem stays below its starting 50 cases', metric: 'stock peak', variableId: 'problem', operator: '<', target: 50 },
+    ],
+    assumptions: [
+      { id: 'as-ff-fix', name: 'Fix effort scales with the problem', text: 'The quick fix closes cases in proportion to how far the problem is above its target, limited to what is there to close. Effort is never cut back even when the side effect is the cause of the problem.' },
+      { id: 'as-ff-side', name: 'Hidden side effect with slow decay', text: 'Each fixed case leaves a fixed amount of damage, which fades at side_effect / decay_time and cannot be seen directly. Each unit of damage creates new cases at a constant rate.' },
+      { id: 'as-ff-values', name: 'Illustrative values', text: 'Cases, targets, rates and delays are teaching values, not data about any real problem; no evidence is attached.' },
+    ],
+    backingLinks: [
+      { id: 'bl-ff-fix-40', recordType: 'assumption', recordId: 'as-ff-fix', targetType: 'flow', targetId: 'quick_fix' },
+      { id: 'bl-ff-fix-41', recordType: 'assumption', recordId: 'as-ff-fix', targetType: 'causal_link', targetId: 'cl-ff-problem-fix' },
+      { id: 'bl-ff-fix-42', recordType: 'assumption', recordId: 'as-ff-fix', targetType: 'variable', targetId: 'fix_effort' },
+      { id: 'bl-ff-side-43', recordType: 'assumption', recordId: 'as-ff-side', targetType: 'flow', targetId: 'side_effect_build' },
+      { id: 'bl-ff-side-44', recordType: 'assumption', recordId: 'as-ff-side', targetType: 'flow', targetId: 'side_effect_decay' },
+      { id: 'bl-ff-side-45', recordType: 'assumption', recordId: 'as-ff-side', targetType: 'variable', targetId: 'side_effect_gain' },
+      { id: 'bl-ff-side-46', recordType: 'assumption', recordId: 'as-ff-side', targetType: 'variable', targetId: 'side_effect_per_fix' },
+      { id: 'bl-ff-values-47', recordType: 'assumption', recordId: 'as-ff-values', targetType: 'variable', targetId: 'target_problem' },
+    ],
+    experimentDefaults: { warmupPeriod: 0, seed: null, stochasticTerms: false, integrationMethod: 'rk4', stopTime: 150, dt: 0.125, timeUnit: 'weeks', outputVariables: ['problem', 'side_effect'] },
+    graph: { nodes: {  }, edges: [] },
   },
 ];

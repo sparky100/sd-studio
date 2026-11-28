@@ -1,4 +1,5 @@
 {
+  "ref-bathtub": "28a7d70c3739e50f9939571fcad10aa1",
   "ref-sir-epidemic": "f96993a2c8454e6133a9aeb95576bcec",
   "ref-bass-diffusion": "c5c1e1a1d8544d3ffbc657f94f169c3a",
   "ref-fit-to-data-walkthrough": "44cecddbf0ccbf620f442f0fb2942c13",
@@ -9,6 +10,10 @@
   "ref-order-fulfillment": "02efdc599a931286604f40bc18163ae6",
   "ref-population-collapse": "c1aa610bcc8299305c2d2548e3952e6b",
   "ref-two-segment-customers": "1ffbe750b5e2f0c140b93834ff1f55a6",
+  "ref-fishery": "e2f8a56fbf51d6e3571a61560a5a5b7c",
+  "ref-project-rework": "23e38229f9923f4b672308041e891617",
+  "ref-growth-underinvestment": "ab8acdfd398ee4f8abf061baf9614c0e",
+  "ref-fixes-that-fail": "542b8e47c8ff3311c28327badca212d6",
   "__stress__": "4f4944a04a9d262a6b46c2cb54b9adb3",
   "__supplier_v3__": "055ee7d140f4d61c13f4d97c21ed80af",
   "fx-covid-seir-distancing": "46f3aeffd95885d4b3d27919f6bf69cb",
