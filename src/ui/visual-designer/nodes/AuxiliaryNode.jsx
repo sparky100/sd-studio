@@ -7,6 +7,7 @@ import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
+import { formatNodeValue } from '../../shared/charts/formatValue.js';
 
 export default function AuxiliaryNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -60,7 +61,7 @@ export default function AuxiliaryNode({ data, selected }) {
       />
       {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
-          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}</span>
+          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
         </div>
       )}
       {data.scrubHistory && data.scrubHistory.length >= 5 && (

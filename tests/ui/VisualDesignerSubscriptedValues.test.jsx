@@ -24,6 +24,6 @@ describe('Run canvas values for subscripted variables', () => {
     const badge = id => container.querySelector(`.react-flow__node[data-id="${id}"] [data-testid="node-value"]`);
     expect(badge('s1').textContent).toBe('62–623');
     expect(badge('s1').getAttribute('title')).toBe('NA: 62\nEU: 623');
-    expect(badge('s2').textContent).toBe('1400');
+    expect(badge('s2').textContent).toBe('1.4K');
   });
 });

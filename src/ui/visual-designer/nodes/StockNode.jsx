@@ -9,6 +9,7 @@ import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 import { IconGhost } from '../../shared/Icon.jsx';
+import { formatNodeValue } from '../../shared/charts/formatValue.js';
 
 export default function StockNode({ data, selected }) {
   const { C: d } = useTheme();
@@ -45,7 +46,12 @@ export default function StockNode({ data, selected }) {
         width: '140px', minHeight: '60px',
         borderRadius: '6px',
         border: `2px ${isAlias ? 'dashed' : 'solid'} ${heatBorder ? heatBorder : (selected ? d.sdStock.border : d.sdStock.border + '60')}`,
-        background: tankFill !== null ? `linear-gradient(to top, ${d.sdStock.border}44 0%, ${d.sdStock.border}44 ${tankFill}%, ${d.sdStock.fill} ${tankFill}%, ${d.sdStock.fill} 100%)` : d.sdStock.fill,
+        // Replay tank: the stock's level within this run's own min/max, a
+        // clearly tinted fill topped by a 2px "water line" so the level
+        // reads at a glance on a phone, not just a faint wash.
+        background: tankFill !== null
+          ? `linear-gradient(to top, ${d.sdStock.border}66 0%, ${d.sdStock.border}66 calc(${tankFill}% - 1px), ${d.sdStock.border} calc(${tankFill}% - 1px), ${d.sdStock.border} calc(${tankFill}% + 1px), ${d.sdStock.fill} calc(${tankFill}% + 1px), ${d.sdStock.fill} 100%)`
+          : d.sdStock.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         padding: '6px 8px', boxSizing: 'border-box',
         boxShadow: selected ? `0 0 0 2px ${d.sdStock.border}, 0 0 12px ${d.sdStock.border}44` : 'none',
@@ -80,7 +86,13 @@ export default function StockNode({ data, selected }) {
       {data.units && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>{data.units}</div>}
       {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px' }}>
-          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: d.sdStock.border + '25', borderRadius: t.radius.full, padding: '1px 8px' }}>{typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}</span>
+          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: tankFill !== null ? d.sdStock.fill : d.sdStock.border + '25', border: tankFill !== null ? `1px solid ${d.sdStock.border}55` : 'none', borderRadius: t.radius.full, padding: '1px 8px', position: 'relative' }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
+          {data.scrubTrend && (
+            <span
+              data-testid="stock-trend" aria-label={data.scrubTrend === 'up' ? 'Rising' : 'Falling'} title={data.scrubTrend === 'up' ? 'Rising' : 'Falling'}
+              style={{ fontSize: '10px', lineHeight: 1, color: data.scrubTrend === 'up' ? d.accent : d.heatHigh }}
+            >{data.scrubTrend === 'up' ? '▲' : '▼'}</span>
+          )}
         </div>
       )}
       {data.scrubHistory && data.scrubHistory.length >= 5 && (

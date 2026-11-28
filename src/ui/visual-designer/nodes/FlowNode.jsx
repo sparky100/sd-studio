@@ -7,6 +7,7 @@ import PortBadge from './PortBadge.jsx';
 import HiddenLinksBadge from './HiddenLinksBadge.jsx';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
+import { formatNodeValue } from '../../shared/charts/formatValue.js';
 
 // 2G3 (ADR-031/UX-01): the old renderer (an 84px circle, visually almost
 // identical to an auxiliary — also an 84px circle, differing only by
@@ -52,8 +53,8 @@ function ClassicFlowCircle({ data, selected, d, hs }) {
       />
       {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
-          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
-            {typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}
+          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
+            {typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}
           </span>
         </div>
       )}
@@ -146,8 +147,8 @@ export default function FlowNode({ data, selected }) {
       />
       {(typeof data.scrubValue === 'number' || data.scrubRange) && (
         <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
-          <span data-testid="node-value" title={data.scrubRange?.title} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
-            {typeof data.scrubValue === 'number' ? Math.round(data.scrubValue) : data.scrubRange.text}
+          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
+            {typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}
           </span>
         </div>
       )}

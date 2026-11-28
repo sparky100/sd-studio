@@ -348,7 +348,7 @@ export default function ResultsFlowReplay({
             that still behaves exactly like the original flex:1 did. */}
         <div style={{ flex: '1 1 0%', minWidth: 0, minHeight: 0, position: 'relative' }}>
           <VisualDesigner
-            model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines}
+            model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines} replayPlaying={playing}
             replayTimeBadge={timeBadge}
             onCanvasNodeSelect={handleCanvasNodeSelect} onCanvasPaneClear={handleCanvasPaneClear}
           />

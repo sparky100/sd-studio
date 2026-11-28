@@ -1,8 +1,11 @@
+import { useEffect, useRef } from 'react';
 import { BaseEdge, useInternalNode } from '@xyflow/react';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 import { pinAnchor } from '../subModelPins.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { registerPipeDots } from './pipeDotAnimator.js';
+import { pipeDotSpeed } from '../replayMotion.js';
 
 // 2G1 (ADR-031/UX-03): pipes read as near-straight now — a stock/flow
 // "backbone" should look like a pipe, not share the same soft curve
@@ -21,6 +24,9 @@ const PIPE_BOW_RANGE = { min: 0, max: 6 };
 // analysis: 2G1 is stroke-width/bow-curvature only).
 const PIPE_OUTER_STROKE_WIDTH = 6;
 const PIPE_INNER_STROKE_WIDTH = 3;
+// Replay dots: round-capped zero-length dashes, so each dash draws as a dot
+// exactly filling the hollow pipe's inner channel.
+const PIPE_DOT_GAP = 14;
 
 function toNode(internalNode) {
   const def = NODE_SHAPES[internalNode.type] || DEFAULT_SHAPE;
@@ -59,6 +65,23 @@ export default function PipeFlowEdge({ id, source, target, data, style, markerEn
   const { C: d } = useTheme();
   const sourceNode = useInternalNode(source);
   const targetNode = useInternalNode(target);
+  // Replay only (VisualDesigner sets data.flowRate during a run's Diagram
+  // replay): dots travel along the pipe, speed set by the flow's rate
+  // relative to its own peak, backwards when the flow is negative.
+  const flowRate = typeof data?.flowRate === 'number' ? data.flowRate : null;
+  const dotSpeed = pipeDotSpeed(flowRate);
+  const dotsRef = useRef(null);
+  const animRef = useRef(null);
+  const showDots = dotSpeed !== 0;
+  useEffect(() => {
+    if (!showDots || !dotsRef.current) return undefined;
+    const handle = registerPipeDots(dotsRef.current);
+    animRef.current = handle;
+    return () => { handle.dispose(); animRef.current = null; };
+  }, [showDots]);
+  useEffect(() => {
+    animRef.current?.update({ speed: dotSpeed, playing: !!data?.replayPlaying });
+  }, [dotSpeed, data?.replayPlaying, showDots]);
 
   if (!sourceNode || !targetNode) return null; // not mounted this frame (e.g. mid-delete)
 
@@ -104,6 +127,16 @@ export default function PipeFlowEdge({ id, source, target, data, style, markerEn
           classic hollow double-line pipe, with no second curve to keep in
           sync with the outer one. */}
       <path d={path} fill="none" stroke={d.bg} strokeWidth={PIPE_INNER_STROKE_WIDTH} pointerEvents="none" />
+      {showDots && (
+        <path
+          ref={dotsRef} d={path} fill="none" pointerEvents="none"
+          data-testid="pipe-flow-dots" data-direction={dotSpeed < 0 ? 'reverse' : 'forward'}
+          stroke={dotSpeed < 0 ? d.heatHigh : d.accent}
+          strokeWidth={PIPE_INNER_STROKE_WIDTH + 0.5} strokeLinecap="round"
+          strokeDasharray={`0.1 ${PIPE_DOT_GAP}`}
+          style={{ opacity: style?.opacity }}
+        />
+      )}
     </>
   );
 }
