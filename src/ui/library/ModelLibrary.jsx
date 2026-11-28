@@ -173,6 +173,10 @@ function TemplateCard({ template, onUse, disabled }) {
     React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.stocks.length} ${NODE_LABELS.stock.plural.toLowerCase()}`),
       React.createElement('span', { style: { fontSize: 10, color: d.textMuted, background: d.border + '66', borderRadius: 3, padding: '1px 5px' } }, `${template.flows.length} flows`),
+      ...(template.tags || []).map(tag => React.createElement('span', {
+        key: tag, 'data-testid': 'template-tag',
+        style: { fontSize: 10, color: d.accent, border: `1px solid ${d.accent}55`, borderRadius: 10, padding: '1px 7px' },
+      }, tag)),
     ),
     React.createElement('button', {
       disabled,
@@ -278,8 +282,10 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   }
 
   async function openTemplateModal(template) {
-    const { id: _id, name, description, ...modelJson } = template;
-    await createFromJson(modelJson, 'visual', name, description || '');
+    // A template's tags file the new model under the same topics; they are a
+    // library column on the model, not part of its JSON.
+    const { id: _id, name, description, tags, ...modelJson } = template;
+    await createFromJson(modelJson, 'visual', name, description || '', tags || []);
   }
 
   function reportValidationFailure(parsed, errors, warnings, fallbackName) {
@@ -333,7 +339,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     await createFromJson(parsed, 'visual', name, newDesc || parsed?.description || '');
   }
 
-  async function createFromJson(modelJson, mode, name, description) {
+  async function createFromJson(modelJson, mode, name, description, tags = []) {
     setCreating(true);
     // prepareNewModelJson here (not just relying on ModelDetail.jsx's
     // load-time normalization) so a freshly imported model — JSON paste/
@@ -352,7 +358,10 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
     const { modelJson: withoutScenarios, scenarios } = splitImportedScenarios(modelJson);
     const polarity = resolveImportPolarities(withoutScenarios);
     const modelJsonToCreate = prepareNewModelJson(polarity.model, { canvasAspectRatio: window.innerWidth / window.innerHeight });
-    const { data } = await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
+    const created = tags.length
+      ? await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate, tags)
+      : await createModel(userId, name.trim(), (description || '').trim(), modelJsonToCreate);
+    const { data } = created;
     if (data) {
       for (const s of scenarios) await createScenario(data.id, userId, s.name, s.overrides, s.description);
     }
@@ -558,18 +567,19 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
   const filteredModels = filterModels(models, search, activeTag);
   const filteredPublic = filterModels(publicModels, search, activeTag);
   const filteredShared = filterModels(sharedModels, search, activeTag);
+  const filteredTemplates = filterModels(referenceModels, search, activeTag);
 
   // Search + tag filter row, shared by the three model-grid tabs (My /
   // Public / Shared) so each tab filters its own list with the same
   // controls. Tags come from whichever list the tab is currently showing.
-  function renderSearchTags(list) {
+  function renderSearchTags(list, placeholder = 'Search models…') {
     if (list.length === 0) return null;
     return React.createElement('div', { style: { marginBottom: 14, display: 'flex', flexDirection: 'column', gap: 8 } },
       React.createElement('div', { style: { display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' } },
         React.createElement('div', { style: { position: 'relative', flex: '1 1 160px', minWidth: 120 } },
           React.createElement('input', {
             type: 'search', value: search, onChange: e => setSearch(e.target.value),
-            placeholder: 'Search models…',
+            placeholder,
             style: { width: '100%', padding: '6px 28px 6px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: 4, color: d.text, fontSize: 12, boxSizing: 'border-box' },
           }),
           search && React.createElement('button', {
@@ -663,7 +673,7 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
       React.createElement('div', { role: 'tablist', style: { display: 'flex', gap: t.space.lg, borderBottom: `1px solid ${d.border}`, marginBottom: t.space.xl, flexWrap: 'wrap' } },
         ...tabs.map(tab => React.createElement('button', {
           key: tab.id, role: 'tab', 'aria-selected': activeTab === tab.id,
-          onClick: () => setActiveTab(tab.id),
+          onClick: () => { setActiveTab(tab.id); setSearch(''); setActiveTag(null); },
           style: { padding: '8px 2px 10px', border: 'none', background: 'none', cursor: 'pointer', fontSize: t.fontSize.sm, fontWeight: activeTab === tab.id ? t.fontWeight.semibold : t.fontWeight.normal, color: activeTab === tab.id ? d.accent : d.textMuted, borderBottom: activeTab === tab.id ? `2px solid ${d.accent}` : '2px solid transparent', marginBottom: '-1px' },
         }, tab.count == null ? tab.label : `${tab.label} (${tab.count})`)),
       ),
@@ -671,8 +681,16 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
       activeTab === 'runs'
         ? React.createElement(RecentRunsPanel, { modelNames, onOpenModel })
         : activeTab === 'templates'
-        ? React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '250px' : '300px'}, 1fr))`, gap: 12 } },
-            ...referenceModels.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal, disabled: creating })),
+        ? React.createElement('div', null,
+            renderSearchTags(referenceModels, 'Search templates…'),
+            filteredTemplates.length === 0
+              ? React.createElement('div', { style: { textAlign: 'center', padding: '32px 0', color: d.textMuted, fontSize: 13 } },
+                  React.createElement('p', { style: { margin: '0 0 12px' } }, 'No templates match.'),
+                  React.createElement('button', { onClick: () => { setSearch(''); setActiveTag(null); }, style: btnStyle }, 'Clear filters'),
+                )
+              : React.createElement('div', { style: { display: 'grid', gridTemplateColumns: `repeat(auto-fill, minmax(${isMobile ? '250px' : '300px'}, 1fr))`, gap: 12 } },
+                  ...filteredTemplates.map(rm => React.createElement(TemplateCard, { key: rm.id, template: rm, onUse: openTemplateModal, disabled: creating })),
+                ),
           )
         : activeTab === 'public'
           ? React.createElement('div', null,

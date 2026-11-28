@@ -5,6 +5,7 @@ export const referenceModels = [
   {
     id: 'ref-sir-epidemic',
     name: 'SIR Epidemic',
+    tags: ['health', 's-curve', 'beginner'],
     description: 'Classic SIR (Susceptible-Infected-Recovered) epidemic model on a homogeneous population. Models disease spread through contact between susceptible and infected individuals.',
     notes: `## What this model shows
 
@@ -99,6 +100,7 @@ Three stocks, with people moving one way through them: **Susceptible → Infecte
   {
     id: 'ref-bass-diffusion',
     name: 'Bass Diffusion',
+    tags: ['marketing', 's-curve', 'beginner'],
     description: 'Bass (1969) model of new product adoption. Captures both innovation (mass media and advertising) and imitation (word of mouth) adoption processes, producing the classic S-curve adoption pattern.',
     notes: `## What this model shows
 
@@ -162,6 +164,7 @@ The peak comes when the two loops trade places in strength.
   {
     id: 'ref-fit-to-data-walkthrough',
     name: 'Fit to Data Walkthrough: Meal-Kit Adoption',
+    tags: ['marketing', 's-curve', 'calibration', 'tutorial'],
     description: 'A worked example of Run → Fit to data. A new meal-kit service launches in a region of 50,000 households; the model (Bass diffusion) has 12 quarterly sales figures attached as evidence, but its two adoption rates start deliberately wrong. Follow the notes to see the fit, let calibration find better rates, and check the result.',
     notes: `## What this example is for
 
@@ -254,6 +257,7 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
   {
     id: 'ref-predator-prey',
     name: 'Predator-Prey (Lotka-Volterra)',
+    tags: ['ecology', 'oscillation', 'beginner'],
     description: 'Classic Lotka-Volterra predator-prey dynamics. Demonstrates how interacting populations produce sustained oscillations — a reinforcing loop (prey growth) and a balancing loop (predation).',
     notes: `## What this model shows
 
@@ -322,6 +326,7 @@ The populations balance at **prey = gamma / delta = 20** and **predators = alpha
   {
     id: 'ref-inventory-oscillation',
     name: 'Inventory Oscillation (Stock Management)',
+    tags: ['supply chain', 'oscillation', 'delays'],
     description: 'One stage of a supply chain managing its stock. Customer demand steps up; the stage forecasts demand, orders enough to cover it and to close any gap in inventory and in the supply line, and orders take 8 weeks to arrive. Because the ordering rule pays too little attention to what is already on order, inventory dips well below target, overshoots it, and settles only slowly (the oscillation behind the Beer Game).',
     notes: `## What this model shows
 
@@ -446,6 +451,7 @@ Two stocks, **inventory** and **supply_line** (units ordered but not yet receive
   {
     id: 'ref-workforce-supply',
     name: 'Workforce Pipeline',
+    tags: ['workforce', 'goal seeking', 'delays'],
     description: 'Human resource pipeline model showing how hiring, training, and retirement flows affect workforce capacity over time. Illustrates the delay between hiring decisions and productive workforce capacity.',
     notes: `## What this model shows
 
@@ -518,6 +524,7 @@ Two stocks in a pipeline: **trainees → workforce**.
   {
     id: 'ref-thermostat',
     name: 'Thermostat',
+    tags: ['engineering', 'goal seeking', 'table functions'],
     description: 'A room heated by a proportional thermostat over a 24-hour day, while heat leaks out to an outdoor temperature that is coldest before dawn and warmest mid-afternoon. The room settles just under its 20 degC setpoint; narrow the proportional band towards zero to see an on/off switch chatter.',
     notes: `## What this model shows
 
@@ -610,6 +617,7 @@ The two balance at a temperature a little below the setpoint. The colder it is o
   {
     id: 'ref-order-fulfillment',
     name: 'Order Fulfillment Delays',
+    tags: ['supply chain', 'overshoot', 'delays'],
     description: 'Demonstrates the difference between an information delay (demand forecasting, via SMOOTH) and a material delay (shipping lead time, via DELAY3). Customer demand steps up partway through the run; because the forecast and the shipments both lag, inventory dips well below target before recovering — the classic delay-induced overshoot seen in real supply chains.',
     notes: `## What this model shows
 
@@ -697,6 +705,7 @@ The ordering rule ignores orders already in transit. When inventory is low it ke
   {
     id: 'ref-population-collapse',
     name: 'Population Collapse',
+    tags: ['environment', 'overshoot and collapse', 'sub-models', 'table functions'],
     description: 'Overshoot-and-collapse world population model, checked against UN population estimates for 1950–2025 (2.48B → ~8.2B, typically within about 1.5%). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base. Once about a fifth of the resource base is gone, a tipping point (the Effect of Depletion on Carrying Capacity table) drags Carrying Capacity down fast: population peaks at about 9.7B in the late 2060s, overshoots, and collapses through the 2070s and 2080s to about 6.2B by 2100. Two sub-models (Pop and Resources) linked by two resource lookup tables and an XIDZ carrying-capacity ratio.',
     notes: `## What this model shows
 
@@ -868,6 +877,7 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
   {
     id: 'ref-two-segment-customers',
     name: 'Two-Segment Customers',
+    tags: ['business', 'exponential growth', 'subscripts', 'tutorial'],
     description: 'A customer base split into East and West. One apply-to-all equation grows both segments; the differences live in subscripted constants, and a single scalar total is computed once with SUM. The template shows the segment pattern the book recommends: one equation, per-segment parameters, a total referenced rather than recomputed, and a conservation check.',
     notes: `## What this example is for
 
