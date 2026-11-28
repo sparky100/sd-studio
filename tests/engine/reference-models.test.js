@@ -39,6 +39,27 @@ describe('Reference models run without throwing', () => {
   }
 });
 
+describe('Every template explains how it works', () => {
+  for (const model of referenceModels) {
+    test(`${model.name}: notes describe the structure and feedback`, () => {
+      expect(typeof model.notes).toBe('string');
+      expect(model.notes.length).toBeGreaterThan(400);
+      expect(model.notes.toLowerCase()).toMatch(/balancing|reinforcing/);
+    });
+
+    test(`${model.name}: variables named in the notes exist in the model`, () => {
+      const known = new Set();
+      for (const key of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+        for (const v of model[key] || []) { known.add(v.id); known.add(v.name); }
+      }
+      // Bold identifiers with an underscore are variable names, not prose.
+      const named = [...model.notes.matchAll(/\*\*([A-Za-z0-9_]+)\*\*/g)]
+        .map(m => m[1]).filter(n => n.includes('_'));
+      for (const n of named) expect(known.has(n), `${n} is not a variable`).toBe(true);
+    });
+  }
+});
+
 describe('Population Collapse template notes', () => {
   test('the notes field is populated and explains how the model works', () => {
     const model = referenceModels.find(m => m.id === 'ref-population-collapse');

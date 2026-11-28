@@ -1,3 +1,3 @@
 {
-  "notes": "The \"Loop polarity uncertain\" warning now names the links behind it (with how many loops each affects) and gives a count, instead of listing every loop label on large models."
+  "notes": "Every built-in template now carries notes explaining how it works: its purpose, stocks and flows, main feedback loops, and what to try changing."
 }
