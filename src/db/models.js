@@ -57,10 +57,10 @@ export async function getModel(id) {
     .single();
 }
 
-export async function createModel(userId, name, description = '', modelJson = EMPTY_MODEL_JSON) {
+export async function createModel(userId, name, description = '', modelJson = EMPTY_MODEL_JSON, tags = []) {
   return supabase
     .from('sd_models')
-    .insert({ user_id: userId, name, description, model_json: modelJson })
+    .insert({ user_id: userId, name, description, model_json: modelJson, ...(tags.length ? { tags } : {}) })
     .select()
     .single();
 }
