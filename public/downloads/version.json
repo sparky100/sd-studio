@@ -1,5 +1,5 @@
 {
-  "version": "0.8.76",
-  "notes": "Built-in templates now carry tags (topic, behaviour shown, feature taught), and the Templates tab can be searched and filtered by tag.",
-  "serverSha256": "70f491950e836fb94bf7cf7543363afa3b62ec448f4c38d5a4aa75c4e85de6ea"
+  "version": "0.8.77",
+  "notes": "Five new built-in templates: Bathtub, Fishery (tragedy of the commons), Project Rework Cycle, Growth and Underinvestment, and Fixes That Fail.",
+  "serverSha256": "184a79942972907c86d46dcab64d2b6163a400e118e50dde18595c30271cae23"
 }
