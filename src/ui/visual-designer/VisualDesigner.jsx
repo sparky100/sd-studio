@@ -871,7 +871,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, replayPlaying = false, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false, minHeight = '500px' }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, replayPlaying = false, replayLoop = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false, minHeight = '500px' }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -1640,6 +1640,16 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // without dimming anything; picking one (click) dims everything else and
   // changes no colours. See edgesWithH and styledNodes.
   const edgeInHoveredLoop = selectedLoopEdgeMatcher(hovLoop, id => resolveVariableId(id, model));
+  // Replay (Diagram view): the loop in charge at the scrub position, from
+  // ResultsFlowReplay (replayLoopInCharge.js). Its causal links take the
+  // loop's polarity colour and carry moving dots; nothing else dims.
+  const edgeInReplayLoop = useMemo(
+    () => (replayLoop ? selectedLoopEdgeMatcher(replayLoop, id => resolveVariableId(id, model)) : null),
+    [replayLoop, model],
+  );
+  const replayLoopColor = replayLoop ? (replayLoop.type === 'R' ? d.polarityPositive : d.polarityNegative) : null;
+  const replayLoopNodeSet = useMemo(() => (replayLoop ? new Set(replayLoop.nodeIds) : null), [replayLoop]);
+  const replayLoopSpeed = replayLoop ? 16 + 50 * Math.min(1, Math.max(0, replayLoop.share ?? 0.5)) : 0;
   // Selecting a variable that has ghosts rings its primary and every ghost,
   // without dimming anything, so "where are its other copies?" is answered
   // by looking.
@@ -3384,11 +3394,16 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           ...(pickedLoopNodes && !edgeInPickedLoop(e) ? { opacity: 0.15 } : {}),
           ...(hovered ? { stroke: d.loopHighlight, ...(e.type === 'causalLink' ? { strokeWidth: 3.5 } : {}), strokeOpacity: 1, opacity: 1 } : {}),
         };
+        const inReplayLoop = e.type === 'causalLink' && !hovered && !!edgeInReplayLoop && edgeInReplayLoop(e);
+        if (inReplayLoop) {
+          loopStyle.stroke = replayLoopColor; loopStyle.strokeWidth = 2.5; loopStyle.strokeOpacity = 1;
+        }
         const styled = { ...e, selected: selectedType === 'causalLink' && selectedId === e.id,
           ...(Object.keys(loopStyle).length ? { style: { ...e.style, ...loopStyle } } : {}),
           ...(hovered ? { markerEnd: { ...(e.markerEnd || PIPE_DEFAULT_MARKER_END), color: d.loopHighlight } } : {}) };
         return e.type === 'causalLink'
-          ? { ...styled, data: { ...e.data, hidePolarity: !!pickedLoopNodes && !edgeInPickedLoop(e), onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
+          ? { ...styled, data: { ...e.data, hidePolarity: !!pickedLoopNodes && !edgeInPickedLoop(e), onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint,
+            ...(inReplayLoop ? { loopPulseSpeed: replayLoopSpeed, loopPulseColor: replayLoopColor, loopPulsePlaying: replayPlaying } : {}) } }
           : withFlowMotion(styled);
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
@@ -3515,6 +3530,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           // the node's shape (circle, box, valve), unlike a box-shadow on
           // React Flow's square wrapper.
           ...(ghostMarked.has(n.id) ? { filter: `drop-shadow(0 0 2px ${d.accent}) drop-shadow(0 0 5px ${d.accent})` } : {}),
+          // Replay: the loop in charge glows in its R/B colour, so it reads
+          // even with causal links switched off.
+          ...(replayLoopNodeSet?.has(realId) && VARIABLE_LIST_KEY[n.type] !== undefined
+            ? { filter: `drop-shadow(0 0 3px ${replayLoopColor}) drop-shadow(0 0 6px ${replayLoopColor})` } : {}),
           ...(hilited.has(realId) && VARIABLE_LIST_KEY[n.type] !== undefined
             ? { opacity: 1, filter: `drop-shadow(0 0 3px ${d.loopHighlight}) drop-shadow(0 0 6px ${d.loopHighlight})` } : {}),
           // "Add causal link…" in progress — a ring on every other node
@@ -3735,6 +3754,25 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               fontFamily: t.fontMono, fontVariantNumeric: 'tabular-nums', boxShadow: t.shadow.sm, pointerEvents: 'none',
             }}
           >{replayTimeBadge}</div>
+        )}
+        {/* Replay: which loop is in charge right now, under the time badge.
+            Coloured by loop type (the same R/B colours as polarity), wraps
+            to two lines on a phone rather than covering the canvas. */}
+        {replayTimeBadge && replayLoop?.caption && (
+          <div
+            data-testid="replay-loop-caption"
+            style={{
+              position: 'absolute', top: '56px', left: badgeLeft, zIndex: 20,
+              maxWidth: `min(320px, calc(100% - ${badgeLeft} - 72px))`,
+              background: d.surfaceAlt, border: `1px solid ${replayLoopColor}66`, borderLeft: `4px solid ${replayLoopColor}`,
+              borderRadius: t.radius.md, padding: '5px 8px', boxShadow: t.shadow.sm, pointerEvents: 'none',
+              fontSize: '12px', lineHeight: 1.3, color: d.text,
+            }}
+          >
+            <div style={{ display: '-webkit-box', WebkitLineClamp: 2, WebkitBoxOrient: 'vertical', overflow: 'hidden' }}>
+              <span style={{ fontWeight: 700, color: replayLoopColor }}>{replayLoop.caption.lead}</span>{' '}{replayLoop.caption.name}
+            </div>
+          </div>
         )}
 
         {/* "Add causal link…" in-progress banner — top-center so it doesn't

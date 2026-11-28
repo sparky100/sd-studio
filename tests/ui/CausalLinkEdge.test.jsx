@@ -111,3 +111,17 @@ describe('CausalLinkEdge — delay marks (UX-04)', () => {
     expect(container.textContent).toContain('Long delay');
   });
 });
+
+describe('CausalLinkEdge — replay loop-in-charge dots', () => {
+  test('no dots normally', () => {
+    const { container } = renderEdge();
+    expect(container.querySelector('[data-testid="loop-pulse-dots"]')).toBeNull();
+  });
+  test('dots along the link, in the loop colour, when it is on the loop in charge', () => {
+    const { container } = renderEdge({ loopPulseSpeed: 40, loopPulseColor: '#ff0000', loopPulsePlaying: true });
+    const dots = container.querySelector('[data-testid="loop-pulse-dots"]');
+    expect(dots).toBeTruthy();
+    expect(dots.getAttribute('stroke')).toBe('#ff0000');
+    expect(dots.getAttribute('d')).toBe(container.querySelector('path.react-flow__edge-path').getAttribute('d'));
+  });
+});

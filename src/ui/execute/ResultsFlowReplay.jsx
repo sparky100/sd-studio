@@ -10,6 +10,9 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { formatDateAtStep, stepMsOf } from '../shared/charts/formatValue.js';
+import { computeLoopDominance } from '../../engine/loopDominance.js';
+import { groupByDesignLoop, loopNamer } from '../../engine/loopDominanceSummary.js';
+import { smoothedDominantIds, replayMinSegment, loopInChargeAt, loopEdgeSpec } from './replayLoopInCharge.js';
 
 const CHART_WIDTH_MIN = 280; // legibility floor for the legend/axis labels
 const CHART_WIDTH_MAX = 700; // don't let it swallow the canvas
@@ -71,6 +74,49 @@ export default function ResultsFlowReplay({
     setSelfScrubIndex(0);
     setSelfPlaying(false);
   }, [displayResult]);
+
+  // Loop in charge during replay (replayLoopInCharge.js). Scored after the
+  // canvas has painted (a timeout, not during render), so a big model never
+  // delays the diagram appearing; until then, or when the model can't be
+  // scored (too many loops, no loops), nothing is highlighted. Reads only the
+  // structure, so renaming a loop doesn't re-score.
+  const [dominance, setDominance] = useState(null);
+  useEffect(() => {
+    setDominance(null);
+    if (!displayResult || !model) return undefined;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      try {
+        const dom = computeLoopDominance(model, displayResult);
+        if (!cancelled && dom && !dom.unsupported && !dom.tooComplex && dom.loops?.length) setDominance(groupByDesignLoop(dom));
+      } catch { /* no highlight rather than a broken replay */ }
+    }, 60);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [displayResult, model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions, model?.subscriptRanges]); // eslint-disable-line react-hooks/exhaustive-deps
+  const smoothedIds = useMemo(
+    () => (dominance ? smoothedDominantIds(dominance.intervals, replayMinSegment(dominance.intervals.length)) : []),
+    [dominance],
+  );
+  const loopNames = model?.loopNames;
+  const nameOfLoop = useMemo(() => (dominance ? loopNamer(dominance.loops, loopNames) : null), [dominance, loopNames]);
+  const inCharge = loopInChargeAt(dominance, smoothedIds, scrubIndex);
+  // Share rounded to 10% steps so the canvas only re-styles the loop's links
+  // when the dots' speed visibly changes, not on every scrub tick.
+  const inChargeId = inCharge?.loop.id ?? null;
+  const inChargeShare = inCharge?.share == null ? null : Math.round(inCharge.share * 10) / 10;
+  const replayLoop = useMemo(() => {
+    if (!inChargeId) return null;
+    const loop = dominance.loops.find(l => l.id === inChargeId);
+    const spec = loopEdgeSpec(loop);
+    const kind = loop.type === 'R' ? 'Reinforcing' : 'Balancing';
+    return {
+      ...spec, type: loop.type, share: inChargeShare,
+      caption: {
+        lead: `${loop.id} ${kind} loop in charge${inChargeShare != null ? ` (${Math.round(inChargeShare * 100)}%)` : ''}:`,
+        name: nameOfLoop(loop),
+      },
+    };
+  }, [inChargeId, inChargeShare, dominance, nameOfLoop]);
 
   // Side-by-side column only — mirrors VariableExplorer.jsx's collapsed/
   // onCollapsedChange naming convention (not its position:absolute
@@ -348,7 +394,7 @@ export default function ResultsFlowReplay({
             that still behaves exactly like the original flex:1 did. */}
         <div style={{ flex: '1 1 0%', minWidth: 0, minHeight: 0, position: 'relative' }}>
           <VisualDesigner
-            model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines} replayPlaying={playing}
+            model={model} readOnly simulationResult={displayResult} scrubIndex={scrubIndex} showSparklines={showSparklines} replayPlaying={playing} replayLoop={replayLoop}
             replayTimeBadge={timeBadge}
             onCanvasNodeSelect={handleCanvasNodeSelect} onCanvasPaneClear={handleCanvasPaneClear}
           />

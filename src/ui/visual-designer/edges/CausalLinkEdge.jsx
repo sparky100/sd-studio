@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useInternalNode } from '@xyflow/react';
 import EdgeLabelPortal from './EdgeLabelPortal.jsx';
+import MovingDots from './MovingDots.jsx';
 import { NODE_SHAPES, DEFAULT_SHAPE } from '../nodeShapes.js';
 import { getFloatingEdgeParamsWithBow, getFloatingCurvedPath, avoidChipRow, pullBackFromCenter } from '../edgeGeometry.js';
 import { getBundledEdgeParams } from '../edgeBundling.js';
@@ -201,6 +202,16 @@ export default function CausalLinkEdge({ id, source, target, data, style = {}, m
         {unbacked && <title>No evidence or assumption backs this link yet{crossesLane ? ' — also crosses a sub-model lane boundary' : ''}</title>}
         {!unbacked && crossesLane && <title>Crosses a sub-model lane boundary</title>}
       </path>
+      {/* Replay: this link is on the loop currently in charge — dots run
+          along it in the loop's colour, faster the bigger its share
+          (VisualDesigner sets data.loopPulseSpeed/Color/Playing — flat
+          primitives, so an unchanged edge keeps its object identity). */}
+      {typeof data?.loopPulseSpeed === 'number' && (
+        <MovingDots
+          d={edgePath} speed={data.loopPulseSpeed} playing={data.loopPulsePlaying}
+          color={data.loopPulseColor} testId="loop-pulse-dots"
+        />
+      )}
       {/* Wider, invisible hit-target so clicking anywhere near the curve (not
           just the 18px polarity badge) opens the edit popover — the visible
           stroke above is only 1.5px, too thin to reliably click. */}
