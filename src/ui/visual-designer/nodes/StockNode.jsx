@@ -33,6 +33,9 @@ export default function StockNode({ data, selected }) {
   // ramp — besides not tracking the theme at all, red vs green is the
   // classic protanopia/deuteranopia clash; tank-fill (the gradient below)
   // already encodes the same level redundantly via height, not just hue.
+  // Opaque (a mix, not an alpha) so a glow behind the node — the replay's
+  // loop-in-charge highlight — can't tint the water through it.
+  const tankColor = t.lerpColor(d.sdStock.fill, d.sdStock.border, 0.4);
   const heatPct = tankFill !== null ? tankFill / 100 : 0.5;
   const heatBorder = tankFill !== null
     ? t.lerpColor(d.accent, d.heatHigh, Math.abs(heatPct - 0.5) * 2)
@@ -50,7 +53,7 @@ export default function StockNode({ data, selected }) {
         // clearly tinted fill topped by a 2px "water line" so the level
         // reads at a glance on a phone, not just a faint wash.
         background: tankFill !== null
-          ? `linear-gradient(to top, ${d.sdStock.border}66 0%, ${d.sdStock.border}66 calc(${tankFill}% - 1px), ${d.sdStock.border} calc(${tankFill}% - 1px), ${d.sdStock.border} calc(${tankFill}% + 1px), ${d.sdStock.fill} calc(${tankFill}% + 1px), ${d.sdStock.fill} 100%)`
+          ? `linear-gradient(to top, ${tankColor} 0%, ${tankColor} calc(${tankFill}% - 1px), ${d.sdStock.border} calc(${tankFill}% - 1px), ${d.sdStock.border} calc(${tankFill}% + 1px), ${d.sdStock.fill} calc(${tankFill}% + 1px), ${d.sdStock.fill} 100%)`
           : d.sdStock.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         padding: '6px 8px', boxSizing: 'border-box',
