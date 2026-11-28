@@ -64,17 +64,17 @@ describe('Phase 5: semantic reference baselines', () => {
     expect(model.flows.every(f => f.units === 'units/week')).toBe(true);
     const byId = Object.fromEntries(model.flows.map(f => [f.id, f]));
     expect([byId.receipts.sourceStockId, byId.receipts.destStockId]).toEqual(['supply_line', 'inventory']);
-    expect([byId.production.sourceStockId, byId.production.destStockId]).toEqual([null, 'supply_line']);
-    expect([byId.shipment_rate.sourceStockId, byId.shipment_rate.destStockId]).toEqual(['inventory', null]);
+    expect([byId.orders.sourceStockId, byId.orders.destStockId]).toEqual([null, 'supply_line']);
+    expect([byId.shipments.sourceStockId, byId.shipments.destStockId]).toEqual(['inventory', null]);
     const baseRun = assertValidAndRuns(model);
     expect(series(baseRun, 'inventory')[0]).toBeCloseTo(100, 8);
-    expect(series(baseRun, 'supply_line')[0]).toBeCloseTo(50, 8);
-    const baseProduction = series(baseRun, 'production');
+    expect(series(baseRun, 'supply_line')[0]).toBeCloseTo(80, 8);
+    const baseProduction = series(baseRun, 'orders');
     const intervention = structuredClone(model);
-    intervention.constants.find(c => c.id === 'desired_inventory').value = 200;
+    intervention.constants.find(c => c.id === 'demand_step').value = 10;
     const interventionRun = assertValidAndRuns(intervention);
-    const increasedProduction = series(interventionRun, 'production');
-    expect(increasedProduction[0]).toBeGreaterThan(baseProduction[0] + 1);
+    const increasedProduction = series(interventionRun, 'orders');
+    expect(Math.max(...increasedProduction)).toBeGreaterThan(Math.max(...baseProduction) + 1);
   });
 
   test('workforce pipeline: trainees transfer into workers, and training delay changes capacity', () => {

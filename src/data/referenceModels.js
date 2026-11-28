@@ -39,13 +39,18 @@ Three stocks, with people moving one way through them: **Susceptible → Infecte
       { id: 'recovery_rate', name: 'recovery_rate', units: 'people/week', equation: 'gamma * Infected', sourceStockId: 'infected', destStockId: 'recovered', biflow: false },
     ],
     auxiliaries: [
-      { id: 'total_population', name: 'total_population', units: 'people', equation: 'Susceptible + Infected + Recovered', description: 'Total population (constant)' },
+      { id: 'total_population', name: 'total_population', units: 'people', equation: 'Susceptible + Infected + Recovered', description: 'Everyone in the model: the sum of the three stocks. It stays at 10,100 because nobody is born, dies or moves in or out, and the Tests tab checks that it does' },
     ],
     constants: [
       { id: 'beta', name: 'beta', units: '1/week', value: 0.3, min: 0, max: 1, description: 'Transmission rate' },
       { id: 'gamma', name: 'gamma', units: '1/week', value: 0.1, min: 0, max: 1, description: 'Recovery rate' },
     ],
-    tableFunctions: [], causalLinks: [], goals: [
+    tableFunctions: [],
+    causalLinks: [
+      { id: 'cl-sir-total-infection', fromId: 'total_population', toId: 'infection_rate', polarity: '-' },
+      { id: 'cl-sir-infected-recovery', fromId: 'infected', toId: 'recovery_rate', polarity: '+' },
+    ],
+    goals: [
       { id: 'goal-peak', label: 'Peak infected < 5000', metric: 'stock peak', variableId: 'infected', operator: '<', target: 5000 },
     ],
     assumptions: [
@@ -62,15 +67,39 @@ Three stocks, with people moving one way through them: **Susceptible → Infecte
       { id: 'bl-sir-values-6', recordType: 'assumption', recordId: 'as-sir-values', targetType: 'variable', targetId: 'beta' },
       { id: 'bl-sir-values-7', recordType: 'assumption', recordId: 'as-sir-values', targetType: 'variable', targetId: 'gamma' },
       { id: 'bl-sir-values-8', recordType: 'assumption', recordId: 'as-sir-values', targetType: 'stock', targetId: 'infected' },
+      { id: 'bl-sir-mixing-9', recordType: 'assumption', recordId: 'as-sir-mixing', targetType: 'causal_link', targetId: 'cl-sir-total-infection' },
+      { id: 'bl-sir-immunity-10', recordType: 'assumption', recordId: 'as-sir-immunity', targetType: 'causal_link', targetId: 'cl-sir-infected-recovery' },
     ],
-    graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 100, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['susceptible', 'infected', 'recovered'] },
+    tests: [
+      {
+        id: 'check-sir-total',
+        kind: 'balance',
+        label: 'Total population stays at 10,100',
+        left: { variableId: 'total_population' },
+        right: { value: 10100 },
+        tolerance: 0.5,
+        toleranceMode: 'absolute',
+        at: 'every',
+      },
+    ],
+    graph: {
+      nodes: {
+        susceptible: { x: 100, y: 330 },
+        infection_rate: { x: 340, y: 328 },
+        infected: { x: 528, y: 330 },
+        recovery_rate: { x: 768, y: 328 },
+        recovered: { x: 956, y: 330 },
+        total_population: { x: 556, y: 110 },
+      },
+      edges: [],
+    },
+    experimentDefaults: { stopTime: 100, dt: 0.1, timeUnit: 'weeks', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['susceptible', 'infected', 'recovered'] },
   },
 
   {
     id: 'ref-bass-diffusion',
     name: 'Bass Diffusion',
-    description: 'Bass (1969) model of new product adoption. Captures both innovation (word of mass media) and imitation (word of mouth) adoption processes, producing the classic S-curve adoption pattern.',
+    description: 'Bass (1969) model of new product adoption. Captures both innovation (mass media and advertising) and imitation (word of mouth) adoption processes, producing the classic S-curve adoption pattern.',
     notes: `## What this model shows
 
 How a new product spreads through a market of 10,000 people, producing the classic S-shaped adoption curve. Under the default settings adoption peaks at about **1,100 people a period around period 6**, and almost everyone (99.6%) has adopted by period 20.
@@ -100,7 +129,7 @@ The peak comes when the two loops trade places in strength.
 - Change **MSize**: the curve scales but its timing does not.`,
     stocks: [
       { id: 'adopters', name: 'adopters', units: 'people', initialEquation: '0', nonNegative: true, description: 'Cumulative adopters' },
-      { id: 'non_adopters', name: 'non_adopters', units: 'people', initialEquation: '10000', nonNegative: true, description: 'Potential adopters remaining' },
+      { id: 'non_adopters', name: 'non_adopters', units: 'people', initialEquation: 'MSize', nonNegative: true, description: 'Potential adopters remaining; the whole market (MSize) at the start' },
     ],
     flows: [
       { id: 'adoptionRate', name: 'adoptionRate', units: 'people/period', equation: '(p + q * adopters / MSize) * non_adopters', sourceStockId: 'non_adopters', destStockId: 'adopters', biflow: false },
@@ -112,7 +141,7 @@ The peak comes when the two loops trade places in strength.
       { id: 'MSize', name: 'MSize', units: 'people', value: 10000, min: 1000, max: 100000, description: 'Total market size' },
     ],
     tableFunctions: [], causalLinks: [], goals: [
-      { id: 'goal-sat', label: 'Saturation ≥95% by period 20', metric: 'stock final value', variableId: 'adopters', operator: '>=', target: 9500 },
+      { id: 'goal-sat', label: 'Saturation ≥95% by the end (period 30)', metric: 'stock final value', variableId: 'adopters', operator: '>=', target: 9500 },
     ],
     assumptions: [
       { id: 'as-bass-structure', name: 'Bass adoption structure', text: 'Each remaining potential adopter adopts at a rate p (external influence, such as advertising) plus q times the share of the market that has already adopted (imitation), as in Bass (1969). Adoption happens once: no one abandons the product, and the market size is fixed.' },
@@ -180,7 +209,7 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
 
 *The sales figures are illustrative, generated from known rates plus a little noise, so you can see calibration recover them.*`,
     stocks: [
-      { id: 'potential_customers', name: 'potential_customers', units: 'households', initialEquation: '50000', nonNegative: true, description: 'Households in the region that have not signed up yet' },
+      { id: 'potential_customers', name: 'potential_customers', units: 'households', initialEquation: 'market_size', nonNegative: true, description: 'Households in the region that have not signed up yet' },
       { id: 'customers', name: 'customers', units: 'households', initialEquation: '0', nonNegative: true, description: 'Households that have signed up (compared with the sales records)' },
     ],
     flows: [
@@ -247,16 +276,14 @@ The populations balance at **prey = gamma / delta = 20** and **predators = alpha
 - **Predation (balancing):** more prey feed more predators, and more predators eat more prey. This loop runs through both stocks, and the delay as each catches up with the other produces the cycle.
 - **Predator death (balancing):** more predators means more predator deaths.
 
-Loop shows some of these loops with a "?" because the multiplied terms (prey x predator) do not have a sign that can be read from the formula alone.
-
 ## Things to try
 
 - Start at **20 prey and 10 predators**: nothing moves, because that is the balance point.
 - Start at **25 prey and 10 predators**: small, gentle cycles about every 5 time units. The size of the swing depends only on how far from the balance point you start; nothing in the model damps it.
 - Raise **gamma** or lower **delta** to move the balance point and change the cycle.`,
     stocks: [
-      { id: 'prey', name: 'prey', units: 'animals', initialEquation: '100', nonNegative: false, description: 'Prey population' },
-      { id: 'predator', name: 'predator', units: 'animals', initialEquation: '20', nonNegative: false, description: 'Predator population' },
+      { id: 'prey', name: 'prey', units: 'animals', initialEquation: '100', nonNegative: true, description: 'Prey population' },
+      { id: 'predator', name: 'predator', units: 'animals', initialEquation: '20', nonNegative: true, description: 'Predator population' },
     ],
     flows: [
       { id: 'preyGrowth', name: 'preyGrowth', units: 'animals/time', equation: 'alpha * prey', sourceStockId: null, destStockId: 'prey', biflow: false },
@@ -289,79 +316,136 @@ Loop shows some of these loops with a "?" because the multiplied terms (prey x p
       { id: 'bl-lv-values-10', recordType: 'assumption', recordId: 'as-lv-values', targetType: 'stock', targetId: 'predator' },
     ],
     graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 200, dt: 0.05, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['prey', 'predator'] },
+    experimentDefaults: { stopTime: 50, dt: 0.025, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['prey', 'predator'] },
   },
 
   {
     id: 'ref-inventory-oscillation',
-    name: 'Inventory Oscillation (Beer Game)',
-    description: 'Supply chain inventory model based on the Beer Game. Demonstrates how delays in ordering and supply chains cause oscillation and amplification of demand fluctuations (the bullwhip effect).',
+    name: 'Inventory Oscillation (Stock Management)',
+    description: 'One stage of a supply chain managing its stock. Customer demand steps up; the stage forecasts demand, orders enough to cover it and to close any gap in inventory and in the supply line, and orders take 8 weeks to arrive. Because the ordering rule pays too little attention to what is already on order, inventory dips well below target, overshoots it, and settles only slowly (the oscillation behind the Beer Game).',
     notes: `## What this model shows
 
-A simple supply chain: units on order (**supply_line**) arrive into **inventory** after a delivery delay, and an ordering rule tops the supply line up. Under the default settings inventory stays at **100 units for the whole run**, while the supply line drains from 50 to 25 units and production rises from 0 to 5 units a week.
+How a supply-chain stage that manages its stock sensibly can still swing. Demand steps up from 10 to 15 units a week at week 10. Inventory, held at its 100-unit target, **falls to about 73 at week 20**, **overshoots to about 103 at week 46**, dips back to about 99.6 near week 72, and takes until roughly week 100 to settle. Orders peak at about 19 units a week while demand only rose to 15, an amplification of the real change (the start of the bullwhip effect).
 
 ## How it works
 
-- **production** (orders placed) = the demand forecast (10 a week) + (desired_inventory - inventory) / adjustment_time - supply_line / delivery_delay, never negative.
-- **receipts** = supply_line / delivery_delay: a first-order delay averaging 5 weeks.
-- **shipment_rate** (shipments out of inventory) = the smaller of inventory and supply_line / delivery_delay.
+Two stocks, **inventory** and **supply_line** (units ordered but not yet received), joined by a delivery delay.
+
+- **customer_demand** steps up once. **expected_demand** = SMOOTH(customer_demand, 4 weeks), so the forecast lags.
+- **shipments** = the smaller of customer_demand and inventory / 1 week: customers are served from stock.
+- **orders** = expected_demand + **gap_correction**, never negative. The correction closes the **inventory_gap** (target minus stock) and **supply_line_gap** (what should be on order minus what is) over **adjustment_time** (6 weeks).
+- **receipts** = supply_line / delivery_delay: a first-order delay averaging 8 weeks.
 
 ## Feedback loops
 
-- **Inventory correction (balancing):** a gap below desired inventory raises orders, which arrive later and close the gap.
-- **Supply line drain (balancing):** the supply line empties at a rate proportional to its size.
-- **Ordering against the supply line (balancing):** the more is already on order, the less production orders.
+- **Inventory correction (balancing):** low inventory raises orders, which arrive 8 weeks later and refill it.
+- **Supply line fill (balancing):** the more is on order, the faster deliveries arrive, until the supply line settles at expected demand x delivery delay (120 units here).
+- **Supply line correction (balancing):** a small supply-line gap lowers orders, but only by **supply_line_weight** (0.2), so the rule counts only a fifth of what is already on its way.
+- **Shipping (balancing):** when stock is short, the more is on hand the faster it can ship, which draws it down. It only bites when inventory / 1 week is below demand.
 
-## Known limitation
-
-Shipments out of inventory are set to the same rate as receipts into it, so inventory's inflow and outflow always cancel. Inventory never changes, whatever values you choose, and the model does not show the oscillation or bullwhip effect its name describes. A demand-driven shipment rate would be needed for that.
+**Why it swings.** The rule keeps ordering more while inventory is low, forgetting most of what is already in transit. When those deliveries land together, inventory overshoots; the same rule then cuts orders hard, and the cycle repeats with shrinking size.
 
 ## Things to try
 
-- Change **delivery_delay** or **adjustment_time** and watch the supply line settle to a new level. With a 10-week delay it starts in balance and does not move.
-- Start inventory at 60: it stays at 60, and the ordering rule holds a larger supply line (37.5 units) because of the permanent gap.`,
+- Set **supply_line_weight** to 1: the stage counts everything on order, inventory dips to about 76 and recovers with no overshoot.
+- Set **supply_line_weight** to 0: it ignores the supply line completely, and the swing grows (dip to about 72, overshoot to about 106, still moving at week 117).
+- Cut **adjustment_time** to 3 weeks: more aggressive correction gives a shallower dip (about 79) and a smaller overshoot (about 103).
+- Cut **delivery_delay** to 4 weeks: the dip is about 80 and the overshoot nearly disappears (about 101): short delays matter most.
+- Double the step with **demand_step** = 10: the dip is deeper (about 46), the overshoot about 106.`,
     stocks: [
-      { id: 'inventory', name: 'inventory', units: 'units', initialEquation: '100', nonNegative: true, description: 'Current stock level' },
-      { id: 'supply_line', name: 'supply_line', units: 'units', initialEquation: '50', nonNegative: true, description: 'Units on order, not yet received' },
+      { id: 'inventory', name: 'inventory', units: 'units', initialEquation: 'desired_inventory', nonNegative: true, description: 'Stock on hand; starts at its target' },
+      { id: 'supply_line', name: 'supply_line', units: 'units', initialEquation: 'customer_demand_start * delivery_delay', nonNegative: true, description: 'Units ordered but not yet received; starts at the amount needed to deliver the starting demand' },
     ],
     flows: [
-      { id: 'shipment_rate', name: 'shipment_rate', units: 'units/week', equation: 'MIN(inventory, supply_line / delivery_delay)', sourceStockId: 'inventory', destStockId: null, biflow: false },
-      { id: 'production', name: 'production', units: 'units/week', equation: 'MAX(0, expected_demand + (desired_inventory - inventory) / adjustment_time - supply_line / delivery_delay)', sourceStockId: null, destStockId: 'supply_line', biflow: false },
-      { id: 'receipts', name: 'receipts', units: 'units/week', equation: 'supply_line / delivery_delay', sourceStockId: 'supply_line', destStockId: 'inventory', biflow: false },
+      { id: 'shipments', name: 'shipments', units: 'units/week', equation: 'MIN(customer_demand, inventory / min_shipment_time)', sourceStockId: 'inventory', destStockId: null, biflow: false, description: 'Units shipped to customers: what they ask for, limited to what is on hand' },
+      { id: 'orders', name: 'orders', units: 'units/week', equation: 'MAX(0, expected_demand + gap_correction)', sourceStockId: null, destStockId: 'supply_line', biflow: false, description: 'Orders placed with the supplier: expected demand, plus a correction for the inventory gap and for the supply-line gap' },
+      { id: 'receipts', name: 'receipts', units: 'units/week', equation: 'supply_line / delivery_delay', sourceStockId: 'supply_line', destStockId: 'inventory', biflow: false, description: 'Deliveries arriving: a first-order delay averaging delivery_delay weeks' },
     ],
     auxiliaries: [
-      { id: 'expected_demand', name: 'expected_demand', units: 'units/week', equation: '10', description: 'Forecast demand rate' },
+      { id: 'customer_demand', name: 'customer_demand', units: 'units/week', equation: 'customer_demand_start + STEP(demand_step, step_time)', description: 'What customers ask for each week: steps up once' },
+      { id: 'expected_demand', name: 'expected_demand', units: 'units/week', equation: 'SMOOTH(customer_demand, demand_averaging_time)', description: 'Forecast demand: customer demand averaged over demand_averaging_time weeks, so it lags the step' },
+      { id: 'inventory_gap', name: 'inventory_gap', units: 'units', equation: 'desired_inventory - inventory', description: 'How far inventory is below its target (negative when above)' },
+      { id: 'supply_line_gap', name: 'supply_line_gap', units: 'units', equation: 'expected_demand * delivery_delay - supply_line', description: 'How far the supply line is below what the expected demand needs over the delivery delay (negative when above)' },
+      { id: 'gap_correction', name: 'gap_correction', units: 'units/week', equation: '(inventory_gap + supply_line_weight * supply_line_gap) / adjustment_time', description: 'Extra orders (or fewer, if negative) to close the inventory gap and the weighted supply-line gap over adjustment_time weeks' },
     ],
     constants: [
-      { id: 'desired_inventory', name: 'desired_inventory', units: 'units', value: 100 },
-      { id: 'adjustment_time', name: 'adjustment_time', units: 'week', value: 8 },
-      { id: 'delivery_delay', name: 'delivery_delay', units: 'week', value: 5 },
+      { id: 'customer_demand_start', name: 'customer_demand_start', units: 'units/week', value: 10, description: 'Demand before the step' },
+      { id: 'demand_step', name: 'demand_step', units: 'units/week', value: 5, description: 'Size of the step in demand' },
+      { id: 'step_time', name: 'step_time', units: 'week', value: 10, description: 'When demand steps up' },
+      { id: 'demand_averaging_time', name: 'demand_averaging_time', units: 'week', value: 4, description: 'How slowly the forecast follows demand' },
+      { id: 'desired_inventory', name: 'desired_inventory', units: 'units', value: 100, description: 'Target stock on hand' },
+      { id: 'adjustment_time', name: 'adjustment_time', units: 'week', value: 6, description: 'Weeks over which gaps are closed; shorter means more aggressive ordering' },
+      { id: 'delivery_delay', name: 'delivery_delay', units: 'week', value: 8, description: 'Average weeks from order to delivery' },
+      { id: 'min_shipment_time', name: 'min_shipment_time', units: 'week', value: 1, description: 'Fastest the stage can ship what it has on hand' },
+      { id: 'supply_line_weight', name: 'supply_line_weight', units: '1', value: 0.2, min: 0, max: 1, description: 'How much attention ordering pays to the supply-line gap: 1 counts it fully, 0 ignores what is already on order' },
     ],
-    tableFunctions: [], causalLinks: [], goals: [],
+    tableFunctions: [],
+    causalLinks: [
+      { id: 'cl-inv-inventory-gap', fromId: 'inventory', toId: 'inventory_gap', polarity: '-', polaritySource: 'equation' },
+      { id: 'cl-inv-gap-correction', fromId: 'inventory_gap', toId: 'gap_correction', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-inv-correction-orders', fromId: 'gap_correction', toId: 'orders', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-inv-supply-receipts', fromId: 'supply_line', toId: 'receipts', polarity: '+', polaritySource: 'equation' },
+    ],
+    goals: [
+      { id: 'goal-inv-settles', label: 'Inventory back within 5% of target by week 120', metric: 'stock final value', variableId: 'inventory', operator: '>=', target: 95 },
+    ],
     assumptions: [
-      { id: 'as-inv-demand', name: 'Constant demand forecast', text: 'The demand forecast is fixed at 10 units a week for the whole run; the model has no separate customer demand input.' },
-      { id: 'as-inv-ordering', name: 'Ordering rule', text: 'Each week production orders the forecast, plus the gap between desired inventory (100 units) and inventory closed over 8 weeks, minus the supply line\'s delivery rate. Orders are never negative.' },
-      { id: 'as-inv-delivery', name: 'First-order delivery delay', text: 'Units on order arrive at supply_line / delivery_delay, an average delay of 5 weeks with arrivals spread out (first-order). Shipments out of inventory run at the same rate, limited by the inventory on hand.' },
-      { id: 'as-inv-values', name: 'Illustrative values', text: 'The starting stocks (100 in inventory, 50 on order), delays and targets are illustrative teaching values, not taken from the Beer Game or any real supply chain; no evidence is attached.' },
+      { id: 'as-inv-demand', name: 'One step in demand as a test input', text: 'Demand is 10 units a week and steps up by 5 at week 10. This is a test input to show the dynamics, not a forecast.' },
+      { id: 'as-inv-forecast', name: 'Forecast by exponential smoothing', text: 'Expected demand is a first-order exponential average of customer demand over 4 weeks.' },
+      { id: 'as-inv-ordering', name: 'Ordering rule: forecast plus partial gap correction', text: 'Orders are expected demand, plus the inventory gap and supply_line_weight times the supply-line gap, each closed over 6 weeks, never negative. A weight below 1 means the rule under-counts what is already on order, which is the misperception that drives the oscillation. The weight of 0.2 is a teaching value.' },
+      { id: 'as-inv-delivery', name: 'First-order delivery delay', text: 'Units on order arrive at supply_line / delivery_delay, an average of 8 weeks with arrivals spread out. The supplier can always deliver what is ordered.' },
+      { id: 'as-inv-shipping', name: 'Customers are served from stock', text: 'Shipments equal customer demand while stock lasts, and are limited to inventory / 1 week otherwise. Unmet demand is lost, not backlogged.' },
+      { id: 'as-inv-values', name: 'Illustrative values', text: 'The starting stocks, target, delays and times are teaching values, not taken from the Beer Game or any real supply chain; no evidence is attached.' },
     ],
     backingLinks: [
-      { id: 'bl-inv-demand-1', recordType: 'assumption', recordId: 'as-inv-demand', targetType: 'variable', targetId: 'expected_demand' },
-      { id: 'bl-inv-ordering-2', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'flow', targetId: 'production' },
-      { id: 'bl-inv-ordering-3', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'desired_inventory' },
-      { id: 'bl-inv-ordering-4', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'adjustment_time' },
-      { id: 'bl-inv-delivery-5', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'flow', targetId: 'receipts' },
-      { id: 'bl-inv-delivery-6', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'flow', targetId: 'shipment_rate' },
-      { id: 'bl-inv-delivery-7', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'variable', targetId: 'delivery_delay' },
-      { id: 'bl-inv-delivery-8', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'stock', targetId: 'supply_line' },
-      { id: 'bl-inv-values-9', recordType: 'assumption', recordId: 'as-inv-values', targetType: 'stock', targetId: 'inventory' },
+      { id: 'bl-inv-demand-1', recordType: 'assumption', recordId: 'as-inv-demand', targetType: 'variable', targetId: 'customer_demand' },
+      { id: 'bl-inv-demand-2', recordType: 'assumption', recordId: 'as-inv-demand', targetType: 'variable', targetId: 'customer_demand_start' },
+      { id: 'bl-inv-demand-3', recordType: 'assumption', recordId: 'as-inv-demand', targetType: 'variable', targetId: 'demand_step' },
+      { id: 'bl-inv-demand-4', recordType: 'assumption', recordId: 'as-inv-demand', targetType: 'variable', targetId: 'step_time' },
+      { id: 'bl-inv-forecast-5', recordType: 'assumption', recordId: 'as-inv-forecast', targetType: 'variable', targetId: 'expected_demand' },
+      { id: 'bl-inv-forecast-6', recordType: 'assumption', recordId: 'as-inv-forecast', targetType: 'variable', targetId: 'demand_averaging_time' },
+      { id: 'bl-inv-ordering-7', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'flow', targetId: 'orders' },
+      { id: 'bl-inv-ordering-8', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'desired_inventory' },
+      { id: 'bl-inv-ordering-9', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'adjustment_time' },
+      { id: 'bl-inv-ordering-10', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'supply_line_weight' },
+      { id: 'bl-inv-ordering-12', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'causal_link', targetId: 'cl-inv-inventory-gap' },
+      { id: 'bl-inv-ordering-20', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'causal_link', targetId: 'cl-inv-gap-correction' },
+      { id: 'bl-inv-ordering-23', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'causal_link', targetId: 'cl-inv-correction-orders' },
+      { id: 'bl-inv-ordering-24', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'gap_correction' },
+      { id: 'bl-inv-ordering-21', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'inventory_gap' },
+      { id: 'bl-inv-ordering-22', recordType: 'assumption', recordId: 'as-inv-ordering', targetType: 'variable', targetId: 'supply_line_gap' },
+      { id: 'bl-inv-delivery-13', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'flow', targetId: 'receipts' },
+      { id: 'bl-inv-delivery-14', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'variable', targetId: 'delivery_delay' },
+      { id: 'bl-inv-delivery-15', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'stock', targetId: 'supply_line' },
+      { id: 'bl-inv-delivery-16', recordType: 'assumption', recordId: 'as-inv-delivery', targetType: 'causal_link', targetId: 'cl-inv-supply-receipts' },
+      { id: 'bl-inv-shipping-17', recordType: 'assumption', recordId: 'as-inv-shipping', targetType: 'flow', targetId: 'shipments' },
+      { id: 'bl-inv-shipping-18', recordType: 'assumption', recordId: 'as-inv-shipping', targetType: 'variable', targetId: 'min_shipment_time' },
+      { id: 'bl-inv-values-19', recordType: 'assumption', recordId: 'as-inv-values', targetType: 'stock', targetId: 'inventory' },
     ],
-    graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'supply_line'] },
+    graph: {
+      nodes: {
+        orders: { x: 100, y: 638 },
+        supply_line: { x: 330, y: 640 },
+        receipts: { x: 600, y: 638 },
+        inventory: { x: 800, y: 640 },
+        shipments: { x: 1080, y: 638 },
+        supply_line_gap: { x: 380, y: 420 },
+        inventory_gap: { x: 850, y: 420 },
+        customer_demand: { x: 1150, y: 420 },
+        gap_correction: { x: 620, y: 190 },
+        expected_demand: { x: 930, y: 190 },
+        delivery_delay: { x: 490, y: 520 },
+        desired_inventory: { x: 690, y: 520 },
+        customer_demand_start: { x: 1150, y: 220 },
+      },
+      edges: [],
+    },
+    experimentDefaults: { stopTime: 120, dt: 0.125, timeUnit: 'weeks', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'supply_line', 'orders', 'customer_demand'] },
   },
 
   {
     id: 'ref-workforce-supply',
-    name: 'Workforce Supply Chain',
+    name: 'Workforce Pipeline',
     description: 'Human resource pipeline model showing how hiring, training, and retirement flows affect workforce capacity over time. Illustrates the delay between hiring decisions and productive workforce capacity.',
     notes: `## What this model shows
 
@@ -405,7 +489,11 @@ Two stocks in a pipeline: **trainees → workforce**.
       { id: 'training_time', name: 'training_time', units: 'years', value: 2 },
       { id: 'retirement_rate', name: 'retirement_rate', units: '1/year', value: 0.05 },
     ],
-    tableFunctions: [], causalLinks: [], goals: [],
+    tableFunctions: [],
+    causalLinks: [
+      { id: 'cl-wf-trainees-graduation', fromId: 'trainees', toId: 'graduation', polarity: '+' },
+    ],
+    goals: [],
     assumptions: [
       { id: 'as-wf-hiring', name: 'Hiring closes the workforce gap', text: 'Hiring each year is 10% of the gap between the desired workforce (1,000) and the experienced workforce, never negative. Trainees do not count towards the gap.' },
       { id: 'as-wf-training', name: 'Training takes two years, with no dropouts', text: 'Trainees become experienced after an average of 2 years (a first-order delay). Every trainee graduates; none leave during training.' },
@@ -421,15 +509,16 @@ Two stocks in a pipeline: **trainees → workforce**.
       { id: 'bl-wf-retirement-7', recordType: 'assumption', recordId: 'as-wf-retirement', targetType: 'flow', targetId: 'retirement' },
       { id: 'bl-wf-retirement-8', recordType: 'assumption', recordId: 'as-wf-retirement', targetType: 'stock', targetId: 'workforce' },
       { id: 'bl-wf-retirement-9', recordType: 'assumption', recordId: 'as-wf-retirement', targetType: 'variable', targetId: 'retirement_rate' },
+      { id: 'bl-wf-training-10', recordType: 'assumption', recordId: 'as-wf-training', targetType: 'causal_link', targetId: 'cl-wf-trainees-graduation' },
     ],
     graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 50, dt: 0.5, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['workforce', 'trainees'] },
+    experimentDefaults: { stopTime: 50, dt: 0.5, timeUnit: 'years', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['workforce', 'trainees'] },
   },
 
   {
     id: 'ref-thermostat',
     name: 'Thermostat',
-    description: 'Thermostat-controlled heating model over a 24-hour day. The heater is off at the setpoint, turns up in proportion as the room cools below it, and runs flat out one proportional band (1 degC) below it, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. A proportional thermostat, rather than an on/off switch, means the heater does not flip on and off every time step: the room settles just under the setpoint and the results do not depend on the step size. Narrow the proportional band towards zero to see an on/off switch chatter. Exercises clamping with MIN and MAX and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).',
+    description: 'A room heated by a proportional thermostat over a 24-hour day, while heat leaks out to an outdoor temperature that is coldest before dawn and warmest mid-afternoon. The room settles just under its 20 degC setpoint; narrow the proportional band towards zero to see an on/off switch chatter.',
     notes: `## What this model shows
 
 How a thermostat holds a room near its setpoint over a 24-hour day while the outdoor temperature swings from 6.5 degC before dawn to 19 degC mid-afternoon. Under the default settings the room warms from 18 degC and then sits **just under the 20 degC setpoint** (about 19.4 to 19.95 degC once it has warmed up), with the heater working hard overnight and almost off in the afternoon.
@@ -459,8 +548,8 @@ The two balance at a temperature a little below the setpoint. The colder it is o
       { id: 'room_temperature', name: 'room_temperature', units: 'degC', initialEquation: '18', nonNegative: false, description: 'Current room temperature' },
     ],
     flows: [
-      { id: 'heating_flow', name: 'heating_flow', units: 'degC/hr', equation: 'heater_power * heater_output', sourceStockId: null, destStockId: 'room_temperature', biflow: false, description: 'Heat the heater adds: its full power scaled by how far it is turned up' },
-      { id: 'heat_loss_flow', name: 'heat_loss_flow', units: 'degC/hr', equation: 'heat_loss_rate * (room_temperature - ambient_temperature)', sourceStockId: 'room_temperature', destStockId: null, biflow: false },
+      { id: 'heating_flow', name: 'heating_flow', units: 'degC/hour', equation: 'heater_power * heater_output', sourceStockId: null, destStockId: 'room_temperature', biflow: false, description: 'Heat the heater adds: its full power scaled by how far it is turned up' },
+      { id: 'heat_loss_flow', name: 'heat_loss_flow', units: 'degC/hour', equation: 'heat_loss_rate * (room_temperature - ambient_temperature)', sourceStockId: 'room_temperature', destStockId: null, biflow: false },
     ],
     auxiliaries: [
       { id: 'ambient_temperature', name: 'ambient_temperature', units: 'degC', equation: 'LOOKUP(ambient_temp_table, TIME)', description: 'Outside temperature over the day — coldest before dawn, warmest mid-afternoon' },
@@ -469,14 +558,14 @@ The two balance at a temperature a little below the setpoint. The colder it is o
     ],
     constants: [
       { id: 'setpoint', name: 'setpoint', units: 'degC', value: 20, description: 'Desired room temperature; the heater is off at or above it' },
-      { id: 'heater_power', name: 'heater_power', units: 'degC/hr', value: 3, description: 'Heating rate when the heater is on' },
-      { id: 'heat_loss_rate', name: 'heat_loss_rate', units: '1/hr', value: 0.15, description: 'Fractional heat loss to ambient' },
+      { id: 'heater_power', name: 'heater_power', units: 'degC/hour', value: 3, description: 'Heating rate at full power (heater_output = 1)' },
+      { id: 'heat_loss_rate', name: 'heat_loss_rate', units: '1/hour', value: 0.15, description: 'Fractional heat loss to ambient' },
       { id: 'proportional_band', name: 'proportional_band', units: 'degC', value: 1, min: 0.01, max: 4, description: 'How many degrees below the setpoint the heater reaches full power; it turns down in proportion as the room warms and is off at the setpoint. A narrower band controls more tightly; a band close to zero brings back an on/off switch that chatters at the step size' },
     ],
     tableFunctions: [
       {
         id: 'ambient_temp_table', name: 'ambient_temp_table', inputVariableId: null, outputUnits: 'degC', interpolation: 'linear',
-        description: 'Seasonal outdoor air temperature driving the building heat balance.',
+        description: 'Outdoor air temperature over one day (degC by hour), driving the room\'s heat loss.',
         xyData: [
           { x: 0, y: 9 }, { x: 1, y: 8 }, { x: 2, y: 7.5 }, { x: 3, y: 7 }, { x: 4, y: 6.5 }, { x: 5, y: 6.5 },
           { x: 6, y: 7 }, { x: 7, y: 8 }, { x: 8, y: 10 }, { x: 9, y: 12 }, { x: 10, y: 14 }, { x: 11, y: 16 },
@@ -503,8 +592,19 @@ The two balance at a temperature a little below the setpoint. The colder it is o
       { id: 'bl-th-control-9', recordType: 'assumption', recordId: 'as-th-control', targetType: 'variable', targetId: 'proportional_band' },
       { id: 'bl-th-ambient-10', recordType: 'assumption', recordId: 'as-th-ambient', targetType: 'variable', targetId: 'ambient_temperature' },
     ],
-    graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 24, dt: 0.1, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['room_temperature', 'ambient_temperature'] },
+    graph: {
+      nodes: {
+        room_temperature: { x: 294, y: 558 },
+        heating_flow: { x: 106, y: 556 },
+        heat_loss_flow: { x: 534, y: 556 },
+        heater_demand: { x: 520, y: 330 },
+        heater_output: { x: 190, y: 230 },
+        ambient_temperature: { x: 800, y: 330 },
+        ambient_temp_table: { x: 950, y: 330 },
+      },
+      edges: [],
+    },
+    experimentDefaults: { stopTime: 24, dt: 0.1, timeUnit: 'hours', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['room_temperature', 'ambient_temperature'] },
   },
 
   {
@@ -580,17 +680,27 @@ The ordering rule ignores orders already in transit. When inventory is low it ke
       { id: 'bl-of-backlog-12', recordType: 'assumption', recordId: 'as-of-backlog', targetType: 'flow', targetId: 'sales' },
       { id: 'bl-of-backlog-13', recordType: 'assumption', recordId: 'as-of-backlog', targetType: 'stock', targetId: 'inventory' },
     ],
-    graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 80, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 20, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'customer_demand', 'perceived_demand', 'orders_placed', 'shipments_received'] },
+    graph: {
+      nodes: {
+        inventory: { x: 480, y: 640 },
+        shipments_received: { x: 170, y: 638 },
+        sales: { x: 880, y: 638 },
+        orders_placed: { x: 300, y: 330 },
+        perceived_demand: { x: 640, y: 330 },
+        customer_demand: { x: 980, y: 330 },
+      },
+      edges: [],
+    },
+    experimentDefaults: { stopTime: 80, dt: 0.125, timeUnit: 'weeks', integrationMethod: 'rk4', warmupPeriod: 20, seed: null, stochasticTerms: false, outputVariables: ['inventory', 'customer_demand', 'perceived_demand', 'orders_placed', 'shipments_received'] },
   },
 
   {
     id: 'ref-population-collapse',
     name: 'Population Collapse',
-    description: 'Overshoot-and-collapse world population model, calibrated to real 1950–2026 data (2.48B → ~8.1B, within ~1% of actual at every checkpoint). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base. Once about a fifth of the resource base is gone, a tipping point (the Effect of Depletion on Carrying Capacity table) drags Carrying Capacity down fast: population peaks at about 9.7B in the late 2060s, overshoots, and collapses through the 2070s and 2080s to about 6.2B by 2100. Two sub-models (Pop and Resources) linked by two resource lookup tables and an XIDZ carrying-capacity ratio.',
+    description: 'Overshoot-and-collapse world population model, checked against UN population estimates for 1950–2025 (2.48B → ~8.2B, typically within about 1.5%). Population grows on "Adequacy of the Ecosystem to Support Continued Growth" (headroom below Carrying Capacity), while per-person resource consumption depletes the Resource Base. Once about a fifth of the resource base is gone, a tipping point (the Effect of Depletion on Carrying Capacity table) drags Carrying Capacity down fast: population peaks at about 9.7B in the late 2060s, overshoots, and collapses through the 2070s and 2080s to about 6.2B by 2100. Two sub-models (Pop and Resources) linked by two resource lookup tables and an XIDZ carrying-capacity ratio.',
     notes: `## What this model shows
 
-An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is calibrated to real 1950-2026 data (2.48B to ~8.1B people, within ~1% of actual at every checkpoint); under the default settings population peaks at about 9.7 billion in the late 2060s and then collapses, to about 9.3 billion by 2080 and 6.2 billion by 2100.
+An overshoot-and-collapse scenario for world population: growth is sustainable while resources remain abundant, but the population overshoots what the shrinking resource base can carry and then collapses. The model is checked against UN World Population Prospects 2024 estimates for 1950-2025 (2.5B to 8.2B people; Run → Fit to data reports it typically 1.4% away, and about 2% low by 2020); under the default settings population peaks at about 9.7 billion in the late 2060s (year 2067) and then collapses, to about 9.3 billion by 2080 and 6.2 billion by 2100.
 
 ## How it works
 
@@ -617,14 +727,14 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
 - A **balancing loop**: population growth fills the headroom below carrying capacity, which slows further growth (classic logistic-style stabilisation).
 - A second **balancing loop**, through resource depletion: more population raises consumption, depletes resources, lowers carrying capacity and reduces population growth. Its delayed effect and the steep depletion lookup can drive overshoot and collapse. The direct Population-to-Net-Growth effect changes sign when the fractional growth rate turns negative, so it has no single structural polarity.
 
-**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the real population through 2026. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites. The tipping point sits at 80% remaining because the base is still above that in 2026, so the historical run is untouched; where it sits after that is a judgment, not data.
+**Calibration choices.** Initial values are the real 1950 numbers. The 2.7% per year baseline growth rate reproduces the observed ~2%/yr peak of the 1960s. **Desired Years of Resources** (275 years) sets the per-person drawdown that places carrying capacity so the trajectory tracks the UN population estimates through 2025. The **Effect of Resources** curve is deliberately flat until the resource base drops below roughly a third of its initial value, so the model does not throttle consumption before scarcity actually bites. The tipping point sits at 80% remaining because the base is still above that in 2025, so the historical run is untouched; where it sits after that is a judgment, not data.
 
 ## Things to try
 
 - Raise or lower **Desired Years of Resources** and watch when (or whether) the collapse arrives - it directly sets the sustainable ceiling.
 - Edit the **Effect of Resources** curve to model aggressive conservation and see how late an intervention still avoids collapse.
 - Move or soften the **Effect of Depletion on Carrying Capacity** curve: the later or gentler the tipping point, the later and slower the collapse. Flatten it to 1 everywhere and population just eases down.
-- Extend **stopTime** past 150 years to see how the system settles after the crash.`,
+- Extend **stopTime** past 2100 to see how the system settles after the crash.`,
     stocks: [
       { id: 'population', name: 'Population', units: 'people', initialEquation: '"Initial Population"', nonNegative: true, subModelId: 'pop', description: 'World population, starting at the real 1950 value (2.48B)' },
       { id: 'resource_base', name: 'Actual Resource Base', units: 'resources', initialEquation: '"Initial Resource Base"', nonNegative: true, subModelId: 'resources', description: 'Stock of available resources, drained by per-person consumption' },
@@ -634,9 +744,9 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
       { id: 'resource_consumption', name: 'Resource Consumption', units: 'resources/year', equation: 'Population*"Effect of Resources"*"Baseline Annual Consumption per Person"', sourceStockId: 'resource_base', destStockId: null, biflow: false, subModelId: 'resources', description: 'Depletion of the resource base by the whole population' },
     ],
     auxiliaries: [
-      { id: 'fractional_net_growth_rate', name: 'Fractional net growth rate', units: '1/year', equation: '"Baseline Fractional Growth Rate"*"Adequacy of  the Ecosystem to Support Continued Growth"', subModelId: 'pop', description: 'Per-person annual growth, damped as population approaches carrying capacity' },
+      { id: 'fractional_net_growth_rate', name: 'Fractional net growth rate', units: '1/year', equation: '"Baseline Fractional Growth Rate"*"Adequacy of the Ecosystem to Support Continued Growth"', subModelId: 'pop', description: 'Per-person annual growth, damped as population approaches carrying capacity' },
       { id: 'ratio_population_carrying', name: 'Ratio of Population to Carrying Capacity', units: '1', equation: 'Population/"Carrying Capacity"', subModelId: 'pop', description: 'How full the ecosystem is: >1 means overshoot' },
-      { id: 'adequacy_ecosystem', name: 'Adequacy of  the Ecosystem to Support Continued Growth', units: '1', equation: '1-"Ratio of Population to Carrying Capacity"', subModelId: 'pop', description: 'Remaining headroom below carrying capacity; negative past the peak' },
+      { id: 'adequacy_ecosystem', name: 'Adequacy of the Ecosystem to Support Continued Growth', units: '1', equation: '1-"Ratio of Population to Carrying Capacity"', subModelId: 'pop', description: 'Remaining headroom below carrying capacity; negative past the peak' },
       { id: 'carrying_capacity', name: 'Carrying Capacity', units: 'people', equation: 'XIDZ("Actual Resource Base","Desired Resource Consumption Per Person",0)*"Effect of Depletion on Carrying Capacity"', subModelId: 'resources', description: 'Population the current resource base can sustain, cut back sharply once depletion passes a tipping point' },
       { id: 'ratio_resource_base', name: 'Ratio of Actual to Initial Resource Base', units: '1', equation: '"Actual Resource Base"/"Initial Resource Base"', subModelId: 'resources', description: 'Resource depletion ratio feeding the Effect of Resources table' },
       { id: 'desired_consumption_per_person', name: 'Desired Resource Consumption Per Person', units: 'resources/person', equation: '"Baseline Annual Consumption per Person"*"Desired Years of Resources"', subModelId: 'resources', description: 'Per-person resource demand; dividing the resource base by this yields carrying capacity' },
@@ -665,7 +775,28 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
         ],
       },
     ],
-    causalLinks: [], goals: [],
+    causalLinks: [
+      { id: 'cl-pc-pop-consumption', fromId: 'population', toId: 'resource_consumption', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-pc-capacity-ratio', fromId: 'carrying_capacity', toId: 'ratio_population_carrying', polarity: '-', polaritySource: 'equation' },
+      { id: 'cl-pc-ratio-adequacy', fromId: 'ratio_population_carrying', toId: 'adequacy_ecosystem', polarity: '-', polaritySource: 'equation' },
+      { id: 'cl-pc-adequacy-rate', fromId: 'adequacy_ecosystem', toId: 'fractional_net_growth_rate', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-pc-rate-growth', fromId: 'fractional_net_growth_rate', toId: 'net_growth', polarity: '+', polaritySource: 'equation' },
+      { id: 'cl-pc-base-ratio', fromId: 'resource_base', toId: 'ratio_resource_base', polarity: '+', polaritySource: 'equation' },
+    ],
+    goals: [],
+    evidence: [
+      {
+        id: 'ev-pc-un-wpp', type: 'data',
+        description: 'World population, 1950-2025, from the UN World Population Prospects 2024 (medium variant), as tabulated by Worldometer',
+        source: 'United Nations, DESA Population Division, World Population Prospects 2024; https://www.worldometers.info/world-population/world-population-by-year/',
+        strength: 0.9, dateCaptured: '2026-11-28',
+        dataPoints: [
+          { time: 1950, value: 2493092848 }, { time: 1960, value: 3015470894 }, { time: 1970, value: 3694683794 },
+          { time: 1980, value: 4447606236 }, { time: 1990, value: 5327803110 }, { time: 2000, value: 6171702994 },
+          { time: 2010, value: 7021732148 }, { time: 2020, value: 7887001292 }, { time: 2025, value: 8231613070 },
+        ],
+      },
+    ],
     subModels: [
       { id: 'pop', name: 'Pop', color: '#3498DB', headlineVariableId: null },
       { id: 'resources', name: 'Resources', color: '#1ABC9C', headlineVariableId: null },
@@ -675,7 +806,7 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
       { id: 'as-pc-carrying-capacity', name: 'Carrying capacity set by the remaining resources', text: 'Carrying capacity is the resource base divided by what each person wants in reserve: annual consumption per person x 275 desired years of resources, then cut back by the depletion tipping point.' },
       { id: 'as-pc-resources', name: 'One non-renewable resource base', text: 'All resources are one aggregate stock on an arbitrary scale (25 billion units) that never regenerates. Each person uses 0.007 units a year, scaled down by the Effect of Resources curve, which is a judgment: flat until the base falls below about a third of its starting size.' },
       { id: 'as-pc-tipping-point', name: 'Carrying capacity tips once a fifth of resources are gone', text: 'Carrying capacity is unaffected while at least 80% of the initial resource base remains, then falls steeply: to 90% of its value at 77% remaining, 40% at 72% and 10% at 65%. These points were chosen so the 1950-2026 run is unchanged and the collapse comes in the 2070s, as the model sets out to show. They are illustrative, with no source.', contested: true },
-      { id: 'as-pc-calibration', name: 'Calibration to real population is stated, not attached', text: 'The model states it is calibrated to world population from 1950 to 2026 (2.48 billion to about 8.1 billion, within about 1% at every checkpoint): the starting value 2,477,674,732 is given as the real 1950 population, the 2.7% growth rate is said to reproduce the 1960s peak of about 2% a year, and 275 years is said to place carrying capacity near 13 billion in line with UN projections. No population data or source is attached, so these remain assumptions until evidence is added.', contested: true },
+      { id: 'as-pc-calibration', name: 'Calibrated to world population, 1950-2025', text: 'The starting value 2,477,674,732 is given as the real 1950 population, the 2.7% growth rate is chosen to reproduce the 1960s peak of about 2% a year, and 275 years of desired resources places carrying capacity near 13 billion. The UN World Population Prospects 2024 figures for 1950-2025 are attached as evidence on Population, and Run → Fit to data finds the model typically 1.4% away from them. The 13 billion carrying capacity itself has no source and stays an assumption.', contested: true },
     ],
     backingLinks: [
       { id: 'bl-pc-growth-1', recordType: 'assumption', recordId: 'as-pc-growth', targetType: 'flow', targetId: 'net_growth' },
@@ -694,6 +825,13 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
       { id: 'bl-pc-calibration-13', recordType: 'assumption', recordId: 'as-pc-calibration', targetType: 'variable', targetId: 'initial_population' },
       { id: 'bl-pc-calibration-14', recordType: 'assumption', recordId: 'as-pc-calibration', targetType: 'variable', targetId: 'baseline_fractional_growth_rate' },
       { id: 'bl-pc-calibration-15', recordType: 'assumption', recordId: 'as-pc-calibration', targetType: 'stock', targetId: 'population' },
+      { id: 'bl-pc-link-1', recordType: 'assumption', recordId: 'as-pc-resources', targetType: 'causal_link', targetId: 'cl-pc-pop-consumption' },
+      { id: 'bl-pc-link-2', recordType: 'assumption', recordId: 'as-pc-growth', targetType: 'causal_link', targetId: 'cl-pc-capacity-ratio' },
+      { id: 'bl-pc-link-3', recordType: 'assumption', recordId: 'as-pc-growth', targetType: 'causal_link', targetId: 'cl-pc-ratio-adequacy' },
+      { id: 'bl-pc-link-4', recordType: 'assumption', recordId: 'as-pc-growth', targetType: 'causal_link', targetId: 'cl-pc-adequacy-rate' },
+      { id: 'bl-pc-link-5', recordType: 'assumption', recordId: 'as-pc-growth', targetType: 'causal_link', targetId: 'cl-pc-rate-growth' },
+      { id: 'bl-pc-link-6', recordType: 'assumption', recordId: 'as-pc-resources', targetType: 'causal_link', targetId: 'cl-pc-base-ratio' },
+      { id: 'bl-pc-un-wpp', recordType: 'evidence', recordId: 'ev-pc-un-wpp', targetType: 'stock', targetId: 'population' },
     ],
     graph: {
       nodes: {
@@ -724,7 +862,7 @@ Two coupled sub-models, one fast stock (**Population**) and one slow stock (**Ac
       subModelLayout: { pop: { collapsed: false }, resources: { collapsed: false } },
       edges: [],
     },
-    experimentDefaults: { stopTime: 150, dt: 0.25, integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['population', 'resource_base', 'net_growth', 'carrying_capacity'] },
+    experimentDefaults: { startTime: 1950, stopTime: 2100, dt: 0.25, timeUnit: 'years', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['population', 'resource_base', 'net_growth', 'carrying_capacity'] },
   },
 
   {
@@ -740,8 +878,7 @@ A segmented model should not become one copy of the model per segment. This temp
 - **The opening balance is a named step.** The stock starts from \`opening_customers\`, a helper auxiliary with its own description, rather than from a bare constant. The starting formula reads as a step, and each step can carry its own description and evidence.
 - **The total is computed once.** \`total_customers = SUM(customers)\` is a scalar auxiliary. Reports and goals reference it; no segment equation recomputes the total.
 - **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define → Subscripts and the editor asks how to seed its values instead of leaving them at 0.
-
-- **Evidence lives with the segment.** The East and West CRM series are attached to \`customers[East]\` and \`customers[West]\`, so Run → Fit to data scores each region separately. A whole-variable record on a subscripted variable is reported as ambiguous, not merged.
+- **Evidence lives with the segment.** The East and West customer series are attached to \`customers[East]\` and \`customers[West]\`, so Run → Fit to data scores each region separately. A whole-variable record on a subscripted variable is reported as ambiguous, not merged.
 
 **How the model works.** Each region's customers grow at a fixed rate on their own base, a single **reinforcing** loop (more customers, more new customers), so both grow exponentially with nothing to slow them. Over 10 years East grows from 1,200 to about 2,670 and West from 800 to about 1,320, a total of about 3,990, so both goals are met.
 
@@ -817,8 +954,8 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
       {
         id: 'ev-east-customers',
         type: 'data',
-        description: 'East customer counts from the regional CRM, at the start and every two years.',
-        source: 'Regional CRM',
+        description: 'Illustrative East customer counts at the start and every two years, generated from the model\'s own growth rate for this example.',
+        source: 'Illustrative data for this template',
         strength: 0.8,
         dateCaptured: '2026-10-01',
         dataPoints: [
@@ -829,8 +966,8 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
       {
         id: 'ev-west-customers',
         type: 'data',
-        description: 'West customer counts from the regional CRM, at the start and every two years.',
-        source: 'Regional CRM',
+        description: 'Illustrative West customer counts at the start and every two years, generated from the model\'s own growth rate for this example.',
+        source: 'Illustrative data for this template',
         strength: 0.7,
         dateCaptured: '2026-10-01',
         dataPoints: [
@@ -839,8 +976,15 @@ Try: open Run → Tests to see the conservation check and the per-element goal; 
         ],
       },
     ],
-    assumptions: [],
+    assumptions: [
+      { id: 'as-ts-growth', name: 'Constant growth, no churn', text: 'Each region\'s customers grow at a fixed yearly rate (East 8%, West 5%) on their own base. Nobody leaves and there is no market limit, so growth is exponential. The rates are illustrative, not measured.' },
+      { id: 'as-ts-start', name: 'Illustrative starting customers', text: 'East starts with 1,200 customers and West with 800. These are teaching values, not real counts.' },
+    ],
     backingLinks: [
+      { id: 'bl-ts-growth-1', recordType: 'assumption', recordId: 'as-ts-growth', targetType: 'variable', targetId: 'growth_rate' },
+      { id: 'bl-ts-growth-2', recordType: 'assumption', recordId: 'as-ts-growth', targetType: 'flow', targetId: 'new_customers' },
+      { id: 'bl-ts-start-3', recordType: 'assumption', recordId: 'as-ts-start', targetType: 'variable', targetId: 'initial_customers' },
+      { id: 'bl-ts-start-4', recordType: 'assumption', recordId: 'as-ts-start', targetType: 'variable', targetId: 'opening_customers' },
       { id: 'bl-east-customers', recordType: 'evidence', recordId: 'ev-east-customers', targetType: 'stock', targetId: 'customers', element: 'East' },
       { id: 'bl-west-customers', recordType: 'evidence', recordId: 'ev-west-customers', targetType: 'stock', targetId: 'customers', element: 'West' },
     ],

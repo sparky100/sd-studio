@@ -62,7 +62,7 @@ describe('analyseApproach — structure', () => {
     expect(a.suggestions.join(' ')).toMatch(/No loop has a delay/);
   });
 
-  test.each(['Bass Diffusion', 'SIR Epidemic', 'Predator-Prey (Lotka-Volterra)', 'Inventory Oscillation (Beer Game)'])('%s is a Loop model', name => {
+  test.each(['Bass Diffusion', 'SIR Epidemic', 'Predator-Prey (Lotka-Volterra)', 'Inventory Oscillation (Stock Management)'])('%s is a Loop model', name => {
     const a = analyseApproach(ref(name));
     expect(a.verdict).toBe('loop');
     expect(a.structure.groups.some(g => g.kind === 'coupled')).toBe(true);

@@ -4,7 +4,7 @@ import { studyModelConvergence, DT_STUDY_BUDGET } from '../../src/engine/studyMo
 import { referenceModels } from '../../src/data/referenceModels.js';
 
 const bass = referenceModels.find(m => m.id === 'ref-bass-diffusion');
-const predatorPrey = referenceModels.find(m => m.id === 'ref-predator-prey');
+const predatorPrey = (() => { const m = referenceModels.find(m => m.id === 'ref-predator-prey'); return { ...m, experimentDefaults: { ...m.experimentDefaults, stopTime: 200, dt: 0.05 } }; })(); // the template now ships a finer DT; this test needs the coarse one
 
 describe('loop_check_step_size', () => {
   test('a model that settles gets a suggested DT and the DTs tested', async () => {
