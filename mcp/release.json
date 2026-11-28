@@ -1,3 +1,3 @@
 {
-  "notes": "Every built-in template now carries notes explaining how it works: its purpose, stocks and flows, main feedback loops, and what to try changing."
+  "notes": "Built-in templates were checked against their own equations: SIR, Bass, Predator-Prey, Thermostat and Population Collapse text and settings corrected; Inventory Oscillation rebuilt as a stock-management model that really oscillates; Population Collapse now carries UN population data; Workforce Supply Chain is now Workforce Pipeline."
 }

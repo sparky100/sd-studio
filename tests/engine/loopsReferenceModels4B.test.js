@@ -51,8 +51,8 @@ describe('detectLoops on reference models (pinned counts)', () => {
     'Bass Diffusion': { reinforcing: 1, balancing: 1 },
     'Fit to Data Walkthrough: Meal-Kit Adoption': { reinforcing: 1, balancing: 1 }, // same structure as Bass
     'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 3 },
-    'Inventory Oscillation (Beer Game)': { reinforcing: 1, balancing: 4 },
-    'Workforce Supply Chain': { reinforcing: 0, balancing: 3 },
+    'Inventory Oscillation (Stock Management)': { reinforcing: 0, balancing: 4 },
+    'Workforce Pipeline': { reinforcing: 0, balancing: 3 },
     // Thermostat re-pinned 2026-10-31 when its on/off heater became a
     // proportional thermostat: the heater loop now infers as balancing (it
     // was a spurious reinforcing loop through IF_THEN_ELSE) beside heat loss.

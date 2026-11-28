@@ -3,7 +3,7 @@ import { halvingComparisons, halvingDifferences, formatPercentChange } from '../
 import { studyModelConvergence } from '../../src/engine/studyModelConvergence.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
 
-const predatorPrey = referenceModels.find(m => m.id === 'ref-predator-prey');
+const predatorPrey = (() => { const m = referenceModels.find(m => m.id === 'ref-predator-prey'); return { ...m, experimentDefaults: { ...m.experimentDefaults, stopTime: 200, dt: 0.05 } }; })(); // the template now ships a finer DT; this test needs the coarse one
 const run = (dt, values) => ({ dt, result: { timeAxis: [0, 1, 2], timeSeries: { s: values } } });
 
 describe('halvingDifferences', () => {

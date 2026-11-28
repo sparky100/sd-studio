@@ -290,13 +290,13 @@ test.skipIf(SKIP_PERF_ASSERTIONS)('Performance target: synthetic stress (50 stoc
   expect(r.meta.wallClockMs).toBeLessThan(120000); // regression guard, not the S0 target — see comment above
 }, 150000); // test-level timeout must exceed the assertion bound above
 
-test.skipIf(SKIP_PERF_ASSERTIONS)('Performance target: realistic model (Inventory Oscillation, 320 steps) < 250ms', () => {
+test.skipIf(SKIP_PERF_ASSERTIONS)('Performance target: realistic model (Inventory Oscillation, 960 steps) < 250ms', () => {
   const ref = referenceModels.find(rm => rm.id === 'ref-inventory-oscillation');
   const cfg = ref.experimentDefaults;
   const m = buildModel(ref, cfg);
   const r = m.run();
   console.log(`[performance] realistic model: ${r.meta.wallClockMs} ms for ${r.meta.stepsTotal} steps`);
-  expect(r.meta.stepsTotal).toBe(320);
+  expect(r.meta.stepsTotal).toBe(960);
   // The reference measurement is ~12ms. 250ms is ~20x that — loose enough
   // to survive a loaded machine, tight enough that a reintroduced O(n^2)
   // pattern in the per-step snapshot or lookup path still fails it.
