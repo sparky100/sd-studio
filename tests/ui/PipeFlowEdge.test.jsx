@@ -84,6 +84,35 @@ describe('PipeFlowEdge — double-line pipe rendering (2G1)', () => {
     expect(inner.getAttribute('stroke')).not.toBe(PIPE_STROKE_COLOR);
   });
 
+  test('no replay dots outside a replay (no data.flowRate)', () => {
+    const { container } = renderPipe();
+    expect(container.querySelector('[data-testid="pipe-flow-dots"]')).toBeNull();
+  });
+
+  test('replay: a positive flow draws dots running forward along the same path', () => {
+    const { container } = render(<PipeFlowEdge id="e1" source="n1" target="n2" style={{ stroke: PIPE_STROKE_COLOR }} data={{ flowRate: 0.6, replayPlaying: true }} />);
+    const dots = container.querySelector('[data-testid="pipe-flow-dots"]');
+    expect(dots).toBeTruthy();
+    expect(dots.getAttribute('data-direction')).toBe('forward');
+    expect(dots.getAttribute('d')).toBe(container.querySelector('path.react-flow__edge-path').getAttribute('d'));
+    expect(dots.getAttribute('pointer-events')).toBe('none');
+  });
+
+  test('replay: a negative flow runs its dots in reverse, in a different colour', () => {
+    const fwd = render(<PipeFlowEdge id="e1" source="n1" target="n2" style={{}} data={{ flowRate: 0.6 }} />);
+    const fwdStroke = fwd.container.querySelector('[data-testid="pipe-flow-dots"]').getAttribute('stroke');
+    cleanup();
+    const { container } = render(<PipeFlowEdge id="e1" source="n1" target="n2" style={{}} data={{ flowRate: -0.6 }} />);
+    const dots = container.querySelector('[data-testid="pipe-flow-dots"]');
+    expect(dots.getAttribute('data-direction')).toBe('reverse');
+    expect(dots.getAttribute('stroke')).not.toBe(fwdStroke);
+  });
+
+  test('replay: a zero flow shows no dots', () => {
+    const { container } = render(<PipeFlowEdge id="e1" source="n1" target="n2" style={{}} data={{ flowRate: 0 }} />);
+    expect(container.querySelector('[data-testid="pipe-flow-dots"]')).toBeNull();
+  });
+
   test('renders nothing when a node has not mounted yet (e.g. mid-delete) — unchanged from before', async () => {
     vi.doMock('@xyflow/react', async () => {
       const actual = await vi.importActual('@xyflow/react');

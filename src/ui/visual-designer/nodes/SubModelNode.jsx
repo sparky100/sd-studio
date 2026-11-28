@@ -3,6 +3,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 import { useRef } from 'react';
 import { useStore, useReactFlow, Handle, Position } from '@xyflow/react';
 import EditableLabel from './EditableLabel.jsx';
+import { formatNodeValue } from '../../shared/charts/formatValue.js';
 
 const DRAG_THRESHOLD_PX = 3;
 const HIDDEN_HANDLE = { opacity: 0, pointerEvents: 'none', width: 1, height: 1, minWidth: 0, minHeight: 0, border: 'none' };
@@ -184,7 +185,7 @@ export default function SubModelNode({ data, selected }) {
         {typeof data.headlineScrubValue === 'number' && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '2px' }}>
             <span style={{ fontSize: '10px', fontWeight: 700, color: d.text, background: color + '30', borderRadius: t.radius.full, padding: '1px 8px' }}>
-              {Math.round(data.headlineScrubValue)}
+              {formatNodeValue(data.headlineScrubValue)}
             </span>
             {data.headlineScrubHistory && data.headlineScrubHistory.length >= 5 && (
               <svg width={40} height={14} viewBox="0 0 40 14" style={{ display: 'block' }}>

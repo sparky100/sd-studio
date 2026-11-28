@@ -57,10 +57,10 @@ describe('FlowNode — valve-on-pipe rendering (2G3)', () => {
     expect(getByText('Flow')).toBeTruthy();
   });
 
-  test('shows a rounded scrub value when data.scrubValue is a number', () => {
-    const { getByText, queryByText } = renderFlowNode({ name: 'Inflow', scrubValue: 42.7 });
-    expect(getByText('43')).toBeTruthy();
-    expect(queryByText('42.7')).toBeNull();
+  test('shows the scrub value to three significant figures when data.scrubValue is a number', () => {
+    const { getByText, queryByText } = renderFlowNode({ name: 'Inflow', scrubValue: 42.74 });
+    expect(getByText('42.7')).toBeTruthy();
+    expect(queryByText('42.74')).toBeNull();
   });
 
   test('renders a sparkline once scrubHistory has at least 5 points, not before', () => {

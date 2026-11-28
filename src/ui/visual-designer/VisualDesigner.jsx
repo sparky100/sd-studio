@@ -58,6 +58,7 @@ import { computeLayoutMetrics, buildLayoutMetricsInput } from './layoutMetrics.j
 import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT, isDockedSatelliteEdge, chipRowExtent } from './satellites.js';
 import { isPinned, pinIds, unpinIds, pinsKeyFor, subModelVariableIds, PINS_KEY, STRUCTURE_PINS_KEY } from './pinning.js';
 import { edgeCrossesLane } from './laneLayout.js';
+import { computeFlowPeaks, computeFlowRates, computeStockTrends, flowIdOfPipe } from './replayMotion.js';
 import { runSDAwareLayoutPipeline } from './layoutPipeline.js';
 import { balanceInitialSubModels, computeBalancedStructureLayout } from './initialSubModelLayout.js';
 import { computeBundlePoints } from './edgeBundling.js';
@@ -870,7 +871,7 @@ function saveRightPanelPrefs(modelId, patch) {
 // Shared empty history, so a node with no run data keeps an equal `data`.
 const NO_HISTORY = [];
 
-export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false, minHeight = '500px' }) {
+export default function VisualDesigner({ model, onChange, validation = null, onAskAboutModel = null, simulationResult = null, scrubIndex = null, showSparklines = false, onSwitchToForms, readOnly = false, historyRestoreToken = null, focusVariableId = null, onClearFocusVariable, replayTimeBadge = null, replayPlaying = false, onCanvasNodeSelect = null, onCanvasPaneClear = null, onNavigateToTab = null, focusHealth = 0, highlightLoopId = null, highlightLoopNodeIds = null, loopRun = null, onRunForLoops = null, runningForLoops = false, openOnStocksAndFlows = false, minHeight = '500px' }) {
   const { C: d } = useTheme();
   const items = paletteItems(d);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -1692,6 +1693,18 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     }
     return ranges;
   }, [simulationResult]);
+  // Replay motion (Diagram view): each pipe's dot speed/direction and each
+  // stock's rising/falling arrow at the scrub position. See replayMotion.js.
+  const flowPeaks = useMemo(() => computeFlowPeaks(model, simulationResult), [model.flows, simulationResult]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flowRates = useMemo(() => computeFlowRates(flowPeaks, simulationResult, scrubIndex), [flowPeaks, simulationResult, scrubIndex]);
+  const stockTrends = useMemo(() => computeStockTrends(model, simulationResult, scrubIndex, globalRange), [model.stocks, simulationResult, scrubIndex, globalRange]); // eslint-disable-line react-hooks/exhaustive-deps
+  const flowIdSet = useMemo(() => new Set((model.flows || []).map(f => f.id)), [model.flows]);
+  const withFlowMotion = (e) => {
+    if (e.type !== 'pipeFlow' || flowRates.size === 0) return e;
+    const fid = flowIdOfPipe(e, flowIdSet, id => resolveVariableId(id, model));
+    if (!fid || !flowRates.has(fid)) return e;
+    return { ...e, data: { ...e.data, flowRate: flowRates.get(fid), replayPlaying } };
+  };
 
   // Satellite constants (Ticket 2, ADR-026) — Map<constantId, consumerId>
   // for every constant currently referenced by exactly one equation.
@@ -3376,16 +3389,16 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           ...(hovered ? { markerEnd: { ...(e.markerEnd || PIPE_DEFAULT_MARKER_END), color: d.loopHighlight } } : {}) };
         return e.type === 'causalLink'
           ? { ...styled, data: { ...e.data, hidePolarity: !!pickedLoopNodes && !edgeInPickedLoop(e), onTogglePolarity: stable('togglePolarity', togglePolarity), onOpenEditor: readOnly ? null : stable('openEdgeEditor', openEdgeEditor), crossesLane, bundlePoint } }
-          : styled;
+          : withFlowMotion(styled);
       }),
     ...(dropPhantom ? [dropPhantom.edge] : []),
     // 2G2: cloud<->flow pipe edges — same synthetic, never-persisted
     // overlay as cloudOverlay.nodes above.
     // Clouds are external sources/sinks, never members of a closed loop.
     // These synthetic pipes bypass the main edge styling above.
-    ...visibleCloudEdges.map(e => pickedLoopNodes
+    ...visibleCloudEdges.map(e => withFlowMotion(pickedLoopNodes
       ? { ...e, style: { ...e.style, opacity: 0.15 } }
-      : e),
+      : e)),
   ]);
 
   const causalLinkCount = edges.filter(e => e.type === 'causalLink').length;
@@ -3471,6 +3484,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               // (each element's value in its tooltip), same as the Variable
               // Explorer — one number can't stand for every region.
               scrubRange: scrubValues[realId] === undefined && scrubElementValues[realId] ? elementRangeValue(scrubElementValues[realId]) : null,
+              scrubTrend: stockTrends[realId] || null,
               scrubHistory: scrubHistory[realId] || NO_HISTORY, scrubMin: globalRange[realId]?.min, scrubMax: globalRange[realId]?.max, readOnly,
               referenceMode: (model.referenceModes || []).find(rm => rm.variableId === realId) || null,
               onSelectReferenceMode: stable('selectReferenceMode', rmId => { select(rmId, 'referenceMode'); }),

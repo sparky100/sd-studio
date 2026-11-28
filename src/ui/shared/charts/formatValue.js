@@ -223,3 +223,19 @@ export function formatDt(v) {
   if (v !== 0 && Math.abs(v) < 1e-4) return Number(v.toPrecision(3)).toExponential();
   return String(Number(v.toPrecision(3)));
 }
+
+// Live value badge on diagram nodes during replay (stocks, flows,
+// auxiliaries, a collapsed sub-model's headline). Three significant figures,
+// with K/M/B/T past a thousand, so a badge never turns into a ten-digit
+// integer ("9533615167" reads as "9.53B") and a small rate doesn't round
+// away to "0" ("0.4" stays "0.4").
+const NODE_VALUE_FORMAT = typeof Intl !== 'undefined'
+  ? new Intl.NumberFormat('en', { notation: 'compact', maximumSignificantDigits: 3 })
+  : null;
+export function formatNodeValue(v) {
+  if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
+  if (v === 0) return '0';
+  const abs = Math.abs(v);
+  if (abs < 0.001 || abs >= 1e15) return v.toExponential(2);
+  return NODE_VALUE_FORMAT ? NODE_VALUE_FORMAT.format(v) : String(Math.round(v * 100) / 100);
+}
