@@ -1,5 +1,5 @@
 {
-  "version": "0.8.73",
-  "notes": "The \"Loop polarity uncertain\" warning now names the links behind it (with how many loops each affects) and gives a count, instead of listing every loop label on large models.",
-  "serverSha256": "ee4f127423e2f7a644154e6ce4043cc9096aeab878716cbf5e397893c262d9f8"
+  "version": "0.8.74",
+  "notes": "Every built-in template now carries notes explaining how it works: its purpose, stocks and flows, main feedback loops, and what to try changing.",
+  "serverSha256": "e763b06e8670f6f9a913161ad36994517e2de576690f6ef222039f607805b7dd"
 }

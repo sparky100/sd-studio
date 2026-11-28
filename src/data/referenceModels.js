@@ -6,6 +6,29 @@ export const referenceModels = [
     id: 'ref-sir-epidemic',
     name: 'SIR Epidemic',
     description: 'Classic SIR (Susceptible-Infected-Recovered) epidemic model on a homogeneous population. Models disease spread through contact between susceptible and infected individuals.',
+    notes: `## What this model shows
+
+How an infectious disease spreads through a closed population of 10,100 people and then burns out. Under the default settings the number infected peaks at about **3,070 in week 27**, and by week 100 about 600 people (6%) have never been infected.
+
+## How it works
+
+Three stocks, with people moving one way through them: **Susceptible → Infected → Recovered**.
+
+- **infection_rate** = beta x Susceptible x Infected / total_population: new infections depend on how often infected and susceptible people meet.
+- **recovery_rate** = gamma x Infected: each infected person recovers after 1/gamma = 10 weeks on average, and is then immune for good.
+- The ratio **beta / gamma** (here 0.3 / 0.1 = 3) is the basic reproduction number: how many people one case infects at the start.
+
+## Feedback loops
+
+- **Contagion (reinforcing):** more infected people means more infections, which means more infected people. This drives the early, near-exponential growth.
+- **Depletion (balancing):** every infection removes someone from Susceptible, so there is less fuel for further spread. This is what turns the outbreak over, well before everyone is infected.
+- **Recovery (balancing):** the more people are infected, the more recover each week.
+
+## Things to try
+
+- Halve **beta** to 0.15 (reproduction number 1.5): the peak falls to about 700, comes in week 65, and about half the population is never infected. Raise stopTime to see it finish.
+- Set **beta** below **gamma** (say 0.09): the reproduction number is under 1 and there is no outbreak at all.
+- Double **gamma** to 0.2 instead: the reproduction number is again 1.5 and the peak is the same size (about 700), but it comes sooner, in week 33. The ratio sets how big the outbreak gets; the rates set how fast.`,
     stocks: [
       { id: 'susceptible', name: 'Susceptible', units: 'people', initialEquation: '10000', nonNegative: true, description: 'People who can be infected' },
       { id: 'infected', name: 'Infected', units: 'people', initialEquation: '100', nonNegative: true, description: 'People currently infected' },
@@ -48,6 +71,33 @@ export const referenceModels = [
     id: 'ref-bass-diffusion',
     name: 'Bass Diffusion',
     description: 'Bass (1969) model of new product adoption. Captures both innovation (word of mass media) and imitation (word of mouth) adoption processes, producing the classic S-curve adoption pattern.',
+    notes: `## What this model shows
+
+How a new product spreads through a market of 10,000 people, producing the classic S-shaped adoption curve. Under the default settings adoption peaks at about **1,100 people a period around period 6**, and almost everyone (99.6%) has adopted by period 20.
+
+## How it works
+
+Two stocks: **non_adopters** (people who could still adopt) and **adopters**, linked by one flow.
+
+- **adoptionRate** = (p + q x adopters / MSize) x non_adopters.
+- **p** (0.03) is external influence, such as advertising: a fixed share of the remaining market adopts each period, whoever else has.
+- **q** (0.38) is imitation, or word of mouth: its pull grows with the share of the market that has already adopted.
+
+Nobody abandons the product, so adopters only ever rise.
+
+## Feedback loops
+
+- **Word of mouth (reinforcing):** more adopters means more adoption, which means more adopters. This is the steep middle of the S.
+- **Market saturation (balancing):** each adoption removes a potential adopter, so adoption slows as the market runs out. This is the flattening top of the S.
+
+The peak comes when the two loops trade places in strength.
+
+## Things to try
+
+- Set **q** to 0: with no word of mouth there is no S-curve, just a steady decline in adoptions, and only about 59% have adopted by period 30.
+- Cut **p** to 0.003: the launch is slow, but word of mouth still takes over; the peak is delayed to about period 13.
+- Raise **q** to 0.8: the take-off is sharper and the peak comes at about period 4.
+- Change **MSize**: the curve scales but its timing does not.`,
     stocks: [
       { id: 'adopters', name: 'adopters', units: 'people', initialEquation: '0', nonNegative: true, description: 'Cumulative adopters' },
       { id: 'non_adopters', name: 'non_adopters', units: 'people', initialEquation: '10000', nonNegative: true, description: 'Potential adopters remaining' },
@@ -94,6 +144,8 @@ It walks through **Run → Fit to data** from start to finish: comparing a model
 - **word_of_mouth**: how strongly existing customers bring in new ones.
 
 Both start as rough guesses (0.015 and 0.1), and they are wrong. The market size is known, so it stays fixed.
+
+**How the model works.** It is a Bass diffusion model with one flow, **adoption** = (advertising_effect + word_of_mouth x customers / market_size) x potential_customers, moving households from **potential_customers** to **customers**. Two feedback loops shape the curve: word of mouth is **reinforcing** (more customers bring in more customers, giving the steep middle of the S), and running out of potential customers is **balancing** (each sign-up leaves fewer households to sign up, flattening the top). Nobody cancels, so customers only rise.
 
 The sales figures live in **Design → Define → Evidence** ("Quarterly sales records"), attached to **customers**. That attachment is what Fit to data compares against.
 
@@ -174,6 +226,34 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     id: 'ref-predator-prey',
     name: 'Predator-Prey (Lotka-Volterra)',
     description: 'Classic Lotka-Volterra predator-prey dynamics. Demonstrates how interacting populations produce sustained oscillations — a reinforcing loop (prey growth) and a balancing loop (predation).',
+    notes: `## What this model shows
+
+How two interacting populations, prey and their predators, cycle up and down without ever settling. Under the default settings the populations repeat a cycle about every **8 time units**: prey swing between about 0.6 and 105, and predators between about 0.1 and 68, with each predator peak arriving just after a prey peak.
+
+## How it works
+
+Two stocks, **prey** and **predator**, each with an inflow and an outflow (the Lotka-Volterra equations).
+
+- **preyGrowth** = alpha x prey: without predators, prey grow exponentially. There is no carrying capacity.
+- **predation** = beta x prey x predator: prey are eaten in proportion to how often the two meet.
+- **predatorGrowth** = delta x prey x predator: predators breed in proportion to how much they eat.
+- **predatorDeath** = gamma x predator: predators die at a constant rate.
+
+The populations balance at **prey = gamma / delta = 20** and **predators = alpha / beta = 10**. Starting anywhere else, they orbit that point.
+
+## Feedback loops
+
+- **Prey growth (reinforcing):** more prey breed more prey.
+- **Predation (balancing):** more prey feed more predators, and more predators eat more prey. This loop runs through both stocks, and the delay as each catches up with the other produces the cycle.
+- **Predator death (balancing):** more predators means more predator deaths.
+
+Loop shows some of these loops with a "?" because the multiplied terms (prey x predator) do not have a sign that can be read from the formula alone.
+
+## Things to try
+
+- Start at **20 prey and 10 predators**: nothing moves, because that is the balance point.
+- Start at **25 prey and 10 predators**: small, gentle cycles about every 5 time units. The size of the swing depends only on how far from the balance point you start; nothing in the model damps it.
+- Raise **gamma** or lower **delta** to move the balance point and change the cycle.`,
     stocks: [
       { id: 'prey', name: 'prey', units: 'animals', initialEquation: '100', nonNegative: false, description: 'Prey population' },
       { id: 'predator', name: 'predator', units: 'animals', initialEquation: '20', nonNegative: false, description: 'Predator population' },
@@ -216,6 +296,30 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     id: 'ref-inventory-oscillation',
     name: 'Inventory Oscillation (Beer Game)',
     description: 'Supply chain inventory model based on the Beer Game. Demonstrates how delays in ordering and supply chains cause oscillation and amplification of demand fluctuations (the bullwhip effect).',
+    notes: `## What this model shows
+
+A simple supply chain: units on order (**supply_line**) arrive into **inventory** after a delivery delay, and an ordering rule tops the supply line up. Under the default settings inventory stays at **100 units for the whole run**, while the supply line drains from 50 to 25 units and production rises from 0 to 5 units a week.
+
+## How it works
+
+- **production** (orders placed) = the demand forecast (10 a week) + (desired_inventory - inventory) / adjustment_time - supply_line / delivery_delay, never negative.
+- **receipts** = supply_line / delivery_delay: a first-order delay averaging 5 weeks.
+- **shipment_rate** (shipments out of inventory) = the smaller of inventory and supply_line / delivery_delay.
+
+## Feedback loops
+
+- **Inventory correction (balancing):** a gap below desired inventory raises orders, which arrive later and close the gap.
+- **Supply line drain (balancing):** the supply line empties at a rate proportional to its size.
+- **Ordering against the supply line (balancing):** the more is already on order, the less production orders.
+
+## Known limitation
+
+Shipments out of inventory are set to the same rate as receipts into it, so inventory's inflow and outflow always cancel. Inventory never changes, whatever values you choose, and the model does not show the oscillation or bullwhip effect its name describes. A demand-driven shipment rate would be needed for that.
+
+## Things to try
+
+- Change **delivery_delay** or **adjustment_time** and watch the supply line settle to a new level. With a 10-week delay it starts in balance and does not move.
+- Start inventory at 60: it stays at 60, and the ordering rule holds a larger supply line (37.5 units) because of the permanent gap.`,
     stocks: [
       { id: 'inventory', name: 'inventory', units: 'units', initialEquation: '100', nonNegative: true, description: 'Current stock level' },
       { id: 'supply_line', name: 'supply_line', units: 'units', initialEquation: '50', nonNegative: true, description: 'Units on order, not yet received' },
@@ -259,6 +363,32 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     id: 'ref-workforce-supply',
     name: 'Workforce Supply Chain',
     description: 'Human resource pipeline model showing how hiring, training, and retirement flows affect workforce capacity over time. Illustrates the delay between hiring decisions and productive workforce capacity.',
+    notes: `## What this model shows
+
+How a hiring rule that only looks at experienced staff, combined with a two-year training pipeline, leaves an organisation permanently short. Under the default settings the workforce first rises slightly, to about **1,030 at year 1.5**, as the starting trainees graduate, then falls and settles at about **667 people, a third below the target of 1,000**.
+
+## How it works
+
+Two stocks in a pipeline: **trainees → workforce**.
+
+- **hiring** = hiring_fraction x (desired_workforce - workforce), never negative: 10% of the gap each year. Trainees do not count towards the gap.
+- **graduation** = trainees / training_time: trainees become experienced after 2 years on average.
+- **retirement** = retirement_rate x workforce: 5% of experienced staff leave each year.
+
+## Feedback loops
+
+- **Hiring to close the gap (balancing):** a shortfall raises hiring, which (two years later) adds to the workforce and closes the gap. The training delay slows this loop.
+- **Retirement (balancing):** the bigger the workforce, the more retire each year.
+- **Training pipeline (balancing):** the more trainees there are, the more graduate.
+
+**Why it settles short.** Hiring only happens while there is a gap, and retirement never stops. The workforce settles where the two balance: workforce = desired_workforce x hiring_fraction / (hiring_fraction + retirement_rate) = 1,000 x 0.1 / 0.15, about 667. This steady-state error is typical of a purely proportional correction rule.
+
+## Things to try
+
+- Raise **hiring_fraction** to 0.5: the workforce settles much closer to target (about 909), and the training delay now makes it overshoot and dip in small waves.
+- Raise **retirement_rate** to 0.1: the workforce falls to 500.
+- Raise **training_time** to 5 years: the long-run level barely changes, but more people sit in training (about 167) and the workforce dips to about 654 around year 25 before recovering.
+- Add expected retirements to the hiring rule to remove the shortfall.`,
     stocks: [
       { id: 'workforce', name: 'workforce', units: 'people', initialEquation: '1000', nonNegative: true, description: 'Experienced, productive employees' },
       { id: 'trainees', name: 'trainees', units: 'people', initialEquation: '200', nonNegative: true, description: 'Employees in training' },
@@ -300,6 +430,31 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     id: 'ref-thermostat',
     name: 'Thermostat',
     description: 'Thermostat-controlled heating model over a 24-hour day. The heater is off at the setpoint, turns up in proportion as the room cools below it, and runs flat out one proportional band (1 degC) below it, while heat continuously leaks out to an ambient temperature that swings colder overnight and warmer in the afternoon. A proportional thermostat, rather than an on/off switch, means the heater does not flip on and off every time step: the room settles just under the setpoint and the results do not depend on the step size. Narrow the proportional band towards zero to see an on/off switch chatter. Exercises clamping with MIN and MAX and table-driven exogenous forcing via LOOKUP. All temperatures in Centigrade (degC).',
+    notes: `## What this model shows
+
+How a thermostat holds a room near its setpoint over a 24-hour day while the outdoor temperature swings from 6.5 degC before dawn to 19 degC mid-afternoon. Under the default settings the room warms from 18 degC and then sits **just under the 20 degC setpoint** (about 19.4 to 19.95 degC once it has warmed up), with the heater working hard overnight and almost off in the afternoon.
+
+## How it works
+
+One stock, **room_temperature**, with heat flowing in and out.
+
+- **heating_flow** = heater_power (3 degC an hour) x heater_output.
+- **heater_demand** = (setpoint - room_temperature) / proportional_band, and **heater_output** keeps it between 0 (off) and 1 (full power). The heater is off at the setpoint and at full power 1 degC below it.
+- **heat_loss_flow** = heat_loss_rate (0.15 an hour) x (room_temperature - ambient_temperature): the warmer the room is than outside, the faster it loses heat.
+- **ambient_temperature** comes from a lookup table of the day's outdoor temperature.
+
+## Feedback loops
+
+- **Thermostat control (balancing):** a cooler room turns the heater up, which warms the room back towards the setpoint.
+- **Heat loss (balancing):** a warmer room loses heat faster, pulling it towards the outdoor temperature.
+
+The two balance at a temperature a little below the setpoint. The colder it is outside, the more heat is needed, so the further below the setpoint the room sits; this offset is typical of proportional control.
+
+## Things to try
+
+- Narrow **proportional_band** to 0.05: the room holds almost exactly 20 degC, but the heater flicks on and off every time step (chatter), and the results start to depend on the step size.
+- Widen **proportional_band** to 3: the heater is gentler and the room sits further below the setpoint (about 18.6 degC at midnight).
+- Double **heat_loss_rate** to 0.3, or halve **heater_power** to 1.5: the heater runs flat out overnight and still cannot hold the room, which drops to between 17 and 17.5 degC around dawn.`,
     stocks: [
       { id: 'room_temperature', name: 'room_temperature', units: 'degC', initialEquation: '18', nonNegative: false, description: 'Current room temperature' },
     ],
@@ -356,6 +511,31 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     id: 'ref-order-fulfillment',
     name: 'Order Fulfillment Delays',
     description: 'Demonstrates the difference between an information delay (demand forecasting, via SMOOTH) and a material delay (shipping lead time, via DELAY3). Customer demand steps up partway through the run; because the forecast and the shipments both lag, inventory dips well below target before recovering — the classic delay-induced overshoot seen in real supply chains.',
+    notes: `## What this model shows
+
+How two kinds of delay, a slow demand forecast and a shipping lead time, make inventory overshoot when demand changes. Demand steps up from 100 to 150 units a week at week 30. Inventory, which held steady at its 600-unit target, **falls to about 280 at week 40**, then **overshoots to about 650 at week 60** before settling back near target. The chart starts at week 20 because the first 20 weeks are a warm-up.
+
+## How it works
+
+One stock, **inventory**, filled by shipments and drained by sales.
+
+- **sales** = customer_demand. When demand outruns stock, inventory goes negative, standing for a backlog.
+- **perceived_demand** = SMOOTH(customer_demand, 4 weeks): an **information delay**. The forecast catches up with real demand gradually.
+- **orders_placed** = perceived_demand + (desired_inventory - inventory) / adjustment_time, never negative.
+- **shipments_received** = DELAY3(orders_placed, 6 weeks): a **material delay**. Orders arrive spread out, on average 6 weeks after they are placed.
+
+## Feedback loops
+
+- **Inventory correction (balancing):** low inventory raises orders, which arrive 6 weeks later and refill it.
+
+The ordering rule ignores orders already in transit. When inventory is low it keeps ordering more, even though plenty is already on the way, so when those shipments land inventory overshoots the target. That is the delay-induced overshoot.
+
+## Things to try
+
+- Cut **demand_smoothing_time** to 1 week: the forecast reacts faster and the dip is shallower (about 340).
+- Cut **shipping_delay** to 3 weeks: the dip is about 390 and there is no overshoot.
+- Cut **adjustment_time** to 4 weeks: ordering is more aggressive and inventory overshoots further (to about 740). At 2 weeks it swings in growing waves.
+- Raise **adjustment_time** to 16 weeks: no overshoot, but a deeper, slower dip (about 237).`,
     stocks: [
       { id: 'inventory', name: 'inventory', units: 'units', initialEquation: '600', nonNegative: false, description: 'Stock on hand (goes negative if demand outpaces shipments, representing backlog)' },
     ],
@@ -562,6 +742,8 @@ A segmented model should not become one copy of the model per segment. This temp
 - **The model proves the total.** The Tests tab carries a conservation check, **Total = sum of segments**, and a per-element goal for East. Add a second segment with Define → Subscripts and the editor asks how to seed its values instead of leaving them at 0.
 
 - **Evidence lives with the segment.** The East and West CRM series are attached to \`customers[East]\` and \`customers[West]\`, so Run → Fit to data scores each region separately. A whole-variable record on a subscripted variable is reported as ambiguous, not merged.
+
+**How the model works.** Each region's customers grow at a fixed rate on their own base, a single **reinforcing** loop (more customers, more new customers), so both grow exponentially with nothing to slow them. Over 10 years East grows from 1,200 to about 2,670 and West from 800 to about 1,320, a total of about 3,990, so both goals are met.
 
 Try: open Run → Tests to see the conservation check and the per-element goal; change West's \`growth_rate\` in Define; run again. The total and the segment chart move together.`,
     subscriptRanges: [{ id: 'region', name: 'Region', elements: ['East', 'West'] }],
