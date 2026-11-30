@@ -1,5 +1,62 @@
 # SD Studio — Sprint Log and Decisions
 
+## RAMP's end argument: a parsed-but-ignored third argument
+**Date:** November 2026 | **Status:** Complete
+
+### Problem
+Reported by a modeller: "It never stops. The third argument is parsed and
+ignored. So `RAMP(0.5, 2026, 2028)` adds 15 years by 2050 instead of 2 —
+which is what drove the pension age to 81 in my first attempt."
+
+The catalog advertised `RAMP(slope, start, end)` and XMILE import passes
+Stella/Vensim `RAMP` straight through, but both evaluators —
+`evalNode`'s switch and the compiled `builtin` switch — computed
+`TIME >= start ? slope * (TIME - start) : 0`. The third argument was
+evaluated and then dropped. The sub-model harness emitted a three-argument
+RAMP for its ramp drivers, so standalone sub-model tests were affected too.
+
+### What shipped
+- **The standard convention** (Vensim, Stella, XMILE): 0 before `start`,
+  rising at `slope` from `start`, and holding at `slope * (end - start)`
+  from `end` on. Omitting `end` keeps the old unbounded rise, so existing
+  two-argument models are unchanged.
+- **One shared `rampValue(a, time)` helper** in `equations.js`, called by
+  the tree-walking evaluator and the compiled closures, so the two cannot
+  drift apart again.
+- **The catalog** signature is `RAMP(slope, start, [end])`, and its
+  description and `whenToUse` say that the value holds after `end` and that
+  omitting it keeps rising. `PROMPT_PACK.md` was regenerated.
+- **Model format 6.** An older engine parsed the `end` and ignored it, so
+  the same equation produced a different run; that is exactly the case
+  `loopFormat` exists for. `PINNED_VERSION` and the version comment (which
+  also now records v5, PINK_NOISE) are updated. The MCP bundle is repacked
+  so its reader is version 6 too.
+
+### Not changed
+- An `end` before `start` is left to the formula (a held negative value),
+  matching the established tools rather than inventing a clamp or a
+  static warning for arguments that can be any expression.
+- `STEP`, `PULSE` and `PULSE_TRAIN` were checked: each already uses all of
+  its arguments. `RAMP` was the only one.
+- Units checking still treats `RAMP` as `UNKNOWN` (its result depends on
+  `TIME`), unchanged from ADR-005.
+
+### Verification
+`tests/engine/equations.test.js` (+5: mid-ramp, at `end`, held past `end`,
+the reported `RAMP(0.5, 2026, 2028)` at 2050 → 1, and the two-argument form
+still rising), `tests/engine/compileEquation.test.js` (+2 parity
+expressions), `tests/engine/subModelHarness.test.js` (+1: a ramp-driven port
+holds at 20/40/40 at t = 2/4/10). Targeted engine tests 5 files / 256
+passing. Full engine suite 150 files / 2,556 passing (3 wall-clock guards
+skipped by design, `LOOP_SKIP_PERF_ASSERTIONS=1`). UI suite 259 files /
+3,258 passing; the one failure (`initialSubModelLayout.test.js`, a 7.2 s
+timeout under load) passes alone (25/25), the repository's known
+load-sensitive layout test. Production build succeeds. MCP **0.8.77**
+repacked on top of 0.8.76 (built-in template tags), `check` current, e2e
+25/25.
+
+---
+
 ## AI analysis and the MCP: a stopped run is not a full-horizon run
 **Date:** November 2026 | **Status:** Complete
 

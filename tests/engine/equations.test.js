@@ -218,6 +218,15 @@ describe('evaluateEquation', () => {
   });
   test('RAMP(2, 5) with TIME=8 → 6', () => expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 8 })).toBeCloseTo(6));
   test('RAMP(2, 5) with TIME=3 → 0', () => expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 3 })).toBe(0));
+  test('RAMP(2, 5, 9) with TIME=7 rises between start and end', () => expect(evaluateEquation(p('RAMP(2,5,9)'), { TIME: 7 })).toBeCloseTo(4));
+  test('RAMP(2, 5, 9) with TIME=9 is at its final value', () => expect(evaluateEquation(p('RAMP(2,5,9)'), { TIME: 9 })).toBeCloseTo(8));
+  test('RAMP(2, 5, 9) holds its final value after end', () => expect(evaluateEquation(p('RAMP(2,5,9)'), { TIME: 12 })).toBeCloseTo(8));
+  test('RAMP(0.5, 2026, 2028) at 2050 adds two years, not twenty-four', () => {
+    expect(evaluateEquation(p('RAMP(0.5,2026,2028)'), { TIME: 2050 })).toBeCloseTo(1);
+  });
+  test('RAMP without an end keeps rising (end is optional)', () => {
+    expect(evaluateEquation(p('RAMP(2,5)'), { TIME: 50 })).toBeCloseTo(90);
+  });
   test('PULSE(10, 5, 2) with TIME=6 → 10', () => expect(evaluateEquation(p('PULSE(10,5,2)'), { TIME: 6 })).toBe(10));
   test('PULSE(10, 5, 2) with TIME=7.1 → 0', () => expect(evaluateEquation(p('PULSE(10,5,2)'), { TIME: 7.1 })).toBe(0));
 

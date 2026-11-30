@@ -1,5 +1,5 @@
 {
-  "version": "0.8.76",
-  "notes": "Built-in templates now carry tags (topic, behaviour shown, feature taught), and the Templates tab can be searched and filtered by tag.",
-  "serverSha256": "70f491950e836fb94bf7cf7543363afa3b62ec448f4c38d5a4aa75c4e85de6ea"
+  "version": "0.8.77",
+  "notes": "RAMP's third argument now does what it says: the ramp rises from its start and holds its final value after its end. Older engines parsed the end and ignored it, so a three-argument RAMP kept rising — the same model now gives a different, correct run, which is why the file format is now 6. Omit the end to keep the old unbounded behaviour.",
+  "serverSha256": "7ae3e9df6b3d588a75361b058a2769540cfa8a8d9ad284b0ce5fe172a040d397"
 }

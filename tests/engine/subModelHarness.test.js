@@ -94,6 +94,21 @@ describe('buildSubModelHarness', () => {
     expect(cash[cash.length - 1]).toBe(100);
   });
 
+  test('a ramp driver stops rising at its end', () => {
+    const m = declared();
+    const cashId = portId(m, 'Demand Cash');
+    const h = buildSubModelHarness(m, 'sm_demand', {
+      [portId(m, 'Demand Unit price')]: { kind: 'constant', value: 5 },
+      [cashId]: { kind: 'ramp', slope: 10, start: 0, end: 4 },
+    });
+    const result = run(h.model);
+    const cash = result.timeSeries[cashId];
+    const at = t => cash[result.timeAxis.findIndex(x => Math.abs(x - t) < 1e-9)];
+    expect(at(2)).toBeCloseTo(20);
+    expect(at(4)).toBeCloseTo(40);
+    expect(at(10)).toBeCloseTo(40);
+  });
+
   test('a driver on an outside flow adds it back, with a cloud at the outside end', () => {
     const m = declared();
     const h = buildSubModelHarness(m, 'sm_demand', { f_ship: { kind: 'constant', value: 3 } });

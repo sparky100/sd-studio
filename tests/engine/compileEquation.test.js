@@ -53,7 +53,7 @@ describe('every function and operator, hand-picked inputs', () => {
     'x + y', 'x - y', 'x * y', 'x / y', 'x / z', 'x ^ y', 'y ^ 0.5', '-x', 'NOT x', 'NOT z',
     'x < y', 'x > y', 'x <= x', 'x >= y', 'x = 2', 'x <> 2', 'x AND z', 'x OR z', 'nan = nan',
     'IF_THEN_ELSE(z = 0, 0, x / z)', 'IF_THEN_ELSE(x, y, missing)', 'IF_THEN_ELSE(nan, 1, 2)',
-    'MAX(x, y)', 'MIN(x, nan)', 'ABS(y)', 'STEP(5, 3)', 'STEP(5, 4)', 'RAMP(2, 1)', 'PULSE(1, 3, 1)', 'PULSE_TRAIN(1, 0, 1, 2)',
+    'MAX(x, y)', 'MIN(x, nan)', 'ABS(y)', 'STEP(5, 3)', 'STEP(5, 4)', 'RAMP(2, 1)', 'RAMP(2, 1, 4)', 'RAMP(2, 1, 2)', 'PULSE(1, 3, 1)', 'PULSE_TRAIN(1, 0, 1, 2)',
     'SQRT(y)', 'EXP(x)', 'LN(z)', 'LOG(x)', 'SIN(x)', 'COS(x)', 'TAN(x)', 'MODULO(-7, 3)', 'MODULO(x, z)',
     'ROUND(2.5)', 'ROUND(-2.5)', 'INTEGER(y)', 'XIDZ(x, z, 9)', 'ZIDZ(x, z)', 'ZIDZ(x, y)',
     'LOOKUP(curve, TIME)', 'LOOKUP(curve, 20)', 'LOOKUP(nosuch, 1)', 'LOOKUP(x + 1, 2)',
