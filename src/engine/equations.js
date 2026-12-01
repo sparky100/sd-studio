@@ -162,10 +162,10 @@ export const FUNCTION_CATALOG = [
     category: 'test-inputs', plainName: 'Step input',
     example: 'STEP(100, 10)',
     whenToUse: 'Use to simulate a sudden, permanent change at a known moment — e.g. a policy taking effect.' },
-  { name: 'RAMP', signature: 'RAMP(slope, start, end)', description: 'Linear ramp between start and end time',
+  { name: 'RAMP', signature: 'RAMP(slope, start, [end])', description: 'Linear ramp from start, holding its value after end',
     category: 'test-inputs', plainName: 'Ramp input',
     example: 'RAMP(5, 0, 20)',
-    whenToUse: 'Use to simulate a gradual, linear change over a known window — e.g. a phased rollout.' },
+    whenToUse: 'Use to simulate a gradual, linear change over a known window — e.g. a phased rollout. The value rises from start and holds its final value after end; omit end to keep rising indefinitely.' },
   { name: 'PULSE', signature: 'PULSE(height, start, width)', description: 'Pulse of the given height and width',
     category: 'test-inputs', plainName: 'Pulse input',
     example: 'PULSE(50, 5, 1)',
@@ -720,6 +720,18 @@ export function evaluateEquation(ast, scope = {}, rng = null, resolvers = null) 
   return evalNode(ast, scope, rng, resolvers);
 }
 
+// RAMP(slope, start, [end]) — the standard SD convention (Vensim, Stella and
+// XMILE): 0 before `start`, rising at `slope` from `start`, and holding at
+// slope * (end - start) from `end` on. Omitting `end` keeps it rising
+// indefinitely, which is what the two-argument form has always done. Shared
+// by the tree-walking evaluator and the compiled closures so the two cannot
+// drift apart (a third argument used to be parsed and then silently ignored).
+function rampValue(a, time) {
+  if (!(time >= a[1])) return 0;
+  const reached = a[2] === undefined ? time : Math.min(time, a[2]);
+  return a[0] * (reached - a[1]);
+}
+
 function reduceAggregation(name, values) {
   if (values.length === 0) return 0;
   switch (name) {
@@ -936,7 +948,7 @@ function evalNode(node, scope, rng, resolvers) {
         case 'MIN': return Math.min(a[0], a[1]);
         case 'ABS': return Math.abs(a[0]);
         case 'STEP': return TIME >= a[1] ? a[0] : 0;
-        case 'RAMP': return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+        case 'RAMP': return rampValue(a, TIME);
         case 'PULSE': return (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
         // 3A (CR-10): when the integrator supplies a sampleDraw resolver,
         // the draw is cached per (call site, outer step) there — RK4's
@@ -1168,7 +1180,7 @@ function builtin(name, callIndex) {
     case 'MIN': return a => Math.min(a[0], a[1]);
     case 'ABS': return a => Math.abs(a[0]);
     case 'STEP': return (a, TIME) => TIME >= a[1] ? a[0] : 0;
-    case 'RAMP': return (a, TIME) => TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+    case 'RAMP': return (a, TIME) => rampValue(a, TIME);
     case 'PULSE': return (a, TIME) => (TIME >= a[1] && TIME < a[1] + a[2]) ? a[0] : 0;
     case 'NORMAL': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('NORMAL', a, callIndex) : sampleNormalInline(a[0], a[1], rng)) : a[0];
     case 'UNIFORM': return (a, TIME, rng, resolvers) => rng ? (resolvers?.sampleDraw ? resolvers.sampleDraw('UNIFORM', a, callIndex) : sampleUniformInline(a[0], a[1], rng)) : (a[0] + a[1]) / 2;

@@ -29817,12 +29817,12 @@ var FUNCTION_CATALOG = [
   },
   {
     name: "RAMP",
-    signature: "RAMP(slope, start, end)",
-    description: "Linear ramp between start and end time",
+    signature: "RAMP(slope, start, [end])",
+    description: "Linear ramp from start, holding its value after end",
     category: "test-inputs",
     plainName: "Ramp input",
     example: "RAMP(5, 0, 20)",
-    whenToUse: "Use to simulate a gradual, linear change over a known window \u2014 e.g. a phased rollout."
+    whenToUse: "Use to simulate a gradual, linear change over a known window \u2014 e.g. a phased rollout. The value rises from start and holds its final value after end; omit end to keep rising indefinitely."
   },
   {
     name: "PULSE",
@@ -30435,6 +30435,11 @@ function sampleUniformInline(min, max, rng) {
 function evaluateEquation(ast, scope = {}, rng = null, resolvers = null) {
   return evalNode(ast, scope, rng, resolvers);
 }
+function rampValue(a, time3) {
+  if (!(time3 >= a[1])) return 0;
+  const reached = a[2] === void 0 ? time3 : Math.min(time3, a[2]);
+  return a[0] * (reached - a[1]);
+}
 function reduceAggregation(name, values) {
   if (values.length === 0) return 0;
   switch (name) {
@@ -30613,7 +30618,7 @@ function evalNode(node, scope, rng, resolvers) {
         case "STEP":
           return TIME >= a[1] ? a[0] : 0;
         case "RAMP":
-          return TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+          return rampValue(a, TIME);
         case "PULSE":
           return TIME >= a[1] && TIME < a[1] + a[2] ? a[0] : 0;
         // 3A (CR-10): when the integrator supplies a sampleDraw resolver,
@@ -30908,7 +30913,7 @@ function builtin(name, callIndex) {
     case "STEP":
       return (a, TIME) => TIME >= a[1] ? a[0] : 0;
     case "RAMP":
-      return (a, TIME) => TIME >= a[1] ? a[0] * (TIME - a[1]) : 0;
+      return (a, TIME) => rampValue(a, TIME);
     case "PULSE":
       return (a, TIME) => TIME >= a[1] && TIME < a[1] + a[2] ? a[0] : 0;
     case "NORMAL":
@@ -43956,7 +43961,7 @@ function whatWouldBeLost(previous, next) {
 }
 
 // ../src/engine/modelFormat.js
-var MODEL_FORMAT_VERSION = 5;
+var MODEL_FORMAT_VERSION = 6;
 var FORMAT_FIELD = "loopFormat";
 function fileFormatVersion(model) {
   const v = Number(model?.[FORMAT_FIELD]);
@@ -43992,7 +43997,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.76";
+var VERSION = "0.8.77";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

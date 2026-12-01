@@ -17,7 +17,7 @@
 
 import { FUNCTION_CATALOG } from './equations.js';
 
-export const MODEL_FORMAT_VERSION = 5;
+export const MODEL_FORMAT_VERSION = 6;
 
 // The field a model file carries its format version in. A file-level
 // field, like `scenarios`: it is stripped on import and never stored in
@@ -25,10 +25,15 @@ export const MODEL_FORMAT_VERSION = 5;
 export const FORMAT_FIELD = 'loopFormat';
 
 // What MODEL_FORMAT_VERSION currently covers: the functions an equation
-// may call, and syntax an older engine cannot read (v2: the marked-dimension
-// partial reduction `SUM(x[Region!])`; v3: SAMPLE_ON_CHANGE; v4: ARCSIN, ARCCOS, ARCTAN, FLOOR). (The model's sections are covered
-// too, but new sections are ignored safely by older readers, so they do not
-// need a bump.)
+// may call, and syntax or behaviour an older engine cannot read correctly:
+//   v2: the marked-dimension partial reduction `SUM(x[Region!])`
+//   v3: SAMPLE_ON_CHANGE
+//   v4: ARCSIN, ARCCOS, ARCTAN, FLOOR
+//   v5: PINK_NOISE
+//   v6: RAMP's third argument (`end`) stops the rise; older engines parsed it
+//       and ignored it, so the same equation produced a different run.
+// (The model's sections are covered too, but new sections are ignored safely
+// by older readers, so they do not need a bump.)
 export function formatFingerprint() {
   return FUNCTION_CATALOG.map(f => f.name).sort().join(',');
 }
