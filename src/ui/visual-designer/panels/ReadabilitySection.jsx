@@ -6,9 +6,12 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 // this part" work, October 2026).
 //
 // A list of things a reader would trip over, never a score, and never a
-// restatement of another surface: Health shows the same findings as validator
-// warnings (W24/W25), grouped; this shows the block worth naming with the two
-// affordances a warning needs to be actionable —
+// restatement of another surface: these ARE the W24/W25 findings, and this is
+// their only list. Health used to print them again under its own "Readability"
+// group; it now shows one pointer row ("2 readability notes — see the
+// Readability section below") so a reader cannot meet the same note twice.
+// What this section adds is the block worth naming, with the two affordances a
+// warning needs to be actionable —
 //
 //   - the variable name selects it on the canvas, and the Inspector opens on
 //     the formula outline, already expanded;
