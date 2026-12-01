@@ -564,6 +564,28 @@ describe('structured JSON output', () => {
     expect(text).toMatch(new RegExp(`${minorLoops.count} minor loops not listed`));
   });
 
+  test('a segmented model is ranked even when only its segment copies pass the loop limit', async () => {
+    // Seven stocks, each inflow reading every stock: 2,372 genuine loops.
+    // Five segments of that is 11,860 element loops — past the quick
+    // analysis's limit when copies were counted as mechanisms (ADR-041).
+    const elements = ['S0', 'S1', 'S2', 'S3', 'S4'];
+    const stocks = [], flows = [];
+    for (let i = 0; i < 7; i++) {
+      stocks.push({ id: `s${i}`, name: `Stock_${i}`, initialEquation: '100', subscripts: ['seg'] });
+      const sum = Array.from({ length: 7 }, (_, j) => `Stock_${j}`).join(' + ');
+      flows.push({ id: `f${i}`, name: `Flow_${i}`, equation: `0.001 * (${sum}) - 0.01 * Stock_${i} + 0.05`, sourceStockId: null, destStockId: `s${i}`, subscripts: ['seg'] });
+    }
+    const farm = {
+      name: 'farm', subscriptRanges: [{ id: 'seg', name: 'Segment', elements }],
+      stocks, flows, auxiliaries: [], constants: [], causalLinks: [], tableFunctions: [],
+      experimentDefaults: { stopTime: 3, dt: 1, integrationMethod: 'euler' },
+    };
+    const out = parsed(await loopDominance({ model: farm, format: 'json' }));
+    expect(out.ok).toBe(true);
+    expect(out.dominance.loopCount.total).toBe(2372 * elements.length);
+    expect(out.dominance.loops.length).toBeGreaterThan(0);
+  });
+
   test('the full analysis scores a loop through a delay that the quick one can\'t', async () => {
     const m = {
       name: 'smoothed', stocks: [{ id: 's_x', name: 'x', initialEquation: '10' }],

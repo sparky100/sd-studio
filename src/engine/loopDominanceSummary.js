@@ -3,6 +3,8 @@
 // the handful of loops worth charting, and a short "what drove this run"
 // summary. Pure — no React/DOM.
 
+import { designCycleKey } from './loopKeys.js';
+
 const MAX_CHAIN_NAMES = 4;
 
 // A loop's name in the UI: the modeller's own name for it when they've given
@@ -177,15 +179,11 @@ export function loopRanking(dom, opts = {}) {
 // would group (no subscripts, or every Design loop has one copy).
 const ELEMENT_SUFFIX = /\[[^\]]*\]$/;
 function designLoopKey(loop) {
-  const ids = loop.baseNodeIds;
-  if (!ids?.length) return null;
-  // The same cycle can be written from any starting variable: start at the
-  // smallest id so every copy gets the same key.
-  let best = 0;
-  for (let i = 1; i < ids.length; i++) if (ids[i] < ids[best]) best = i;
-  const rot = [...ids.slice(best), ...ids.slice(0, best)];
-  const via = (loop.via || []).map(v => v.fn).sort().join(',');
-  return `${rot.join('>')}${via ? `|via:${via}` : ''}`;
+  if (!loop.baseNodeIds?.length) return null;
+  // The same cycle can be written from any starting variable: designCycleKey
+  // rotates it to the smallest id, so every copy gets the same key. One
+  // definition, shared with the element-model loop search's cap.
+  return designCycleKey(loop.baseNodeIds, loop.via);
 }
 
 export function groupByDesignLoop(dom) {

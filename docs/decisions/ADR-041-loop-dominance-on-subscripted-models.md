@@ -84,27 +84,45 @@ elements, each element.
 
 ### What is still out
 
-`unsupported: 'subscripted'` remains, now with `unsupportedReason`, where a
-part of the model can't be written per element:
+`unsupported: 'subscripted'` remains, now with `unsupportedReason`, for a
+model a part of which can't be written per element:
 
 - `table`: a table function reads a subscripted input (table functions are
-  scalar, ADR-004);
+  scalar, ADR-004 — and E11 already refuses that model outright, so in
+  practice this is reached only by a model that cannot run);
 - `unreadable`: an equation doesn't parse, or refers to a subscripted
-  variable in a way the validator rejects.
+  variable in a way the validator rejects or only warns about (the
+  duplicate-name warning W21 can point a bare reference at the wrong
+  variable).
 
 A drawn causal link on a subscripted variable is kept per element only where
 an equation backs it (same polarity). One no equation backs scores 0
 anyway, and is dropped from the element model.
 
-### Size
+### Size, the cap, and what it counts (amended December 2026)
 
-Element loops multiply. An aggregate read inside an arrayed equation (each
-segment's churn reading `MEAN(Customers)`) links every element to every
-other, and the number of loops grows combinatorially; the quick analysis
-then reports too many loops, counted element by element, and points to the
-full loop analysis, whose strongest-path search is built for that. On a
-20-segment test model with a `SMOOTH` per segment and a `MEAN` in churn,
-the full analysis takes under 2 s.
+Element loops multiply, so the quick analysis's loop cap used to count
+*instances*: seven stocks with 2,372 genuine loops ranked unsegmented, and
+was refused outright at five segments (11,860 element loops, past the
+10,000 cap) even though the segments added no mechanism. The cap now counts
+**distinct Design loops** — `designCycleKey` of the loop's variables, the
+same key the canvas folds element copies by — with two safety valves on
+instances (`MAX_LOOP_INSTANCES` per mechanism, `MAX_ELEMENT_LOOPS` overall)
+for a genuinely explosive cross-element model. Every instance is still
+enumerated and scored, because a Design loop's share is the sum of its
+copies' shares; only the *cap* changed.
+
+When the quick analysis still can't rank a model, Run → Dominance starts the
+full loop analysis once for that run instead of showing an empty page, and
+Design's loop notice offers it in place. The full analysis's strongest-path
+search is built for exactly the models the quick one refuses.
+
+One consequence worth stating: a feedback path that passes a shared aggregate
+twice (segment A → total → segment B → total → segment A) is not an
+elementary cycle, so it is not enumerated. Each segment's own copy is, and
+each copy's link scores are the real ones, so the per-segment answer is
+exact; the cross-segment path is implicit in the total's movement rather than
+listed as a loop of its own.
 
 ## Consequences
 
@@ -113,6 +131,9 @@ the full analysis takes under 2 s.
 - `loopDominance.js`: `computeLoopDominance` and `structuralLoopLimit` read
   a subscripted model's element model (`onElementModel`); `buildContext`
   still refuses a subscripted model passed to it directly.
+- The loop cap counts distinct Design loops for a subscripted model
+  (`loops.js` `MAX_LOOPS`, with `MAX_LOOP_INSTANCES` and `MAX_ELEMENT_LOOPS`
+  as instance safety valves). An unsegmented model's cap is unchanged.
 - `fullLoopAnalysis.js`: `computeFullLoopDominance` likewise; `target` can
   be a list of nodes (a whole subscripted variable).
 - MCP 0.8.0: `loop_loop_dominance` works on subscripted models; `output`

@@ -26,5 +26,5 @@ test('a targeted cap is bounded without including unrelated circuits', () => {
 
 test('a root with no return path has no circuits even if other nodes cycle', () => {
   const result = enumerateElementaryCycles(['a', 'b', 'root'], { a: [{ to: 'b' }], b: [{ to: 'a' }], root: [{ to: 'a' }] }, { throughNodeId: 'root' });
-  expect(result).toEqual({ cycles: [], truncated: false });
+  expect(result).toEqual({ cycles: [], truncated: false, truncatedBy: null, groups: null });
 });

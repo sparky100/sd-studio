@@ -13,8 +13,17 @@ export default function LoopRankingNotice() {
 
   let text;
   let action = null;
-  if (tooComplex) { text = 'Use Run → Dominance → Run full loop analysis to identify influential loops. The structural search is limited or cannot score enough paths.'; action = 'Open Dominance'; }
-  else if (running) text = 'Running the model…';
+  let secondary = null;
+  if (tooComplex) {
+    // The quick analysis can't rank this model. Offer the analysis that can,
+    // in place, rather than sending the reader to another tab to press the
+    // button the notice names.
+    text = onRun
+      ? 'The quick loop analysis can’t rank this model’s loops. A full loop analysis can.'
+      : 'Use Run → Dominance → Run full loop analysis to identify influential loops. The structural search is limited or cannot score enough paths.';
+    action = onRun ? 'Run full loop analysis' : (onOpenDominance ? 'Open Dominance' : null);
+    if (onRun && onOpenDominance) secondary = { label: 'Open Dominance', handler: onOpenDominance };
+  } else if (running) text = 'Running the model…';
   else if (unsupported) text = 'Loop importance could not be calculated for this run.';
   else if (status === 'none') { text = onRun ? 'Run the model to see which loops matter.' : 'Fix the model’s errors, then run it to see which loops matter.'; action = 'Run'; }
   else if (status === 'working') text = 'Working out which loops matter…';
@@ -31,6 +40,12 @@ export default function LoopRankingNotice() {
           type="button" onClick={handler}
           style={{ fontSize: t.fontSize.xs, border: `1px solid ${d.accent}`, background: 'none', color: d.accent, borderRadius: t.radius.sm, padding: '2px 8px', cursor: 'pointer' }}
         >{action}</button>
+      )}
+      {secondary && !running && (
+        <button
+          type="button" onClick={secondary.handler}
+          style={{ fontSize: t.fontSize.xs, border: 'none', background: 'none', color: d.accent, padding: 0, cursor: 'pointer' }}
+        >{secondary.label}</button>
       )}
     </div>
   );

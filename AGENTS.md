@@ -1,5 +1,92 @@
 # SD Studio — Sprint Log and Decisions
 
+## Loop dominance on segments: the cap counts loops, not segment copies
+**Date:** December 2026 | **Status:** Complete (the full analysis's speed and a searchable element picker are follow-ups)
+
+### Problem
+Dominance works on a segmented model by scoring its element model (ADR-041),
+and the loop search's 10,000 cap was applied to the **element** enumeration.
+So a model's mechanism count could be well inside the cap and still be
+refused, because each segment had its own copy of every loop. Reproduced
+with a 7-stock model of 2,372 genuine loops:
+
+| Segments | Element loops | Before |
+|---|---|---|
+| none | 2,372 | ranks |
+| 4 | 9,488 | ranks |
+| **5** | **11,860** | **`too-many-loops`, zero loops** |
+
+Same equations, same mechanisms; the fifth segment took the analysis away.
+Two more dead ends in the same place: the refusal was a page with nothing on
+it and a button (the full analysis, which *can* rank these models, was
+manual), and "Loops for" offered one element per variable only up to 12.
+
+### What shipped
+- **One loop key, two uses** (`src/engine/loopKeys.js`): `designCycleKey`
+  is a loop's variables, once each, rotated to the smallest id. The canvas
+  folding (`groupByDesignLoop`) and the element-model cap now share it, so
+  they cannot drift.
+- **The cap counts distinct loops** (`loops.js`, `cycles.js`): with
+  `groupKeyOf`, enumeration stops when the number of distinct keys reaches
+  `MAX_LOOPS` (10,000), not when instances do. Every instance is still
+  enumerated and scored — a Design loop's share is the sum of its copies'
+  shares — so only the cap changed, not the answer. Two safety valves keep a
+  genuine cross-element explosion honest and cheap: `MAX_LOOP_INSTANCES`
+  (4,096 copies of one mechanism) and `MAX_ELEMENT_LOOPS` (24,000 in all).
+  A 12-element model whose churn reads `MEAN(Customers)` still trips the
+  per-mechanism valve on purpose; its element paths are not one mechanism
+  with 12 copies but one mechanism with thousands.
+- **Honest wording**: a group-cap refusal says "more than N distinct
+  feedback loops (each segment's copy counts once)"; an instance-cap refusal
+  keeps the old "counted element by element … N element copies". The two
+  states are distinguishable in `tooComplex` (`distinct` / `perElement`).
+- **No dead end on Run → Dominance**: when the quick analysis can't rank
+  the model, the full loop analysis starts once for that run, with progress
+  and Cancel, and the page shows its result. It does not restart for the
+  same run (Cancel and re-renders are safe).
+- **One click on Design**: the Loops notice's primary action runs the full
+  analysis in place ("Run full loop analysis"), with "Open Dominance" as a
+  secondary link. It does not auto-run on canvas mount — Design is the
+  landing tab, and a 14 s job on open is not something to do unasked.
+- **"Loops for" up to 100 elements** per variable (`MAX_TARGET_ELEMENTS`),
+  up from 12. Past that the whole variable is still offered.
+- **Docs**: ADR-041's "What is still out" corrected (the two `unsupported`
+  reasons survive for models the validator only warns about, e.g. duplicate
+  names — `table` remains unreachable because E11 refuses that model), the
+  capability register row, the MCP guide's subscript rule, and the MCP
+  bundle itself — **0.8.78**, with `release.json` notes.
+
+### Not changed
+- **The shown-list cap is still 200 element loops**, selected before the
+  canvas folds them. Shares are computed over every loop (the rest are
+  `hiddenShare`), so the numbers are right; on a model where the top 200
+  copies fold into fewer rows the grouped list is shorter than 200. Bounded
+  payload was the reason to leave it.
+- **Cross-element paths that pass a shared aggregate twice** (segment A →
+  total → segment B → total → segment A) are not elementary cycles and are
+  not enumerated; each segment's own copy is, and its link scores are the
+  real ones. Enumerating non-simple cycles is the simlin phantom-loop trap.
+- **The full analysis's speed** (13.7 s on the supplier model) and the
+  searchable element picker are follow-ups.
+
+### Verification
+`tests/engine/loopDominanceSubscripts.test.js` (+3, the regression fixture):
+a 7-stock/2,372-loop model at 5 segments (11,860 element loops) is refused
+ungrouped and ranked grouped, with all copies kept; the grouped search
+reports exactly the unsegmented mechanism count. `tests/engine/loopAnalysisLimit.test.js`
+(+2 wording cases), `tests/engine/cyclesTargeted.test.js` (shape),
+`tests/mcp/loopMcpTools.test.js` (+1: the 5-segment farm is ranked through
+the tool, 11,860 loops), `tests/ui/LoopDominancePanel.test.jsx` (auto-start,
+and the manual path for a model the quick analysis *can* mostly score),
+`tests/ui/DesignLoopRanking.test.jsx` (+1, the in-place run). Engine 150
+files / 2,560 passing (3 skipped by design); UI 259 files / 3,260, with
+`initialSubModelLayout` and `subModelCollisions` timing out under the full
+run and each passing alone (the repository's load-sensitive layout tests);
+production build succeeds; MCP **0.8.78** repacked, `check` current, e2e
+25/25.
+
+---
+
 ## RAMP's end argument: a parsed-but-ignored third argument
 **Date:** November 2026 | **Status:** Complete
 

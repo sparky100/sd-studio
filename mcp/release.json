@@ -1,3 +1,3 @@
 {
-  "notes": "RAMP's third argument now does what it says: the ramp rises from its start and holds its final value after its end. Older engines parsed the end and ignored it, so a three-argument RAMP kept rising — the same model now gives a different, correct run, which is why the file format is now 6. Omit the end to keep the old unbounded behaviour."
+  "notes": "Loop dominance on segmented models: the loop limit counts distinct loops, not one per segment, so adding a segment no longer takes the analysis away. When the quick analysis still can't rank a model, Run → Dominance starts the full loop analysis itself. \"Loops for\" offers up to 100 elements per variable, up from 12."
 }

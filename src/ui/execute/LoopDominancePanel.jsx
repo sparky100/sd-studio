@@ -149,9 +149,11 @@ function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
 const PHASE_WORDS = { running: 'Running the model and recording its delays', scoring: 'Scoring every link', searching: 'Finding the strongest loops' };
 // "Loops for": the whole model, or one output — the model's headline
 // outputs first, then every other stock, flow and auxiliary.
-// A subscripted variable is offered whole ("all elements") and, up to
-// this many elements, one element at a time.
-const MAX_TARGET_ELEMENTS = 12;
+// A subscripted variable is offered whole ("all elements") and, up to this
+// many elements, one element at a time. The cap is only a bound on the
+// picker's length: 12 was too low for real segment lists, and a model past
+// 100 elements per variable still ranks the whole variable.
+const MAX_TARGET_ELEMENTS = 100;
 
 function TargetPicker({ model, value, onChange, d }) {
   const ranges = Object.fromEntries((model?.subscriptRanges || []).map(r => [r.id, r]));
@@ -256,7 +258,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const full = useFullLoopAnalysis(model, result);
   const [preferQuick, setPreferQuick] = useState(false);
   const [fullTarget, setFullTarget] = useState(null);
-  useEffect(() => { setPreferQuick(false); }, [result]);
+  useEffect(() => { setPreferQuick(false); setFullTarget(null); }, [result]);
   const showingFull = full.status === 'done' && !!full.dominance && !preferQuick;
   const rawDom = showingFull ? full.dominance : quickDom;
   // Subscripted models: each segment's copy of a loop is scored on its own.
@@ -278,6 +280,18 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
     timings: quickMsRef.current == null ? null : { quickDominanceMs: quickMsRef.current },
   }), [model, rawDom]);
   const quickBlocked = !!quickDom && !quickDom.unsupported && !!quickDom.tooComplex;
+  // A model the quick analysis can't rank used to be a dead end: an empty
+  // page and a button. The full analysis is exactly what the page tells you
+  // to run, so start it once for this run. "Show the quick analysis"
+  // (preferQuick) and Cancel stop it coming back for that run.
+  const autoFullFor = useRef(null);
+  useEffect(() => {
+    if (!quickBlocked || preferQuick || !result) return;
+    if (full.status !== 'idle') return;
+    if (autoFullFor.current === result) return;
+    autoFullFor.current = result;
+    full.start(null);
+  }, [quickBlocked, preferQuick, result, full.status, full.start]);
   const loopNames = model?.loopNames;
   const ranking = useMemo(() => rankLoops(dom), [dom]);
   // Unique names across this run's loops: shortened chains that would read
