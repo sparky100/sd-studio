@@ -1,5 +1,62 @@
 # SD Studio — Sprint Log and Decisions
 
+## The missing y-axis tick: the padded domain was not a whole number of steps
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot: a y-axis read `25.8B`, `27.8B`, `29.8B`, then a
+double gap, then `33.6B`. The 31.8B tick was missing.
+
+### Cause
+The default domain is `paddedAutoDomain` — 10% of the span on each side, so
+`[25.8B, 33.6B]` — passed to Recharts as a **domain function**. A function
+domain makes Recharts use `recharts-scale`'s `getTickValuesFixedDomain`, which
+starts at the exact min, steps by a "nice" amount, stops `0.99 × step` short of
+the exact max, and then appends the exact max. With a step of 2 and a max of
+33.6, the range generator stops at 31.62, so **31.8 is excluded** and 33.6 is
+appended — a lost tick and a double gap. A padded domain is almost never a
+whole number of steps, so this could happen on any chart.
+
+Reproduced outside the app:
+
+```
+getTickValuesFixedDomain([25.8e9, 33.6e9], 5) -> 25.8, 27.8, 29.8, 33.6
+```
+
+### Fix
+- **`niceTicks(min, max, count)`** (`ResultsChart.jsx`, pure and exported)
+  generates `1 / 2 / 2.5 / 5 × 10^n` ticks inside a domain. The axis gets them
+  as an explicit `ticks` prop, so Recharts draws exactly those; the domain is
+  unchanged, so the 10% padding (and the no-touching-the-edge behaviour) is
+  kept. `[25.8B, 33.6B]` now reads `26B, 28B, 30B, 32B` — four evenly spaced
+  ticks, no gap.
+- **`yExtent(...)`** (also pure and exported) computes the plotted y values
+  (visible series, baseline series, band edges and median, reference dots) so
+  the domain and ticks can be generated in one place. It mirrors what Recharts
+  feeds a domain function, and excludes a hidden series exactly as Recharts
+  does.
+- **`yDomain` overrides are untouched**: `[0, 'auto']` ("Start at zero") keeps
+  Recharts' nice-tick branch, which already produces even ticks including 0.
+- `paddedAutoDomain` is still the fallback when there is nothing numeric to
+  plot, and still the padding rule.
+
+### Not changed
+- The axis label formatter (`formatAxisTick`, the k/M/B ladder).
+- No tick is forced to equal the exact max: the top tick can sit slightly
+  below the padded top, which is what keeps the spacing even.
+
+### Verification
+`tests/ui/ResultsChart.test.jsx` (+6): the reported `25.8B..33.6B` range gives
+`26, 28, 30, 32` with equal gaps (and is explicitly not the broken
+`25.8, 27.8, 29.8, 33.6`); a round domain; flat/non-finite ranges are left to
+Recharts; `yExtent` counts series, baselines, band edges/median and reference
+dots, excludes hidden series, and returns null when nothing is numeric.
+`ResultsChart` 44 passing; `ResultsFlowReplay`, `ResultsPerVariableGrid`,
+`ResultsOverlayChart`, `SimulatorPage`, `ModelFitPanel`, `SensitivityPanel`,
+`ScenarioPanel` 180 passing.
+
+---
+
 ## Readability in the Model panel: one list, not two
 **Date:** December 2026 | **Status:** Complete
 
