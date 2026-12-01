@@ -1,5 +1,129 @@
 # SD Studio — Sprint Log and Decisions
 
+## Run settings: filters for the Outputs and Slider parameters lists
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+The two lists in Run → Settings that decide what a run shows were walls of
+chips in sub-model groups — the UK energy model has 207 constants and 222
+outputs — with no way to find one variable, see at a glance whether it was on,
+or turn a particular one on without scanning hundreds of chips. The group
+All/None buttons were the only bulk control, and a sub-model heading stayed
+even when it matched nothing.
+
+### What shipped
+- **`src/ui/execute/variableFilter.js`** (new, pure):
+  `matchesVariableFilter(item, { query, status }, shown)` and
+  `normaliseSearch`. A name search ignores case and reads underscores,
+  hyphens and runs of spaces as one space, so "unit rate" finds `unit_rate`.
+  Status is `all` / `shown` / `hidden`; an unknown value behaves as all, so a
+  stale setting can never empty the list.
+- **`src/ui/execute/VariableFilterBar.jsx`** (new): search box, state select,
+  "N of M" count and **Clear** (only while a filter is active), with a
+  distinct label for the output list and the parameter list.
+- **`RunSettingsPanel`**: both lists filter before grouping, so a sub-model
+  with no match loses its heading, and the count says how many match. A
+  group's **All/None** acts only on the rows the filter is showing
+  (select-all-matching), while the panel's own summary still counts the whole
+  model — `2 of 207 shown` stays the truth about the model; the filter answers
+  "where is it?".
+- No matches gets a line of its own instead of an empty box, and a model with
+  no outputs says so.
+
+### Decisions
+1. **The filter is session state, not saved.** It is a way of finding
+   something now, not a property of the model or of the reader.
+2. **State means what the panel controls.** For outputs, `shown` is ticked;
+   for parameters, it is having a slider. Values are still set on the sliders
+   themselves — Settings only decides which parameters get one.
+3. **Select-all-matching.** With a filter active, a group's All does what it
+   says on screen; re-ticking rows the user cannot see is the behaviour that
+   makes bulk controls untrusted.
+
+### Not changed
+The lists are still grouped by sub-model and sorted A–Z inside each; ticking
+still never reorders or regroups anything. The panel summaries are unchanged.
+
+### Verification
+`tests/ui/RunSettingsPanel.filters.test.jsx` (11): the matching rules; a name
+filter narrowing across sub-model groups with empty headings gone; "unit
+rate" finding `unit_rate`; the shown/hidden states; ticking a filtered
+output; a group's All acting only on matches; Clear and the no-match line; the
+parameter list's name and state filters, re-showing a hidden parameter from
+the filtered list, and its empty state. `tests/ui/RunSettingsPanel.test.jsx`
+(27) passes unchanged. UI suite 260 files / 3,271 tests: 259 files and 3,270
+tests passing — `initialSubModelLayout` timed out under the load of the full
+run (the repository's known load-sensitive layout test) and passes alone,
+25/25. Engine 151 files / 2,576 passing (3 skipped by design); production
+build succeeds.
+
+## MCP: a segmented output is reported per element, not "failed"
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+`loop_sensitivity`, `loop_compare_scenarios` and `loop_monte_carlo` printed
+**`failed` / `—`** for any output that is subscripted (a "segmented" variable),
+while a scalar output in the same call worked — which made it read as a broken
+model rather than a broken extraction. The app, `loop_statement` and
+`loop_run_model` already expanded a segmented variable per element.
+
+`seriesOf` accepted a series only when its first entry was a number. The engine
+records a subscripted variable as one `{ element: value }` object per step, so
+it returned `null` and every caller printed "failed". Monte Carlo was doubly
+wrong: its bands *and* its drivers were empty, because
+`rankParameterSensitivity` was called without the `element` it already accepts.
+
+### What shipped
+- **`src/engine/elementSeries.js`** (new, pure): `seriesByElement(result, model,
+  variableId)` → one entry per declared element (`Customers[East]`; a 2-D key
+  as `Price[East, Widget]`) or one entry with `element: null` for a scalar. `[]`
+  when the run recorded nothing, so genuine absence still reports "failed"
+  rather than zeroes.
+- **`mcp/src/tools.js`**: `outputElements` turns an output into per-element
+  statistics across runs. Sensitivity (one-way and two-way, text and JSON) and
+  comparison now give **one block per element**, each on its own scale — so a
+  small segment is not called "same" because a large sibling sets the scale —
+  with its own behaviour-changes line and its own place in "Most affected".
+  Comparison computes `vsBase` per element.
+- **JSON is additive**: a subscripted output gains `subscripted: true` and
+  `elements` (its whole-variable `end`/`base`/`byValue` fields are null or
+  empty, because no single value exists across elements); a scalar output's
+  text and JSON are **byte-identical to before**.
+- **`mcp/src/analysis.js`**: Monte Carlo bands and "most influential" drivers
+  per element, passing each element to `rankParameterSensitivity`.
+- **A cap**: text answers show `MAX_ELEMENT_BLOCKS` (12) element blocks and
+  count the rest; JSON carries `elementsNotShown`. Without it a 20-segment
+  variable printed twenty tables in one answer.
+- Tool descriptions say so; MCP **0.8.79**.
+
+### Decisions
+1. **Additive, and `seriesOf` is gone.** It had one caller left (Monte Carlo),
+   which used `.at(-1)` on the result, so returning a map would have touched
+   every call site for no gain. `seriesByElement` covers both cases, and
+   leaving a reader that silently returns `null` for segmented data is the trap
+   that caused this.
+2. **Declared elements win over recorded keys.** The variable's own order is
+   what the Results table and the statement table use; a variable the model no
+   longer carries (a renamed id in an old result) falls back to the keys the
+   run recorded.
+3. **No change to `loop_run_model`, `loop_statement`, goals or
+   `loop_assert_model`** — they already expanded elements or declined honestly.
+
+### Verification
+`tests/engine/elementSeries.test.js` (8), `tests/mcp/loopMcpTools.test.js`
+(+7: element blocks in text with a scalar in the same call unchanged,
+per-element JSON, two-way grids per element, `vsBase` per element, the 12-block
+cap, absence, and a 2-D element labelled `Price[East, Widget]` in charts and
+run summaries), `tests/mcp/loopMcpAnalysis.test.js` (+1: per-element bands
+and drivers, a scalar unchanged), `mcp/test/e2e.test.mjs` (+1; 26/26).
+A before/after capture of the scalar text and JSON of one-way sensitivity,
+two-way sensitivity, comparison and Monte Carlo is **byte-identical**. Engine
+151 files / 2,576 passing (3 skipped by design); MCP unit 168; production build
+succeeds; MCP **0.8.79** repacked, `check` current. UI suite 259 files / 3,260
+tests: 258 files and 3,258 tests passing; `initialSubModelLayout` timed out
+under the full run (the repository's known load-sensitive layout test) and
+passes alone, 25/25.
+
 ## The missing y-axis tick: the padded domain was not a whole number of steps
 **Date:** December 2026 | **Status:** Complete
 

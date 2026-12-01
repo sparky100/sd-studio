@@ -33,6 +33,8 @@ import { compareEmpiricalData, gatherTargets, subscriptedTargets } from '../../s
 import { overallFit, variableFitWords, typicalGap, formatGap, gapVerdict } from '../../src/engine/fitSummary.js';
 import { calibrateModel } from '../../src/engine/calibrate.js';
 import { applyOverrides, listOverridableVariables } from '../../src/engine/applyOverrides.js';
+import { seriesByElement } from '../../src/engine/elementSeries.js';
+import { elementVariableName } from '../../src/engine/subscriptUtils.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASON_LABEL } from '../../src/engine/modelTests.js';
 import { isInterfaceDeclared } from '../../src/engine/subModelInterface.js';
@@ -43,7 +45,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.78';
+export const VERSION = '0.8.79';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -380,9 +382,43 @@ export function pickOutputs(model, names) {
   return (model.stocks || []).filter(s => !s.subscripts?.length).slice(0, 6).map(s => ({ id: s.id, name: s.name, units: s.units }));
 }
 
-export function seriesOf(result, id) {
-  const vals = result?.timeSeries?.[id];
-  return Array.isArray(vals) && vals.length && typeof vals[0] !== 'object' ? vals.map(Number) : null;
+// One output across several runs, split per element — the shape both the text
+// answer and the JSON answer report from, so the two cannot disagree. A
+// scalar output gives one entry with `element: null` (its label is then the
+// plain name), so callers never branch on "is it subscripted"; a variable no
+// run recorded gives [], which is what "failed" means. A subscripted output
+// used to be flattened by a scalar-only reader (`seriesOf`), which returned
+// null for its per-step objects, so a sweep or comparison printed "failed" for
+// numbers it had.
+export function outputElements(model, runs, id) {
+  const results = runs.map(r => r?.result || null);
+  const first = results.find(Boolean) || null;
+  const blocks = seriesByElement(first, model, id);
+  if (blocks.length === 0) return [];
+  // Each run's element map once: seriesByElement walks the whole series, and
+  // a 49-run sweep would otherwise re-walk it for every element.
+  const perRun = results.map(res => new Map(seriesByElement(res, model, id).map(s => [s.element, s.values])));
+  return blocks.map(b => {
+    const series = perRun.map(m => m.get(b.element) || null);
+    const stats = series.map((vals, i) => (vals ? { ...seriesStats(vals, results[i].timeAxis), shape: shapeOf(vals) } : null));
+    return { element: b.element, label: b.label, units: b.units, series, stats, scale: scaleOf(series) };
+  });
+}
+
+// The per-element blocks a text answer shows. A 20-element variable would
+// otherwise print twenty tables in one answer; the remainder is counted, and
+// the JSON carries the number as `elementsNotShown`.
+export const MAX_ELEMENT_BLOCKS = 12;
+
+// "Customers[East] (people):" — a scalar keeps the plain "Customers (people):".
+function elementHeading(block) {
+  return `${block.label}${block.units ? ` (${block.units})` : ''}:`;
+}
+
+function moreElementsLine(total, shown, name) {
+  if (total <= shown) return null;
+  const rest = total - shown;
+  return `(${rest} more element${rest === 1 ? '' : 's'} of ${name} not shown.)`;
 }
 
 // End, peak and lowest value of one series, with when the peak happens.
@@ -479,7 +515,7 @@ export function seriesEntries(result, model) {
       for (const element of Object.keys(vals[0])) {
         const nums = vals.map(row => (row && typeof row === 'object' ? Number(row[element]) || 0 : 0));
         const st = seriesStats(nums, result.timeAxis);
-        out.push({ id, name: `${name}[${element}]`, units, element, start: nums[0], ...st, shape: shapeOf(nums) });
+        out.push({ id, name: elementVariableName(name, element), units, element, start: nums[0], ...st, shape: shapeOf(nums) });
       }
     } else {
       const nums = vals.map(Number);
@@ -594,6 +630,46 @@ export function table(header, rows) {
   return all.map(r => r.map((cell, c) => (c === 0 ? String(cell ?? '').padEnd(widths[c]) : String(cell ?? '—').padStart(widths[c]))).join('  ')).join('\n');
 }
 
+// One output's runs, one block per element: the base run's summary, each
+// scenario against it, and the change in that element's own scale (a small
+// element must not read "same" because a large sibling sets the scale).
+export function compareBlocks(model, runs, o) {
+  const base = runs[0];
+  return outputElements(model, runs, o.id).map(el => {
+    const baseVals = el.series[0];
+    const b = baseVals ? seriesStats(baseVals, base.result.timeAxis) : null;
+    return {
+      element: el.element,
+      label: el.label,
+      units: el.units,
+      scale: el.scale,
+      base: b ? {
+        end: b.end, peak: b.peak, peakAt: b.peakAt, low: b.low, lowAt: b.lowAt,
+        shape: shapeOf(baseVals),
+      } : null,
+      byScenario: runs.slice(1).map((r, k) => {
+        const vals = el.series[k + 1];
+        if (!vals) {
+          return { name: r.name, end: null, vsBase: { absolute: null, percent: null, text: '—' }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true };
+        }
+        const st = seriesStats(vals, r.result.timeAxis);
+        const d = b ? st.end - b.end : null;
+        return {
+          name: r.name,
+          end: st.end,
+          vsBase: {
+            absolute: Number.isFinite(d) ? d : null,
+            percent: b && Number.isFinite(b.end) && b.end !== 0 ? (d / Math.abs(b.end)) * 100 : null,
+            text: b ? changeText(b.end, st.end, el.scale) : '—',
+          },
+          peak: st.peak, peakAt: st.peakAt, low: st.low, lowAt: st.lowAt, shape: shapeOf(vals),
+          failed: false,
+        };
+      }),
+    };
+  });
+}
+
 // The comparison as data: the base run, each scenario against it, the output
 // summaries, and each goal across every run.
 export function compareData(model, runs, outputs) {
@@ -617,34 +693,30 @@ export function compareData(model, runs, outputs) {
       stopped: r.result.meta?.stopped ?? null,
     })),
     outputs: outputs.map(o => {
-      const scale = scaleOf(runs.map(r => seriesOf(r.result, o.id)));
-      const baseVals = seriesOf(base.result, o.id);
-      const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
+      const blocks = compareBlocks(model, runs, o);
+      if (blocks.length === 0) {
+        // The run recorded nothing for this variable: report it exactly as
+        // before ("failed" per scenario) rather than as zeroes.
+        return {
+          id: o.id, name: o.name, units: o.units || null, scale: 0, base: null,
+          byScenario: runs.slice(1).map(r => ({ name: r.name, end: null, vsBase: { absolute: null, percent: null, text: '—' }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true })),
+        };
+      }
+      const scalar = blocks.find(b => b.element === null);
+      if (scalar) {
+        return {
+          id: o.id, name: o.name, units: o.units || null,
+          scale: scalar.scale, base: scalar.base, byScenario: scalar.byScenario,
+        };
+      }
+      const shown = blocks.slice(0, MAX_ELEMENT_BLOCKS);
       return {
-        id: o.id, name: o.name, units: o.units || null, scale,
-        base: b ? {
-          end: b.end, peak: b.peak, peakAt: b.peakAt, low: b.low, lowAt: b.lowAt,
-          shape: shapeOf(baseVals),
-        } : null,
-        byScenario: runs.slice(1).map(r => {
-          const vals = seriesOf(r.result, o.id);
-          if (!vals) {
-            return { name: r.name, end: null, vsBase: { absolute: null, percent: null, text: '—' }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true };
-          }
-          const st = seriesStats(vals, r.result.timeAxis);
-          const d = b ? st.end - b.end : null;
-          return {
-            name: r.name,
-            end: st.end,
-            vsBase: {
-              absolute: Number.isFinite(d) ? d : null,
-              percent: b && Number.isFinite(b.end) && b.end !== 0 ? (d / Math.abs(b.end)) * 100 : null,
-              text: b ? changeText(b.end, st.end, scale) : '—',
-            },
-            peak: st.peak, peakAt: st.peakAt, low: st.low, lowAt: st.lowAt, shape: shapeOf(vals),
-            failed: false,
-          };
-        }),
+        id: o.id, name: o.name, units: o.units || null, subscripted: true,
+        // No single end value exists across elements, so the whole-variable
+        // fields are null and the numbers live under `elements`.
+        scale: null, base: null, byScenario: [],
+        elements: shown.map(b => ({ element: b.element, label: b.label, scale: b.scale, base: b.base, byScenario: b.byScenario })),
+        elementsNotShown: blocks.length - shown.length,
       };
     }),
     goals: (model.goals || []).map((g, i) => ({
@@ -690,16 +762,26 @@ export async function compareScenarios(args, folder) {
     if (s) lines.push(`- ${r.name} ended early at ${timeLabel(s.time, unit)}: ${s.variable} reached ${fmt(s.value)} (stop rule ${s.operator} ${s.threshold}). Nothing after that point is simulated.`);
   }
   for (const o of outputs) {
-    const scale = scaleOf(runs.map(r => seriesOf(r.result, o.id)));
-    const baseVals = seriesOf(base.result, o.id);
-    const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
-    const rows = runs.map(r => {
-      const vals = seriesOf(r.result, o.id);
-      if (!vals) return [r.name, '—', '', '—', '—', '—'];
-      const st = seriesStats(vals, r.result.timeAxis);
-      return [r.name, fmtIn(st.end, scale), r === base || !b ? '' : changeText(b.end, st.end, scale), `${fmtIn(st.peak, scale)} (${timeLabel(st.peakAt, unit)})`, fmtIn(st.low, scale), shapeOf(vals)];
-    });
-    lines.push('', `${o.name}${o.units ? ` (${o.units})` : ''}:`, table(['', 'End', 'vs ' + base.name, 'Peak (when)', 'Lowest', 'Shape'], rows));
+    const blocks = compareBlocks(model, runs, o);
+    // A variable the run did not record keeps its "failed" table, unchanged.
+    const shown = blocks.length
+      ? blocks.slice(0, MAX_ELEMENT_BLOCKS)
+      : [{ element: null, label: o.name, units: o.units, scale: 0, base: null, byScenario: [] }];
+    for (const el of shown) {
+      const rows = runs.map((r, i) => {
+        if (i === 0) {
+          return el.base
+            ? [r.name, fmtIn(el.base.end, el.scale), '', `${fmtIn(el.base.peak, el.scale)} (${timeLabel(el.base.peakAt, unit)})`, fmtIn(el.base.low, el.scale), el.base.shape]
+            : [r.name, '—', '', '—', '—', '—'];
+        }
+        const sc = el.byScenario[i - 1];
+        if (!sc || sc.failed) return [r.name, '—', '', '—', '—', '—'];
+        return [r.name, fmtIn(sc.end, el.scale), el.base ? changeText(el.base.end, sc.end, el.scale) : '', `${fmtIn(sc.peak, el.scale)} (${timeLabel(sc.peakAt, unit)})`, fmtIn(sc.low, el.scale), sc.shape];
+      });
+      lines.push('', elementHeading(el), table(['', 'End', 'vs ' + base.name, 'Peak (when)', 'Lowest', 'Shape'], rows));
+    }
+    const more = moreElementsLine(blocks.length, shown.length, o.name);
+    if (more) lines.push(more);
   }
   if (model.goals?.length) {
     const evals = runs.map(r => goalsMet(r.model, r.result));
@@ -745,6 +827,30 @@ function spreadOf(stats, scale) {
   if (ok.length < 2 || !(scale > 0)) return null;
   const span = k => Math.max(...ok.map(x => x[k])) - Math.min(...ok.map(x => x[k]));
   return Math.max(span('end'), span('peak')) / scale;
+}
+
+// The one-way sweep, one block per element of each output: every value's
+// statistics, where the behaviour changes, and how far the element moves
+// relative to its own size in the base run (so a small element isn't called
+// "same" because a large sibling sets the scale). The text table and the JSON
+// answer both read this, so they cannot disagree.
+function oneWayElements(model, row, base, o) {
+  const blocks = outputElements(model, row, o.id);
+  const baseBlocks = outputElements(model, [{ result: base }], o.id);
+  const baseOf = element => baseBlocks.find(b => b.element === element) || null;
+  return blocks.map(el => {
+    const byValue = row.map((r, i) => (el.stats[i]
+      ? { value: r.a, end: el.stats[i].end, peak: el.stats[i].peak, peakAt: el.stats[i].peakAt, low: el.stats[i].low, lowAt: el.stats[i].lowAt, shape: el.stats[i].shape, failed: false }
+      : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true }));
+    const behaviourChanges = [];
+    for (let i = 1; i < el.stats.length; i++) {
+      if (el.stats[i] && el.stats[i - 1] && el.stats[i].shape !== el.stats[i - 1].shape) {
+        behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: el.stats[i - 1].shape, toShape: el.stats[i].shape });
+      }
+    }
+    const spread = spreadOf(el.stats, scaleOf([baseOf(el.element)?.series?.[0] ?? null]));
+    return { element: el.element, label: el.label, units: el.units, scale: el.scale, stats: el.stats, byValue, behaviourChanges, spread };
+  });
 }
 
 export async function sensitivity(args, folder) {
@@ -798,29 +904,38 @@ export async function sensitivity(args, folder) {
     if (!p2) {
       const row = grid[0];
       const perOutput = outputs.map(o => {
-        const baseVals = seriesOf(base, o.id);
-        const stats = row.map(r => {
-          const vals = r.result && seriesOf(r.result, o.id);
-          return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null;
-        });
-        const scale = scaleOf(row.map(r => r.result && seriesOf(r.result, o.id)));
-        const byValue = row.map((r, i) => (stats[i]
-          ? { value: r.a, end: stats[i].end, peak: stats[i].peak, peakAt: stats[i].peakAt, low: stats[i].low, lowAt: stats[i].lowAt, shape: stats[i].shape, failed: false }
-          : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true }));
-        const behaviourChanges = [];
-        for (let i = 1; i < stats.length; i++) {
-          if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) {
-            behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats[i - 1].shape, toShape: stats[i].shape });
-          }
+        const blocks = oneWayElements(model, row, base, o);
+        if (blocks.length === 0) {
+          // The run recorded nothing for this variable: the previous "failed"
+          // answer, unchanged.
+          return {
+            id: o.id, name: o.name, units: o.units || null,
+            byValue: row.map(r => ({ value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true })),
+            behaviourChanges: [], spread: null,
+          };
         }
-        const spread = spreadOf(stats, scaleOf([baseVals]));
-        return { id: o.id, name: o.name, units: o.units || null, byValue, behaviourChanges, spread };
+        const scalar = blocks.find(b => b.element === null);
+        if (scalar) {
+          return { id: o.id, name: o.name, units: o.units || null, byValue: scalar.byValue, behaviourChanges: scalar.behaviourChanges, spread: scalar.spread };
+        }
+        const shown = blocks.slice(0, MAX_ELEMENT_BLOCKS);
+        return {
+          id: o.id, name: o.name, units: o.units || null, subscripted: true,
+          // No single end value exists across elements, so the whole-variable
+          // fields are empty and the numbers live under `elements`.
+          byValue: [], behaviourChanges: [], spread: null,
+          elements: shown.map(b => ({ element: b.element, label: b.label, byValue: b.byValue, behaviourChanges: b.behaviourChanges, spread: b.spread })),
+          elementsNotShown: blocks.length - shown.length,
+        };
       });
+      const effects = perOutput.flatMap(o => (o.subscripted
+        ? o.elements.filter(e => e.spread != null).map(e => ({ name: e.label, spread: e.spread }))
+        : (o.spread != null ? [{ name: o.name, spread: o.spread }] : [])));
       return asJson({
         ...header,
         kind: 'one-way',
         outputs: perOutput,
-        mostAffected: perOutput.filter(o => o.spread != null).sort((a, b) => b.spread - a.spread).map(o => ({ name: o.name, spread: o.spread })),
+        mostAffected: effects.sort((a, b) => b.spread - a.spread),
         goals: (model.goals || []).map((g, gi) => ({
           label: goalLabel(g),
           metric: g.metric, operator: g.operator, target: g.target,
@@ -837,16 +952,30 @@ export async function sensitivity(args, folder) {
       ...header,
       kind: 'two-way',
       parameter2: { id: p2.id, name: p2.name, kind: p2.kind, value: p2.value, swept: v2 },
-      outputs: outputs.slice(0, 3).map(o => ({
-        id: o.id, name: o.name, units: o.units || null,
-        grid: grid.map(row => ({
+      outputs: outputs.slice(0, 3).map(o => {
+        // Each cell's element series once, so a grid of 49 runs doesn't walk
+        // every series again for every element.
+        const cellMaps = grid.map(row => row.map(r => (r.result ? new Map(seriesByElement(r.result, model, o.id).map(s => [s.element, s.values])) : null)));
+        const first = grid.flat().find(r => r.result)?.result;
+        const blocks = seriesByElement(first, model, o.id);
+        const gridFor = element => grid.map((row, j) => ({
           parameter2Value: row[0].b,
-          byParameter1: row.map(r => {
-            const vals = r.result && seriesOf(r.result, o.id);
+          byParameter1: row.map((r, i) => {
+            const vals = cellMaps[j][i]?.get(element) || null;
             return { value: r.a, end: vals ? vals.at(-1) : null, failed: !vals };
           }),
-        })),
-      })),
+        }));
+        const scalar = blocks.find(b => b.element === null);
+        if (scalar || blocks.length === 0) {
+          return { id: o.id, name: o.name, units: o.units || null, grid: gridFor(null) };
+        }
+        const shown = blocks.slice(0, MAX_ELEMENT_BLOCKS);
+        return {
+          id: o.id, name: o.name, units: o.units || null, subscripted: true, grid: null,
+          elements: shown.map(b => ({ element: b.element, label: b.label, grid: gridFor(b.element) })),
+          elementsNotShown: blocks.length - shown.length,
+        };
+      }),
       outputsNotShown: Math.max(0, outputs.length - 3),
       goalsMet: grid.map(row => ({
         parameter2Value: row[0].b,
@@ -864,16 +993,21 @@ export async function sensitivity(args, folder) {
     const row = grid[0];
     const ranking = [];
     for (const o of outputs) {
-      const baseVals = seriesOf(base, o.id);
-      const stats = row.map(r => { const vals = r.result && seriesOf(r.result, o.id); return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf(vals) } : null; });
-      const scale = scaleOf(row.map(r => r.result && seriesOf(r.result, o.id)));
-      lines.push('', `${o.name}${o.units ? ` (${o.units})` : ''}:`, table([p1.name, 'End', 'Peak (when)', 'Lowest', 'Shape'],
-        row.map((r, i) => (stats[i] ? [fmt(r.a), fmtIn(stats[i].end, scale), `${fmtIn(stats[i].peak, scale)} (${timeLabel(stats[i].peakAt, unit)})`, fmtIn(stats[i].low, scale), stats[i].shape] : [fmt(r.a), 'failed', '', '', '']))));
-      for (let i = 1; i < stats.length; i++) {
-        if (stats[i] && stats[i - 1] && stats[i].shape !== stats[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats[i - 1].shape} → ${stats[i].shape}.`);
+      const blocks = oneWayElements(model, row, base, o);
+      // A variable the run did not record keeps its single "failed" table.
+      const shown = blocks.length
+        ? blocks.slice(0, MAX_ELEMENT_BLOCKS)
+        : [{ element: null, label: o.name, units: o.units, scale: 0, stats: row.map(() => null), behaviourChanges: [] }];
+      for (const el of shown) {
+        lines.push('', elementHeading(el), table([p1.name, 'End', 'Peak (when)', 'Lowest', 'Shape'],
+          row.map((r, i) => (el.stats[i] ? [fmt(r.a), fmtIn(el.stats[i].end, el.scale), `${fmtIn(el.stats[i].peak, el.scale)} (${timeLabel(el.stats[i].peakAt, unit)})`, fmtIn(el.stats[i].low, el.scale), el.stats[i].shape] : [fmt(r.a), 'failed', '', '', '']))));
+        for (const c of el.behaviourChanges) {
+          lines.push(`${el.element === null ? '' : `${el.label}: `}Behaviour changes between ${p1.name} = ${fmt(c.fromValue)} and ${fmt(c.toValue)}: ${c.fromShape} → ${c.toShape}.`);
+        }
+        if (el.spread != null) ranking.push({ name: el.label, spread: el.spread });
       }
-      const spread = spreadOf(stats, scaleOf([baseVals]));
-      if (spread != null) ranking.push({ name: o.name, spread });
+      const more = moreElementsLine(blocks.length, shown.length, o.name);
+      if (more) lines.push(more);
     }
     if (ranking.length > 1) {
       ranking.sort((x, y) => y.spread - x.spread);
@@ -884,8 +1018,20 @@ export async function sensitivity(args, folder) {
     }
   } else {
     for (const o of outputs.slice(0, 3)) {
-      const scale = scaleOf(grid.flat().map(r => r.result && seriesOf(r.result, o.id)));
-      lines.push('', `${o.name} at the end${o.units ? ` (${o.units})` : ''} — rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map(row => [fmt(row[0].b), ...row.map(r => { const vals = r.result && seriesOf(r.result, o.id); return vals ? fmtIn(vals.at(-1), scale) : 'failed'; })])));
+      // One grid per element, each formatted on its own scale.
+      const cellMaps = grid.map(row => row.map(r => (r.result ? new Map(seriesByElement(r.result, model, o.id).map(s => [s.element, s.values])) : null)));
+      const first = grid.flat().find(r => r.result)?.result;
+      const blocks = seriesByElement(first, model, o.id);
+      const shown = blocks.length
+        ? blocks.slice(0, MAX_ELEMENT_BLOCKS)
+        : [{ element: null, label: o.name, units: o.units }];
+      for (const el of shown) {
+        const values = grid.map((row, j) => row.map((r, i) => cellMaps[j][i]?.get(el.element) || null));
+        const scale = scaleOf(values.flat());
+        lines.push('', `${el.label} at the end${el.units ? ` (${el.units})` : ''} — rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map((row, j) => [fmt(row[0].b), ...row.map((r, i) => { const vals = values[j][i]; return vals ? fmtIn(vals.at(-1), scale) : 'failed'; })])));
+      }
+      const more = moreElementsLine(blocks.length, shown.length, o.name);
+      if (more) lines.push(more);
     }
     if (outputs.length > 3) lines.push(`(${outputs.length - 3} more outputs not shown; name them in \`outputs\` to see them.)`);
     if (model.goals?.length) {
@@ -942,7 +1088,7 @@ export function chartData(model, result, names, points) {
     if (!Array.isArray(vals) || !vals.length) continue;
     if (typeof vals[0] === 'object' && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
-        series.push({ name: `${o.name}[${element}]`, units: o.units || null, values: idx.map(i => round(Number(vals[i]?.[element]))) });
+        series.push({ name: elementVariableName(o.name, element), units: o.units || null, values: idx.map(i => round(Number(vals[i]?.[element]))) });
       }
     } else {
       series.push({ name: o.name, units: o.units || null, values: idx.map(i => round(Number(vals[i]))) });

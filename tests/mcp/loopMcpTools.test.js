@@ -9,7 +9,7 @@ import {
   normaliseModelInput, resolveInFolder, safeFileName, nonFinitePaths, runConfig, formatGuide,
   validationReport, validate, hardCodedNumbers, save, run, calibrate, ToolError, MAX_STEPS,
   resolveSet, scenariosForFile, compareScenarios, checkApproach, explain, sensitivity, shapeOf, seriesStats, fmtIn, changeText,
-  checkFit, loopDominance, assertModel, statement, chartData, MAX_CHART_POINTS,
+  checkFit, loopDominance, assertModel, statement, chartData, MAX_CHART_POINTS, outputElements, seriesEntries,
 } from '../../mcp/src/tools.js';
 import { splitImportedScenarios } from '../../src/db/scenarioTransfer.js';
 import { referenceModels } from '../../src/data/referenceModels.js';
@@ -414,6 +414,99 @@ describe('sensitivity', () => {
   });
 });
 
+// A segmented model with one scalar parameter to sweep, so a subscripted
+// OUTPUT meets a scalar INPUT: the case that used to report "failed".
+const segmentedModel = () => ({
+  name: 'Segments',
+  subscriptRanges: [{ id: 'reg', name: 'Region', elements: ['North', 'South'] }],
+  stocks: [{ id: 's_cust', name: 'customers', units: 'people', initialEquation: 'opening', subscripts: ['reg'] }],
+  flows: [{ id: 'f_new', name: 'new_customers', units: 'people/year', equation: 'customers * rate * boost', sourceStockId: null, destStockId: 's_cust', subscripts: ['reg'] }],
+  auxiliaries: [{ id: 'a_total', name: 'total', units: 'people', equation: 'SUM(customers)' }],
+  constants: [
+    { id: 'c_open', name: 'opening', units: 'people', value: { North: 100, South: 50 }, subscripts: ['reg'] },
+    { id: 'c_rate', name: 'rate', units: '1/year', value: 0.1, min: 0, max: 0.2 },
+    { id: 'c_cap', name: 'cap', units: 'people', value: 2000 },
+    { id: 'c_boost', name: 'boost', units: '1', value: { North: 1, South: 1.5 }, subscripts: ['reg'] },
+  ],
+  experimentDefaults: { startTime: 0, stopTime: 10, dt: 0.5, timeUnit: 'years' },
+});
+
+describe('subscripted outputs', () => {
+  const seg = segmentedModel;
+  const parsed = text => JSON.parse(text);
+
+  test('a sweep reports one block per element, with a scalar output in the same call unchanged', async () => {
+    const out = await sensitivity({ model: seg(), parameter: 'rate', steps: 3, outputs: ['customers', 'total'] });
+    expect(out).toMatch(/customers\[North\] \(people\):/);
+    expect(out).toMatch(/customers\[South\] \(people\):/);
+    // Each element's own behaviour line names the element.
+    expect(out).toMatch(/customers\[North\]: Behaviour changes between rate = 0 and 0\.1/);
+    // The scalar is still one block, with no element named or invented.
+    expect(out).toMatch(/\ntotal \(people\):/);
+    expect(out).not.toMatch(/total\[/);
+    expect(out).not.toMatch(/failed/);
+  });
+
+  test('a subscripted output carries per-element statistics in JSON', async () => {
+    const out = parsed(await sensitivity({ model: seg(), parameter: 'rate', steps: 2, outputs: ['customers', 'total'], format: 'json' }));
+    const cust = out.outputs.find(o => o.id === 's_cust');
+    expect(cust).toMatchObject({ name: 'customers', subscripted: true, byValue: [], behaviourChanges: [], spread: null });
+    expect(cust.elements.map(e => e.label)).toEqual(['customers[North]', 'customers[South]']);
+    expect(cust.elements[0].byValue[0]).toMatchObject({ value: 0, end: 100, failed: false });
+    expect(cust.elements[1].byValue[1].end).toBeGreaterThan(cust.elements[0].byValue[1].end);
+    expect(cust.elementsNotShown).toBe(0);
+    // The ranking is per element, labelled as the text labels it.
+    expect(out.mostAffected.map(m => m.name)).toEqual(expect.arrayContaining(['customers[North]', 'customers[South]']));
+    // And a scalar in the same answer keeps its old shape.
+    const total = out.outputs.find(o => o.id === 'a_total');
+    expect(total.subscripted).toBeUndefined();
+    expect(total.byValue).toHaveLength(2);
+    expect(total.spread).toEqual(expect.any(Number));
+  });
+
+  test('a two-way grid is one grid per element', async () => {
+    const out = await sensitivity({ model: seg(), parameter: 'rate', range: [0.05, 0.1], steps: 2, parameter2: 'cap', range2: [1000, 2000], steps2: 2, outputs: ['customers'] });
+    expect(out).toMatch(/customers\[North\] at the end \(people\) — rows cap, columns rate:/);
+    expect(out).toMatch(/customers\[South\] at the end \(people\) — rows cap, columns rate:/);
+  });
+
+  test('a comparison gives each element its own end value and change against the base', async () => {
+    const text = await compareScenarios({ model: seg(), scenarios: [{ name: 'Fast', set: { rate: 0.2 } }], outputs: ['customers'] });
+    expect(text).toMatch(/customers\[North\] \(people\):/);
+    expect(text).toMatch(/customers\[South\] \(people\):/);
+    expect(text).toMatch(/Fast\s+[\d,]+\s+\+[\d,.]+ \(\+\d+%\)/);
+    expect(text).not.toMatch(/failed/);
+
+    const json = parsed(await compareScenarios({ model: seg(), scenarios: [{ name: 'Fast', set: { rate: 0.2 } }], outputs: ['customers'], format: 'json' }));
+    const cust = json.outputs[0];
+    expect(cust).toMatchObject({ name: 'customers', subscripted: true, scale: null, base: null, byScenario: [] });
+    expect(cust.elements.map(e => e.element)).toEqual(['North', 'South']);
+    const fast = cust.elements[0].byScenario[0];
+    expect(fast.name).toBe('Fast');
+    expect(fast.vsBase.absolute).toBeGreaterThan(0);
+    expect(fast.vsBase.text).toMatch(/^\+/);
+  });
+
+  test('the element blocks are capped, and the rest counted', async () => {
+    const wide = { ...seg(), subscriptRanges: [{ id: 'reg', name: 'Region', elements: Array.from({ length: 15 }, (_, i) => `R${i + 1}`) }] };
+    const value = Object.fromEntries(wide.subscriptRanges[0].elements.map(e => [e, 10]));
+    wide.constants = wide.constants.map(c => (c.subscripts ? { ...c, value } : c));
+    const text = await sensitivity({ model: wide, parameter: 'rate', range: [0.05, 0.2], steps: 2, outputs: ['customers'] });
+    expect(text).toMatch(/customers\[R12\] \(people\):/);
+    expect(text).not.toMatch(/customers\[R13\] \(people\):/);
+    expect(text).toMatch(/\(3 more elements of customers not shown\.\)/);
+    const json = parsed(await sensitivity({ model: wide, parameter: 'rate', range: [0.05, 0.2], steps: 2, outputs: ['customers'], format: 'json' }));
+    expect(json.outputs[0].elements).toHaveLength(12);
+    expect(json.outputs[0].elementsNotShown).toBe(3);
+  });
+
+  test('a variable the run did not record is absent, not zeroes', () => {
+    const result = { timeAxis: [0, 1], timeSeries: { total: [1, 2] } };
+    expect(outputElements(seg(), [{ result }], 'customers')).toEqual([]);
+    expect(outputElements(seg(), [{ result }], 'total')[0]).toMatchObject({ element: null, label: 'total' });
+  });
+});
+
 describe('scenarios saved with a model', () => {
   test('names become ids, and Loop\'s import turns them into saved scenarios', async () => {
     const folder = await mkdtemp(path.join(os.tmpdir(), 'loop-mcp-sc-'));
@@ -675,6 +768,22 @@ describe('values over time for charts', () => {
     expect(c.series).toEqual([{ name: 'adopters', units: model.stocks.find(s => s.id === 'adopters').units || null, values: [0, 5, 10.12] }]);
     expect(chartData(model, result, ['adopters'], 100).time).toHaveLength(11);
     expect(MAX_CHART_POINTS).toBeGreaterThanOrEqual(100);
+  });
+
+  test('a 2-D element is labelled the way a reader reads it, in charts and in a run summary', () => {
+    const model = {
+      name: 'Grid',
+      subscriptRanges: [
+        { id: 'r', name: 'Region', elements: ['East', 'West'] },
+        { id: 'p', name: 'Product', elements: ['Widget'] },
+      ],
+      stocks: [], flows: [], constants: [],
+      auxiliaries: [{ id: 'a_price', name: 'unit_price', units: '£', equation: '0', subscripts: ['r', 'p'] }],
+    };
+    const result = { timeAxis: [0, 1], timeSeries: { a_price: [{ 'East|Widget': 1, 'West|Widget': 2 }, { 'East|Widget': 3, 'West|Widget': 4 }] } };
+    const labels = ['unit_price[East, Widget]', 'unit_price[West, Widget]'];
+    expect(chartData(model, result, ['unit_price'], 2).series.map(s => s.name)).toEqual(labels);
+    expect(seriesEntries(result, model).map(e => e.name)).toEqual(labels);
   });
 
   test('loop_run_model with points: a CSV block in text, timeSeries in JSON; without, neither', async () => {

@@ -72,6 +72,42 @@ describe('loop_monte_carlo', () => {
   test('the run count is capped', () => {
     expect(MAX_MONTE_CARLO_RUNS).toBeLessThanOrEqual(200);
   });
+
+  test('a subscripted output gets a band per element, and a scalar keeps its old shape', async () => {
+    const segmented = {
+      name: 'Segments',
+      subscriptRanges: [{ id: 'reg', name: 'Region', elements: ['North', 'South'] }],
+      stocks: [{ id: 's_cust', name: 'customers', units: 'people', initialEquation: 'opening', subscripts: ['reg'] }],
+      flows: [{ id: 'f_new', name: 'new_customers', units: 'people/year', equation: 'customers * rate * boost', sourceStockId: null, destStockId: 's_cust', subscripts: ['reg'] }],
+      auxiliaries: [{ id: 'a_total', name: 'total', units: 'people', equation: 'SUM(customers)' }],
+      constants: [
+        { id: 'c_open', name: 'opening', units: 'people', value: { North: 100, South: 50 }, subscripts: ['reg'] },
+        { id: 'c_rate', name: 'rate', units: '1/year', value: 0.1, min: 0, max: 0.2 },
+        { id: 'c_boost', name: 'boost', units: '1', value: { North: 1, South: 1.5 }, subscripts: ['reg'] },
+      ],
+      experimentDefaults: { startTime: 0, stopTime: 10, dt: 0.5, timeUnit: 'years' },
+    };
+    const args = { model: segmented, parameters: ['rate'], runs: 12, seed: 3, outputs: ['customers', 'total'], format: 'json' };
+    const out = JSON.parse(await monteCarlo(args, F));
+    const cust = out.outputs.find(o => o.name === 'customers');
+    expect(cust).toMatchObject({ subscripted: true, end: null, peak: null, drivers: [] });
+    expect(cust.elements.map(e => e.label)).toEqual(['customers[North]', 'customers[South]']);
+    expect(cust.elements[0].end.p5).toBeLessThanOrEqual(cust.elements[0].end.p50);
+    expect(cust.elements[0].end.p50).toBeLessThanOrEqual(cust.elements[0].end.p95);
+    expect(cust.elements[0].drivers[0].name).toBe('rate');
+    // The two elements are genuinely different numbers, not one shared band.
+    expect(cust.elements[1].end.p50).not.toBe(cust.elements[0].end.p50);
+    // A scalar output in the same answer is exactly as before.
+    const total = out.outputs.find(o => o.name === 'total');
+    expect(total.subscripted).toBeUndefined();
+    expect(total.end.p50).toBeGreaterThan(0);
+    expect(total.drivers[0].name).toBe('rate');
+
+    const text = await monteCarlo({ ...args, format: undefined });
+    expect(text).toMatch(/customers\[North\] \(people\): end value/);
+    expect(text).toMatch(/customers\[South\] \(people\): end value/);
+    expect(text).toMatch(/\ntotal \(people\): end value/);
+  });
 });
 
 describe('loop_check_units', () => {

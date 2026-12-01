@@ -229,7 +229,7 @@ server.registerTool('loop_calibrate', {
 
 server.registerTool('loop_compare_scenarios', {
   title: 'Compare scenarios',
-  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact. With \`points\`, also every scenario's values over time, for one chart comparing them.`,
+  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact. A subscripted output is reported one block per element (\`Customers[East]\`, and \`elements\` in JSON), so a segmented model's segments are compared, not merged. With \`points\`, also every scenario's values over time, for one chart comparing them.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,
@@ -246,7 +246,7 @@ server.registerTool('loop_compare_scenarios', {
 
 server.registerTool('loop_sensitivity', {
   title: 'Sensitivity',
-  description: `Vary one parameter (a constant or a stock's starting value) across a range, or two together as a grid, and report how the outputs respond: values at each step, where the behaviour changes shape (e.g. steady growth to overshoot), which outputs move most, and which goals are met. Up to ${MAX_SWEEP_RUNS} runs. The model is not changed.`,
+  description: `Vary one parameter (a constant or a stock's starting value) across a range, or two together as a grid, and report how the outputs respond: values at each step, where the behaviour changes shape (e.g. steady growth to overshoot), which outputs move most, and which goals are met. Up to ${MAX_SWEEP_RUNS} runs. A subscripted output is reported one block per element (\`Customers[East]\`, and \`elements\` in JSON), each with its own numbers and its own place in the ranking. The model is not changed.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,
@@ -321,7 +321,7 @@ const distributionArg = z.object({
 }).describe('uniform {min,max} · normal {mean,stddev} · triangular {min,mode,max} · lognormal {mu,sigma} (log-space)');
 server.registerTool('loop_monte_carlo', {
   title: 'Monte Carlo uncertainty',
-  description: `Sample the uncertain constants from distributions, run the model many times (Latin hypercube sampling by default, up to ${MAX_MONTE_CARLO_RUNS} runs), and report the spread: each output's end value and peak as a median with a 90% band, which parameters move it most, and how often each goal is met. Deterministic for a given seed. The same machinery as Loop's Sensitivity → Monte Carlo.`,
+  description: `Sample the uncertain constants from distributions, run the model many times (Latin hypercube sampling by default, up to ${MAX_MONTE_CARLO_RUNS} runs), and report the spread: each output's end value and peak as a median with a 90% band, which parameters move it most, and how often each goal is met. A subscripted output gets a band and its own drivers per element (\`elements\` in JSON). Deterministic for a given seed. The same machinery as Loop's Sensitivity → Monte Carlo.`,
   inputSchema: {
     model: modelArg, file: fileArg,
     parameters: z.array(z.union([z.string(), z.object({ name: z.string(), distribution: distributionArg.optional() })])).min(1)

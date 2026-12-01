@@ -29536,6 +29536,9 @@ function constantValueText(value) {
 function elementVariableName(name, element) {
   return element ? `${name}[${elementLabel(element)}]` : name;
 }
+function elementsOfVariable(v, rangeById) {
+  return elementsOfSubscripts(getSubscripts(v), rangeById);
+}
 function elementsOfSubscripts(subscriptIds, rangeById) {
   if (subscriptIds.length === 0) return [];
   let combos = [[]];
@@ -42108,6 +42111,33 @@ function calibrateModel(model, paramSpecs, config2, options = {}) {
   };
 }
 
+// ../src/engine/elementSeries.js
+function findVariable4(model, id) {
+  return [...model?.stocks || [], ...model?.flows || [], ...model?.auxiliaries || [], ...model?.constants || []].find((v) => v.id === id) || null;
+}
+function seriesByElement(result, model, variableId) {
+  const rows = result?.timeSeries?.[variableId];
+  if (!Array.isArray(rows) || rows.length === 0) return [];
+  const v = findVariable4(model, variableId);
+  const name = v?.name || variableId;
+  const units = v?.units ?? null;
+  const rangeById = Object.fromEntries((model?.subscriptRanges || []).map((r) => [r.id, r]));
+  const declared = v ? elementsOfVariable(v, rangeById) : [];
+  const recorded = rows[0] && typeof rows[0] === "object" ? Object.keys(rows[0]) : [];
+  const elements = declared.length ? declared : recorded;
+  if (elements.length === 0) {
+    return [{ id: variableId, name, element: null, label: name, units, values: rows.map(Number) }];
+  }
+  return elements.map((element) => ({
+    id: variableId,
+    name,
+    element,
+    label: elementVariableName(name, element),
+    units,
+    values: rows.map((row) => row && typeof row === "object" ? Number(row[element]) : NaN)
+  }));
+}
+
 // ../src/data/referenceModels.js
 var referenceModels = [
   {
@@ -43618,7 +43648,7 @@ function stopRuleFrom(model, spec) {
   if (!STOP_OPERATORS2.includes(operator)) throw new EditError(`stopWhen operator must be one of ${STOP_OPERATORS2.join(", ")} (got "${operator}").`);
   return { variableId: v.id, operator, threshold: requireNumber(spec.threshold, "stopWhen threshold") };
 }
-function findVariable4(model, name, { kinds } = {}) {
+function findVariable5(model, name, { kinds } = {}) {
   const k = String(name ?? "").trim();
   const pools = KINDS.filter(([, kind]) => !kinds || kinds.includes(kind));
   for (const exact of [true, false]) {
@@ -43630,7 +43660,7 @@ function findVariable4(model, name, { kinds } = {}) {
   return null;
 }
 function requireVariable(model, name, opts) {
-  const hit = findVariable4(model, name, opts);
+  const hit = findVariable5(model, name, opts);
   if (hit) return hit;
   const what = opts?.kinds ? opts.kinds.join(" or ") : "variable";
   const names = KINDS.flatMap(([list]) => (model[list] || []).map((v) => v.name));
@@ -44105,7 +44135,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.78";
+var VERSION = "0.8.79";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44382,9 +44412,26 @@ function pickOutputs(model, names) {
   }
   return (model.stocks || []).filter((s) => !s.subscripts?.length).slice(0, 6).map((s) => ({ id: s.id, name: s.name, units: s.units }));
 }
-function seriesOf2(result, id) {
-  const vals = result?.timeSeries?.[id];
-  return Array.isArray(vals) && vals.length && typeof vals[0] !== "object" ? vals.map(Number) : null;
+function outputElements(model, runs, id) {
+  const results = runs.map((r) => r?.result || null);
+  const first = results.find(Boolean) || null;
+  const blocks = seriesByElement(first, model, id);
+  if (blocks.length === 0) return [];
+  const perRun = results.map((res) => new Map(seriesByElement(res, model, id).map((s) => [s.element, s.values])));
+  return blocks.map((b) => {
+    const series = perRun.map((m) => m.get(b.element) || null);
+    const stats2 = series.map((vals, i) => vals ? { ...seriesStats(vals, results[i].timeAxis), shape: shapeOf2(vals) } : null);
+    return { element: b.element, label: b.label, units: b.units, series, stats: stats2, scale: scaleOf2(series) };
+  });
+}
+var MAX_ELEMENT_BLOCKS = 12;
+function elementHeading(block) {
+  return `${block.label}${block.units ? ` (${block.units})` : ""}:`;
+}
+function moreElementsLine(total, shown, name) {
+  if (total <= shown) return null;
+  const rest = total - shown;
+  return `(${rest} more element${rest === 1 ? "" : "s"} of ${name} not shown.)`;
 }
 function seriesStats(vals, timeAxis) {
   let hi = 0, lo = 0;
@@ -44479,7 +44526,7 @@ function seriesEntries(result, model) {
       for (const element of Object.keys(vals[0])) {
         const nums = vals.map((row) => row && typeof row === "object" ? Number(row[element]) || 0 : 0);
         const st = seriesStats(nums, result.timeAxis);
-        out.push({ id, name: `${name}[${element}]`, units, element, start: nums[0], ...st, shape: shapeOf2(nums) });
+        out.push({ id, name: elementVariableName(name, element), units, element, start: nums[0], ...st, shape: shapeOf2(nums) });
       }
     } else {
       const nums = vals.map(Number);
@@ -44583,6 +44630,50 @@ function table(header, rows) {
   const widths = header.map((_, c) => Math.max(...all.map((r) => String(r[c] ?? "").length)));
   return all.map((r) => r.map((cell, c) => c === 0 ? String(cell ?? "").padEnd(widths[c]) : String(cell ?? "\u2014").padStart(widths[c])).join("  ")).join("\n");
 }
+function compareBlocks(model, runs, o) {
+  const base = runs[0];
+  return outputElements(model, runs, o.id).map((el) => {
+    const baseVals = el.series[0];
+    const b = baseVals ? seriesStats(baseVals, base.result.timeAxis) : null;
+    return {
+      element: el.element,
+      label: el.label,
+      units: el.units,
+      scale: el.scale,
+      base: b ? {
+        end: b.end,
+        peak: b.peak,
+        peakAt: b.peakAt,
+        low: b.low,
+        lowAt: b.lowAt,
+        shape: shapeOf2(baseVals)
+      } : null,
+      byScenario: runs.slice(1).map((r, k) => {
+        const vals = el.series[k + 1];
+        if (!vals) {
+          return { name: r.name, end: null, vsBase: { absolute: null, percent: null, text: "\u2014" }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true };
+        }
+        const st = seriesStats(vals, r.result.timeAxis);
+        const d = b ? st.end - b.end : null;
+        return {
+          name: r.name,
+          end: st.end,
+          vsBase: {
+            absolute: Number.isFinite(d) ? d : null,
+            percent: b && Number.isFinite(b.end) && b.end !== 0 ? d / Math.abs(b.end) * 100 : null,
+            text: b ? changeText(b.end, st.end, el.scale) : "\u2014"
+          },
+          peak: st.peak,
+          peakAt: st.peakAt,
+          low: st.low,
+          lowAt: st.lowAt,
+          shape: shapeOf2(vals),
+          failed: false
+        };
+      })
+    };
+  });
+}
 function compareData(model, runs, outputs) {
   const unit = model.experimentDefaults?.timeUnit;
   const base = runs[0];
@@ -44604,45 +44695,41 @@ function compareData(model, runs, outputs) {
       stopped: r.result.meta?.stopped ?? null
     })),
     outputs: outputs.map((o) => {
-      const scale = scaleOf2(runs.map((r) => seriesOf2(r.result, o.id)));
-      const baseVals = seriesOf2(base.result, o.id);
-      const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
+      const blocks = compareBlocks(model, runs, o);
+      if (blocks.length === 0) {
+        return {
+          id: o.id,
+          name: o.name,
+          units: o.units || null,
+          scale: 0,
+          base: null,
+          byScenario: runs.slice(1).map((r) => ({ name: r.name, end: null, vsBase: { absolute: null, percent: null, text: "\u2014" }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true }))
+        };
+      }
+      const scalar = blocks.find((b) => b.element === null);
+      if (scalar) {
+        return {
+          id: o.id,
+          name: o.name,
+          units: o.units || null,
+          scale: scalar.scale,
+          base: scalar.base,
+          byScenario: scalar.byScenario
+        };
+      }
+      const shown = blocks.slice(0, MAX_ELEMENT_BLOCKS);
       return {
         id: o.id,
         name: o.name,
         units: o.units || null,
-        scale,
-        base: b ? {
-          end: b.end,
-          peak: b.peak,
-          peakAt: b.peakAt,
-          low: b.low,
-          lowAt: b.lowAt,
-          shape: shapeOf2(baseVals)
-        } : null,
-        byScenario: runs.slice(1).map((r) => {
-          const vals = seriesOf2(r.result, o.id);
-          if (!vals) {
-            return { name: r.name, end: null, vsBase: { absolute: null, percent: null, text: "\u2014" }, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true };
-          }
-          const st = seriesStats(vals, r.result.timeAxis);
-          const d = b ? st.end - b.end : null;
-          return {
-            name: r.name,
-            end: st.end,
-            vsBase: {
-              absolute: Number.isFinite(d) ? d : null,
-              percent: b && Number.isFinite(b.end) && b.end !== 0 ? d / Math.abs(b.end) * 100 : null,
-              text: b ? changeText(b.end, st.end, scale) : "\u2014"
-            },
-            peak: st.peak,
-            peakAt: st.peakAt,
-            low: st.low,
-            lowAt: st.lowAt,
-            shape: shapeOf2(vals),
-            failed: false
-          };
-        })
+        subscripted: true,
+        // No single end value exists across elements, so the whole-variable
+        // fields are null and the numbers live under `elements`.
+        scale: null,
+        base: null,
+        byScenario: [],
+        elements: shown.map((b) => ({ element: b.element, label: b.label, scale: b.scale, base: b.base, byScenario: b.byScenario })),
+        elementsNotShown: blocks.length - shown.length
       };
     }),
     goals: (model.goals || []).map((g, i) => ({
@@ -44689,16 +44776,21 @@ async function compareScenarios(args, folder) {
     if (s) lines.push(`- ${r.name} ended early at ${timeLabel(s.time, unit)}: ${s.variable} reached ${fmt(s.value)} (stop rule ${s.operator} ${s.threshold}). Nothing after that point is simulated.`);
   }
   for (const o of outputs) {
-    const scale = scaleOf2(runs.map((r) => seriesOf2(r.result, o.id)));
-    const baseVals = seriesOf2(base.result, o.id);
-    const b = baseVals && seriesStats(baseVals, base.result.timeAxis);
-    const rows = runs.map((r) => {
-      const vals = seriesOf2(r.result, o.id);
-      if (!vals) return [r.name, "\u2014", "", "\u2014", "\u2014", "\u2014"];
-      const st = seriesStats(vals, r.result.timeAxis);
-      return [r.name, fmtIn(st.end, scale), r === base || !b ? "" : changeText(b.end, st.end, scale), `${fmtIn(st.peak, scale)} (${timeLabel(st.peakAt, unit)})`, fmtIn(st.low, scale), shapeOf2(vals)];
-    });
-    lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}:`, table(["", "End", "vs " + base.name, "Peak (when)", "Lowest", "Shape"], rows));
+    const blocks = compareBlocks(model, runs, o);
+    const shown = blocks.length ? blocks.slice(0, MAX_ELEMENT_BLOCKS) : [{ element: null, label: o.name, units: o.units, scale: 0, base: null, byScenario: [] }];
+    for (const el of shown) {
+      const rows = runs.map((r, i) => {
+        if (i === 0) {
+          return el.base ? [r.name, fmtIn(el.base.end, el.scale), "", `${fmtIn(el.base.peak, el.scale)} (${timeLabel(el.base.peakAt, unit)})`, fmtIn(el.base.low, el.scale), el.base.shape] : [r.name, "\u2014", "", "\u2014", "\u2014", "\u2014"];
+        }
+        const sc = el.byScenario[i - 1];
+        if (!sc || sc.failed) return [r.name, "\u2014", "", "\u2014", "\u2014", "\u2014"];
+        return [r.name, fmtIn(sc.end, el.scale), el.base ? changeText(el.base.end, sc.end, el.scale) : "", `${fmtIn(sc.peak, el.scale)} (${timeLabel(sc.peakAt, unit)})`, fmtIn(sc.low, el.scale), sc.shape];
+      });
+      lines.push("", elementHeading(el), table(["", "End", "vs " + base.name, "Peak (when)", "Lowest", "Shape"], rows));
+    }
+    const more = moreElementsLine(blocks.length, shown.length, o.name);
+    if (more) lines.push(more);
   }
   if (model.goals?.length) {
     const evals = runs.map((r) => goalsMet(r.model, r.result));
@@ -44732,6 +44824,22 @@ function spreadOf(stats2, scale) {
   if (ok.length < 2 || !(scale > 0)) return null;
   const span = (k) => Math.max(...ok.map((x) => x[k])) - Math.min(...ok.map((x) => x[k]));
   return Math.max(span("end"), span("peak")) / scale;
+}
+function oneWayElements(model, row, base, o) {
+  const blocks = outputElements(model, row, o.id);
+  const baseBlocks = outputElements(model, [{ result: base }], o.id);
+  const baseOf = (element) => baseBlocks.find((b) => b.element === element) || null;
+  return blocks.map((el) => {
+    const byValue = row.map((r, i) => el.stats[i] ? { value: r.a, end: el.stats[i].end, peak: el.stats[i].peak, peakAt: el.stats[i].peakAt, low: el.stats[i].low, lowAt: el.stats[i].lowAt, shape: el.stats[i].shape, failed: false } : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true });
+    const behaviourChanges = [];
+    for (let i = 1; i < el.stats.length; i++) {
+      if (el.stats[i] && el.stats[i - 1] && el.stats[i].shape !== el.stats[i - 1].shape) {
+        behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: el.stats[i - 1].shape, toShape: el.stats[i].shape });
+      }
+    }
+    const spread = spreadOf(el.stats, scaleOf2([baseOf(el.element)?.series?.[0] ?? null]));
+    return { element: el.element, label: el.label, units: el.units, scale: el.scale, stats: el.stats, byValue, behaviourChanges, spread };
+  });
 }
 async function sensitivity(args, folder) {
   const model = await modelFrom(args, folder);
@@ -44785,27 +44893,42 @@ async function sensitivity(args, folder) {
     if (!p2) {
       const row = grid[0];
       const perOutput = outputs.map((o) => {
-        const baseVals = seriesOf2(base, o.id);
-        const stats2 = row.map((r) => {
-          const vals = r.result && seriesOf2(r.result, o.id);
-          return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf2(vals) } : null;
-        });
-        const scale = scaleOf2(row.map((r) => r.result && seriesOf2(r.result, o.id)));
-        const byValue = row.map((r, i) => stats2[i] ? { value: r.a, end: stats2[i].end, peak: stats2[i].peak, peakAt: stats2[i].peakAt, low: stats2[i].low, lowAt: stats2[i].lowAt, shape: stats2[i].shape, failed: false } : { value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true });
-        const behaviourChanges = [];
-        for (let i = 1; i < stats2.length; i++) {
-          if (stats2[i] && stats2[i - 1] && stats2[i].shape !== stats2[i - 1].shape) {
-            behaviourChanges.push({ fromValue: row[i - 1].a, toValue: row[i].a, fromShape: stats2[i - 1].shape, toShape: stats2[i].shape });
-          }
+        const blocks = oneWayElements(model, row, base, o);
+        if (blocks.length === 0) {
+          return {
+            id: o.id,
+            name: o.name,
+            units: o.units || null,
+            byValue: row.map((r) => ({ value: r.a, end: null, peak: null, peakAt: null, low: null, lowAt: null, shape: null, failed: true })),
+            behaviourChanges: [],
+            spread: null
+          };
         }
-        const spread = spreadOf(stats2, scaleOf2([baseVals]));
-        return { id: o.id, name: o.name, units: o.units || null, byValue, behaviourChanges, spread };
+        const scalar = blocks.find((b) => b.element === null);
+        if (scalar) {
+          return { id: o.id, name: o.name, units: o.units || null, byValue: scalar.byValue, behaviourChanges: scalar.behaviourChanges, spread: scalar.spread };
+        }
+        const shown = blocks.slice(0, MAX_ELEMENT_BLOCKS);
+        return {
+          id: o.id,
+          name: o.name,
+          units: o.units || null,
+          subscripted: true,
+          // No single end value exists across elements, so the whole-variable
+          // fields are empty and the numbers live under `elements`.
+          byValue: [],
+          behaviourChanges: [],
+          spread: null,
+          elements: shown.map((b) => ({ element: b.element, label: b.label, byValue: b.byValue, behaviourChanges: b.behaviourChanges, spread: b.spread })),
+          elementsNotShown: blocks.length - shown.length
+        };
       });
+      const effects = perOutput.flatMap((o) => o.subscripted ? o.elements.filter((e) => e.spread != null).map((e) => ({ name: e.label, spread: e.spread })) : o.spread != null ? [{ name: o.name, spread: o.spread }] : []);
       return asJson({
         ...header,
         kind: "one-way",
         outputs: perOutput,
-        mostAffected: perOutput.filter((o) => o.spread != null).sort((a, b) => b.spread - a.spread).map((o) => ({ name: o.name, spread: o.spread })),
+        mostAffected: effects.sort((a, b) => b.spread - a.spread),
         goals: (model.goals || []).map((g, gi) => ({
           label: goalLabel(g),
           metric: g.metric,
@@ -44824,18 +44947,32 @@ async function sensitivity(args, folder) {
       ...header,
       kind: "two-way",
       parameter2: { id: p2.id, name: p2.name, kind: p2.kind, value: p2.value, swept: v2 },
-      outputs: outputs.slice(0, 3).map((o) => ({
-        id: o.id,
-        name: o.name,
-        units: o.units || null,
-        grid: grid.map((row) => ({
+      outputs: outputs.slice(0, 3).map((o) => {
+        const cellMaps = grid.map((row) => row.map((r) => r.result ? new Map(seriesByElement(r.result, model, o.id).map((s) => [s.element, s.values])) : null));
+        const first = grid.flat().find((r) => r.result)?.result;
+        const blocks = seriesByElement(first, model, o.id);
+        const gridFor = (element) => grid.map((row, j) => ({
           parameter2Value: row[0].b,
-          byParameter1: row.map((r) => {
-            const vals = r.result && seriesOf2(r.result, o.id);
+          byParameter1: row.map((r, i) => {
+            const vals = cellMaps[j][i]?.get(element) || null;
             return { value: r.a, end: vals ? vals.at(-1) : null, failed: !vals };
           })
-        }))
-      })),
+        }));
+        const scalar = blocks.find((b) => b.element === null);
+        if (scalar || blocks.length === 0) {
+          return { id: o.id, name: o.name, units: o.units || null, grid: gridFor(null) };
+        }
+        const shown = blocks.slice(0, MAX_ELEMENT_BLOCKS);
+        return {
+          id: o.id,
+          name: o.name,
+          units: o.units || null,
+          subscripted: true,
+          grid: null,
+          elements: shown.map((b) => ({ element: b.element, label: b.label, grid: gridFor(b.element) })),
+          elementsNotShown: blocks.length - shown.length
+        };
+      }),
       outputsNotShown: Math.max(0, outputs.length - 3),
       goalsMet: grid.map((row) => ({
         parameter2Value: row[0].b,
@@ -44852,21 +44989,20 @@ async function sensitivity(args, folder) {
     const row = grid[0];
     const ranking = [];
     for (const o of outputs) {
-      const baseVals = seriesOf2(base, o.id);
-      const stats2 = row.map((r) => {
-        const vals = r.result && seriesOf2(r.result, o.id);
-        return vals ? { ...seriesStats(vals, r.result.timeAxis), shape: shapeOf2(vals) } : null;
-      });
-      const scale = scaleOf2(row.map((r) => r.result && seriesOf2(r.result, o.id)));
-      lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}:`, table(
-        [p1.name, "End", "Peak (when)", "Lowest", "Shape"],
-        row.map((r, i) => stats2[i] ? [fmt(r.a), fmtIn(stats2[i].end, scale), `${fmtIn(stats2[i].peak, scale)} (${timeLabel(stats2[i].peakAt, unit)})`, fmtIn(stats2[i].low, scale), stats2[i].shape] : [fmt(r.a), "failed", "", "", ""])
-      ));
-      for (let i = 1; i < stats2.length; i++) {
-        if (stats2[i] && stats2[i - 1] && stats2[i].shape !== stats2[i - 1].shape) lines.push(`Behaviour changes between ${p1.name} = ${fmt(row[i - 1].a)} and ${fmt(row[i].a)}: ${stats2[i - 1].shape} \u2192 ${stats2[i].shape}.`);
+      const blocks = oneWayElements(model, row, base, o);
+      const shown = blocks.length ? blocks.slice(0, MAX_ELEMENT_BLOCKS) : [{ element: null, label: o.name, units: o.units, scale: 0, stats: row.map(() => null), behaviourChanges: [] }];
+      for (const el of shown) {
+        lines.push("", elementHeading(el), table(
+          [p1.name, "End", "Peak (when)", "Lowest", "Shape"],
+          row.map((r, i) => el.stats[i] ? [fmt(r.a), fmtIn(el.stats[i].end, el.scale), `${fmtIn(el.stats[i].peak, el.scale)} (${timeLabel(el.stats[i].peakAt, unit)})`, fmtIn(el.stats[i].low, el.scale), el.stats[i].shape] : [fmt(r.a), "failed", "", "", ""])
+        ));
+        for (const c of el.behaviourChanges) {
+          lines.push(`${el.element === null ? "" : `${el.label}: `}Behaviour changes between ${p1.name} = ${fmt(c.fromValue)} and ${fmt(c.toValue)}: ${c.fromShape} \u2192 ${c.toShape}.`);
+        }
+        if (el.spread != null) ranking.push({ name: el.label, spread: el.spread });
       }
-      const spread = spreadOf(stats2, scaleOf2([baseVals]));
-      if (spread != null) ranking.push({ name: o.name, spread });
+      const more = moreElementsLine(blocks.length, shown.length, o.name);
+      if (more) lines.push(more);
     }
     if (ranking.length > 1) {
       ranking.sort((x, y) => y.spread - x.spread);
@@ -44877,11 +45013,20 @@ async function sensitivity(args, folder) {
     }
   } else {
     for (const o of outputs.slice(0, 3)) {
-      const scale = scaleOf2(grid.flat().map((r) => r.result && seriesOf2(r.result, o.id)));
-      lines.push("", `${o.name} at the end${o.units ? ` (${o.units})` : ""} \u2014 rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map((row) => [fmt(row[0].b), ...row.map((r) => {
-        const vals = r.result && seriesOf2(r.result, o.id);
-        return vals ? fmtIn(vals.at(-1), scale) : "failed";
-      })])));
+      const cellMaps = grid.map((row) => row.map((r) => r.result ? new Map(seriesByElement(r.result, model, o.id).map((s) => [s.element, s.values])) : null));
+      const first = grid.flat().find((r) => r.result)?.result;
+      const blocks = seriesByElement(first, model, o.id);
+      const shown = blocks.length ? blocks.slice(0, MAX_ELEMENT_BLOCKS) : [{ element: null, label: o.name, units: o.units }];
+      for (const el of shown) {
+        const values = grid.map((row, j) => row.map((r, i) => cellMaps[j][i]?.get(el.element) || null));
+        const scale = scaleOf2(values.flat());
+        lines.push("", `${el.label} at the end${el.units ? ` (${el.units})` : ""} \u2014 rows ${p2.name}, columns ${p1.name}:`, table([`${p2.name} \\ ${p1.name}`, ...v1.map(fmt)], grid.map((row, j) => [fmt(row[0].b), ...row.map((r, i) => {
+          const vals = values[j][i];
+          return vals ? fmtIn(vals.at(-1), scale) : "failed";
+        })])));
+      }
+      const more = moreElementsLine(blocks.length, shown.length, o.name);
+      if (more) lines.push(more);
     }
     if (outputs.length > 3) lines.push(`(${outputs.length - 3} more outputs not shown; name them in \`outputs\` to see them.)`);
     if (model.goals?.length) {
@@ -44925,7 +45070,7 @@ function chartData(model, result, names, points) {
     if (!Array.isArray(vals) || !vals.length) continue;
     if (typeof vals[0] === "object" && vals[0] !== null) {
       for (const element of Object.keys(vals[0])) {
-        series.push({ name: `${o.name}[${element}]`, units: o.units || null, values: idx.map((i) => round2(Number(vals[i]?.[element]))) });
+        series.push({ name: elementVariableName(o.name, element), units: o.units || null, values: idx.map((i) => round2(Number(vals[i]?.[element]))) });
       }
     } else {
       series.push({ name: o.name, units: o.units || null, values: idx.map((i) => round2(Number(vals[i]))) });
@@ -46185,19 +46330,40 @@ async function monteCarlo(args, folder) {
   const outputs = pickOutputs(model, args.outputs);
   const unit = model.experimentDefaults?.timeUnit;
   const summary = outputs.map((o) => {
-    const ends = ok.map((r) => seriesOf2(r.result, o.id)?.at(-1)).filter(Number.isFinite).sort((a, b) => a - b);
-    const peaks = ok.map((r) => {
-      const s = seriesOf2(r.result, o.id);
-      return s ? Math.max(...s) : NaN;
-    }).filter(Number.isFinite).sort((a, b) => a - b);
-    const drivers = rankParameterSensitivity(specs, draws, results, o.id, "final").filter((d) => Number.isFinite(d.rho)).slice(0, 3);
+    const blocks = outputElements(model, ok, o.id);
+    const shown = blocks.length ? blocks.slice(0, MAX_ELEMENT_BLOCKS) : [{ element: null, label: o.name, units: o.units, series: [], stats: [] }];
+    const bands = shown.map((el) => {
+      const ends = el.series.map((vals) => vals?.at(-1)).filter(Number.isFinite).sort((a, b) => a - b);
+      const peaks = el.series.map((vals) => vals ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : NaN).filter(Number.isFinite).sort((a, b) => a - b);
+      const drivers = rankParameterSensitivity(specs, draws, results, o.id, "final", el.element).filter((d) => Number.isFinite(d.rho)).slice(0, 3);
+      return {
+        element: el.element,
+        label: el.label,
+        units: el.units,
+        end: { p5: percentile(ends, 5), p50: percentile(ends, 50), p95: percentile(ends, 95) },
+        peak: { p5: percentile(peaks, 5), p50: percentile(peaks, 50), p95: percentile(peaks, 95) },
+        drivers: drivers.map((d) => ({ name: d.name, rho: d.rho }))
+      };
+    });
+    if (blocks.length === 0 || bands[0]?.element === null) {
+      const b = bands[0];
+      return { bands, json: { id: o.id, name: o.name, units: o.units || null, end: b.end, peak: b.peak, drivers: b.drivers } };
+    }
     return {
-      id: o.id,
-      name: o.name,
-      units: o.units || null,
-      end: { p5: percentile(ends, 5), p50: percentile(ends, 50), p95: percentile(ends, 95) },
-      peak: { p5: percentile(peaks, 5), p50: percentile(peaks, 50), p95: percentile(peaks, 95) },
-      drivers: drivers.map((d) => ({ name: d.name, rho: d.rho }))
+      bands,
+      json: {
+        id: o.id,
+        name: o.name,
+        units: o.units || null,
+        subscripted: true,
+        // No single end value exists across elements, so the whole-variable
+        // fields are null and the numbers live under `elements`.
+        end: null,
+        peak: null,
+        drivers: [],
+        elements: bands.map((b) => ({ element: b.element, label: b.label, end: b.end, peak: b.peak, drivers: b.drivers })),
+        elementsNotShown: blocks.length - shown.length
+      }
     };
   });
   const evals = ok.map((r) => evaluateGoals(model.goals || [], r.result, model));
@@ -46216,7 +46382,7 @@ async function monteCarlo(args, folder) {
       sampling: args.sampling === "independent" ? "independent" : "lhs",
       noise,
       parameters: specs.map((s) => ({ name: s.name, distribution: s.distribution })),
-      outputs: summary,
+      outputs: summary.map((s) => s.json),
       goals
     });
   }
@@ -46226,8 +46392,12 @@ async function monteCarlo(args, folder) {
     ...specs.map((s) => `- ${s.name}: ${describeDistribution(s.distribution)}`)
   ];
   for (const o of summary) {
-    lines.push("", `${o.name}${o.units ? ` (${o.units})` : ""}: end value ${formatNumber3(o.end.p50)} (90% of runs between ${formatNumber3(o.end.p5)} and ${formatNumber3(o.end.p95)}); peak ${formatNumber3(o.peak.p50)} (${formatNumber3(o.peak.p5)}\u2013${formatNumber3(o.peak.p95)}).`);
-    if (o.drivers.length) lines.push(`  Most influential on the end value: ${o.drivers.map((d) => `${d.name} (\u03C1 ${d.rho.toFixed(2)})`).join(", ")}.`);
+    for (const b of o.bands) {
+      lines.push("", `${b.label}${b.units ? ` (${b.units})` : ""}: end value ${formatNumber3(b.end.p50)} (90% of runs between ${formatNumber3(b.end.p5)} and ${formatNumber3(b.end.p95)}); peak ${formatNumber3(b.peak.p50)} (${formatNumber3(b.peak.p5)}\u2013${formatNumber3(b.peak.p95)}).`);
+      if (b.drivers.length) lines.push(`  Most influential on the end value: ${b.drivers.map((d) => `${d.name} (\u03C1 ${d.rho.toFixed(2)})`).join(", ")}.`);
+    }
+    const notShown = o.json.elementsNotShown || 0;
+    if (notShown) lines.push(`(${notShown} more element${notShown === 1 ? "" : "s"} of ${o.json.name} not shown.)`);
   }
   if (goals.length) lines.push("", "Goals met:", ...goals.map((g) => `- ${g.label}: ${g.met} of ${g.of} runs (${Math.round(100 * g.met / Math.max(1, g.of))}%)`));
   lines.push("", "The bands show what the stated uncertainty implies, not what is likely: they are only as good as the distributions given.");
@@ -46535,7 +46705,7 @@ server.registerTool("loop_calibrate", {
 }, handler((args) => calibrate(args, FOLDER)));
 server.registerTool("loop_compare_scenarios", {
   title: "Compare scenarios",
-  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact. With \`points\`, also every scenario's values over time, for one chart comparing them.`,
+  description: `Run the model as it is alongside up to ${MAX_SCENARIOS} scenarios (different values for constants or stocks' starting values) with the same settings, and compare them side by side: each output's end value and change against the model as it is, its peak and when, its lowest value and the shape of the run, and which goals each scenario meets. Scenarios can be given here, or taken from the scenarios saved with the model (Export JSON includes them). Runs are deterministic, so differences are exact. A subscripted output is reported one block per element (\`Customers[East]\`, and \`elements\` in JSON), so a segmented model's segments are compared, not merged. With \`points\`, also every scenario's values over time, for one chart comparing them.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,
@@ -46551,7 +46721,7 @@ server.registerTool("loop_compare_scenarios", {
 }, handler((args) => compareScenarios(args, FOLDER)));
 server.registerTool("loop_sensitivity", {
   title: "Sensitivity",
-  description: `Vary one parameter (a constant or a stock's starting value) across a range, or two together as a grid, and report how the outputs respond: values at each step, where the behaviour changes shape (e.g. steady growth to overshoot), which outputs move most, and which goals are met. Up to ${MAX_SWEEP_RUNS} runs. The model is not changed.`,
+  description: `Vary one parameter (a constant or a stock's starting value) across a range, or two together as a grid, and report how the outputs respond: values at each step, where the behaviour changes shape (e.g. steady growth to overshoot), which outputs move most, and which goals are met. Up to ${MAX_SWEEP_RUNS} runs. A subscripted output is reported one block per element (\`Customers[East]\`, and \`elements\` in JSON), each with its own numbers and its own place in the ranking. The model is not changed.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,
@@ -46627,7 +46797,7 @@ var distributionArg = external_exports.object({
 }).describe("uniform {min,max} \xB7 normal {mean,stddev} \xB7 triangular {min,mode,max} \xB7 lognormal {mu,sigma} (log-space)");
 server.registerTool("loop_monte_carlo", {
   title: "Monte Carlo uncertainty",
-  description: `Sample the uncertain constants from distributions, run the model many times (Latin hypercube sampling by default, up to ${MAX_MONTE_CARLO_RUNS} runs), and report the spread: each output's end value and peak as a median with a 90% band, which parameters move it most, and how often each goal is met. Deterministic for a given seed. The same machinery as Loop's Sensitivity \u2192 Monte Carlo.`,
+  description: `Sample the uncertain constants from distributions, run the model many times (Latin hypercube sampling by default, up to ${MAX_MONTE_CARLO_RUNS} runs), and report the spread: each output's end value and peak as a median with a 90% band, which parameters move it most, and how often each goal is met. A subscripted output gets a band and its own drivers per element (\`elements\` in JSON). Deterministic for a given seed. The same machinery as Loop's Sensitivity \u2192 Monte Carlo.`,
   inputSchema: {
     model: modelArg,
     file: fileArg,

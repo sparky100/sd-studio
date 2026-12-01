@@ -1,5 +1,5 @@
 {
-  "version": "0.8.78",
-  "notes": "Loop dominance on segmented models: the loop limit counts distinct loops, not one per segment, so adding a segment no longer takes the analysis away. When the quick analysis still can't rank a model, Run → Dominance starts the full loop analysis itself. \"Loops for\" offers up to 100 elements per variable, up from 12.",
-  "serverSha256": "69a644f6ba2d5df61c8825d751b41cbed713cebf981d86d69724b55196cc5d40"
+  "version": "0.8.79",
+  "notes": "Sensitivity, scenario comparison and Monte Carlo report a subscripted (segmented) output one block per element — Customers[East], Customers[West] — instead of \"failed\", with each element's own numbers, behaviour and ranking; the JSON carries them under `elements`. A scalar output is unchanged.",
+  "serverSha256": "259d4fc2d17d5af64387df648e6ef1b0002d02827829b52951b18116be7e3acc"
 }
