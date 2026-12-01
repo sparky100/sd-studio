@@ -27,10 +27,10 @@
 // (whose recorded values are the step-start states), the scores are those of
 // the saved points — consistent with the stored series by construction.
 
-import { detectLoops } from './loops.js';
+import { detectLoops, MAX_LOOPS, MAX_LOOP_INSTANCES, MAX_ELEMENT_LOOPS } from './loops.js';
 import { parseEquation, evaluateEquation, getComputeDependencies, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { hasSubscripts } from './subscriptUtils.js';
-import { isSubscriptedModel, cachedFlatten, flattenSubscriptedResult, describeElementLoop } from './subscriptFlatten.js';
+import { isSubscriptedModel, cachedFlatten, flattenSubscriptedResult, describeElementLoop, elementCycleKey } from './subscriptFlatten.js';
 import { interpolateTable } from './tableInterpolation.js';
 
 // A standalone table function (a Table variable or XMILE graphical
@@ -238,10 +238,20 @@ function rotateToStock(nodeIds, stockIds) {
 //  - 'mostly-unscored': more than UNSCORED_LIMIT of the loops pass through a
 //    variable that can't be re-evaluated from a finished run (a delay,
 //    INITIAL, a random function), so the shares would be shares of a few.
-// Returns { reason, loopsFound, truncated, unscored } or null.
+// Returns { reason, loopsFound, truncated, unscored } plus `distinct` or
+// `perElement` (which cap tripped), or null.
 export const UNSCORED_LIMIT = 0.5;
-export function loopAnalysisLimit({ truncated, total, unscored }) {
-  if (truncated) return { reason: 'too-many-loops', loopsFound: total, truncated: true, unscored };
+export function loopAnalysisLimit({ truncated, total, unscored, truncatedBy = null }) {
+  if (truncated) {
+    return {
+      reason: 'too-many-loops', loopsFound: total, truncated: true, unscored,
+      // `distinct`: the cap counts Design loops, each segment's copy once
+      // (ADR-041). `perElement`: the search stopped on element copies of
+      // loops — a cross-element explosion, or a very large segment list.
+      ...(truncatedBy === 'groups' ? { distinct: true } : {}),
+      ...(truncatedBy === 'instances' || truncatedBy === 'total' ? { perElement: true } : {}),
+    };
+  }
   if (total > 0 && unscored / total > UNSCORED_LIMIT) return { reason: 'mostly-unscored', loopsFound: total, truncated: false, unscored };
   return null;
 }
@@ -249,33 +259,48 @@ export function loopAnalysisLimit({ truncated, total, unscored }) {
 // The same check from structure alone (no run needed): the loops
 // detectLoops found, and which of them pass through a variable that can't be
 // re-evaluated. Null when the model is fine. A subscripted model is checked
-// on its element model (its loops are counted per element), so `detected`
-// is only used for a scalar one.
-export function structuralLoopLimit(model, detected) {
+// on its element model, grouping the element copies by Design loop so the
+// cap counts mechanisms, not segments (ADR-041); `detected` is only used for
+// a scalar one.
+export function structuralLoopLimit(model, detected, search = null) {
   if (isSubscriptedModel(model)) {
     const flat = cachedFlatten(model);
     if (flat.unsupported) return null;
-    const limit = structuralLoopLimit(flat.model);
-    return limit && { ...limit, perElement: true };
+    return structuralLoopLimit(flat.model, null, {
+      groupKeyOf: ids => elementCycleKey(ids, flat.origin),
+      maxGroups: MAX_LOOPS,
+      maxInstancesPerGroup: MAX_LOOP_INSTANCES,
+      hardMaxCycles: MAX_ELEMENT_LOOPS,
+    });
   }
-  detected = detected || detectLoops(model);
+  detected = detected || detectLoops(model, search || undefined);
   const ctx = buildContext(model);
   if (ctx.unsupported) return null;
   const all = [...detected.reinforcing, ...detected.balancing];
   const unscored = all.filter(l => l.nodeIds.some(id => ctx.blockedById.has(id))).length;
-  return loopAnalysisLimit({ truncated: !!detected.truncated, total: all.length, unscored });
+  return loopAnalysisLimit({
+    truncated: !!detected.truncated,
+    // With grouping, the count that matters is the mechanisms found, not
+    // their element copies.
+    total: detected.truncatedBy === 'groups' ? (detected.groups ?? all.length) : all.length,
+    unscored,
+    truncatedBy: detected.truncatedBy,
+  });
 }
 
 // In words, for every surface that reports it.
 export function loopAnalysisLimitWords(limit) {
   if (!limit) return null;
-  // Counted on the element model (ADR-041), the loops are more than
-  // Design lists: every segment, region, … has its own.
-  const per = limit.perElement ? 'Counted element by element (each element of a subscripted variable has its own loops), ' : '';
+  // `perElement`: the search stopped on element copies (a cross-element
+  // explosion, or a very large segment list). Otherwise the cap that
+  // tripped counts DISTINCT loops, with each segment's copy counted once.
   if (limit.reason === 'too-many-loops') {
-    return `${per}${per ? 'this' : 'This'} model has more than ${limit.loopsFound.toLocaleString('en-GB')} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run → Dominance). The loops are still listed in Design.`;
+    if (limit.perElement) {
+      return `Counted element by element (each element of a subscripted variable has its own loops), this model has more than ${limit.loopsFound.toLocaleString('en-GB')} element copies of its feedback loops, too many to score one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run → Dominance).`;
+    }
+    return `This model has more than ${limit.loopsFound.toLocaleString('en-GB')} ${limit.distinct ? "distinct feedback loops (each segment's copy of a loop counts once)" : 'feedback loops'}, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run → Dominance). The loops are still listed in Design.`;
   }
-  return `${per}${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run → Dominance).`;
+  return `${limit.unscored.toLocaleString('en-GB')} of this model's ${limit.loopsFound.toLocaleString('en-GB')} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run → Dominance).`;
 }
 
 // Loops kept in the result, ranked; the rest are counted, not dropped
@@ -303,7 +328,12 @@ export function computeLoopDominance(model, result, opts = {}) {
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
 
-  const detected = detectLoops(model);
+  const detected = detectLoops(model, {
+    groupKeyOf: opts.loopGroupKeyOf || null,
+    maxGroups: opts.maxLoopGroups ?? null,
+    maxInstancesPerGroup: opts.maxLoopInstances ?? null,
+    hardMaxCycles: opts.hardMaxCycles ?? null,
+  });
   const allLoops = [...detected.reinforcing, ...detected.balancing];
   if (allLoops.length === 0) {
     return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
@@ -314,7 +344,12 @@ export function computeLoopDominance(model, result, opts = {}) {
   // answer, say so and rank nothing. Checked before any scoring, which on
   // such a model is also the expensive part.
   const unscoredCount = allLoops.filter(l => l.nodeIds.some(id => ctx.blockedById.has(id))).length;
-  const tooComplex = loopAnalysisLimit({ truncated: !!detected.truncated, total: allLoops.length, unscored: unscoredCount });
+  const tooComplex = loopAnalysisLimit({
+    truncated: !!detected.truncated,
+    total: detected.truncatedBy === 'groups' ? (detected.groups ?? allLoops.length) : allLoops.length,
+    unscored: unscoredCount,
+    truncatedBy: detected.truncatedBy,
+  });
   if (tooComplex) {
     return { unsupported: null, tooComplex, loops: [], intervals: [], totalLoops: allLoops.length, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
   }
@@ -498,10 +533,22 @@ export function computeLoopDominance(model, result, opts = {}) {
 export function onElementModel(model, result, opts, run) {
   const flat = cachedFlatten(model);
   if (flat.unsupported) return { unsupported: 'subscripted', unsupportedReason: flat.unsupported, loops: [], intervals: [] };
-  const dom = run(flat.model, flattenSubscriptedResult(result, flat), opts);
+  // The loop search runs on the element model, but its cap counts Design
+  // loops: five segments of Customers → Churn are five element loops and one
+  // mechanism, and must not use five of the ten thousand places
+  // (loopDominance.js / loops.js MAX_LOOPS). The instance caps keep a
+  // genuinely explosive cross-element model from filling memory.
+  const elementOpts = {
+    ...opts,
+    loopGroupKeyOf: ids => elementCycleKey(ids, flat.origin),
+    maxLoopGroups: MAX_LOOPS,
+    maxLoopInstances: MAX_LOOP_INSTANCES,
+    hardMaxCycles: MAX_ELEMENT_LOOPS,
+  };
+  const dom = run(flat.model, flattenSubscriptedResult(result, flat), elementOpts);
   return {
     ...dom,
-    ...(dom.tooComplex ? { tooComplex: { ...dom.tooComplex, perElement: true } } : {}),
+    ...(dom.tooComplex ? { tooComplex: { ...dom.tooComplex, perElement: dom.tooComplex.perElement || false } } : {}),
     subscripted: true,
     loops: (dom.loops || []).map(l => ({ ...l, ...describeElementLoop(l.nodeIds, flat, model) })),
   };

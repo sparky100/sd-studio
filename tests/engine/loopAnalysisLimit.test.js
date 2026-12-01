@@ -25,6 +25,10 @@ describe('loopAnalysisLimit', () => {
 
   test('the words say which, and with the numbers', () => {
     expect(loopAnalysisLimitWords({ reason: 'too-many-loops', loopsFound: 10000, unscored: 3 })).toMatch(/more than 10,000 feedback loops/);
+    expect(loopAnalysisLimitWords({ reason: 'too-many-loops', loopsFound: 10000, unscored: 0, distinct: true }))
+      .toMatch(/more than 10,000 distinct feedback loops \(each segment's copy of a loop counts once\)/);
+    expect(loopAnalysisLimitWords({ reason: 'too-many-loops', loopsFound: 24000, unscored: 0, perElement: true }))
+      .toMatch(/^Counted element by element .* more than 24,000 element copies/);
     expect(loopAnalysisLimitWords({ reason: 'mostly-unscored', loopsFound: 40, unscored: 30 })).toMatch(/30 of this model's 40 feedback loops pass through a delay/);
   });
 });

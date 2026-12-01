@@ -26,6 +26,7 @@
 
 import { parseEquation, AGGREGATION_FNS, BARE_IDENT_RE, getComputeDependencies } from './equations.js';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts, subscriptsEqualOrdered, elementVariableName } from './subscriptUtils.js';
+import { designCycleKey, dedupeInOrder } from './loopKeys.js';
 
 export { elementVariableName };
 
@@ -33,6 +34,15 @@ export const ELEMENT_ID_SEP = '::';
 
 export function isSubscriptedModel(model) {
   return [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])].some(hasSubscripts);
+}
+
+// The Design loop an element loop is an instance of, from its element node
+// ids: every variable once, as a designCycleKey. Used as the grouping key of
+// the element-model loop search, so the loop cap counts mechanisms rather
+// than the segment copies of them (and the same key the canvas folds by).
+export function elementCycleKey(nodeIds, origin) {
+  const base = nodeIds.map(id => origin.get(id)?.baseId ?? id);
+  return designCycleKey(dedupeInOrder(base));
 }
 
 function formatNumber(value) {

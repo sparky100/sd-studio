@@ -302,15 +302,18 @@ describe('LoopDominancePanel — many loops', () => {
 });
 
 describe('LoopDominancePanel — a model too complex to analyse', () => {
-  test('says so plainly, with no chart, strip or loop list', async () => {
+  test('starts the full analysis by itself instead of leaving the page empty', async () => {
     const { denseLoopModel } = await import('../fixtures/denseLoops.js');
     const m = denseLoopModel();
     const r = buildModel(m, { stopTime: 4, dt: 1, integrationMethod: 'euler', seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
     render(<LoopDominancePanel model={m} result={r} />);
-    expect(screen.getByTestId('dominance-too-complex').textContent).toMatch(/more than 10,000 feedback loops/);
-    expect(screen.queryByTestId('dominance-summary')).toBeNull();
-    expect(screen.queryByTestId('dominance-strip')).toBeNull();
+    // The quick analysis can't list this model's loops, so the analysis that
+    // can runs without a click and the page says which one it is showing.
+    expect(screen.getByTestId('full-analysis-done').textContent).toMatch(/Full loop analysis/);
+    expect(screen.queryByTestId('dominance-too-complex')).toBeNull();
+    // No fabricated rows or summary from the quick analysis it replaced.
     expect(screen.queryAllByTestId('dominance-loop-row')).toHaveLength(0);
+    expect(screen.queryByTestId('dominance-summary')).toBeNull();
   });
 });
 
@@ -328,17 +331,18 @@ describe('LoopDominancePanel — full loop analysis', () => {
   }
   const runIt = m => buildModel(m, { stopTime: 20, dt: 0.25, integrationMethod: 'euler', seed: 1, warmupPeriod: 0, stochasticTerms: false, outputVariables: [] }).run();
 
-  test('offered when the quick analysis can’t take the model; running it shows the loop through the delay', () => {
+  test('starts by itself when the quick analysis can’t take the model, and shows the loop through the delay', () => {
     const m = smoothedModel();
     render(<LoopDominancePanel model={m} result={runIt(m)} />);
-    expect(screen.getByTestId('dominance-too-complex')).toBeTruthy();
-    fireEvent.click(screen.getByTestId('full-analysis-start'));
+    // No click: the page falls back to the analysis that can rank it.
     expect(screen.queryByTestId('dominance-too-complex')).toBeNull();
     expect(screen.getByTestId('full-analysis-done').textContent).toMatch(/Loops through 1 delay are scored/);
     const rows = screen.getAllByTestId('dominance-loop-row');
     expect(rows).toHaveLength(1);
     expect(rows[0].textContent).toMatch(/Through SMOOTH in perceived/);
     expect(screen.getByTestId('dominance-summary')).toBeTruthy();
+    // Nothing to go back to: the quick analysis can't rank this model.
+    expect(screen.queryByRole('button', { name: 'Show the quick analysis instead' })).toBeNull();
   });
 
   test('ranks loops for one chosen output, and switching back shows the whole model', () => {
@@ -365,3 +369,5 @@ describe('LoopDominancePanel — full loop analysis', () => {
     expect(screen.queryByTestId('full-analysis-offer')).toBeNull();
   });
 });
+
+

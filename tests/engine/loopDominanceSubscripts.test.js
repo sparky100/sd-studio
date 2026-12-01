@@ -6,8 +6,8 @@ import { describe, test, expect } from 'vitest';
 import { buildModel } from '../../src/engine/index.js';
 import { computeLoopDominance, structuralLoopLimit, loopAnalysisLimitWords } from '../../src/engine/loopDominance.js';
 import { computeFullLoopDominance, runFullLoopAnalysis } from '../../src/engine/fullLoopAnalysis.js';
-import { flattenSubscriptedModel, flattenSubscriptedResult } from '../../src/engine/subscriptFlatten.js';
-import { detectLoops } from '../../src/engine/loops.js';
+import { flattenSubscriptedModel, flattenSubscriptedResult, elementCycleKey } from '../../src/engine/subscriptFlatten.js';
+import { detectLoops, MAX_LOOPS, MAX_LOOP_INSTANCES, MAX_ELEMENT_LOOPS } from '../../src/engine/loops.js';
 import { loopRanking } from '../../src/engine/loopDominanceSummary.js';
 import { indexRanking } from '../../src/ui/visual-designer/loopRankingContext.js';
 
@@ -66,6 +66,42 @@ function segmentsByHand({ smooth = false } = {}) {
 }
 
 const byNames = dom => new Map(dom.loops.map(l => [l.nodeNames.join(' > '), l]));
+
+// A model with many genuine feedback loops (seven stocks, each inflow
+// reading every stock) — 2,372 of them — with an optional segment range.
+// Every loop reads its own element only, so each Design loop has exactly one
+// copy per segment: the case where the old cap counted copies as mechanisms
+// and refused a model that ranks when it is not segmented.
+function loopFarm(nSeg) {
+  const K = 7;
+  const stocks = [], flows = [];
+  for (let i = 0; i < K; i++) {
+    stocks.push({ id: `s${i}`, name: `Stock_${i}`, initialEquation: '100', ...(nSeg ? { subscripts: ['seg'] } : {}) });
+    const sum = Array.from({ length: K }, (_, j) => `Stock_${j}`).join(' + ');
+    flows.push({
+      id: `f${i}`, name: `Flow_${i}`, equation: `0.001 * (${sum}) - 0.01 * Stock_${i} + 0.05`,
+      sourceStockId: null, destStockId: `s${i}`, ...(nSeg ? { subscripts: ['seg'] } : {}),
+    });
+  }
+  return {
+    name: `loop-farm-${nSeg}`,
+    subscriptRanges: nSeg ? [{ id: 'seg', name: 'Segment', elements: Array.from({ length: nSeg }, (_, i) => `S${i}`) }] : [],
+    stocks, flows, auxiliaries: [], constants: [],
+    causalLinks: [], tableFunctions: [], goals: [],
+    experimentDefaults: { ...CONFIG, stopTime: 4, dt: 1 },
+  };
+}
+
+function groupedElementSearch(model) {
+  const flat = flattenSubscriptedModel(model);
+  return detectLoops(flat.model, {
+    groupKeyOf: ids => elementCycleKey(ids, flat.origin),
+    maxGroups: MAX_LOOPS,
+    maxInstancesPerGroup: MAX_LOOP_INSTANCES,
+    hardMaxCycles: MAX_ELEMENT_LOOPS,
+  });
+}
+
 function expectSameScores(a, b) {
   const la = byNames(a), lb = byNames(b);
   expect([...la.keys()].sort()).toEqual([...lb.keys()].sort());
@@ -173,8 +209,43 @@ describe('quick loop dominance on a subscripted model', () => {
     m.constants = m.constants.map(c => (c.subscripts ? { ...c, value: Object.fromEntries(els.map(e => [e, 1])) } : c));
     m.flows = m.flows.map(f => (f.id === 'churn' ? { ...f, equation: 'churn_frac * Customers * MEAN(Customers) / market', exceptEquations: {} } : f));
     const limit = structuralLoopLimit(m);
+    // One mechanism with an astronomical number of element paths: refused,
+    // and said so as element copies rather than as distinct loops.
     expect(limit).toMatchObject({ reason: 'too-many-loops', perElement: true });
     expect(loopAnalysisLimitWords(limit)).toMatch(/^Counted element by element .* this model has more than/);
+  });
+});
+
+describe('the loop cap counts Design loops, not element copies', () => {
+  const SEGMENTS = 5;
+  const baseLoops = detectLoops(loopFarm(0));
+  const BASE = baseLoops.reinforcing.length + baseLoops.balancing.length;
+
+  test('five segments of a model that ranks unsegmented still ranks', () => {
+    const seg = loopFarm(SEGMENTS);
+    expect(BASE).toBeGreaterThan(1000); // the old cap would have tripped on copies alone
+    expect(BASE * SEGMENTS).toBeGreaterThan(MAX_LOOPS);
+    const dom = computeLoopDominance(seg, buildModel(seg).run());
+    expect(dom.unsupported).toBeNull();
+    expect(dom.tooComplex).toBeUndefined();
+    expect(dom.loops.length).toBeGreaterThan(0);
+    // Every Design loop here has one copy per segment (same-element reads).
+    expect(dom.totalLoops).toBe(BASE * SEGMENTS);
+  });
+
+  test('the search stops on distinct loops, and every copy is still scored', () => {
+    const grouped = groupedElementSearch(loopFarm(SEGMENTS));
+    expect(grouped.truncated).toBe(false);
+    expect(grouped.groups).toBe(BASE);
+    // The instances are all kept: a Design loop's share is the sum of its
+    // copies, so dropping them would change the answer.
+    expect(grouped.reinforcing.length + grouped.balancing.length).toBe(BASE * SEGMENTS);
+  });
+
+  test('the same search without grouping is refused — the bug this fixes', () => {
+    const flat = flattenSubscriptedModel(loopFarm(SEGMENTS));
+    expect(detectLoops(flat.model).truncated).toBe(true);
+    expect(groupedElementSearch(loopFarm(SEGMENTS)).truncated).toBe(false);
   });
 });
 

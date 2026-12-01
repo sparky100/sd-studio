@@ -86,7 +86,7 @@ export function analyseSegmentScale(model, { dominance = null, preflight = false
   if (quickLimit) {
     warnings.push(
       quickLimit.reason === 'too-many-loops'
-        ? `The quick loop analysis stopped at ${quickLimit.loopsFound.toLocaleString('en-GB')} loops — too many to rank. A full loop analysis can still search this model.`
+        ? `The quick loop analysis stopped at ${quickLimit.loopsFound.toLocaleString('en-GB')} ${quickLimit.perElement ? 'element copies of its loops' : 'loops'} — too many to rank. A full loop analysis can still search this model.`
         : `${quickLimit.unscored.toLocaleString('en-GB')} of ${quickLimit.loopsFound.toLocaleString('en-GB')} loops pass through a delay, INITIAL or random function, so the quick loop analysis cannot rank them. A full loop analysis can.`,
     );
   }

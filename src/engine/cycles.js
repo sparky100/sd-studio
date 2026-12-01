@@ -14,20 +14,41 @@
 // `maxCycles` is an explicit cap. Past it enumeration stops and
 // `truncated: true` is returned; callers must say so rather than present
 // the list as complete.
+//
+// A caller that supplies `groupKeyOf` wants the cap to fall on *distinct
+// cycles*, not on instances of them (ADR-041: the element model enumerates
+// one copy per element, so five segments of one loop must not read as five
+// mechanisms). With grouping on:
+//   - `maxGroups` is the cap on distinct keys;
+//   - `maxInstancesPerGroup` bounds how many copies one cycle may contribute
+//     (a cross-element explosion is one mechanism with an astronomical number
+//     of element paths — refusing it is the honest answer, and stopping early
+//     keeps the search cheap);
+//   - `hardMaxCycles` is a last-resort bound on total instances.
+// Any one of them tripping sets `truncated`.
 
 export const DEFAULT_MAX_CYCLES = 10000;
 
 /**
  * @param {string[]} nodeIds   every node, in the order that decides which node a cycle starts at
  * @param {Object<string, {to: string}[]>} adj   outgoing edge objects per node
- * @param {{maxCycles?: number, throughNodeId?: string}} [opts] optional exact-node search
- * @returns {{ cycles: {nodeIds: string[], edges: object[]}[], truncated: boolean }}
+ * @param {{maxCycles?: number, throughNodeId?: string, groupKeyOf?: (ids: string[]) => string|null,
+ *          maxGroups?: number|null, maxInstancesPerGroup?: number|null, hardMaxCycles?: number|null}} [opts]
+ * @returns {{ cycles: {nodeIds: string[], edges: object[]}[], truncated: boolean,
+ *             truncatedBy: 'cycles'|'groups'|'instances'|'total'|null, groups: number|null }}
  */
-export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES, throughNodeId = null } = {}) {
+export function enumerateElementaryCycles(nodeIds, adj, {
+  maxCycles = DEFAULT_MAX_CYCLES,
+  throughNodeId = null,
+  groupKeyOf = null,
+  maxGroups = null,
+  maxInstancesPerGroup = null,
+  hardMaxCycles = null,
+} = {}) {
   // A targeted search starts at that node and stops after its circuit search.
   // It never spends the cap on cycles elsewhere in the graph.
   if (throughNodeId != null) {
-    if (!nodeIds.includes(throughNodeId)) return { cycles: [], truncated: false };
+    if (!nodeIds.includes(throughNodeId)) return { cycles: [], truncated: false, truncatedBy: null, groups: null };
     nodeIds = [throughNodeId, ...nodeIds.filter(id => id !== throughNodeId)];
   }
   const n = nodeIds.length;
@@ -39,6 +60,24 @@ export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MA
 
   const cycles = [];
   let truncated = false;
+  let truncatedBy = null;
+  const groups = groupKeyOf ? new Map() : null;
+
+  // Which cap this cycle exhausted, or null. Called after a cycle is recorded.
+  function overCap(cycleIds) {
+    if (groupKeyOf) {
+      const key = groupKeyOf(cycleIds);
+      if (key != null) {
+        const count = (groups.get(key) || 0) + 1;
+        groups.set(key, count);
+        if (maxInstancesPerGroup != null && count >= maxInstancesPerGroup) return 'instances';
+        if (maxGroups != null && groups.size >= maxGroups) return 'groups';
+      }
+    } else if (cycles.length >= maxCycles) {
+      return 'cycles';
+    }
+    return hardMaxCycles != null && cycles.length >= hardMaxCycles ? 'total' : null;
+  }
 
   // SCC (Tarjan) of the subgraph induced on nodes >= lo; returns the
   // component of `root` as a Set, or null when it has no cycle.
@@ -98,9 +137,11 @@ export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MA
       for (const { to: w, edge } of sub.get(v)) {
         if (truncated) break;
         if (w === s) {
-          cycles.push({ nodeIds: path.map(i => nodeIds[i]), edges: [...edgePath, edge] });
+          const ids = path.map(i => nodeIds[i]);
+          cycles.push({ nodeIds: ids, edges: [...edgePath, edge] });
           found = true;
-          if (cycles.length >= maxCycles) { truncated = true; break; }
+          const capHit = overCap(ids);
+          if (capHit) { truncated = true; truncatedBy = capHit; break; }
         } else if (!blocked.get(w)) {
           edgePath.push(edge);
           if (circuit(w)) found = true;
@@ -116,5 +157,5 @@ export function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MA
     circuit(s);
   }
 
-  return { cycles, truncated };
+  return { cycles, truncated, truncatedBy, groups: groups ? groups.size : null };
 }

@@ -65,6 +65,16 @@ test('a capped catalogue is kept under Advanced and directs the user to full ana
   expect(screen.getByTestId('loops-truncated').textContent).toMatch(/Search limit reached/);
 });
 
+test('a model the quick analysis cannot rank offers the full analysis in place', () => {
+  const value = ready({ tooComplex: { reason: 'too-many-loops' }, byStableId: new Map(), onOpenDominance: vi.fn() });
+  render(withRanking(value, <LoopsSection allLoops={allLoops} model={covid} nameOf={nameOf} />));
+  // The analysis that can rank the model is one click away, here, rather
+  // than a signpost to another tab.
+  fireEvent.click(screen.getByRole('button', { name: 'Run full loop analysis' }));
+  expect(value.onRun).toHaveBeenCalled();
+  expect(screen.getByTestId('loop-ranking-notice').textContent).toMatch(/can’t rank this model’s loops/);
+});
+
 test('loop-label preference still starts off', () => {
   localStorage.setItem(`sd.viewPrefs.${covid.id || ''}`, JSON.stringify({ showLoopLabels: true, showCausalLinks: true }));
   const { container } = render(<VisualDesigner model={covid} onChange={() => {}} />);

@@ -31305,9 +31305,16 @@ function modelPolarityContext(model) {
 
 // ../src/engine/cycles.js
 var DEFAULT_MAX_CYCLES = 1e4;
-function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLES, throughNodeId = null } = {}) {
+function enumerateElementaryCycles(nodeIds, adj, {
+  maxCycles = DEFAULT_MAX_CYCLES,
+  throughNodeId = null,
+  groupKeyOf = null,
+  maxGroups = null,
+  maxInstancesPerGroup = null,
+  hardMaxCycles = null
+} = {}) {
   if (throughNodeId != null) {
-    if (!nodeIds.includes(throughNodeId)) return { cycles: [], truncated: false };
+    if (!nodeIds.includes(throughNodeId)) return { cycles: [], truncated: false, truncatedBy: null, groups: null };
     nodeIds = [throughNodeId, ...nodeIds.filter((id) => id !== throughNodeId)];
   }
   const n = nodeIds.length;
@@ -31315,6 +31322,22 @@ function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLE
   const out = nodeIds.map((id) => (adj[id] || []).filter((e) => index.has(e.to)).map((e) => ({ to: index.get(e.to), edge: e })));
   const cycles = [];
   let truncated = false;
+  let truncatedBy = null;
+  const groups = groupKeyOf ? /* @__PURE__ */ new Map() : null;
+  function overCap(cycleIds) {
+    if (groupKeyOf) {
+      const key = groupKeyOf(cycleIds);
+      if (key != null) {
+        const count = (groups.get(key) || 0) + 1;
+        groups.set(key, count);
+        if (maxInstancesPerGroup != null && count >= maxInstancesPerGroup) return "instances";
+        if (maxGroups != null && groups.size >= maxGroups) return "groups";
+      }
+    } else if (cycles.length >= maxCycles) {
+      return "cycles";
+    }
+    return hardMaxCycles != null && cycles.length >= hardMaxCycles ? "total" : null;
+  }
   function sccOf(root, lo) {
     let counter = 0;
     const idx = new Array(n).fill(-1);
@@ -31372,10 +31395,13 @@ function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLE
       for (const { to: w, edge } of sub.get(v)) {
         if (truncated) break;
         if (w === s) {
-          cycles.push({ nodeIds: path3.map((i) => nodeIds[i]), edges: [...edgePath, edge] });
+          const ids = path3.map((i) => nodeIds[i]);
+          cycles.push({ nodeIds: ids, edges: [...edgePath, edge] });
           found = true;
-          if (cycles.length >= maxCycles) {
+          const capHit = overCap(ids);
+          if (capHit) {
             truncated = true;
+            truncatedBy = capHit;
             break;
           }
         } else if (!blocked.get(w)) {
@@ -31391,7 +31417,7 @@ function enumerateElementaryCycles(nodeIds, adj, { maxCycles = DEFAULT_MAX_CYCLE
     };
     circuit(s);
   }
-  return { cycles, truncated };
+  return { cycles, truncated, truncatedBy, groups: groups ? groups.size : null };
 }
 
 // ../src/engine/loopPaths.js
@@ -31564,12 +31590,15 @@ var MODEL_INTERCHANGE_GUIDE = `OPTIONAL MODEL CONTENT AND ROUND TRIPS:
 
 // ../src/engine/loops.js
 var MAX_LOOPS = DEFAULT_MAX_CYCLES;
+var MAX_LOOP_INSTANCES = 4096;
+var MAX_ELEMENT_LOOPS = 24e3;
 var CACHE_SIZE = 16;
 var loopCache = /* @__PURE__ */ new Map();
-function structureKey(model, maxLoops) {
+function structureKey(model, maxLoops, grouping) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
   return JSON.stringify([
     maxLoops,
+    grouping,
     stocks.map((v) => [v.id, v.name, v.initialEquation, v.nonNegative]),
     flows.map((v) => [v.id, v.name, v.equation, v.exceptEquations, v.sourceStockId, v.destStockId]),
     auxiliaries.map((v) => [v.id, v.name, v.equation, v.exceptEquations]),
@@ -31596,18 +31625,31 @@ function deepFreeze(result) {
 var stats = { keyBuilds: 0, searches: 0 };
 var STRUCTURE_FIELDS = ["stocks", "flows", "auxiliaries", "constants", "causalLinks", "tableFunctions"];
 var recent = [];
-function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
+function detectLoops(model, {
+  maxLoops = MAX_LOOPS,
+  groupKeyOf = null,
+  maxGroups = null,
+  maxInstancesPerGroup = null,
+  hardMaxCycles = null
+} = {}) {
   const refs = STRUCTURE_FIELDS.map((f) => model[f]);
-  const seen = recent.find((e) => e.maxLoops === maxLoops && e.refs.every((r, i) => r === refs[i]));
+  const grouping = groupKeyOf ? `g:${maxGroups ?? ""}:${maxInstancesPerGroup ?? ""}:${hardMaxCycles ?? ""}` : "";
+  const seen = recent.find((e) => e.maxLoops === maxLoops && e.grouping === grouping && e.refs.every((r, i) => r === refs[i]));
   if (seen) return seen.result;
-  const result = detectLoopsByStructure(model, maxLoops);
-  recent.unshift({ refs, maxLoops, result });
+  const result = detectLoopsByStructure(model, maxLoops, {
+    grouping,
+    groupKeyOf,
+    maxGroups,
+    maxInstancesPerGroup,
+    hardMaxCycles
+  });
+  recent.unshift({ refs, maxLoops, grouping, result });
   if (recent.length > CACHE_SIZE) recent.pop();
   return result;
 }
-function detectLoopsByStructure(model, maxLoops) {
+function detectLoopsByStructure(model, maxLoops, search) {
   stats.keyBuilds++;
-  const key = structureKey(model, maxLoops);
+  const key = structureKey(model, maxLoops, search.grouping);
   const hit = loopCache.get(key);
   if (hit) {
     loopCache.delete(key);
@@ -31615,12 +31657,17 @@ function detectLoopsByStructure(model, maxLoops) {
     return hit;
   }
   stats.searches++;
-  const result = deepFreeze(findLoops(model, maxLoops));
+  const result = deepFreeze(findLoops(model, maxLoops, search));
   loopCache.set(key, result);
   while (loopCache.size > CACHE_SIZE) loopCache.delete(loopCache.keys().next().value);
   return result;
 }
-function findLoops(model, maxLoops) {
+function findLoops(model, maxLoops, {
+  groupKeyOf = null,
+  maxGroups = null,
+  maxInstancesPerGroup = null,
+  hardMaxCycles = null
+} = {}) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
   const scalarIds = new Set([...stocks, ...flows, ...auxiliaries, ...constants].map((v) => v.id));
   const tableVars = tableFunctions.filter((t) => t.id && t.inputVariableId && scalarIds.has(t.inputVariableId) && t.inputVariableId !== t.id);
@@ -31736,7 +31783,13 @@ function findLoops(model, maxLoops) {
     const sign = tableMonotonicity(t);
     push(t.inputVariableId, { to: t.id, negative: sign === "-", uncertain: sign === "unknown", linkId: `__eq__${t.inputVariableId}__${t.id}` });
   }
-  const { cycles, truncated } = enumerateElementaryCycles(nodeIds, adj, { maxCycles: maxLoops });
+  const { cycles, truncated, truncatedBy, groups } = enumerateElementaryCycles(nodeIds, adj, {
+    maxCycles: maxLoops,
+    groupKeyOf,
+    maxGroups,
+    maxInstancesPerGroup,
+    hardMaxCycles
+  });
   const seenCycleKeys = /* @__PURE__ */ new Set();
   const uniqueCycles = [];
   for (const cycle of cycles) {
@@ -31779,7 +31832,7 @@ function findLoops(model, maxLoops) {
     else reinforcing.push(loop);
   }
   for (const loop of [...reinforcing, ...balancing]) if (loop.polarityUncertain) loop.label += "?";
-  return { reinforcing, balancing, truncated, maxLoops, staleLinkIds };
+  return { reinforcing, balancing, truncated, truncatedBy, maxLoops, staleLinkIds, groups };
 }
 
 // ../src/engine/leveragePoints.js
@@ -34089,10 +34142,34 @@ function labelFor(kind) {
   return NODE_LABELS[kind]?.singular || kind;
 }
 
+// ../src/engine/loopKeys.js
+function designCycleKey(baseNodeIds, via = null) {
+  if (!baseNodeIds || baseNodeIds.length === 0) return null;
+  let best = 0;
+  for (let i = 1; i < baseNodeIds.length; i++) if (baseNodeIds[i] < baseNodeIds[best]) best = i;
+  const rot = [...baseNodeIds.slice(best), ...baseNodeIds.slice(0, best)];
+  const fns = (via || []).map((v) => v && v.fn).filter(Boolean).sort().join(",");
+  return `${rot.join(">")}${fns ? `|via:${fns}` : ""}`;
+}
+function dedupeInOrder(ids) {
+  const seen = /* @__PURE__ */ new Set();
+  const out = [];
+  for (const id of ids) {
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
 // ../src/engine/subscriptFlatten.js
 var ELEMENT_ID_SEP = "::";
 function isSubscriptedModel(model) {
   return [...model?.stocks || [], ...model?.flows || [], ...model?.auxiliaries || [], ...model?.constants || []].some(hasSubscripts);
+}
+function elementCycleKey(nodeIds, origin) {
+  const base = nodeIds.map((id) => origin.get(id)?.baseId ?? id);
+  return designCycleKey(dedupeInOrder(base));
 }
 function formatNumber(value) {
   const s = String(value);
@@ -36146,18 +36223,32 @@ function rotateToStock(nodeIds, stockIds) {
   return i > 0 ? [...nodeIds.slice(i), ...nodeIds.slice(0, i)] : nodeIds;
 }
 var UNSCORED_LIMIT = 0.5;
-function loopAnalysisLimit({ truncated, total, unscored }) {
-  if (truncated) return { reason: "too-many-loops", loopsFound: total, truncated: true, unscored };
+function loopAnalysisLimit({ truncated, total, unscored, truncatedBy = null }) {
+  if (truncated) {
+    return {
+      reason: "too-many-loops",
+      loopsFound: total,
+      truncated: true,
+      unscored,
+      // `distinct`: the cap counts Design loops, each segment's copy once
+      // (ADR-041). `perElement`: the search stopped on element copies of
+      // loops — a cross-element explosion, or a very large segment list.
+      ...truncatedBy === "groups" ? { distinct: true } : {},
+      ...truncatedBy === "instances" || truncatedBy === "total" ? { perElement: true } : {}
+    };
+  }
   if (total > 0 && unscored / total > UNSCORED_LIMIT) return { reason: "mostly-unscored", loopsFound: total, truncated: false, unscored };
   return null;
 }
 function loopAnalysisLimitWords(limit) {
   if (!limit) return null;
-  const per = limit.perElement ? "Counted element by element (each element of a subscripted variable has its own loops), " : "";
   if (limit.reason === "too-many-loops") {
-    return `${per}${per ? "this" : "This"} model has more than ${limit.loopsFound.toLocaleString("en-GB")} feedback loops, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run \u2192 Dominance). The loops are still listed in Design.`;
+    if (limit.perElement) {
+      return `Counted element by element (each element of a subscripted variable has its own loops), this model has more than ${limit.loopsFound.toLocaleString("en-GB")} element copies of its feedback loops, too many to score one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run \u2192 Dominance).`;
+    }
+    return `This model has more than ${limit.loopsFound.toLocaleString("en-GB")} ${limit.distinct ? "distinct feedback loops (each segment's copy of a loop counts once)" : "feedback loops"}, too many to analyse one by one, so the quick loop analysis can't rank them. A full loop analysis can (Run \u2192 Dominance). The loops are still listed in Design.`;
   }
-  return `${per}${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run \u2192 Dominance).`;
+  return `${limit.unscored.toLocaleString("en-GB")} of this model's ${limit.loopsFound.toLocaleString("en-GB")} feedback loops pass through a delay, INITIAL or random function, which the quick loop analysis can't score from a finished run, so it can't rank them. A full loop analysis can (Run \u2192 Dominance).`;
 }
 var DEFAULT_MAX_SHOWN_LOOPS = 200;
 function computeLoopDominance(model, result, opts = {}) {
@@ -36166,13 +36257,23 @@ function computeLoopDominance(model, result, opts = {}) {
   const { maxLoops = DEFAULT_MAX_SHOWN_LOOPS } = opts;
   const ctx = buildContext(model);
   if (ctx.unsupported) return { unsupported: ctx.unsupported, loops: [], intervals: [] };
-  const detected = detectLoops(model);
+  const detected = detectLoops(model, {
+    groupKeyOf: opts.loopGroupKeyOf || null,
+    maxGroups: opts.maxLoopGroups ?? null,
+    maxInstancesPerGroup: opts.maxLoopInstances ?? null,
+    hardMaxCycles: opts.hardMaxCycles ?? null
+  });
   const allLoops2 = [...detected.reinforcing, ...detected.balancing];
   if (allLoops2.length === 0) {
     return { unsupported: null, loops: [], intervals: [], totalLoops: 0, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
   }
   const unscoredCount = allLoops2.filter((l) => l.nodeIds.some((id) => ctx.blockedById.has(id))).length;
-  const tooComplex = loopAnalysisLimit({ truncated: !!detected.truncated, total: allLoops2.length, unscored: unscoredCount });
+  const tooComplex = loopAnalysisLimit({
+    truncated: !!detected.truncated,
+    total: detected.truncatedBy === "groups" ? detected.groups ?? allLoops2.length : allLoops2.length,
+    unscored: unscoredCount,
+    truncatedBy: detected.truncatedBy
+  });
   if (tooComplex) {
     return { unsupported: null, tooComplex, loops: [], intervals: [], totalLoops: allLoops2.length, loopsNotShown: 0, enumerationTruncated: !!detected.truncated };
   }
@@ -36345,10 +36446,17 @@ function computeLoopDominance(model, result, opts = {}) {
 function onElementModel(model, result, opts, run2) {
   const flat = cachedFlatten(model);
   if (flat.unsupported) return { unsupported: "subscripted", unsupportedReason: flat.unsupported, loops: [], intervals: [] };
-  const dom = run2(flat.model, flattenSubscriptedResult(result, flat), opts);
+  const elementOpts = {
+    ...opts,
+    loopGroupKeyOf: (ids) => elementCycleKey(ids, flat.origin),
+    maxLoopGroups: MAX_LOOPS,
+    maxLoopInstances: MAX_LOOP_INSTANCES,
+    hardMaxCycles: MAX_ELEMENT_LOOPS
+  };
+  const dom = run2(flat.model, flattenSubscriptedResult(result, flat), elementOpts);
   return {
     ...dom,
-    ...dom.tooComplex ? { tooComplex: { ...dom.tooComplex, perElement: true } } : {},
+    ...dom.tooComplex ? { tooComplex: { ...dom.tooComplex, perElement: dom.tooComplex.perElement || false } } : {},
     subscripted: true,
     loops: (dom.loops || []).map((l) => ({ ...l, ...describeElementLoop(l.nodeIds, flat, model) }))
   };
@@ -43997,7 +44105,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.77";
+var VERSION = "0.8.78";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

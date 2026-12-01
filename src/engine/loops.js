@@ -6,7 +6,9 @@ import { inferPolarity, modelPolarityContext, tableMonotonicity } from './polari
 import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
 
 /**
- * detectLoops(model) → { reinforcing: Loop[], balancing: Loop[], truncated, maxLoops }
+ * detectLoops(model) → { reinforcing: Loop[], balancing: Loop[], truncated, maxLoops, groups }
+ * `groups` is the number of distinct cycles when the search was grouped
+ * (the element model, ADR-041), otherwise null.
  * Loop: { id, label, nodeIds, linkIds, stableId, type: 'R' | 'B' }
  *
  * Graph (what a loop is made of):
@@ -62,6 +64,14 @@ import { enumerateElementaryCycles, DEFAULT_MAX_CYCLES } from './cycles.js';
  * with no drawn links reported two of its three loops).
  */
 export const MAX_LOOPS = DEFAULT_MAX_CYCLES;
+// The element model (ADR-041) enumerates one copy of a loop per element, so
+// the cap that matters is the number of DISTINCT loops, counted once each
+// (`designCycleKey`), with these two as safety valves: one mechanism's
+// element copies, and the total instances enumerated. A segmented model
+// whose mechanisms fit the cap is analysed however many segments it has; a
+// cross-element explosion does not turn one mechanism into 100,000 rows.
+export const MAX_LOOP_INSTANCES = 4096;
+export const MAX_ELEMENT_LOOPS = 24000;
 
 // ── Cache ───────────────────────────────────────────────────────────────────
 // Finding loops is the costly part of several screens (the canvas, the
@@ -78,10 +88,11 @@ export const MAX_LOOPS = DEFAULT_MAX_CYCLES;
 const CACHE_SIZE = 16;
 const loopCache = new Map();
 
-function structureKey(model, maxLoops) {
+function structureKey(model, maxLoops, grouping) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
   return JSON.stringify([
     maxLoops,
+    grouping,
     stocks.map(v => [v.id, v.name, v.initialEquation, v.nonNegative]),
     flows.map(v => [v.id, v.name, v.equation, v.exceptEquations, v.sourceStockId, v.destStockId]),
     auxiliaries.map(v => [v.id, v.name, v.equation, v.exceptEquations]),
@@ -114,29 +125,42 @@ export function loopWorkStats() { return { ...stats }; }
 const STRUCTURE_FIELDS = ['stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks', 'tableFunctions'];
 const recent = [];
 
-export function detectLoops(model, { maxLoops = MAX_LOOPS } = {}) {
+export function detectLoops(model, {
+  maxLoops = MAX_LOOPS,
+  groupKeyOf = null,
+  maxGroups = null,
+  maxInstancesPerGroup = null,
+  hardMaxCycles = null,
+} = {}) {
   const refs = STRUCTURE_FIELDS.map(f => model[f]);
-  const seen = recent.find(e => e.maxLoops === maxLoops && e.refs.every((r, i) => r === refs[i]));
+  // The grouping is part of the answer: a grouped search stops on distinct
+  // keys, an ungrouped one on cycles, so the two must not share a cache hit.
+  const grouping = groupKeyOf ? `g:${maxGroups ?? ''}:${maxInstancesPerGroup ?? ''}:${hardMaxCycles ?? ''}` : '';
+  const seen = recent.find(e => e.maxLoops === maxLoops && e.grouping === grouping && e.refs.every((r, i) => r === refs[i]));
   if (seen) return seen.result;
-  const result = detectLoopsByStructure(model, maxLoops);
-  recent.unshift({ refs, maxLoops, result });
+  const result = detectLoopsByStructure(model, maxLoops, {
+    grouping, groupKeyOf, maxGroups, maxInstancesPerGroup, hardMaxCycles,
+  });
+  recent.unshift({ refs, maxLoops, grouping, result });
   if (recent.length > CACHE_SIZE) recent.pop();
   return result;
 }
 
-function detectLoopsByStructure(model, maxLoops) {
+function detectLoopsByStructure(model, maxLoops, search) {
   stats.keyBuilds++;
-  const key = structureKey(model, maxLoops);
+  const key = structureKey(model, maxLoops, search.grouping);
   const hit = loopCache.get(key);
   if (hit) { loopCache.delete(key); loopCache.set(key, hit); return hit; }
   stats.searches++;
-  const result = deepFreeze(findLoops(model, maxLoops));
+  const result = deepFreeze(findLoops(model, maxLoops, search));
   loopCache.set(key, result);
   while (loopCache.size > CACHE_SIZE) loopCache.delete(loopCache.keys().next().value);
   return result;
 }
 
-function findLoops(model, maxLoops) {
+function findLoops(model, maxLoops, {
+  groupKeyOf = null, maxGroups = null, maxInstancesPerGroup = null, hardMaxCycles = null,
+} = {}) {
   const { stocks = [], flows = [], auxiliaries = [], constants = [], causalLinks = [], tableFunctions = [] } = model;
 
   // Standalone table functions are variables: their value is the curve read
@@ -264,7 +288,9 @@ function findLoops(model, maxLoops) {
     push(t.inputVariableId, { to: t.id, negative: sign === '-', uncertain: sign === 'unknown', linkId: `__eq__${t.inputVariableId}__${t.id}` });
   }
 
-  const { cycles, truncated } = enumerateElementaryCycles(nodeIds, adj, { maxCycles: maxLoops });
+  const { cycles, truncated, truncatedBy, groups } = enumerateElementaryCycles(nodeIds, adj, {
+    maxCycles: maxLoops, groupKeyOf, maxGroups, maxInstancesPerGroup, hardMaxCycles,
+  });
 
   // Two edges can share an id only if the model has duplicate causal link
   // ids; a cycle is identified by its edge-id set (= stableId), as before.
@@ -316,5 +342,5 @@ function findLoops(model, maxLoops) {
   }
 
   for (const loop of [...reinforcing, ...balancing]) if (loop.polarityUncertain) loop.label += '?';
-  return { reinforcing, balancing, truncated, maxLoops, staleLinkIds };
+  return { reinforcing, balancing, truncated, truncatedBy, maxLoops, staleLinkIds, groups };
 }
