@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Brush, ResponsiveContainer, ReferenceDot, ReferenceLine, ReferenceArea } from 'recharts';
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
@@ -37,6 +37,62 @@ export function paddedAutoDomain([dataMin, dataMax]) {
   const span = dataMax - dataMin;
   const pad = span > 0 ? span * 0.1 : (Math.abs(dataMax) * 0.1 || 1);
   return [dataMin - pad, dataMax + pad];
+}
+
+// Evenly spaced "nice" ticks (1 / 2 / 2.5 / 5 × 10^n) inside a padded domain.
+//
+// Recharts' own fixed-domain generator (recharts-scale's
+// getTickValuesFixedDomain) starts at the exact min and appends the exact max,
+// and its `0.99 × step` cutoff then drops the tick just below max whenever the
+// range is not a whole number of steps. A padded domain is almost never a
+// whole number of steps, so a 5-tick axis could show four with a double gap at
+// the top — the reported 25.8B / 27.8B / 29.8B / 33.6B y-axis, with 31.8B
+// missing. Passing explicit ticks on the usual ladder removes the ragged end;
+// the padded domain is untouched, so a series still doesn't touch the edge.
+export function niceTicks(min, max, count = 5) {
+  if (typeof min !== 'number' || typeof max !== 'number' || !Number.isFinite(min) || !Number.isFinite(max)) return undefined;
+  const lo = Math.min(min, max);
+  const hi = Math.max(min, max);
+  // A flat series is Recharts' own single-value branch; leave it alone.
+  if (lo === hi) return undefined;
+  const raw = (hi - lo) / Math.max(count - 1, 1);
+  const magnitude = 10 ** Math.floor(Math.log10(raw));
+  const normalised = raw / magnitude;
+  const step = (normalised <= 1 ? 1 : normalised <= 2 ? 2 : normalised <= 2.5 ? 2.5 : normalised <= 5 ? 5 : 10) * magnitude;
+  const first = Math.ceil(lo / step) * step;
+  const intervals = Math.floor((hi - first) / step + 1e-9);
+  if (intervals < 1) return undefined;
+  const ticks = [];
+  for (let i = 0; i <= intervals; i++) ticks.push(Number((first + i * step).toPrecision(12)));
+  return ticks;
+}
+
+// The y values a chart will actually plot, for the default domain and ticks.
+// Mirrors what Recharts feeds a domain function — visible series, baseline
+// series, band edges and medians — so the two can't disagree about the extent
+// (a hidden series is excluded, as Recharts excludes it).
+export function yExtent({ data, series = [], baselineSeries = [], bands = [], referenceDots = [], hiddenKeys } = {}) {
+  let min = Infinity;
+  let max = -Infinity;
+  const consider = v => {
+    if (typeof v !== 'number' || !Number.isFinite(v)) return;
+    if (v < min) min = v;
+    if (v > max) max = v;
+  };
+  for (const row of data || []) {
+    if (!row) continue;
+    for (const s of series) if (!hiddenKeys?.has(s.key)) consider(row[s.key]);
+    for (const s of baselineSeries) if (!hiddenKeys?.has(s.key)) consider(row[`baseline_${s.key}`]);
+    for (const b of bands) {
+      consider(row[b.outer?.[0]]);
+      consider(row[b.outer?.[1]]);
+      consider(row[b.inner?.[0]]);
+      consider(row[b.inner?.[1]]);
+      consider(row[b.median]);
+    }
+  }
+  for (const dot of referenceDots) consider(dot?.value);
+  return Number.isFinite(min) && Number.isFinite(max) ? [min, max] : null;
 }
 
 // Shared line-chart primitive for every results view (Overlay, Per-variable
@@ -134,6 +190,19 @@ export default function ResultsChart({
   const seriesForRender = mixedUnits
     ? series.map(s => (s.unit ? { ...s, label: `${s.label} (${s.unit})` } : s))
     : series;
+
+  // Default y-axis domain and ticks (no yDomain override). The domain is the
+  // same 10% pad as before; the ticks are computed here because Recharts'
+  // own fixed-domain generator drops the tick just below a non-aligned max
+  // (see niceTicks). Null when there is nothing numeric to plot, in which
+  // case the domain falls back to the paddedAutoDomain function.
+  const autoYAxis = useMemo(() => {
+    if (yDomain) return null;
+    const extent = yExtent({ data, series, baselineSeries, bands, referenceDots, hiddenKeys });
+    if (!extent) return null;
+    const domain = paddedAutoDomain(extent);
+    return { domain, ticks: niceTicks(domain[0], domain[1]) };
+  }, [yDomain, data, series, baselineSeries, bands, referenceDots, hiddenKeys]);
 
   // A short `s.endLabel` (e.g. "R1") prints right at that series' own last
   // plotted point — see resultsSeries.js's comparisonRunBadge for why: on a
@@ -262,7 +331,8 @@ export default function ResultsChart({
               <YAxis
                 stroke={d.textMuted} tick={{ fontSize: tickFontSize, fill: d.textMuted }}
                 width={mode === 'small-multiple' ? 40 : undefined} tickFormatter={formatAxisTick}
-                domain={yDomain ?? paddedAutoDomain}
+                domain={yDomain ?? autoYAxis?.domain ?? paddedAutoDomain}
+                ticks={yDomain ? undefined : autoYAxis?.ticks}
                 label={singleUnit ? { value: singleUnit, angle: -90, position: 'insideLeft', fontSize: tickFontSize, fill: d.textMuted } : undefined}
               />
               {showTooltip && (

@@ -1,6 +1,6 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
 import { render, cleanup, fireEvent, screen } from '@testing-library/react';
-import ResultsChart, { paddedAutoDomain } from '../../src/ui/shared/charts/ResultsChart.jsx';
+import ResultsChart, { paddedAutoDomain, niceTicks, yExtent } from '../../src/ui/shared/charts/ResultsChart.jsx';
 
 // Real html2canvas needs a working <canvas> 2D context jsdom doesn't
 // provide — mocked so these tests exercise the button's own click/keydown
@@ -198,6 +198,54 @@ describe('paddedAutoDomain (default y-axis domain — not force-zeroed)', () => 
   test('non-finite/missing input falls back to a genuinely numeric [0, 1], never the string "auto"', () => {
     expect(paddedAutoDomain([undefined, undefined])).toEqual([0, 1]);
     expect(paddedAutoDomain([NaN, NaN])).toEqual([0, 1]);
+  });
+});
+
+describe('niceTicks (even y-axis ticks — the missing-tick regression)', () => {
+  // Reported: a y-axis read 25.8B / 27.8B / 29.8B / 33.6B with 31.8B missing.
+  // Recharts' fixed-domain generator starts at the exact padded min (25.8),
+  // steps by 2 and stops 0.99 step short of the exact max (33.6), so the
+  // 31.8 tick is dropped and 33.6 is appended — a double gap at the top.
+  test('the reported padded domain 25.8..33.6 gets 26/28/30/32 — no gap', () => {
+    const ticks = niceTicks(25.8e9, 33.6e9).map(t => t / 1e9);
+    expect(ticks).toEqual([26, 28, 30, 32]);
+    // Every gap is the same, which the broken generator could not promise.
+    const gaps = ticks.slice(1).map((t, i) => t - ticks[i]);
+    expect(new Set(gaps)).toEqual(new Set([2]));
+  });
+
+  test('works on a round domain and includes both ends', () => {
+    expect(niceTicks(0, 100)).toEqual([0, 25, 50, 75, 100]);
+    expect(niceTicks(24e9, 34e9).map(t => t / 1e9)).toEqual([25, 27.5, 30, 32.5]);
+  });
+
+  test('a flat/degenerate or non-finite range is left to Recharts', () => {
+    expect(niceTicks(5, 5)).toBeUndefined();
+    expect(niceTicks(NaN, 10)).toBeUndefined();
+    expect(niceTicks(0, Infinity)).toBeUndefined();
+  });
+});
+
+describe('yExtent (what the ticks are generated from)', () => {
+  test('includes series, baseline series and band edges/median', () => {
+    const data = [{ time: 0, a: 1, baseline_a: 0, lo: -2, hi: 5, mid: 3 }, { time: 1, a: 2, baseline_a: 1, lo: -1, hi: 4, mid: 2 }];
+    const extent = yExtent({
+      data,
+      series: [{ key: 'a' }],
+      baselineSeries: [{ key: 'a' }],
+      bands: [{ key: 'mc', outer: ['lo', 'hi'], median: 'mid' }],
+    });
+    expect(extent).toEqual([-2, 5]);
+  });
+
+  test('a hidden series does not widen the extent (Recharts excludes it too)', () => {
+    const data = [{ time: 0, a: 1, b: 1000 }];
+    expect(yExtent({ data, series: [{ key: 'a' }, { key: 'b' }], hiddenKeys: new Set(['b']) })).toEqual([1, 1]);
+  });
+
+  test('reference dots count, and nothing numeric means no extent', () => {
+    expect(yExtent({ data: [{ time: 0, a: 1 }], series: [{ key: 'a' }], referenceDots: [{ value: 9 }] })).toEqual([1, 9]);
+    expect(yExtent({ data: [{ time: 0 }], series: [{ key: 'a' }] })).toBeNull();
   });
 });
 
