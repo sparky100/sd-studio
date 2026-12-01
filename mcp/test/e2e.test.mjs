@@ -263,6 +263,34 @@ test('sensitivity sweeps one parameter, or two as a grid', async () => {
   assert.match(two.text, /adopters at the end \(people\) — rows p, columns q:/);
 });
 
+test('a subscripted output is reported per element, not as failed', async () => {
+  const segmented = {
+    name: 'Segments',
+    subscriptRanges: [{ id: 'reg', name: 'Region', elements: ['North', 'South'] }],
+    stocks: [{ id: 's_cust', name: 'customers', units: 'people', initialEquation: 'opening', subscripts: ['reg'] }],
+    flows: [{ id: 'f_new', name: 'new_customers', units: 'people/year', equation: 'customers * rate * boost', sourceStockId: null, destStockId: 's_cust', subscripts: ['reg'] }],
+    auxiliaries: [{ id: 'a_total', name: 'total', units: 'people', equation: 'SUM(customers)' }],
+    constants: [
+      { id: 'c_open', name: 'opening', units: 'people', value: { North: 100, South: 50 }, subscripts: ['reg'] },
+      { id: 'c_rate', name: 'rate', units: '1/year', value: 0.1, min: 0, max: 0.2 },
+      { id: 'c_boost', name: 'boost', units: '1', value: { North: 1, South: 1.5 }, subscripts: ['reg'] },
+    ],
+    experimentDefaults: { startTime: 0, stopTime: 10, dt: 0.5, timeUnit: 'years' },
+  };
+  const text = await call('loop_sensitivity', { model: segmented, parameter: 'rate', steps: 2, outputs: ['customers'] });
+  assert.equal(text.isError, false, text.text);
+  assert.match(text.text, /customers\[North\] \(people\):/);
+  assert.match(text.text, /customers\[South\] \(people\):/);
+  assert.doesNotMatch(text.text, /failed/);
+
+  const jsonRes = await call('loop_sensitivity', { model: segmented, parameter: 'rate', steps: 2, outputs: ['customers'], format: 'json' });
+  const cust = JSON.parse(jsonRes.text).outputs[0];
+  assert.equal(cust.subscripted, true);
+  assert.deepEqual(cust.elements.map(e => e.label), ['customers[North]', 'customers[South]']);
+  assert.equal(cust.elements[0].byValue[1].failed, false);
+  assert.ok(cust.elements[1].byValue[1].end > cust.elements[0].byValue[1].end);
+});
+
 test('the bundled engine uses period sampling and an indexed clock for fractional steps', async () => {
   const model = {
     name: 'Calendar fixing', loopFormat: 3, stocks: [], flows: [], constants: [], tableFunctions: [], causalLinks: [],

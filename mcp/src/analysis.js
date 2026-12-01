@@ -27,7 +27,7 @@ import { detectLoops } from '../../src/engine/loops.js';
 import { formatNumber as fmt, timeLabel } from '../../src/llm/resultsDigest.js';
 import {
   ToolError, resolveSubModel, modelFrom, normaliseModelInput, noteNewerFormat, validationReport, notRun, asJson, runConfig, runOnce,
-  guardTotalSteps, pickOutputs, seriesOf, goalLabel, table, findSettable, resolveInFolder,
+  guardTotalSteps, pickOutputs, outputElements, MAX_ELEMENT_BLOCKS, goalLabel, table, findSettable, resolveInFolder,
 } from './tools.js';
 import { whatWouldBeLost } from './edit.js';
 import { readFile } from 'node:fs/promises';
@@ -277,14 +277,38 @@ export async function monteCarlo(args, folder) {
   const unit = model.experimentDefaults?.timeUnit;
 
   const summary = outputs.map(o => {
-    const ends = ok.map(r => seriesOf(r.result, o.id)?.at(-1)).filter(Number.isFinite).sort((a, b) => a - b);
-    const peaks = ok.map(r => { const s = seriesOf(r.result, o.id); return s ? Math.max(...s) : NaN; }).filter(Number.isFinite).sort((a, b) => a - b);
-    const drivers = rankParameterSensitivity(specs, draws, results, o.id, 'final').filter(d => Number.isFinite(d.rho)).slice(0, 3);
+    const blocks = outputElements(model, ok, o.id);
+    const shown = blocks.length
+      ? blocks.slice(0, MAX_ELEMENT_BLOCKS)
+      : [{ element: null, label: o.name, units: o.units, series: [], stats: [] }];
+    const bands = shown.map(el => {
+      const ends = el.series.map(vals => vals?.at(-1)).filter(Number.isFinite).sort((a, b) => a - b);
+      const peaks = el.series.map(vals => (vals ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : NaN)).filter(Number.isFinite).sort((a, b) => a - b);
+      // Each element's own rank: a driver of one segment's end value need not
+      // drive another's, and a subscripted output has no single end value.
+      const drivers = rankParameterSensitivity(specs, draws, results, o.id, 'final', el.element).filter(d => Number.isFinite(d.rho)).slice(0, 3);
+      return {
+        element: el.element, label: el.label, units: el.units,
+        end: { p5: percentile(ends, 5), p50: percentile(ends, 50), p95: percentile(ends, 95) },
+        peak: { p5: percentile(peaks, 5), p50: percentile(peaks, 50), p95: percentile(peaks, 95) },
+        drivers: drivers.map(d => ({ name: d.name, rho: d.rho })),
+      };
+    });
+    if (blocks.length === 0 || bands[0]?.element === null) {
+      // A scalar (or a variable the run did not record) keeps the old shape.
+      const b = bands[0];
+      return { bands, json: { id: o.id, name: o.name, units: o.units || null, end: b.end, peak: b.peak, drivers: b.drivers } };
+    }
     return {
-      id: o.id, name: o.name, units: o.units || null,
-      end: { p5: percentile(ends, 5), p50: percentile(ends, 50), p95: percentile(ends, 95) },
-      peak: { p5: percentile(peaks, 5), p50: percentile(peaks, 50), p95: percentile(peaks, 95) },
-      drivers: drivers.map(d => ({ name: d.name, rho: d.rho })),
+      bands,
+      json: {
+        id: o.id, name: o.name, units: o.units || null, subscripted: true,
+        // No single end value exists across elements, so the whole-variable
+        // fields are null and the numbers live under `elements`.
+        end: null, peak: null, drivers: [],
+        elements: bands.map(b => ({ element: b.element, label: b.label, end: b.end, peak: b.peak, drivers: b.drivers })),
+        elementsNotShown: blocks.length - shown.length,
+      },
     };
   });
   const evals = ok.map(r => evaluateGoals(model.goals || [], r.result, model));
@@ -300,7 +324,7 @@ export async function monteCarlo(args, folder) {
       sampling: args.sampling === 'independent' ? 'independent' : 'lhs',
       noise,
       parameters: specs.map(s => ({ name: s.name, distribution: s.distribution })),
-      outputs: summary, goals,
+      outputs: summary.map(s => s.json), goals,
     });
   }
   const lines = [
@@ -308,8 +332,12 @@ export async function monteCarlo(args, folder) {
     'Parameters:', ...specs.map(s => `- ${s.name}: ${describeDistribution(s.distribution)}`),
   ];
   for (const o of summary) {
-    lines.push('', `${o.name}${o.units ? ` (${o.units})` : ''}: end value ${fmt(o.end.p50)} (90% of runs between ${fmt(o.end.p5)} and ${fmt(o.end.p95)}); peak ${fmt(o.peak.p50)} (${fmt(o.peak.p5)}–${fmt(o.peak.p95)}).`);
-    if (o.drivers.length) lines.push(`  Most influential on the end value: ${o.drivers.map(d => `${d.name} (ρ ${d.rho.toFixed(2)})`).join(', ')}.`);
+    for (const b of o.bands) {
+      lines.push('', `${b.label}${b.units ? ` (${b.units})` : ''}: end value ${fmt(b.end.p50)} (90% of runs between ${fmt(b.end.p5)} and ${fmt(b.end.p95)}); peak ${fmt(b.peak.p50)} (${fmt(b.peak.p5)}–${fmt(b.peak.p95)}).`);
+      if (b.drivers.length) lines.push(`  Most influential on the end value: ${b.drivers.map(d => `${d.name} (ρ ${d.rho.toFixed(2)})`).join(', ')}.`);
+    }
+    const notShown = o.json.elementsNotShown || 0;
+    if (notShown) lines.push(`(${notShown} more element${notShown === 1 ? '' : 's'} of ${o.json.name} not shown.)`);
   }
   if (goals.length) lines.push('', 'Goals met:', ...goals.map(g => `- ${g.label}: ${g.met} of ${g.of} runs (${Math.round((100 * g.met) / Math.max(1, g.of))}%)`));
   lines.push('', 'The bands show what the stated uncertainty implies, not what is likely: they are only as good as the distributions given.');
