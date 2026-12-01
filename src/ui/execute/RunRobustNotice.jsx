@@ -3,10 +3,13 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { robustnessFor } from '../../reports/robustnessSummary.js';
 
-// The Robust verdict shown with a run's charts. Its single-run checks (non-finite
-// values, clamped stocks, ringing near DT) cost nothing, yet they used to appear
-// only in Run → Assess, so a run could show integrator ringing with nothing to
-// say so. Renders nothing when the run holds up. Pass `model` and `result`, or a
+// The Robust verdict shown with a run's charts. Its single-run checks
+// (non-finite values, clamped stocks) cost nothing, yet they used to appear
+// only in Run → Assess, so a run could show a clamped stock with nothing to say
+// so. Ringing is not one of them: it is only claimed when a half-step run
+// shows the oscillation changing (Run → Assess → Check the step size), because
+// a period alone cannot tell an integrator artefact from a data-driven wave.
+// Renders nothing when the run holds up. Pass `model` and `result`, or a
 // `flagged` summary already worked out by robustnessFor. `label` names the case
 // when several runs share one page. Only this run's own checks appear here;
 // model-quality checks (evidence, units, readability) live in Overview.

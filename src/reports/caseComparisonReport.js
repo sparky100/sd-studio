@@ -210,7 +210,9 @@ export function caseComparisonHtml(report) {
   const cases = r.cases || [];
   const generated = r.generatedAt ? new Date(r.generatedAt).toLocaleString('en-GB') : '';
   // Printed next to the goals and charts it qualifies, not in a footnote: a
-  // reader of a chart needs to know it may be ringing before they read it.
+  // reader of a chart needs to know it produced non-finite values or held a
+  // stock at zero before they read it. Ringing is not claimed here: it needs
+  // the half-step comparison, which this report does not run.
   const robustnessHtml = (r.robustness || []).length ? `<h2>Robustness</h2>
 <p class="sub">Checked on each run's saved results alone. This is not the step-size comparison, which is run from the model's Assess tab.</p>
 ${(r.robustness || []).map(c => `<div style="border-left:4px solid ${c.state === 'problem' ? '#b91c1c' : '#b7791f'};padding:6px 10px;margin:8px 0;"><strong>${esc(c.label)}: ${esc(c.stateLabel)}</strong><div>${esc(c.headline)}</div>${(c.messages || []).slice(0, 3).map(m => `<div class="sub">${esc(m)}</div>`).join('')}</div>`).join('')}` : '';

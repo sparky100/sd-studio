@@ -1,5 +1,5 @@
 {
-  "version": "0.8.79",
-  "notes": "Sensitivity, scenario comparison and Monte Carlo report a subscripted (segmented) output one block per element — Customers[East], Customers[West] — instead of \"failed\", with each element's own numbers, behaviour and ranking; the JSON carries them under `elements`. A scalar output is unchanged.",
-  "serverSha256": "259d4fc2d17d5af64387df648e6ef1b0002d02827829b52951b18116be7e3acc"
+  "version": "0.8.80",
+  "notes": "The assessor's Robustness verdict no longer calls an oscillation 'ringing' from its period alone. When a half-step run is available it compares the two: an oscillation whose period or swing changes with DT is an artefact of the step size, while a wave driven by the model's input is the same at both steps. A run without a half-step comparison claims nothing, which removes the false 'ringing' warning from published case comparisons.",
+  "serverSha256": "faf4771c31c394c903bdc2217c55e217ddbd34062a7eb55766de024b8cb7c4d6"
 }

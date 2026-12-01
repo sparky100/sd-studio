@@ -38471,10 +38471,9 @@ function clampKinds(result) {
   }
   return out;
 }
-function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt = 8 } = {}) {
-  if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
-  if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
-  const turning = [];
+function turningExtremes(values) {
+  if (!Array.isArray(values) || values.length < 2) return [];
+  const turns2 = [];
   let direction = 0;
   let extreme = values[0];
   let extremeIndex = 0;
@@ -38492,7 +38491,7 @@ function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt
       if (Math.abs(diff) <= tolerance) continue;
       direction = Math.sign(diff);
     } else if (direction * diff < -tolerance) {
-      turning.push(extremeIndex);
+      turns2.push({ index: extremeIndex, value: extreme });
       direction = -direction;
     } else if (direction * diff <= 0) {
       continue;
@@ -38500,14 +38499,40 @@ function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt
     extreme = value;
     extremeIndex = i;
   }
-  if (turning.length < minTurningPoints) return null;
-  const gaps = [];
-  for (let i = 1; i < turning.length; i++) gaps.push(turning[i] - turning[i - 1]);
-  const meanGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-  const stepTime = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
-  const periodTime = 2 * meanGap * stepTime;
-  if (!(periodTime > 0) || periodTime > maxPeriodInDt * dt) return null;
-  return { periodTime, inDt: periodTime / dt, turningPoints: turning.length };
+  return turns2;
+}
+function oscillationProfile(values, stepTime, { minTurningPoints = 6 } = {}) {
+  if (!(stepTime > 0)) return null;
+  const turns2 = turningExtremes(values);
+  if (turns2.length < minTurningPoints) return null;
+  let gapSum = 0;
+  let amplitudeSum = 0;
+  for (let i = 1; i < turns2.length; i++) {
+    gapSum += turns2[i].index - turns2[i - 1].index;
+    amplitudeSum += Math.abs(turns2[i].value - turns2[i - 1].value);
+  }
+  const gaps = turns2.length - 1;
+  if (gaps <= 0) return null;
+  return {
+    turningPoints: turns2.length,
+    // A full period spans two direction changes.
+    periodTime: 2 * (gapSum / gaps) * stepTime,
+    amplitude: amplitudeSum / gaps
+  };
+}
+var OSCILLATION_CHANGE_TOLERANCE = 0.25;
+function relativeChange(a, b) {
+  const scale = Math.max(Math.abs(a), Math.abs(b));
+  return scale > 0 ? Math.abs(a - b) / scale : 0;
+}
+function oscillationChange(base, halved, { tolerance = OSCILLATION_CHANGE_TOLERANCE } = {}) {
+  if (!base) return null;
+  if (!halved) return { reason: "disappears", periodChange: null, amplitudeChange: null };
+  const periodChange = relativeChange(base.periodTime, halved.periodTime);
+  const amplitudeChange = relativeChange(base.amplitude, halved.amplitude);
+  if (periodChange > tolerance) return { reason: "period", periodChange, amplitudeChange };
+  if (amplitudeChange > tolerance) return { reason: "amplitude", periodChange, amplitudeChange };
+  return null;
 }
 var NEGLIGIBLE_SWING = 1e-6;
 function maxAbs(values) {
@@ -38533,28 +38558,49 @@ function drivenBySwitch(model, variableId) {
   if (usesSwitch(own)) return true;
   return (model?.flows || []).some((f) => usesSwitch(f) && (f.destStockId === variableId || f.sourceStockId === variableId));
 }
-function oscillationArtifacts(model, result, dt) {
+function axisStep(axis) {
+  if (!Array.isArray(axis) || axis.length < 2) return null;
+  const step = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
+  return step > 0 ? step : null;
+}
+function oscillationArtifacts(model, base, halved) {
+  if (!base?.timeSeries || !halved?.timeSeries) return [];
+  const baseAxis = base.timeAxis || [];
+  const halfAxis = halved.timeAxis || [];
+  const stepTime = axisStep(baseAxis);
+  if (!(stepTime > 0)) return [];
+  const at = sharedTimes(baseAxis, halfAxis);
+  if (!at) return [];
   const entries = [];
   const scaleById = /* @__PURE__ */ new Map();
-  eachSeries(model, result, (entry) => {
+  eachSeries(model, base, (entry) => {
     entries.push(entry);
     scaleById.set(entry.id, Math.max(scaleById.get(entry.id) || 0, maxAbs(entry.values)));
   });
   const out = [];
-  const axis = result?.timeAxis || [];
   for (const entry of entries) {
     const scale = Math.max(1, scaleById.get(entry.id) || 0);
     if (swing(entry.values) <= NEGLIGIBLE_SWING * scale) continue;
-    const found = fastOscillation(entry.values, axis, dt);
-    if (found) {
-      out.push({
-        variableId: entry.id,
-        name: entry.name,
-        element: entry.element,
-        switchDriven: drivenBySwitch(model, entry.id),
-        ...found
-      });
-    }
+    const baseProfile = oscillationProfile(entry.values, stepTime);
+    if (!baseProfile) continue;
+    const halfSeries = halved.timeSeries[entry.id];
+    if (!Array.isArray(halfSeries) || halfSeries.length !== halfAxis.length) continue;
+    const halfValues = at.map((i) => {
+      const row = halfSeries[i];
+      return entry.element !== null ? Number(row?.[entry.element]) : Number(row);
+    });
+    const halfProfile = oscillationProfile(halfValues, stepTime, { minTurningPoints: 4 });
+    const change = oscillationChange(baseProfile, halfProfile);
+    if (!change) continue;
+    out.push({
+      variableId: entry.id,
+      name: entry.name,
+      element: entry.element,
+      switchDriven: drivenBySwitch(model, entry.id),
+      ...change,
+      base: baseProfile,
+      halved: halfProfile
+    });
   }
   return out.slice(0, MAX_LISTED);
 }
@@ -38958,7 +39004,7 @@ function summarise(findings, labelOf) {
 }
 function robustArea(id) {
   if (id.startsWith("robust:clamp")) return "a value held at zero";
-  if (id.startsWith("robust:oscillation")) return "ringing near the step size";
+  if (id.startsWith("robust:oscillation")) return "an oscillation that changes with the step size";
   if (id.startsWith("robust:dt-convergence")) return "a result that moves with the step size";
   if (id.startsWith("robust:non-finite")) return "non-finite values";
   return null;
@@ -39032,16 +39078,29 @@ function robustVerdict(model, result, halvedResult) {
       detail: { warnings: clamped }
     });
   }
-  const dt = model?.experimentDefaults?.dt;
-  const ringing = oscillationArtifacts(model, result, dt);
+  const ringing = halvedResult ? oscillationArtifacts(model, result, halvedResult) : [];
+  const timeUnit = model?.experimentDefaults?.timeUnit;
+  const periodWords = (value) => `${Number(value.toPrecision(2))}${timeUnit ? ` ${timeUnit}` : ""}`;
+  const amountWords = (value) => String(Number(value.toPrecision(3)));
   for (const entry of ringing.slice(0, 3)) {
     const label = `${entry.name}${entry.element ? `[${entry.element}]` : ""}`;
+    let message;
+    if (entry.reason === "disappears") {
+      message = `${label} oscillates with a period of ${periodWords(entry.base.periodTime)} in this run and does not oscillate at half the step \u2014 the oscillation is an artefact of the step size, not the system.`;
+    } else if (entry.reason === "amplitude") {
+      message = `${label} oscillates at the same period, but its swing changes from ${amountWords(entry.base.amplitude)} to ${amountWords(entry.halved.amplitude)} when the step is halved \u2014 an oscillation that changes with the step size is an artefact of the step size, not the system.`;
+    } else {
+      message = `${label} oscillates with a period of ${periodWords(entry.base.periodTime)} in this run and ${periodWords(entry.halved.periodTime)} at half the step \u2014 an oscillation that changes with the step size is an artefact of the step size, not the system.`;
+    }
+    if (entry.switchDriven) {
+      message += " A switch (IF_THEN_ELSE) behind it flips at the step size; add a deadband or smooth the switch.";
+    }
     findings.push({
       id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ""}`,
       dimension: "robust",
       severity: "attention",
       scope: { variableId: entry.variableId },
-      message: entry.switchDriven ? `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.` : `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps \u2014 a period that close to DT is usually the integrator ringing, not the system.`,
+      message,
       variables: [entry.variableId],
       detail: entry
     });
@@ -44135,7 +44194,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.79";
+var VERSION = "0.8.80";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

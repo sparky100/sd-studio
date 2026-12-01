@@ -410,8 +410,11 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     [runs],
   );
 
-  // Cases whose run shows ringing, clamping or non-finite values. Shared with
-  // the comparison PDF, so the page and the download say the same thing.
+  // Cases whose run shows a clamped stock or non-finite values. Ringing is not
+  // claimed here: it needs the half-step comparison, which this page does not
+  // run (and the old period-only heuristic false-positived on data-driven
+  // waves). Shared with the comparison PDF, so the page and the download say
+  // the same thing.
   const flaggedCases = useMemo(() => (results || []).flatMap((r, i) => {
     const flagged = robustnessFor(model, r?.result);
     return flagged ? [{ label: variantLabels[i] ?? `Case ${i + 1}`, flagged }] : [];

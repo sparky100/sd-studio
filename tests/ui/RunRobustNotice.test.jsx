@@ -16,19 +16,20 @@ function model() {
 const axis = Array.from({ length: 13 }, (_, i) => i);
 
 describe('RunRobustNotice — the Robust verdict on the Run page', () => {
-  test('flags ringing near the step size from the run alone', () => {
-    const ringing = { timeAxis: axis, timeSeries: { s: axis.map(i => (i % 2 ? 0 : 10)) } };
-    render(<RunRobustNotice model={model()} result={ringing} />);
-    expect(screen.getByTestId('run-robust-notice').textContent).toMatch(/Robustness: worth a look/);
-    expect(screen.getByText(/ringing near the step size/)).toBeTruthy();
-    expect(screen.getByText(/balance has an estimated oscillation period/)).toBeTruthy();
-    expect(screen.queryByRole('button', { name: 'Open Assess' })).toBeNull();
+  test('an oscillation alone says nothing — ringing needs the half-step comparison', () => {
+    // A single run cannot tell an integrator artefact from a data-driven wave,
+    // so the Run page no longer claims ringing from the run alone (the old
+    // period-vs-DT heuristic false-positived on externally-driven stocks).
+    const oscillating = { timeAxis: axis, timeSeries: { s: axis.map(i => (i % 2 ? 0 : 10)) } };
+    render(<RunRobustNotice model={model()} result={oscillating} />);
+    expect(screen.queryByTestId('run-robust-notice')).toBeNull();
   });
 
   test('flags a clamped stock', () => {
-    const clamped = { timeAxis: [0, 1, 2], timeSeries: { s: [10, 0, 0] }, warnings: ['stock balance was held at zero by the non-negative clamp'] };
+    const clamped = { timeAxis: [0, 1, 2], timeSeries: { s: [10, 5, 0] }, warnings: ["Stock 'balance' clamped at zero (nonNegative)"] };
     render(<RunRobustNotice model={model()} result={clamped} />);
     expect(screen.getByText(/a value held at zero/)).toBeTruthy();
+    expect(screen.getByText(/went below zero/)).toBeTruthy();
   });
 
   test('says nothing when the run holds up, or before a run', () => {

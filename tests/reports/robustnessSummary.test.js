@@ -11,15 +11,26 @@ const model = {
   flows: [], auxiliaries: [], constants: [],
   experimentDefaults: { startTime: 0, stopTime: 12, dt: 1, outputVariables: ['s'] },
 };
-const ringing = { timeAxis: axis, timeSeries: { s: axis.map(i => (i % 2 ? 0 : 10)) } };
+const clamped = {
+  timeAxis: axis,
+  timeSeries: { s: [10, 5, 0] },
+  warnings: ["Stock 'balance' clamped at zero (nonNegative)"],
+};
+const oscillating = { timeAxis: axis, timeSeries: { s: axis.map(i => (i % 2 ? 0 : 10)) } };
 const smooth = { timeAxis: axis, timeSeries: { s: axis.map(i => 10 - i * 0.5) } };
 
 describe('robustnessFor — the one rule every shared output uses', () => {
-  test('a run that rings near DT is flagged with its findings', () => {
-    const flagged = robustnessFor(model, ringing);
+  test('a run with a clamped stock is flagged with its findings', () => {
+    const flagged = robustnessFor(model, clamped);
     expect(flagged.state).toBe('attention');
     expect(flagged.stateLabel).toBe('worth a look');
-    expect(flagged.messages.some(m => /estimated oscillation period/.test(m))).toBe(true);
+    expect(flagged.messages.some(m => /went below zero/.test(m))).toBe(true);
+  });
+
+  test('an oscillation alone is not flagged — ringing needs the half-step run', () => {
+    // The old period-vs-DT heuristic reported this; a single run cannot tell
+    // an integrator artefact from a data-driven wave, so it claims nothing.
+    expect(robustnessFor(model, oscillating)).toBeNull();
   });
 
   test('a smooth run, a missing run and a run-less model are not flagged', () => {
@@ -35,11 +46,11 @@ describe('comparison PDF — robustness section', () => {
   test('a flagged case is printed under its own heading', () => {
     const html = caseComparisonHtml({
       ...base,
-      robustness: [{ label: 'Case A', ...robustnessFor(model, ringing) }],
+      robustness: [{ label: 'Case A', ...robustnessFor(model, clamped) }],
     });
     expect(html).toMatch(/<h2>Robustness<\/h2>/);
     expect(html).toMatch(/Case A: worth a look/);
-    expect(html).toMatch(/estimated oscillation period/);
+    expect(html).toMatch(/went below zero/);
   });
 
   test('nothing is added when no case is flagged', () => {
@@ -57,7 +68,7 @@ describe('run report — robustness', () => {
   });
 
   test('HTML and Markdown both state a flagged run, and say nothing for a clean one', () => {
-    const flagged = report(robustnessFor(model, ringing));
+    const flagged = report(robustnessFor(model, clamped));
     expect(runReportHtml(flagged)).toMatch(/Robustness: worth a look/);
     expect(runReportMarkdown(flagged)).toMatch(/### Robustness/);
     const clean = report(null);
@@ -68,8 +79,8 @@ describe('run report — robustness', () => {
 
 describe('model documentation — robustness', () => {
   test('a flagged run adds a Robustness section to both formats', () => {
-    const doc = buildModelDocumentation(model, { robustness: robustnessFor(model, ringing) });
-    expect(modelDocumentationMarkdown(doc)).toMatch(/## Robustness[\s\S]*worth a look[\s\S]*estimated oscillation period/);
+    const doc = buildModelDocumentation(model, { robustness: robustnessFor(model, clamped) });
+    expect(modelDocumentationMarkdown(doc)).toMatch(/## Robustness[\s\S]*worth a look[\s\S]*went below zero/);
     expect(modelDocumentationHtml(doc)).toMatch(/<h2>Robustness<\/h2>[\s\S]*worth a look/);
   });
 
