@@ -8,10 +8,13 @@
 //   - clampWarnings      did a stock have to be held at zero (the engine's own
 //                        non-negative clamp)? A clamped plateau is not an
 //                        equilibrium, and the model may be over-draining.
-//   - fastOscillation    is the run oscillating at a period close to the step
-//                        size? That is usually the integrator ringing, not the
-//                        system — the difference between "this model
-//                        oscillates" and "this step size does".
+//   - oscillationArtifacts  does an oscillation in this run survive halving DT?
+//                        An oscillation whose period or swing changes when the
+//                        step is halved is an artefact of the step size;
+//                        a genuine wave (a stock tracking a published series,
+//                        say) is the same at both steps. This replaced an
+//                        "is the period under N × DT?" heuristic that
+//                        mislabelled data-driven waves as ringing.
 //   - dtConvergence      does the answer move materially when the step is
 //                        halved? Nothing else in the app can tell a modeller
 //                        that a result is an artefact of DT.
@@ -97,18 +100,13 @@ export function clampKinds(result) {
 }
 
 /**
- * A run whose direction reverses every few steps is ringing, not evolving.
- * `axis` is the recorded time axis, so the period is compared with DT in time
- * units rather than in saved steps (SAVEPER may differ from DT).
- *
- * Conservative on purpose: a real oscillation (predator-prey, a business
- * cycle) has a period of many DT, so only a period under ~8 DT is reported.
+ * The direction changes in a series, as the times (sample indices) and values
+ * of the running extrema. Reversals are confirmed only after moving away from
+ * the extremum, so round-off on a plateau is not mistaken for a turn.
  */
-export function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPeriodInDt = 8 } = {}) {
-  if (!Array.isArray(values) || values.length < minTurningPoints + 1) return null;
-  if (!(dt > 0) || !Array.isArray(axis) || axis.length < 2) return null;
-
-  const turning = [];
+function turningExtremes(values) {
+  if (!Array.isArray(values) || values.length < 2) return [];
+  const turns = [];
   let direction = 0;
   let extreme = values[0];
   let extremeIndex = 0;
@@ -127,10 +125,8 @@ export function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPer
       if (Math.abs(diff) <= tolerance) continue;
       direction = Math.sign(diff);
     } else if (direction * diff < -tolerance) {
-      // Confirm a reversal only after moving away from the running extremum.
-      // Counting every nonzero delta mistakes round-off on plateaus for ringing.
       // Keep the extremum's time: confirmation can take several small steps.
-      turning.push(extremeIndex);
+      turns.push({ index: extremeIndex, value: extreme });
       direction = -direction;
     } else if (direction * diff <= 0) {
       continue;
@@ -138,16 +134,58 @@ export function fastOscillation(values, axis, dt, { minTurningPoints = 6, maxPer
     extreme = value;
     extremeIndex = i;
   }
-  if (turning.length < minTurningPoints) return null;
+  return turns;
+}
 
-  const gaps = [];
-  for (let i = 1; i < turning.length; i++) gaps.push(turning[i] - turning[i - 1]);
-  const meanGap = gaps.reduce((a, b) => a + b, 0) / gaps.length;
-  const stepTime = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
-  // A full period spans two direction changes.
-  const periodTime = 2 * meanGap * stepTime;
-  if (!(periodTime > 0) || periodTime > maxPeriodInDt * dt) return null;
-  return { periodTime, inDt: periodTime / dt, turningPoints: turning.length };
+/**
+ * How a series oscillates: its period (in time units) and mean peak-to-trough
+ * swing, or null when it does not oscillate enough to say. `stepTime` is the
+ * time between the samples being read, so a period is expressed in the model's
+ * own time unit rather than in saved samples.
+ */
+export function oscillationProfile(values, stepTime, { minTurningPoints = 6 } = {}) {
+  if (!(stepTime > 0)) return null;
+  const turns = turningExtremes(values);
+  if (turns.length < minTurningPoints) return null;
+  let gapSum = 0;
+  let amplitudeSum = 0;
+  for (let i = 1; i < turns.length; i++) {
+    gapSum += turns[i].index - turns[i - 1].index;
+    amplitudeSum += Math.abs(turns[i].value - turns[i - 1].value);
+  }
+  const gaps = turns.length - 1;
+  if (gaps <= 0) return null;
+  return {
+    turningPoints: turns.length,
+    // A full period spans two direction changes.
+    periodTime: 2 * (gapSum / gaps) * stepTime,
+    amplitude: amplitudeSum / gaps,
+  };
+}
+
+// A change smaller than this is the same oscillation: the period and swing of
+// a genuine wave are properties of the system and barely move when DT halves,
+// whereas an integration artefact typically changes by a large fraction.
+export const OSCILLATION_CHANGE_TOLERANCE = 0.25;
+
+function relativeChange(a, b) {
+  const scale = Math.max(Math.abs(a), Math.abs(b));
+  return scale > 0 ? Math.abs(a - b) / scale : 0;
+}
+
+/**
+ * Whether an oscillation changed materially between two runs. `base` and
+ * `halved` are oscillationProfile() results (either may be null). Null means
+ * the oscillation survived halving — a genuine wave, not ringing.
+ */
+export function oscillationChange(base, halved, { tolerance = OSCILLATION_CHANGE_TOLERANCE } = {}) {
+  if (!base) return null;
+  if (!halved) return { reason: 'disappears', periodChange: null, amplitudeChange: null };
+  const periodChange = relativeChange(base.periodTime, halved.periodTime);
+  const amplitudeChange = relativeChange(base.amplitude, halved.amplitude);
+  if (periodChange > tolerance) return { reason: 'period', periodChange, amplitudeChange };
+  if (amplitudeChange > tolerance) return { reason: 'amplitude', periodChange, amplitudeChange };
+  return null;
 }
 
 // A swing smaller than this fraction of the variable's scale is floating-point
@@ -175,16 +213,11 @@ function swing(values) {
 }
 
 /**
- * Every series in the run that rings at a period close to the step size.
- * A series whose swing is negligible against its variable's scale (the
- * largest magnitude across all its elements, and never less than 1) is
- * skipped: reversing direction at 1e-10 is rounding, not the integrator.
- */
-/**
  * Whether a variable's value is set by a switch: its own equation, or the
  * equation of a flow that feeds or drains it, uses IF_THEN_ELSE. A switch
  * flipping on and off at the step size is chatter the modeller can remove
- * with a deadband or a smoother; a smaller DT does not remove it.
+ * with a deadband or a smoother; a smaller DT changes its frequency rather
+ * than removing it.
  */
 export function drivenBySwitch(model, variableId) {
   const byId = variableIndex(model);
@@ -196,26 +229,63 @@ export function drivenBySwitch(model, variableId) {
     && (f.destStockId === variableId || f.sourceStockId === variableId));
 }
 
-export function oscillationArtifacts(model, result, dt) {
+// The time between two saved samples, in the model's time unit.
+function axisStep(axis) {
+  if (!Array.isArray(axis) || axis.length < 2) return null;
+  const step = (axis[axis.length - 1] - axis[0]) / (axis.length - 1);
+  return step > 0 ? step : null;
+}
+
+/**
+ * Series that oscillate in the base run and whose oscillation changes
+ * materially when DT is halved. A data-driven wave (a stock held to a
+ * published series, a business cycle) is stable under halving and is not
+ * reported; an oscillation that only exists at this step size is.
+ *
+ * The halved run is read at the base run's own saved times (sharedTimes), so
+ * the two profiles describe the same sampling. Without a second run there is
+ * no measurement to make, and nothing is claimed.
+ */
+export function oscillationArtifacts(model, base, halved) {
+  if (!base?.timeSeries || !halved?.timeSeries) return [];
+  const baseAxis = base.timeAxis || [];
+  const halfAxis = halved.timeAxis || [];
+  const stepTime = axisStep(baseAxis);
+  if (!(stepTime > 0)) return [];
+  const at = sharedTimes(baseAxis, halfAxis);
+  if (!at) return [];
+
   const entries = [];
   const scaleById = new Map();
-  eachSeries(model, result, entry => {
+  eachSeries(model, base, entry => {
     entries.push(entry);
     scaleById.set(entry.id, Math.max(scaleById.get(entry.id) || 0, maxAbs(entry.values)));
   });
 
   const out = [];
-  const axis = result?.timeAxis || [];
   for (const entry of entries) {
     const scale = Math.max(1, scaleById.get(entry.id) || 0);
     if (swing(entry.values) <= NEGLIGIBLE_SWING * scale) continue;
-    const found = fastOscillation(entry.values, axis, dt);
-    if (found) {
-      out.push({
-        variableId: entry.id, name: entry.name, element: entry.element,
-        switchDriven: drivenBySwitch(model, entry.id), ...found,
-      });
-    }
+    const baseProfile = oscillationProfile(entry.values, stepTime);
+    if (!baseProfile) continue;
+
+    const halfSeries = halved.timeSeries[entry.id];
+    if (!Array.isArray(halfSeries) || halfSeries.length !== halfAxis.length) continue;
+    const halfValues = at.map(i => {
+      const row = halfSeries[i];
+      return entry.element !== null ? Number(row?.[entry.element]) : Number(row);
+    });
+    // Fewer turns are enough at half the step: an oscillation that has
+    // genuinely gone is a null profile, and one that merely has fewer samples
+    // can still be measured.
+    const halfProfile = oscillationProfile(halfValues, stepTime, { minTurningPoints: 4 });
+    const change = oscillationChange(baseProfile, halfProfile);
+    if (!change) continue;
+    out.push({
+      variableId: entry.id, name: entry.name, element: entry.element,
+      switchDriven: drivenBySwitch(model, entry.id),
+      ...change, base: baseProfile, halved: halfProfile,
+    });
   }
   return out.slice(0, MAX_LISTED);
 }

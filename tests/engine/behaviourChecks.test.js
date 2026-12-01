@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import {
-  nonFiniteSeries, clampWarnings, clampKinds, fastOscillation, oscillationArtifacts, dtConvergence,
+  nonFiniteSeries, clampWarnings, clampKinds, oscillationProfile, oscillationChange, oscillationArtifacts, dtConvergence,
 } from '../../src/engine/behaviourChecks.js';
 
 const model = {
@@ -39,97 +39,120 @@ describe('clampWarnings', () => {
   });
 });
 
-describe('fastOscillation', () => {
-  test('a series reversing every step is flagged, in DT units', () => {
+describe('oscillationProfile', () => {
+  const WAVE = Array.from({ length: 40 }, (_, i) => 10 + Math.sin((2 * Math.PI * i) / 8));
+
+  test('measures the period in time units and the mean peak-to-trough swing', () => {
     const values = [1, 2, 1, 2, 1, 2, 1, 2];
-    const axis = values.map((_, i) => i * 0.1);
-    const found = fastOscillation(values, axis, 0.1);
-    expect(found).not.toBeNull();
-    expect(found.inDt).toBeLessThanOrEqual(8);
+    const profile = oscillationProfile(values, 0.25);
+    expect(profile.turningPoints).toBeGreaterThanOrEqual(6);
+    expect(profile.periodTime).toBeCloseTo(0.5, 10); // one sample up, one down
+    expect(profile.amplitude).toBeCloseTo(1, 10);
   });
 
-  test('a slow real oscillation is not flagged', () => {
-    const values = Array.from({ length: 200 }, (_, i) => Math.sin((2 * Math.PI * i) / 200));
-    const axis = values.map((_, i) => i * 0.1);
-    expect(fastOscillation(values, axis, 0.1)).toBeNull();
+  test('saved-sample spacing, not DT, sets the time scale of the period', () => {
+    const values = Array.from({ length: 40 }, (_, i) => (i % 2 ? 2 : 1));
+    expect(oscillationProfile(values, 2).periodTime).toBeCloseTo(4, 10);
   });
 
-  test('growth followed by a noisy plateau is not fast oscillation', () => {
-    const values = [1e8, 2e8, 3e8, ...Array.from({ length: 100 }, (_, i) => 6e8 + (i % 2 ? 1e-7 : 0))];
-    expect(fastOscillation(values, values.map((_, i) => i), 1)).toBeNull();
+  test('a genuine wave has many turns and a stable profile', () => {
+    const profile = oscillationProfile(WAVE, 0.25);
+    expect(profile.turningPoints).toBeGreaterThanOrEqual(6);
+    expect(profile.periodTime).toBeCloseTo(2, 5); // 8 samples * 0.25
   });
 
-  test('slow physical variation with local round-off is not fast oscillation', () => {
-    const values = Array.from({ length: 160 }, (_, i) => {
-      const phase = Math.floor(i / 20) % 4;
-      return (phase === 0 ? 0.08 : phase === 1 ? 0.09 : phase === 2 ? 0.085 : 0.095)
-        + (i % 2 ? 2e-17 : 0);
-    });
-    expect(fastOscillation(values, values.map((_, i) => i), 1)).toBeNull();
-  });
-
-  test('small genuine fast oscillations on a large baseline remain detectable', () => {
-    const values = Array.from({ length: 40 }, (_, i) => 6e8 + (i % 2 ? 1e-3 : -1e-3));
-    expect(fastOscillation(values, values.map((_, i) => i), 1)?.inDt).toBe(2);
+  test('too few turns, no spacing, or noise is not an oscillation', () => {
+    expect(oscillationProfile([1, 2, 1, 2], 1)).toBeNull();
+    expect(oscillationProfile([1, 2, 1, 2, 1, 2, 1, 2], 0)).toBeNull();
+    const noise = Array.from({ length: 100 }, (_, i) => 6e8 + (i % 2 ? 1e-7 : 0));
+    expect(oscillationProfile(noise, 1)).toBeNull();
   });
 
   test('cumulative reversals survive when each individual step is below tolerance', () => {
     const tolerance = 64 * Number.EPSILON;
-    // Each delta is below tolerance, but a peak-to-trough excursion is twice it.
     const values = Array.from({ length: 100 }, (_, i) => {
       const phase = i % 8;
       return 0.5 + (phase <= 4 ? phase : 8 - phase) * tolerance / 2;
     });
-    const found = fastOscillation(values, values.map((_, i) => i), 1);
-    expect(found).not.toBeNull();
-    expect(found.inDt).toBe(8);
-  });
-
-  test('a short period is measured in DT rather than saved samples', () => {
-    const values = Array.from({ length: 40 }, (_, i) => i % 2);
-    expect(fastOscillation(values, values.map((_, i) => i * 2), 0.5)?.inDt).toBe(8);
-    expect(fastOscillation(values, values.map((_, i) => i * 3), 0.5)).toBeNull();
-  });
-
-  test('too few turns, or no DT, is not a finding', () => {
-    expect(fastOscillation([1, 2, 1, 2], [0, 1, 2, 3], 1)).toBeNull();
-    expect(fastOscillation([1, 2, 1, 2, 1, 2, 1], [0, 1, 2, 3, 4, 5, 6], 0)).toBeNull();
+    expect(oscillationProfile(values, 1).periodTime).toBeCloseTo(8, 10);
   });
 });
 
-describe('oscillationArtifacts', () => {
-  test('returns the ringing element with its period', () => {
-    const ringing = [1, 2, 1, 2, 1, 2, 1, 2];
-    const found = oscillationArtifacts(model, run({ s: ringing }, ringing.map((_, i) => i * 0.25)), 0.25);
-    expect(found).toHaveLength(1);
-    expect(found[0]).toMatchObject({ variableId: 's', element: null });
+describe('oscillationChange', () => {
+  const profile = (periodTime, amplitude) => ({ turningPoints: 8, periodTime, amplitude });
+
+  test('the same oscillation is stable, whatever its period', () => {
+    expect(oscillationChange(profile(0.5, 1), profile(0.5, 1))).toBeNull();
+    expect(oscillationChange(profile(40, 1), profile(40, 1))).toBeNull();
   });
 
-  test('large whole-run movement does not make a noisy plateau count as ringing', () => {
-    const values = [1e8, 2e8, 3e8, ...Array.from({ length: 100 }, (_, i) => 6e8 + (i % 2 ? 1e-7 : 0))];
-    expect(oscillationArtifacts(model, run({ s: values }, values.map((_, i) => i)), 1)).toEqual([]);
+  test('a changed period or swing is a material change', () => {
+    expect(oscillationChange(profile(0.5, 1), profile(1, 1)).reason).toBe('period');
+    expect(oscillationChange(profile(0.5, 1), profile(0.5, 0.5)).reason).toBe('amplitude');
+  });
+
+  test('an oscillation that is gone at half the step has disappeared', () => {
+    expect(oscillationChange(profile(0.5, 1), null).reason).toBe('disappears');
+  });
+});
+
+// A ringing series (alternates every sample) beside a halved run that is
+// either constant, slower, or the same. The axis is in quarter units.
+const RING_AXIS = Array.from({ length: 40 }, (_, i) => i * 0.25);
+const alternating = Array.from({ length: 40 }, (_, i) => (i % 2 ? 2 : 1));
+const doubled = Array.from({ length: 40 }, (_, i) => (Math.floor(i / 2) % 2 ? 2 : 1));
+const constant = Array.from({ length: 40 }, () => 1.5);
+const stableWave = Array.from({ length: 40 }, (_, i) => 10 + Math.sin((2 * Math.PI * i) / 8));
+
+describe('oscillationArtifacts — discriminate by DT, not by period', () => {
+  test('a data-driven wave that is the same at half the step is not ringing', () => {
+    const found = oscillationArtifacts(model, run({ s: stableWave }, RING_AXIS), run({ s: stableWave }, RING_AXIS));
+    expect(found).toEqual([]);
+  });
+
+  test('an oscillation that disappears at half the step is ringing', () => {
+    const found = oscillationArtifacts(model, run({ s: alternating }, RING_AXIS), run({ s: constant }, RING_AXIS));
+    expect(found).toHaveLength(1);
+    expect(found[0]).toMatchObject({ variableId: 's', element: null, reason: 'disappears' });
+  });
+
+  test('an oscillation whose period changes at half the step is ringing', () => {
+    const found = oscillationArtifacts(model, run({ s: alternating }, RING_AXIS), run({ s: doubled }, RING_AXIS));
+    expect(found).toHaveLength(1);
+    expect(found[0].reason).toBe('period');
+    expect(found[0].base.periodTime).toBeCloseTo(0.5, 10);
+    expect(found[0].halved.periodTime).toBeCloseTo(1, 10);
+  });
+
+  test('a swing that changes at the same period is ringing', () => {
+    const wide = Array.from({ length: 40 }, (_, i) => (i % 2 ? 1.5 : -0.5));
+    const narrow = Array.from({ length: 40 }, (_, i) => (i % 2 ? 1 : 0));
+    const found = oscillationArtifacts(model, run({ s: wide }, RING_AXIS), run({ s: narrow }, RING_AXIS));
+    expect(found).toHaveLength(1);
+    expect(found[0].reason).toBe('amplitude');
+  });
+
+  test('nothing is claimed without a second run, or when the axes do not line up', () => {
+    expect(oscillationArtifacts(model, run({ s: alternating }, RING_AXIS), null)).toEqual([]);
+    expect(oscillationArtifacts(model, run({ s: alternating }, [0, 1, 2]), run({ s: alternating }, [0, 0.7, 1.4]))).toEqual([]);
+  });
+
+  test('a series that does not oscillate in this run is not a candidate', () => {
+    const found = oscillationArtifacts(model, run({ s: constant }, RING_AXIS), run({ s: alternating }, RING_AXIS));
+    expect(found).toEqual([]);
   });
 
   test('a series that is zero by design and only jitters with float noise is not ringing', () => {
     const noise = Array.from({ length: 40 }, (_, i) => (i % 2 ? 8e-10 : -3e-10));
-    const axis = noise.map((_, i) => i * 0.25);
-    expect(oscillationArtifacts(model, run({ s: noise }, axis), 0.25)).toEqual([]);
+    const found = oscillationArtifacts(model, run({ s: noise }, RING_AXIS), run({ s: constant }, RING_AXIS));
+    expect(found).toEqual([]);
   });
 
-  test('an element that is negligible beside its siblings is skipped; a real ringing sibling is not', () => {
-    const rows = Array.from({ length: 40 }, (_, i) => ({
-      Prepay: i % 2 ? 8e-10 : 0,
-      Default: 1.2e7 + (i % 2 ? 5e4 : -5e4),
-    }));
-    const axis = rows.map((_, i) => i * 0.25);
-    const found = oscillationArtifacts(model, run({ s: rows }, axis), 0.25);
+  test('an element that is negligible beside its siblings is skipped; a changing sibling is not', () => {
+    const rows = Array.from({ length: 40 }, (_, i) => ({ Prepay: i % 2 ? 8e-10 : 0, Default: i % 2 ? 1.2e7 + 5e4 : 1.2e7 - 5e4 }));
+    const halfRows = Array.from({ length: 40 }, (_, i) => ({ Prepay: 0, Default: Math.floor(i / 2) % 2 ? 1.2e7 + 5e4 : 1.2e7 - 5e4 }));
+    const found = oscillationArtifacts(model, run({ s: rows }, RING_AXIS), run({ s: halfRows }, RING_AXIS));
     expect(found.map(f => f.element)).toEqual(['Default']);
-  });
-
-  test('a small but real ringing on a unit-scale variable is still reported', () => {
-    const ringing = Array.from({ length: 40 }, (_, i) => 0.5 + (i % 2 ? 1e-3 : -1e-3));
-    const axis = ringing.map((_, i) => i * 0.25);
-    expect(oscillationArtifacts(model, run({ s: ringing }, axis), 0.25)).toHaveLength(1);
   });
 });
 
@@ -180,14 +203,17 @@ describe('switch-driven ringing', () => {
 
   test('a stock fed by an IF_THEN_ELSE flow is flagged as switch-driven', () => {
     const ringing = Array.from({ length: 40 }, (_, i) => (i % 2 ? 19 : 21));
+    const slower = Array.from({ length: 40 }, (_, i) => (Math.floor(i / 2) % 2 ? 19 : 21));
     const axis = ringing.map((_, i) => i * 0.25);
-    const [found] = oscillationArtifacts(switchModel, run({ temp: ringing }, axis), 0.25);
+    const [found] = oscillationArtifacts(switchModel, run({ temp: ringing }, axis), run({ temp: slower }, axis));
     expect(found.switchDriven).toBe(true);
   });
 
   test('ringing with no switch behind it is not marked as switch-driven', () => {
-    const ringing = [1, 2, 1, 2, 1, 2, 1, 2];
-    const [found] = oscillationArtifacts(model, run({ s: ringing }, ringing.map((_, i) => i * 0.25)), 0.25);
+    const ringing = Array.from({ length: 40 }, (_, i) => (i % 2 ? 2 : 1));
+    const constant = Array.from({ length: 40 }, () => 1.5);
+    const axis = ringing.map((_, i) => i * 0.25);
+    const [found] = oscillationArtifacts(model, run({ s: ringing }, axis), run({ s: constant }, axis));
     expect(found.switchDriven).toBe(false);
   });
 });

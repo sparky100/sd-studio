@@ -122,6 +122,26 @@ describe('robust', () => {
     expect(verdicts.robust.state).toBe('good');
     expect(verdicts.robust.headline).toMatch(/halving DT/);
   });
+
+  test('an oscillation that is gone at half the step is reported as an artefact', () => {
+    const axis = Array.from({ length: 40 }, (_, i) => i * 0.25);
+    const oscillating = run(Array.from({ length: 40 }, (_, i) => (i % 2 ? 2 : 1)), { axis });
+    const halved = run(Array.from({ length: 40 }, () => 1.5), { axis });
+    const { verdicts } = assessModel(base(), { result: oscillating, halvedResult: halved });
+    const finding = verdicts.robust.findings.find(f => f.id.startsWith('robust:oscillation:'));
+    expect(finding).toBeTruthy();
+    expect(finding.message).toMatch(/does not oscillate at half the step/);
+    expect(finding.message).toMatch(/months/);
+  });
+
+  test('a data-driven oscillation that survives halving is not reported', () => {
+    // Rises and falls through a cohort wave, the same at both steps: a
+    // genuine oscillation, not an artefact of DT.
+    const axis = Array.from({ length: 40 }, (_, i) => i * 0.25);
+    const wave = Array.from({ length: 40 }, (_, i) => 10 + Math.sin((2 * Math.PI * i) / 8));
+    const { verdicts } = assessModel(base(), { result: run(wave, { axis }), halvedResult: run(wave, { axis }) });
+    expect(verdicts.robust.findings.some(f => f.id.startsWith('robust:oscillation:'))).toBe(false);
+  });
 });
 
 describe('substantiated', () => {

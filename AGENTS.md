@@ -1,5 +1,84 @@
 # SD Studio — Sprint Log and Decisions
 
+## Oscillation: discriminate by DT, not by period
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported from a real model, with a screenshot and the assessor's own output:
+three correction flows (`ons_out_65_69`, `ons_out_70_74`, `ons_in_75plus`)
+were named as "ringing near the step size" with an "estimated oscillation
+period of 6.7–7.6 integration steps". The stocks they feed match a published
+ONS projection to the third digit, and **the same report's DT check said
+halving the step moved none of them** — so the flows were not numerical
+artefacts at all. They oscillate because they are the derivative of a
+lookup-table input: cohort waves of 6–8 years pass through the bands.
+
+The heuristic could not tell the two cases apart: it estimated a period and
+flagged anything under `8 × DT`. On a published case comparison every case
+carried "Robustness: worth a look" naming three variables that carry no
+result — the kind of warning that teaches a reader to distrust a sound model
+(or, as happened here, to restructure it to silence the warning).
+
+### Fix — the measurement the assessor already had
+`behaviourChecks.js`:
+- **`oscillationProfile(values, stepTime)`** measures an oscillation: turning
+  points, period in the model's own time unit, and mean peak-to-trough swing.
+  The turning-point detection (tolerance, cumulative reversals on plateaus) is
+  unchanged from the old check.
+- **`oscillationChange(base, halved)`** compares two profiles. A period or
+  swing that changes by more than 25%, or an oscillation that is gone at half
+  the step, is a material change; the same oscillation at both steps is a
+  genuine wave.
+- **`oscillationArtifacts(model, base, halved)`** reads the halved run at the
+  base run's saved times (`sharedTimes`, the DT-convergence join) and returns
+  only series whose oscillation changed. A series that does not oscillate in
+  the base run is never a candidate; the negligible-swing scale rule and the
+  switch-driven note stay.
+- **`fastOscillation` and its `period < 8 × DT` rule are gone.**
+
+`assessModel.js`:
+- Ringing is checked **only when a half-step run is supplied** (Run → Assess's
+  "Check the step size", and `loop_assess_model`, which already runs it). With
+  no second run there is no measurement, so nothing is claimed.
+- The finding states what changed, in the model's time unit: the period at both
+  steps, the swing at both steps, or that the oscillation disappears. A
+  switch-driven oscillation keeps its deadband/smoothing advice.
+- The Robust summary label is "an oscillation that changes with the step size"
+  rather than "ringing near the step size".
+
+### What this changes elsewhere (deliberately)
+Single-run surfaces — `robustnessFor` (published case comparisons, the run
+report, model documentation) and the Run tab's `RunRobustNotice` — no longer
+claim ringing, because they do not run the second step. **That is the false
+positive being removed.** Their remaining checks (non-finite values, clamped
+stocks) are unaffected, and their comments and the case-comparison report now
+say so. The Assess panel and `loop_assess_model` still produce the measurement.
+
+### Not changed
+- `dtConvergence` (does the answer move at all with DT) is unchanged; it was
+  already correct and is a different question from whether an oscillation
+  changes.
+- The design note's options 2 (excuse lookup-defined series) and 3 (raise the
+  threshold and call it a heuristic) were not taken: the measurement
+  supersedes both.
+
+### Verification
+`tests/engine/behaviourChecks.test.js` rewritten around the new API (29
+passing): the profile's period and swing; stable vs changed period, swing and
+disappearance; the data-driven wave that is the same at both steps is **not**
+reported (the regression); a series that does not oscillate in the base run is
+not a candidate; no second run or mismatched axes claims nothing; the
+negligible-swing and per-element scale rules; switch-driven marking.
+`tests/engine/assessModel.test.js` (+2): a disappearing oscillation is reported
+with its period in the model's time unit, and a stable data-driven wave is not.
+`tests/reports/robustnessSummary.test.js` and `tests/ui/RunRobustNotice.test.jsx`
+updated to the new contract (a clamped stock still flags; an oscillating run
+alone does not). Engine 151 files / 2,585 passing; AssessPanel, RunRobustNotice
+and SimulatorPage 66 passing. MCP **0.8.80** repacked (`release.json` note),
+`check` current, e2e 26/26.
+
+---
+
 ## Run settings: filters for the Outputs and Slider parameters lists
 **Date:** December 2026 | **Status:** Complete
 

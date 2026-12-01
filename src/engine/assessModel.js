@@ -106,7 +106,7 @@ function summarise(findings, labelOf) {
 
 function robustArea(id) {
   if (id.startsWith('robust:clamp')) return 'a value held at zero';
-  if (id.startsWith('robust:oscillation')) return 'ringing near the step size';
+  if (id.startsWith('robust:oscillation')) return 'an oscillation that changes with the step size';
   if (id.startsWith('robust:dt-convergence')) return 'a result that moves with the step size';
   if (id.startsWith('robust:non-finite')) return 'non-finite values';
   return null;
@@ -191,18 +191,33 @@ function robustVerdict(model, result, halvedResult) {
     });
   }
 
-  const dt = model?.experimentDefaults?.dt;
-  const ringing = oscillationArtifacts(model, result, dt);
+  // Ringing is a measurement, not a heuristic: it is only claimed when the
+  // oscillation actually changes between the run and the same model at half
+  // the step. Without the second run there is nothing to compare, so nothing
+  // is said (Run → Assess's "Check the step size" produces it).
+  const ringing = halvedResult ? oscillationArtifacts(model, result, halvedResult) : [];
+  const timeUnit = model?.experimentDefaults?.timeUnit;
+  const periodWords = value => `${Number(value.toPrecision(2))}${timeUnit ? ` ${timeUnit}` : ''}`;
+  const amountWords = value => String(Number(value.toPrecision(3)));
   for (const entry of ringing.slice(0, 3)) {
     const label = `${entry.name}${entry.element ? `[${entry.element}]` : ''}`;
+    let message;
+    if (entry.reason === 'disappears') {
+      message = `${label} oscillates with a period of ${periodWords(entry.base.periodTime)} in this run and does not oscillate at half the step — the oscillation is an artefact of the step size, not the system.`;
+    } else if (entry.reason === 'amplitude') {
+      message = `${label} oscillates at the same period, but its swing changes from ${amountWords(entry.base.amplitude)} to ${amountWords(entry.halved.amplitude)} when the step is halved — an oscillation that changes with the step size is an artefact of the step size, not the system.`;
+    } else {
+      message = `${label} oscillates with a period of ${periodWords(entry.base.periodTime)} in this run and ${periodWords(entry.halved.periodTime)} at half the step — an oscillation that changes with the step size is an artefact of the step size, not the system.`;
+    }
+    if (entry.switchDriven) {
+      message += ' A switch (IF_THEN_ELSE) behind it flips at the step size; add a deadband or smooth the switch.';
+    }
     findings.push({
       id: `robust:oscillation:${entry.variableId}${entry.element ? `:${entry.element}` : ''}`,
       dimension: 'robust',
       severity: 'attention',
       scope: { variableId: entry.variableId },
-      message: entry.switchDriven
-        ? `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps because a switch (IF_THEN_ELSE) turns on and off at the step size. A smaller DT will not remove this; add a deadband or smooth the switch.`
-        : `${label} has an estimated oscillation period of ${entry.inDt.toFixed(1)} integration steps — a period that close to DT is usually the integrator ringing, not the system.`,
+      message,
       variables: [entry.variableId],
       detail: entry,
     });
