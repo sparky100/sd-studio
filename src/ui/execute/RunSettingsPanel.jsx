@@ -8,6 +8,8 @@ import {
 } from '../../engine/outputGroups.js';
 import { IconAlertTriangle } from '../shared/Icon.jsx';
 import { groupBySubModel, groupSliderParams } from './sliderUtils.js';
+import { filterVariables } from './variableFilter.js';
+import VariableFilterBar from './VariableFilterBar.jsx';
 import { runSettingsSummary, outputsSummary, sectionsSummary, slidersSummary } from './runSettingsSummary.js';
 import { runCostNote } from './runTime.js';
 
@@ -55,6 +57,11 @@ function SettingsGroup({ id, title, summary, open, onToggle, first, children }) 
 export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMeta = null }) {
   const { C: d } = useTheme();
   const [openPanels, setOpenPanels] = useState(readOpenPanels);
+  // The two long lists (Outputs, Slider parameters) each have their own
+  // name/state filter. Session state, not saved: it is a way of finding
+  // something now, not a property of the model or of the reader.
+  const [outputFilter, setOutputFilter] = useState({ query: '', status: 'all' });
+  const [sliderFilter, setSliderFilter] = useState({ query: '', status: 'all' });
   function togglePanel(key) {
     setOpenPanels(prev => {
       const next = { ...prev, [key]: !prev[key] };
@@ -98,7 +105,10 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
   // The Outputs list: what is ticked, grouped by sub-model like the rest of the app.
   const tickedSet = new Set(tickedOutputIds(model));
   const tickedCount = tickedSet.size;
-  const outputGroups = groupBySubModel(allOutputVars, model, v => v.subModelId) || [{ id: null, name: null, items: allOutputVars }];
+  // The filter narrows what is listed (and what a group's All/None acts on);
+  // the panel summary keeps counting the whole list.
+  const visibleOutputs = filterVariables(allOutputVars, outputFilter, v => tickedSet.has(v.id));
+  const outputGroups = groupBySubModel(visibleOutputs, model, v => v.subModelId);
   function setOutputsShown(vars, shown) {
     const ids = new Set(vars.map(v => v.id));
     const kept = tickedOutputIds(model).filter(id => !ids.has(id));
@@ -108,7 +118,8 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
   // checklist always matches what the sliders panel can possibly display.
   const sliderParams = listOverridableVariables(model).filter(p => p.kind === 'constant');
   const hiddenSliderParams = ed.hiddenSliderParams || [];
-  const sliderGroups = groupSliderParams(sliderParams, model);
+  const visibleSliderParams = filterVariables(sliderParams, sliderFilter, p => !hiddenSliderParams.includes(p.id));
+  const sliderGroups = groupSliderParams(visibleSliderParams, model);
   function setGroupShown(group, shown) {
     const ids = new Set(group.items.map(p => p.id));
     const rest = hiddenSliderParams.filter(id => !ids.has(id));
@@ -293,6 +304,20 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
       >
       <div>
         <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>Only ticked variables appear in charts, tables and reports. Ticking one never changes how the others are arranged.</p>
+        <VariableFilterBar
+          noun="outputs"
+          query={outputFilter.query} onQuery={query => setOutputFilter(f => ({ ...f, query }))}
+          status={outputFilter.status} onStatus={status => setOutputFilter(f => ({ ...f, status }))}
+          matches={visibleOutputs.length} total={allOutputVars.length}
+          onClear={() => setOutputFilter({ query: '', status: 'all' })}
+        />
+        {outputGroups.length === 0 && (
+          <p style={{ fontSize: '10px', color: d.textMuted, margin: 0 }}>
+            {allOutputVars.length === 0
+              ? 'This model has no stocks, flows or calculations to show.'
+              : 'No outputs match the filter. Clear it to see them all.'}
+          </p>
+        )}
         {outputGroups.map(g => (
           <div key={g.id ?? 'none'} style={{ marginBottom: t.space.sm }}>
             {g.name && (
@@ -336,6 +361,16 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
         <div>
           <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, display: 'block', marginBottom: t.space.xs }}>Slider Parameters</span>
           <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>Only checked parameters appear in Live Parameter Sliders. All are shown by default.</p>
+          <VariableFilterBar
+            noun="parameters"
+            query={sliderFilter.query} onQuery={query => setSliderFilter(f => ({ ...f, query }))}
+            status={sliderFilter.status} onStatus={status => setSliderFilter(f => ({ ...f, status }))}
+            matches={visibleSliderParams.length} total={sliderParams.length}
+            onClear={() => setSliderFilter({ query: '', status: 'all' })}
+          />
+          {visibleSliderParams.length === 0 && (
+            <p style={{ fontSize: '10px', color: d.textMuted, margin: 0 }}>No parameters match the filter. Clear it to see them all.</p>
+          )}
           {sliderGroups.map(g => (
             <div key={g.id ?? 'none'} style={{ marginBottom: t.space.sm }}>
               {g.name && (
