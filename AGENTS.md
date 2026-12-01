@@ -39,6 +39,75 @@ wording and the section's would match), and Health offers the pointer button.
 `RightPanel`, `ModelPanelNavigation`, `ReadabilitySection` 35 passing;
 `GhostPolicy`, `LoopPolarityConfidence`, `RightPanelRail`,
 `VisualDesignerFocusHealth` 37 passing.
+---
+
+## One number format in the results: the tooltip agrees with its axis
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported in use, with a screenshot: a chart axis read `256.4B` while the
+tooltip on the same chart read `pension_spend: £202,281,871,053/year`. The
+results had three large-number formats and no standard:
+
+| Surface | Formatter | `202,281,871,053` |
+|---|---|---|
+| Chart axis | `formatAxisTick` (k/M/B/T) | `202.3B` |
+| Chart tooltip | `formatTooltipValue` | `£202,281,871,053/year` |
+| Metric cards | `formatMetricNumber` | `2.02e+11` |
+| Replay node badges | `formatNodeValue` (Intl) | `202B` |
+
+The tooltip had been moved off exponential in October (money read
+`2.03e+7 £`), but it was moved to the exact comma-grouped figure rather than
+to the compact form the axis beside it used, so a chart contradicted itself.
+
+### Fix
+- **`formatCompactNumber`** is now the one ladder: `1.2k`, `3.4M`, `5.6B`,
+  `7.8T`, one decimal on the mantissa, unchanged below a thousand.
+  `formatAxisTick` is a one-line delegate to it, so an axis and its tooltip
+  cannot drift apart again.
+- **`formatTooltipValue`** uses the ladder from 1,000 up, in the variable's
+  units: `£202.3B/year`, `20.3M people`. Below 1,000 it still goes through
+  `formatGoalValue`, so pennies, percentages, ranges (`£20.3M – £40.5M`) and
+  non-finite values behave as before.
+- **Money keeps its symbol and sign**, placed by the app (`-£202.3B/year`),
+  deliberately not through Intl's compact notation: Intl writes `1.2K` where
+  the axis writes `1.2k`, and a tooltip that differs from its axis by a case
+  is the inconsistency this change exists to remove. The interval October's
+  `narrowSymbol` fix protects — no reader-locale `US$`/`$US` prefix — still
+  holds; the symbol table is the app's own.
+- **`formatMetricNumber`** (Peak/Avg/Last, summary stats) uses the same
+  ladder past 1,000 instead of `toExponential(2)`, so a card reads `202.3B`
+  rather than `2.02e+11`. The small-nonzero guard (a real rate that would
+  round to `0`) is unchanged.
+
+### Not changed
+- **The exact value is still available**: the Data table and the CSV keep
+  the full figure, and they are the "give me the digits" surfaces. The
+  tooltip and a card are for reading the shape.
+- **Goals, sliders, the variable explorer and the report** keep
+  `formatGoalValue`/`formatDisplayNumber` (comma-grouped, magnitude-scaled
+  precision) — they are not chart surfaces and a goal's target should stay
+  exact.
+- **Axis ticks are byte-identical** (`formatAxisTick` keeps its old body by
+  delegation).
+
+### Trade-off, deliberate
+Values from 1,000 to 9,999 now read `1.2k` in tooltips and metric cards where
+they read `1,234`. That is the price of one rule; if a specific surface needs
+the exact figure, it belongs in the table, not in the tooltip.
+
+### Verification
+`tests/ui/formatValue.test.js` (+11): the ladder (`1.2k`, `20.3M`, `202.3B`,
+`30T`, negatives, tiny values), `formatAxisTick` equality, metric cards
+(`202.3B`, and unchanged below 1,000), tooltips in units, money symbol/sign,
+sub-thousand exactness, and the confidence-band range.
+`tests/ui/publishedQuickFixes.test.js` rewritten to the new contract (money
+is compact and short; `3e13` is `30T`, not `3.00e+13`).
+`tests/ui/ResultsMetricCards.test.jsx` updated (`50k`, no `5.00e+4`).
+formatValue, publishedQuickFixes and ResultsMetricCards 52 passing;
+ResultsChart, ResultsSummaryPanel, ResultsSection, ResultsMetricCards 74
+passing; SimulatorPage, ProposalReview, ModelFitPanel, ResultsFlowReplay,
+StatementPanel 122 passing.
 
 ---
 

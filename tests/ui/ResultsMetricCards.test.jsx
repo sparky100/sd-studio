@@ -32,10 +32,11 @@ describe('ResultsMetricCards', () => {
     expect(screen.getAllByText('0').length).toBeGreaterThan(0);
   });
 
-  test('a huge value displays in exponential notation instead of an unwieldy integer', () => {
+  test('a huge value displays compactly instead of an unwieldy integer', () => {
     const result = { timeSeries: { s1: [1, 50000, 25000] } };
     render(<ResultsMetricCards result={result} model={model()} />);
-    expect(screen.getByText('5.00e+4')).toBeTruthy();
+    expect(screen.getByText('50k')).toBeTruthy();
+    expect(screen.queryByText('5.00e+4')).toBeNull();
   });
 
   // Regression: Peak used to be computed via Math.max(...values), spreading
