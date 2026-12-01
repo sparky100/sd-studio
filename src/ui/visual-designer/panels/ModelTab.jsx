@@ -90,6 +90,17 @@ export default function ModelTab({
     healthRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
   }, [focusHealth]);
 
+  // Readability has its own section, so Health does not print its findings a
+  // second time. The Health row is a pointer: it keeps the count (Health's
+  // badge stays the total) and opening it scrolls to the section, which is
+  // where a finding can actually be acted on (select, Copy the block).
+  const [readabilityOpen, setReadabilityOpen] = useState(false);
+  const readabilityRef = useRef(null);
+  function openReadability() {
+    setReadabilityOpen(true);
+    readabilityRef.current?.scrollIntoView?.({ behavior: 'smooth', block: 'start' });
+  }
+
   const hasCoverage = hasCoverageItems(model, false);
   const unbacked = hasCoverage ? unbackedCount(model, false) : 0;
   // Computed once here and handed to the section: a selection re-render must
@@ -128,7 +139,8 @@ export default function ModelTab({
         open={healthOpen} onOpenChange={setHealthOpen}
         badge={{ text: String(healthWarningCount), tone: errors.length > 0 ? 'danger' : healthWarningCount > 0 ? 'warning' : 'muted' }}
       >
-        <ModelHealthPanel onRefreshPolarities={onChange ? () => onChange({ ...model, causalLinks: refreshArrowPolarities(model) }) : undefined}
+        <ModelHealthPanel onOpenReadability={openReadability}
+          onRefreshPolarities={onChange ? () => onChange({ ...model, causalLinks: refreshArrowPolarities(model) }) : undefined}
           onConfirmSigns={onChange ? ids => { const set = new Set(ids); onChange({ ...model, causalLinks: (model.causalLinks || []).map(l => set.has(l.id) ? { ...l, polaritySource: 'manual' } : l) }); } : undefined} validation={resolvedValidation} model={model} fixedConflicts={fixedConflicts} subModelConflicts={subModelConflicts}
           onSelect={(id, kind) => {
             // Evidence and assumption records aren't canvas elements, so they
@@ -154,7 +166,8 @@ export default function ModelTab({
 
       <CollapsibleSection
         title="Readability"
-        defaultOpen={false}
+        sectionRef={readabilityRef}
+        open={readabilityOpen} onOpenChange={setReadabilityOpen}
         badge={{
           text: String(readability.findings.length),
           tone: readability.findings.length > 0 ? 'warning' : 'muted',

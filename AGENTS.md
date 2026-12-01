@@ -1,5 +1,47 @@
 # SD Studio — Sprint Log and Decisions
 
+## Readability in the Model panel: one list, not two
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported in use: "readability appears twice in the model inspector." It did.
+Health grouped the W24/W25 validator warnings under a "Readability" bucket, and
+the Model tab also rendered its own **Readability** section — same label, same
+count, the same findings, a few rows apart. The section existed because a
+warning cannot be acted on (select the variable, copy the block worth naming);
+the bucket existed because Health is the complete list. Both were right about
+their own job and wrong together.
+
+### Fix
+- **Health keeps the count and points at the section.** The readability group
+  is no longer printed as messages. In its place, at the same position in the
+  group order, one row: "2 readability notes — see the Readability section
+  below." The count stays, so Health's badge (the total) still adds up and
+  cannot disagree with the rail's badge.
+- **The row is a control**, not just text: clicking it opens the Readability
+  section (now controlled, with a ref) and scrolls it into view. So the
+  pointer is as short a path as the list it replaced.
+- **Standalone fallback.** `ModelHealthPanel` without `onOpenReadability` (its
+  own unit tests) still renders the group: a caller that does not own a
+  Readability section must not lose the notes.
+- The section's header comment no longer claims Health shows the same findings.
+
+### Not changed
+- `summariseWarnings` / `warningCounts` still count readability warnings — the
+  assessor's Readable verdict and the rail badge read them. Only the panel's
+  rendering changed.
+- W24/W25 remain warnings in the validator and in Validation → Copy.
+
+### Verification
+`tests/ui/RightPanel.test.jsx` (+1): a model with a formula that nests four
+levels deep shows the finding once with the section open (both the warning's
+wording and the section's would match), and Health offers the pointer button.
+`RightPanel`, `ModelPanelNavigation`, `ReadabilitySection` 35 passing;
+`GhostPolicy`, `LoopPolarityConfidence`, `RightPanelRail`,
+`VisualDesignerFocusHealth` 37 passing.
+
+---
+
 ## Loop dominance on segments: the cap counts loops, not segment copies
 **Date:** December 2026 | **Status:** Complete (the full analysis's speed and a searchable element picker are follow-ups)
 

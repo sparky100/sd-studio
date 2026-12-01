@@ -98,6 +98,22 @@ describe('RightPanel — Model tab', () => {
     expect(panel.getByText('0 of 4 variables have a description.')).toBeTruthy();
   });
 
+  test('a readability note appears once — Health points at the Readability section', () => {
+    const base = modelWithContent();
+    const model = modelWithContent({
+      auxiliaries: [{ ...base.auxiliaries[0], equation: '(a + b) * (c + d * (e + f))' }],
+      constants: ['a', 'b', 'c', 'd', 'e', 'f'].map(n => ({ id: `c_${n}`, name: n, units: '', value: 1, description: 'a number' })),
+    });
+    const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
+    const panel = rightPanel(container);
+    fireEvent.click(panel.getByRole('button', { name: 'Expand Readability' }));
+    // Listed in the Readability section, and NOT again under Health. Both
+    // spellings of the finding ("nests 4 levels deep") would match here.
+    expect(panel.getAllByText(/nests 4 levels deep/)).toHaveLength(1);
+    // Health still accounts for it, and says where it is.
+    expect(panel.getByRole('button', { name: /readability note/ })).toBeTruthy();
+  });
+
   test('Coverage explores the variable and returns to the originating Model section', () => {
     const { container } = render(<VisualDesigner model={modelWithContent()} onChange={() => {}} />);
     const panel = rightPanel(container);

@@ -24,7 +24,7 @@ export const summariseHealth = summariseWarnings;
 // own usage) — removed once AnalysisPanel was retired (Step 1,
 // design-panel-consolidation sprint) left it with no callers, same cleanup
 // EvidenceCoveragePanel.jsx's own standalone pill mode already got.
-export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onLocate, onRefreshPolarities, onConfirmSigns }) {
+export default function ModelHealthPanel({ validation, model = {}, fixedConflicts = [], subModelConflicts = [], onSelect, onLocate, onRefreshPolarities, onConfirmSigns, onOpenReadability }) {
   const { C: d } = useTheme();
   const { errors, groups, warningCount } = summariseHealth(validation);
   const legacy = legacyGhosts(model);
@@ -102,17 +102,34 @@ export default function ModelHealthPanel({ validation, model = {}, fixedConflict
           {errors.map((message, index) => messageRow(message, index, true))}
         </details>
       )}
-      {groups.map(g => (
-        <details key={g.key}>
-          <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.warning, padding: '2px 0' }}>
-            {g.label}: {g.items.length} warning{g.items.length === 1 ? '' : 's'}
-          </summary>
-          {g.key === 'drift' && onRefreshPolarities && g.items.some(m => /polarity.*may be out of date/.test(m)) && (
-            <button type="button" onClick={onRefreshPolarities} title="Updates inferred and legacy arrow signs; preserves signs explicitly edited by you.">Update arrow polarities from equations</button>
-          )}
-          {g.items.map((message, index) => messageRow(message, index))}
-        </details>
-      ))}
+      {groups.map(g => {
+        // Readability notes (W24/W25) have their own section in this panel, so
+        // listing them here as well showed the same findings under the same
+        // heading twice. Keep the count (Health's badge is the total) and point
+        // at the section, which carries the affordances a note needs.
+        if (g.key === 'readability' && onOpenReadability) {
+          return (
+            <div key={g.key} style={{ ...msgStyle, color: d.textMuted }}>
+              <button type="button" onClick={onOpenReadability}
+                style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: d.accent, textDecoration: 'underline', cursor: 'pointer' }}>
+                {`${g.items.length} readability note${g.items.length === 1 ? '' : 's'}`}
+              </button>
+              {' — see the Readability section below.'}
+            </div>
+          );
+        }
+        return (
+          <details key={g.key}>
+            <summary style={{ cursor: 'pointer', fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.warning, padding: '2px 0' }}>
+              {g.label}: {g.items.length} warning{g.items.length === 1 ? '' : 's'}
+            </summary>
+            {g.key === 'drift' && onRefreshPolarities && g.items.some(m => /polarity.*may be out of date/.test(m)) && (
+              <button type="button" onClick={onRefreshPolarities} title="Updates inferred and legacy arrow signs; preserves signs explicitly edited by you.">Update arrow polarities from equations</button>
+            )}
+            {g.items.map((message, index) => messageRow(message, index))}
+          </details>
+        );
+      })}
     </div>
   );
 }
