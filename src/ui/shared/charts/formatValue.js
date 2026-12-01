@@ -49,15 +49,27 @@ export function stepMsOf(values, toMs = v => v) {
   return typeof a === 'number' && typeof b === 'number' ? Math.abs(b - a) : undefined;
 }
 
-// Compact axis tick label, e.g. 1234 -> "1.2k", 2_500_000 -> "2.5M".
-export function formatAxisTick(v) {
+// The results' compact number ladder — 1.2k, 3.4M, 5.6B, 7.8T, one decimal
+// on the mantissa. The chart axis, the chart tooltip and the metric cards all
+// read a large number this way, so the same run says "202.3B" wherever it is
+// looked at. The exact value is not lost: the Data table and the CSV keep it
+// (user report: a tooltip read "£202,281,871,053/year" under an axis that
+// read "202.3B").
+export function formatCompactNumber(v) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '';
   const abs = Math.abs(v);
+  if (abs >= 1e12) return `${round(v / 1e12)}T`;
   if (abs >= 1e9) return `${round(v / 1e9)}B`;
   if (abs >= 1e6) return `${round(v / 1e6)}M`;
   if (abs >= 1e3) return `${round(v / 1e3)}k`;
   if (abs > 0 && abs < 0.01) return v.toExponential(1);
   return String(round(v));
+}
+
+// Compact axis tick label: the same ladder, so a tick and the tooltip on it
+// cannot disagree.
+export function formatAxisTick(v) {
+  return formatCompactNumber(v);
 }
 
 function round(v, decimals = 1) {
@@ -79,36 +91,36 @@ export function formatDisplayNumber(v, { exponentialAbove = Infinity } = {}) {
   return v.toLocaleString(undefined, { minimumFractionDigits: decimals, maximumFractionDigits: decimals });
 }
 
-// Shared threshold for formatMetricNumber: large simulation values (metric
-// cards, summary stats) switch to exponential notation rather than an
-// unwieldy comma-grouped integer past this magnitude.
-export const LARGE_VALUE_EXPONENTIAL_ABOVE = 10000;
+// Shared threshold for formatMetricNumber: past this a metric card (Peak /
+// Avg / Last, summary stats) shows the compact form ("202.3B") rather than a
+// comma-grouped integer. It used to switch to exponential here, which kept
+// the card narrow but read as "2.02e+11" — a number nobody says out loud.
+export const LARGE_VALUE_COMPACT_ABOVE = 1e3;
 
 // Metric-card/summary-stat formatter (Peak/Avg/Last and similar run-level
-// stats spanning many orders of magnitude in one row): rounds to 1 decimal
-// place, dropping a trailing ".0" for whole numbers so round figures like a
+// stats spanning many orders of magnitude in one row): compact past a
+// thousand — the same ladder as the chart axis and the tooltip — and below
+// it, 1 decimal place with a trailing ".0" dropped, so round figures like a
 // peak of 20 read as "20", not "20.0". A genuinely nonzero value that would
 // round away to "0" at that precision switches to exponential notation
 // instead — a bare "0" reads as "nothing happened", which is more misleading
-// than a compact "3.00e-2" for a small but real per-capita rate. The same
-// applies above `exponentialAbove` so a six-digit comma-grouped integer
-// doesn't read as more precise than it is.
-export function formatMetricNumber(v, { exponentialAbove = LARGE_VALUE_EXPONENTIAL_ABOVE } = {}) {
+// than a compact "3.00e-2" for a small but real per-capita rate.
+export function formatMetricNumber(v, { compactAbove = LARGE_VALUE_COMPACT_ABOVE } = {}) {
   if (typeof v !== 'number' || !Number.isFinite(v)) return '—';
   if (v === 0) return '0';
   const abs = Math.abs(v);
-  if (abs > exponentialAbove) return v.toExponential(2);
+  if (abs >= compactAbove) return formatCompactNumber(v);
   const rounded = Math.round(v * 10) / 10;
   if (rounded === 0) return v.toExponential(2);
   return rounded.toLocaleString(undefined, { maximumFractionDigits: 1 });
 }
 
-// Chart tooltip value, in its units. Formatted the way formatGoalValue
-// formats a goal's value — "£20,345,678", "45.0%", "1,234 GW" — so the
-// published page's tooltips and goals table read the same number the same
-// way. Exponential only for magnitudes past a trillion: it used to start at
-// 100,000, so every money tooltip on a supplier model read "2.03e+7 £".
-export const TOOLTIP_EXPONENTIAL_ABOVE = 1e12;
+// Chart tooltip value, in its units. Past a thousand it uses the compact
+// ladder the axis uses — "£202.3B/year", "45.3M people" — because a tooltip
+// reads the number its own axis is drawing, not an 11-digit integer. Below a
+// thousand nothing changes: the exact figure (with pennies, percentages and
+// the reader's own separators) is still the most useful thing to show.
+export const COMPACT_TOOLTIP_FROM = 1e3;
 export function formatTooltipValue(v, unit) {
   // A confidence-band Area's tooltip value is a [low, high] pair (Recharts'
   // "range area" convention — see ResultsChart.jsx's bands prop), not a
@@ -119,11 +131,36 @@ export function formatTooltipValue(v, unit) {
     return `${formatTooltipValue(lo, unit)} – ${formatTooltipValue(hi, unit)}`;
   }
   if (typeof v !== 'number' || !Number.isFinite(v)) return v ?? '—';
-  if (Math.abs(v) > TOOLTIP_EXPONENTIAL_ABOVE) {
-    const formatted = v.toExponential(2);
-    return unit ? `${formatted} ${unit}` : formatted;
+  if (Math.abs(v) < COMPACT_TOOLTIP_FROM) return formatGoalValue(v, unit);
+  return formatCompactTooltip(v, unit);
+}
+
+// Compact, in the variable's units. The number is formatCompactNumber's —
+// the axis's own ladder, in every locale — so a tooltip and the axis under it
+// can never disagree. The currency symbol is placed before the figure (the
+// app's own UI is English) rather than through Intl: Intl's compact form
+// writes thousands as "1.2K" where the axis writes "1.2k", and a tooltip that
+// differs from its axis by a letter case is exactly the inconsistency this
+// change exists to remove.
+function formatCompactTooltip(v, unit) {
+  const unitStr = typeof unit === 'string' ? unit.trim() : '';
+  const slash = unitStr.indexOf('/');
+  const head = (slash >= 0 ? unitStr.slice(0, slash) : unitStr).trim();
+  const perSuffix = slash >= 0 ? `/${unitStr.slice(slash + 1).trim()}` : '';
+  const key = head.toLowerCase();
+  const canonical = UNIT_SYNONYM_LOOKUP[key] ?? key;
+
+  const currency = CURRENCY_BY_SYMBOL[canonical];
+  if (currency) {
+    const symbol = CURRENCY_SYMBOLS[currency] || '';
+    const sign = v < 0 ? '-' : '';
+    return `${sign}${symbol}${formatCompactNumber(Math.abs(v))}${perSuffix}`;
   }
-  return formatGoalValue(v, unit);
+
+  const number = formatCompactNumber(v);
+  if (PERCENT_UNITS.has(key)) return `${number}%${perSuffix}`;
+  if (!unitStr || DIMENSIONLESS_UNITS.has(unitStr.toLowerCase())) return number;
+  return `${number} ${unitStr}`;
 }
 
 // Compact display of a constant's value on its canvas node badge. A value
@@ -165,6 +202,9 @@ const CURRENCY_BY_SYMBOL = {
   '€': 'EUR', euro: 'EUR', eur: 'EUR',
   '¥': 'JPY', yen: 'JPY', jpy: 'JPY',
 };
+// The reverse, for the compact tooltip, which builds "£202.3B" itself so the
+// figure matches the axis exactly (see formatCompactTooltip).
+const CURRENCY_SYMBOLS = { USD: '$', GBP: '£', EUR: '€', JPY: '¥' };
 
 // A goal's actual (or target) value, formatted for someone reading the
 // published page rather than the modeller: thousands separators, the

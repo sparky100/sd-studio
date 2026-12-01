@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration, formatGoalValue, formatDt } from '../../src/ui/shared/charts/formatValue.js';
+import { formatConstantBadgeValue, formatDateTick, formatDateAtStep, stepMsOf, formatDuration, formatGoalValue, formatDt, formatCompactNumber, formatAxisTick, formatMetricNumber, formatTooltipValue } from '../../src/ui/shared/charts/formatValue.js';
 
 describe('formatDateAtStep', () => {
   const DAY = 86400000;
@@ -171,6 +171,66 @@ describe('formatGoalValue', () => {
   test('non-numbers show a dash', () => {
     expect(formatGoalValue(null, '%')).toBe('—');
     expect(formatGoalValue(NaN)).toBe('—');
+  });
+});
+
+describe('formatCompactNumber', () => {
+  test('uses k/M/B/T, one decimal on the mantissa, the way the axis does', () => {
+    expect(formatCompactNumber(1234)).toBe('1.2k');
+    expect(formatCompactNumber(20345678)).toBe('20.3M');
+    expect(formatCompactNumber(202281871053)).toBe('202.3B');
+    expect(formatCompactNumber(-202281871053)).toBe('-202.3B');
+    expect(formatCompactNumber(3e13)).toBe('30T');
+  });
+
+  test('below a thousand (and for tiny values) it is unchanged', () => {
+    expect(formatCompactNumber(999.5)).toBe('999.5');
+    expect(formatCompactNumber(0.004)).toBe('4.0e-3');
+    expect(formatCompactNumber(NaN)).toBe('');
+  });
+
+  test('the axis tick is the same number', () => {
+    expect(formatAxisTick(202281871053)).toBe('202.3B');
+    expect(formatAxisTick(1234)).toBe('1.2k');
+  });
+});
+
+describe('formatMetricNumber — the metric cards', () => {
+  test('past a thousand a metric reads compactly, not as an exponent', () => {
+    expect(formatMetricNumber(202281871053)).toBe('202.3B');
+    expect(formatMetricNumber(20345678)).toBe('20.3M');
+    expect(formatMetricNumber(1234)).toBe('1.2k');
+  });
+
+  test('below a thousand it keeps its one-decimal, comma-grouped form', () => {
+    expect(formatMetricNumber(20)).toBe('20');
+    expect(formatMetricNumber(20.25)).toBe('20.3');
+    expect(formatMetricNumber(999.6)).toBe('999.6');
+    expect(formatMetricNumber(0)).toBe('0');
+  });
+});
+
+describe('formatTooltipValue — the chart tooltip', () => {
+  test('a large value reads on the axis ladder, in its units', () => {
+    expect(formatTooltipValue(202281871053, '£/year')).toBe('£202.3B/year');
+    expect(formatTooltipValue(20345678, 'people')).toBe('20.3M people');
+    expect(formatTooltipValue(1234, 'GW')).toBe('1.2k GW');
+  });
+
+  test('a money figure keeps its own symbol and a negative keeps its sign', () => {
+    expect(formatTooltipValue(20345678, 'dollars')).toBe('$20.3M');
+    expect(formatTooltipValue(-202281871053, '£/year')).toBe('-£202.3B/year');
+    expect(formatTooltipValue(202281871053, '£/year')).not.toContain('US');
+  });
+
+  test('below a thousand it stays exact, with pennies and percentages', () => {
+    expect(formatTooltipValue(500.4, '€')).toBe('€500');
+    expect(formatTooltipValue(45.25, '%')).toBe('45%');
+    expect(formatTooltipValue(0.4)).toBe('0.40');
+  });
+
+  test('a confidence-band pair formats both ends', () => {
+    expect(formatTooltipValue([20345678, 40500000], '£')).toBe('£20.3M – £40.5M');
   });
 });
 
