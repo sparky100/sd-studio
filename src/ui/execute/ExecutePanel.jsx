@@ -7,6 +7,7 @@ import GoalsPanel, { evaluateGoals } from './GoalsPanel.jsx';
 import RealityChecksPanel from './RealityChecksPanel.jsx';
 import LiveParameterSliders from './LiveParameterSliders.jsx';
 import ResultsCanvas from './ResultsCanvas.jsx';
+import ResultsAtAGlance from './ResultsAtAGlance.jsx';
 import RunRobustNotice from './RunRobustNotice.jsx';
 import RunStopNotice from './RunStopNotice.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
@@ -28,6 +29,8 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { runCostNote } from './runTime.js';
 import { simulationSignature } from '../../engine/modelTests.js';
 import { formatSavedRunTime } from './lastSavedRun.js';
+import { sliderParameters } from './sliderUtils.js';
+import { labelParameters, overriddenParameterIds } from './parameterOverrides.js';
 import { useComments } from '../shared/CommentsContext.jsx';
 
 // View options — include Flow when a result exists. Per variable first:
@@ -55,6 +58,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // The Parameters toggle in RunControls' top row opens the live sliders
   // below it (they used to own a full-width header card of their own).
   const [showSliders, setShowSliders] = useState(false);
+  // A "Go to slider" request from the read-only Parameters list. The object is
+  // fresh on every click (not just the id) so asking twice for the same row
+  // still re-scrolls it.
+  const [sliderReveal, setSliderReveal] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
   // side-by-side canvas/chart layout to its stacked fallback -- the
@@ -407,6 +414,25 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
   // Evaluate goals against the latest result
   const goalsEval = displayResult && model.goals ? evaluateGoals(model.goals, displayResult, model) : [];
+  // The goals editor opens IN At a glance (not as a separate block above the
+  // results), so "Edit goals" and what it opens are in the same place.
+  const goalsEditor = showGoals ? <GoalsPanel model={model} onChange={onChange} goalsEval={goalsEval} /> : null;
+
+  // Which parameters have a slider (one rule, shared with the sliders
+  // themselves), and — after a slider preview — which values the sliders
+  // actually changed. LiveParameterSliders passes every value on every drag,
+  // so only a value different from the model's own is marked.
+  const sliderIds = useMemo(() => new Set(sliderParameters(model).map(p => p.id)), [model]);
+  const sliderOverrideLabels = useMemo(() => {
+    if (!displayResult || !isSliderRun.current) return null;
+    const ids = overriddenParameterIds(model, sliderOverridesRef.current || {});
+    return labelParameters(ids, 'Set by the Parameters slider');
+  }, [model, displayResult, status]);
+
+  function goToSlider(parameterId) {
+    setShowSliders(true);
+    setSliderReveal({ id: parameterId, nonce: Date.now() });
+  }
 
   return (
     // height:'100%' + this component being the scroll owner (overflowY
@@ -421,7 +447,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // non-scrolling ancestor actually buys something (the canvas filling
     // exact remaining height via flex). In the stacked fallback (isTablet,
     // includes mobile), all of Run's chrome above (RunControls, Live
-    // Parameter Sliders, Metrics — especially once expanded) plus the
+    // Parameter Sliders, At a glance — especially once expanded) plus the
     // stacked canvas/time-series/table can easily add up to more than a
     // phone's viewport height; clipping instead of scrolling there made
     // whatever didn't fit permanently unreachable (reported: "doesn't let
@@ -434,7 +460,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           progress={progress} costNote={costNote}
           isMobile={isMobile}
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
-          showGoals={showGoals} onToggleGoals={() => setShowGoals(s => !s)}
           showRealityChecks={showRealityChecks} onToggleRealityChecks={() => setShowRealityChecks(s => !s)}
           showSliders={showSliders} onToggleSliders={() => setShowSliders(s => !s)}
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={() => setSavingSliderRun(true)}
@@ -474,8 +499,6 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
       {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} lastRunMeta={displayResult?.meta} />}
 
-      {showGoals && <GoalsPanel model={model} onChange={onChange} goalsEval={goalsEval} />}
-
       {showRealityChecks && <RealityChecksPanel model={model} />}
 
       {/* Live Parameter Sliders sit above the results they drive (dragging
@@ -483,7 +506,30 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           than after them — a control belongs next to what it controls, not
           on the far side of a scroll from it. */}
       {!zenMode && (
-        <LiveParameterSliders model={model} onRunWithOverrides={overrides => handleRun(overrides)} expanded={showSliders} />
+        <LiveParameterSliders
+          model={model}
+          onRunWithOverrides={overrides => handleRun(overrides)}
+          expanded={showSliders}
+          reveal={sliderReveal}
+        />
+      )}
+
+      {/* Before the first run: goals are still found and edited here (the
+          toolbar's Goals toggle is gone), and the block says the headline
+          figures arrive with the run. */}
+      {!zenMode && !showResults && (
+        <div style={{ marginBottom: t.space.lg }}>
+          <ResultsAtAGlance
+            model={model}
+            result={null}
+            goals={model.goals || []}
+            goalsEval={[]}
+            headlineRows={[]}
+            onEditGoals={() => setShowGoals(s => !s)}
+            editingGoals={showGoals}
+            goalsEditor={goalsEditor}
+          />
+        </div>
       )}
 
       {/* Results: chart / per-variable / table / diagram */}
@@ -521,7 +567,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             </div>
           )}
 
-          {/* ResultsCanvas always renders Metrics/Parameters (view-independent,
+          {/* ResultsCanvas always renders At a glance/Parameters (view-independent,
               only zenMode hides them) plus, for every non-Flow view, the
               collapsible "Results" section. Flow renders as its own direct
               child right where that section would otherwise sit — its own
@@ -537,6 +583,14 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             showBaseline={showBaseline} baselineSeries={baselineSeries} baselineChartData={baselineChartData}
             hiddenKeys={hiddenKeys} onToggleHiddenKey={toggleSeriesKey} onHiddenKeysChange={setHiddenKeys}
             view={view} dateMode={dateMode} runMeta={liveRunMeta} onTraceVariable={setTraceRootId}
+            goalsEval={goalsEval}
+            onEditGoals={() => setShowGoals(s => !s)}
+            editingGoals={showGoals}
+            goalsEditor={goalsEditor}
+            parametersModel={liveRunMeta.model}
+            parameterOverrides={sliderOverrideLabels}
+            sliderIds={sliderIds}
+            onGoToSlider={goToSlider}
             footer={displayResult && (
               <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
                 {`${displayResult.meta?.integrationMethod?.toUpperCase()} · DT=${displayResult.meta?.dt} · ${displayResult.meta?.stepsRecorded} steps · Seed: ${displayResult.meta?.seed} · ${displayResult.meta?.wallClockMs}ms`}

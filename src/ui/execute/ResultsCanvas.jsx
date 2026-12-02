@@ -1,38 +1,37 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import ResultsSection from './ResultsSection.jsx';
 import ResultsSubGroup from './ResultsSubGroup.jsx';
-import ResultsMetricCards from './ResultsMetricCards.jsx';
 import ResultsParametersSection from './ResultsParametersSection.jsx';
+import ResultsAtAGlance from './ResultsAtAGlance.jsx';
+import ResultsFilterBar from './ResultsFilterBar.jsx';
 import ResultsPerVariableGrid from './ResultsPerVariableGrid.jsx';
 import ResultsOverlayChart from './ResultsOverlayChart.jsx';
 import ResultsTable from './ResultsTable.jsx';
 import StatementPanel from './StatementPanel.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import {
-  expandSeries, buildAggregateSeries, buildChartData, groupBySubModel, maskToGroup,
+  expandSeries, buildAggregateSeries, buildChartData, groupBySubModel,
   mergeComparisonData, mergeBaselineData, seriesForSegment, segmentChoicesFor, ALL_SEGMENTS, SEPARATE_SEGMENTS,
 } from './resultsSeries.js';
+import { filterSeries, isFilterActive, subModelChoicesFor } from './resultsFilter.js';
+import { headlineRowsFor, headlineSeriesFor } from './resultsAtAGlance.js';
+import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import SegmentPicker from '../shared/SegmentPicker.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
-// The shared "run/results canvas" — Metrics, Parameters, and the Per
+const EMPTY_FILTER = { query: '', subModelId: 'all', kind: 'all' };
+
+// The shared "run/results canvas" — At a glance, Parameters, and the Per
 // variable/Overlay/Data view switcher, all grouped by sub-model where the
-// model actually uses them. Extracted out of ExecutePanel.jsx (the Run tab)
-// and ResultsSummaryPanel.jsx (Run History → Summary), which had each grown
-// their own near-identical copy of this wiring — this is now the ONE
-// canvas every results-producing surface renders, ScenarioPanel.jsx
-// included ("the run or results canvas we see is what we need" — user
-// request), rather than a third copy.
+// model actually uses them. One canvas every results-producing surface
+// renders: the Run tab, Run History → Summary and Scenarios.
 //
 // Deliberately NOT part of this component: the Flow/Diagram view (both
 // original callers already special-case it outside their own
-// Metrics+Parameters+Charts block, since its canvas wants the full
-// remaining height rather than living inside a collapsible section — it
-// stays special-cased by the caller), and the view-switcher's own tab
-// buttons (each caller renders those differently — RunControls' toolbar
-// for the Run tab, a local tab bar for Summary/Scenarios — this component
-// only reads the caller's current `view` to pick a body).
+// At a glance + Parameters + Charts block, since its canvas wants the full
+// remaining height rather than living inside a collapsible section), and the
+// view-switcher's own tab buttons (each caller renders those differently).
 //
 // `comparisons`: [{ id, label, series, chartData }] — additional saved-run
 // (or scenario-run) comparisons, already built the ordinary way
@@ -40,6 +39,12 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 // `showBaseline`/`baselineSeries`/`baselineChartData`: the Run tab's own
 // legacy single quick-baseline overlay (previous non-slider run) — omitted
 // entirely by Summary/Scenarios, which have no such concept.
+//
+// `parametersModel`: the model the run used (a snapshot, when one exists), so
+// the read-only Parameters list shows the values that produced these results.
+// `compareModel`: the live model, so a saved run can mark values that differ
+// from it. `parameterOverrides`: a Map of row id -> label for values a slider
+// or a case set. `sliderIds`/`onGoToSlider`: the Run tab's "Go to slider".
 export default function ResultsCanvas({
   model, result, comparisons = [],
   hiddenKeys, onToggleHiddenKey, onHiddenKeysChange,
@@ -47,12 +52,21 @@ export default function ResultsCanvas({
   zenMode = false, onChangeModel = null,
   showBaseline = false, baselineSeries = [], baselineChartData = [],
   idPrefix = '', footer = null,
+  goalsEval = null, onEditGoals = null, editingGoals = false, goalsEditor = null,
+  parametersModel = null, compareModel = null,
+  parameterOverrides = null, sliderIds = null, onGoToSlider = null,
 }) {
   const { C: d } = useTheme();
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
-  // Which segment the results below read. One scope for the metrics, the
+  // Which segment the results below read. One scope for the headline figures, the
   // charts, the Data table and the financial table, so they cannot disagree.
   const [segmentChoice, setSegmentChoice] = useState(null);
+  // The results filter: a view narrowing (name / sub-model / kind), not the
+  // Output Variables curation. It scopes the charts and the tables together;
+  // clearing it brings everything back. A new run starts unfiltered.
+  const [filter, setFilter] = useState(EMPTY_FILTER);
+  useEffect(() => { setFilter(EMPTY_FILTER); }, [result]);
+  function setFilterField(patch) { setFilter(f => ({ ...f, ...patch })); }
 
   const seriesList = useMemo(() => expandSeries(result, model), [result, model]);
   // One combined series per subscripted variable, available under "All
@@ -89,6 +103,14 @@ export default function ResultsCanvas({
     if (chosenSegment !== ALL_SEGMENTS || !hiddenKeys) return scoped;
     return scoped.filter(s => !s.aggregate || (s.elements || []).some(el => !hiddenKeys.has(`${s.id}::${el}`)));
   }, [seriesList, aggregateSeries, chosenSegment, hiddenKeys]);
+
+  const filterActive = isFilterActive(filter);
+  const filteredSeries = useMemo(
+    () => filterSeries(visibleSeries, model, filter),
+    [visibleSeries, model, filter],
+  );
+  const subModelChoices = useMemo(() => subModelChoicesFor(visibleSeries, model), [visibleSeries, model]);
+
   // The table/statement scope: "each segment separately" means no filter at
   // all, a real element is that element, and "All segments" is the combined
   // column.
@@ -96,9 +118,35 @@ export default function ResultsCanvas({
     ? undefined
     : (chosenSegment ?? undefined);
   const scopedAggregate = chosenSegment === ALL_SEGMENTS;
-  const visibleMetricCount = visibleSeries.filter(s => !hiddenKeys?.has(s.key)).length;
   const chartData = useMemo(() => buildChartData(result, allSeries, model?.experimentDefaults), [result, allSeries, model]);
   const hasData = chartData.length > 0 && visibleSeries.length > 0;
+
+  // The Data table filters columns through the same hiddenKeys mechanism every
+  // other view uses. Adding the series the results filter excluded makes the
+  // table agree with the charts without a second filter concept inside it.
+  const tableHiddenKeys = useMemo(() => {
+    if (!filterActive) return hiddenKeys;
+    const shown = new Set(filteredSeries.map(s => s.key));
+    const merged = new Set(hiddenKeys ?? []);
+    for (const s of visibleSeries) if (!shown.has(s.key)) merged.add(s.key);
+    return merged;
+  }, [filterActive, hiddenKeys, filteredSeries, visibleSeries]);
+  // The financial table takes the underlying variable ids: one row per
+  // variable, so an element/aggregate scope is already handled by its own
+  // options.
+  const statementOnlyIds = useMemo(
+    () => (filterActive ? [...new Set(filteredSeries.map(s => s.id))] : null),
+    [filterActive, filteredSeries],
+  );
+
+  // At a glance: the goals + the curated outputs' final values. The headline
+  // list respects the legend's show/hide state, exactly as the charts do, and
+  // follows the segment picker through visibleSeries.
+  const headlineRows = useMemo(() => {
+    const curated = visibleSeries.filter(s => !hiddenKeys?.has(s.key));
+    return headlineRowsFor(result, headlineSeriesFor(curated, model, model?.experimentDefaults?.outputVariables));
+  }, [result, visibleSeries, model, hiddenKeys]);
+  const resolvedGoalsEval = goalsEval ?? (result && model?.goals ? evaluateGoals(model.goals, result, model) : []);
 
   // Grid/Table: no separate baseline mechanism — when shown, it joins the
   // ordinary comparisons list under id 'baseline' (same convention
@@ -120,46 +168,46 @@ export default function ResultsCanvas({
 
   // Results stay grouped by sub-model — the model's own structure, exactly as
   // before output sections existed. Sections order the exports, the report and
-  // the published rows, and will drive the financial table; they deliberately
-  // do NOT replace sub-model headings here (product decision, October 2026:
-  // "the previous grouping of outputs by sub-model was fine").
-  const resultGroups = useMemo(() => groupBySubModel(visibleSeries, model || {}), [visibleSeries, model]);
+  // the published rows. Sub-model headings are deliberately not replaced.
+  const resultGroups = useMemo(() => groupBySubModel(filteredSeries, model || {}), [filteredSeries, model]);
 
   function id(name) { return `${idPrefix}${name}`; }
 
   return (
     <>
       {!zenMode && (
-        <ResultsSection
-          id={id('metrics')} label="Metrics" badge={visibleSeries.length}
-          badgeTitle={`${visibleSeries.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output sections)`}
-          defaultOpen={false}
-        >
-          {resultGroups ? resultGroups.map(g => (
-            <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-              <ResultsMetricCards result={result} model={model} seriesList={g.items} hiddenKeys={maskToGroup(hiddenKeys ?? new Set(), allSeries, g.items)} />
-            </ResultsSubGroup>
-          )) : (
-            <ResultsMetricCards result={result} model={model} seriesList={visibleSeries} hiddenKeys={hiddenKeys} />
-          )}
-        </ResultsSection>
+        <ResultsAtAGlance
+          model={model}
+          result={result}
+          goals={model?.goals || []}
+          goalsEval={resolvedGoalsEval}
+          headlineRows={headlineRows}
+          onEditGoals={onEditGoals}
+          editingGoals={editingGoals}
+          goalsEditor={goalsEditor}
+        />
       )}
 
       {/* Parameters — the values that actually produced the results below
           (both constants and stock initial conditions). */}
       {!zenMode && (
         <ResultsSection id={id('parameters')} label="Parameters" defaultOpen={false}>
-          <ResultsParametersSection model={model} />
+          <ResultsParametersSection
+            model={parametersModel || model}
+            compareModel={compareModel}
+            overrideLabels={parameterOverrides}
+            sliderIds={sliderIds}
+            onGoToSlider={onGoToSlider}
+          />
         </ResultsSection>
       )}
 
       {/* When the caller is showing the Flow/Diagram view instead (its own
           canvas, rendered by the caller right where this section would
           otherwise sit), this "Results" section is skipped entirely — Flow
-          replaces it rather than nesting inside it — but Metrics/Parameters
-          above stay visible exactly as in every other view (matches the
-          original Run tab / Summary behavior: only zenMode, not the view,
-          ever hid Metrics/Parameters). */}
+          replaces it rather than nesting inside it — but At a glance and
+          Parameters above stay visible exactly as in every other view
+          (matches the original Run tab / Summary behavior). */}
       {view !== 'Flow' && (
       <ResultsSection id={id('charts')} label="Results" defaultOpen={true}>
         {!hasData ? (
@@ -171,22 +219,41 @@ export default function ResultsCanvas({
             {segmentChoices.length > 0 && (
               <SegmentPicker choices={segmentChoices} value={chosenSegment} onChange={setSegmentChoice} compact />
             )}
-            {visibleSeries.length > 0 && view !== 'Table' && (
+            {(visibleSeries.length > 6 || filterActive) && (
+              <ResultsFilterBar
+                noun="variables"
+                query={filter.query}
+                onQuery={value => setFilterField({ query: value })}
+                subModelId={filter.subModelId}
+                onSubModel={value => setFilterField({ subModelId: value })}
+                subModelChoices={subModelChoices}
+                kind={filter.kind}
+                onKind={value => setFilterField({ kind: value })}
+                matches={filteredSeries.length}
+                total={visibleSeries.length}
+                onClear={() => setFilter(EMPTY_FILTER)}
+              />
+            )}
+            {filteredSeries.length > 0 && view !== 'Table' && (
               <button
                 onClick={() => setShowSeriesPanel(s => !s)}
                 style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
               >{`Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
             )}
             {showSeriesPanel && view !== 'Table' && (
-              <SeriesSelectList series={visibleSeries} hiddenKeys={hiddenKeys ?? new Set()} onChange={onHiddenKeysChange} />
+              <SeriesSelectList series={filteredSeries} hiddenKeys={hiddenKeys ?? new Set()} onChange={onHiddenKeysChange} />
             )}
 
-            {view === 'Table' ? (
+            {filteredSeries.length === 0 ? (
+              <div style={{ padding: t.space.lg, textAlign: 'center', border: `1px dashed ${d.border}`, borderRadius: t.radius.md, color: d.textMuted, fontSize: t.fontSize.sm }}>
+                No variables match this filter. Clear it to show everything again.
+              </div>
+            ) : view === 'Table' ? (
               <ResultsTable
                 result={result}
                 model={model}
                 comparisons={gridComparisons}
-                hiddenKeys={hiddenKeys}
+                hiddenKeys={tableHiddenKeys}
                 dateMode={dateMode}
                 runMeta={runMeta}
                 element={scopedElement}
@@ -200,6 +267,7 @@ export default function ResultsCanvas({
                 onChangeModel={onChangeModel}
                 element={scopedElement}
                 aggregate={scopedAggregate}
+                exposedIds={statementOnlyIds}
               />
             ) : view === 'Overlay' ? (
               resultGroups ? resultGroups.map(g => {
@@ -221,7 +289,7 @@ export default function ResultsCanvas({
                 );
               }) : (
                 <ResultsOverlayChart
-                  model={model} seriesList={visibleSeries} combinedChartData={overlayChartData}
+                  model={model} seriesList={filteredSeries} combinedChartData={overlayChartData}
                   showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisons}
                   hiddenKeys={hiddenKeys} onToggleKey={onToggleHiddenKey} result={result} dateMode={dateMode}
                 />
@@ -229,10 +297,18 @@ export default function ResultsCanvas({
             ) : (
               resultGroups ? resultGroups.map(g => (
                 <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-                  <ResultsPerVariableGrid model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
+                  <ResultsPerVariableGrid
+                    model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridComparisons}
+                    hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable}
+                    showStats result={result}
+                  />
                 </ResultsSubGroup>
               )) : (
-                <ResultsPerVariableGrid model={model} seriesList={visibleSeries} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
+                <ResultsPerVariableGrid
+                  model={model} seriesList={filteredSeries} chartData={gridChartData} comparisonRuns={gridComparisons}
+                  hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable}
+                  showStats result={result}
+                />
               )
             )}
             {footer}

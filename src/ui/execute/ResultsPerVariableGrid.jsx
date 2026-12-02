@@ -1,7 +1,8 @@
 import { useState, useMemo, memo } from 'react';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
-import { lineStyle, comparisonLineStyle, comparisonRunBadge } from './resultsSeries.js';
+import { lineStyle, comparisonLineStyle, comparisonRunBadge, seriesValues } from './resultsSeries.js';
 import { stableSeriesColor, runColor } from '../shared/charts/seriesColor.js';
+import { formatGoalValue, formatMetricNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -58,7 +59,7 @@ const NO_BANDS = [];
 // stacking every other caller relies on. Its row-height floor matches this
 // component's own smallest fixed tier (mobile, below) so neither path ever
 // renders a tile so short its curve reads as a flat line.
-function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, eventBands = NO_BANDS, fillHeight = false, animate = true, currentRunLabel = 'This run', showToolbar = true, startAtZero: startAtZeroProp, emptyMessage = 'No variables selected — use Output sections in Settings to choose which ones to display.' }) {
+function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, dateMode, comparisonRuns = NO_RUNS, onTraceVariable, xDomain, cursorX, eventBands = NO_BANDS, fillHeight = false, animate = true, currentRunLabel = 'This run', showToolbar = true, startAtZero: startAtZeroProp, emptyMessage = 'No variables selected — use Output sections in Settings to choose which ones to display.', showStats = false, result = null }) {
   const { C: d, resolvedThemeId } = useTheme();
   // UX-39: each tile's single line, colored by that variable's position in
   // the FULL seriesList — same scheme SeriesSelectList's swatches and the
@@ -120,6 +121,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
         />
       )}
       <div
+        data-testid="results-chart-grid"
         style={{
           display: 'grid', gridTemplateColumns: gridColumns, gap: t.space.lg,
           // fillHeight: each tile keeps a fixed aspect ratio (below) rather
@@ -154,6 +156,8 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
             fillHeight={fillHeight}
             animate={animate}
             onTraceVariable={onTraceVariable}
+            showStats={showStats}
+            result={result}
           />
         ))}
       </div>
@@ -169,7 +173,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
 // (chartData/cursorX) legitimately change every scrub tick, but a resize
 // drag or a keystroke in the parent's filter box used to rebuild every tile
 // too.
-function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, modelSafeName, chartPalette, xLabel, resolvedDateMode, xDomain, cursorX, eventBands, startAtZero, chartHeight, fillHeight, animate, onTraceVariable }) {
+function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, modelSafeName, chartPalette, xLabel, resolvedDateMode, xDomain, cursorX, eventBands, startAtZero, chartHeight, fillHeight, animate, onTraceVariable, showStats, result }) {
   const { C: d } = useTheme();
 
   // UX-39: the tile's line color comes from this variable's position in the
@@ -198,6 +202,24 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
     { key: s.key, label: s.label, unit: s.unit, color, ...lineStyle(s.id, model) },
     ...comparisonLines,
   ], [s.key, s.label, s.unit, s.id, color, model, comparisonLines]);
+
+  // Peak / Avg / Last moved out of the old Metrics cards and onto the tile
+  // they describe. Read from the run's own series when the caller passes the
+  // result (the exact values), otherwise from this tile's chart rows (the
+  // published page and the replay pass chart data only, and do not ask for
+  // stats). Never from a comparison line: these are THIS run's numbers.
+  const stats = useMemo(() => {
+    if (!showStats) return null;
+    const values = result
+      ? seriesValues(result, s)
+      : seriesData.map(row => row[s.key]).filter(v => typeof v === 'number' && Number.isFinite(v));
+    if (values.length === 0) return null;
+    return {
+      peak: values.reduce((a, b) => Math.max(a, b), -Infinity),
+      avg: values.reduce((a, b) => a + b, 0) / values.length,
+      last: values[values.length - 1],
+    };
+  }, [showStats, result, s, seriesData]);
 
   const chart = (
     <ResultsChart
@@ -228,8 +250,8 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
         ...(fillHeight ? { display: 'flex', flexDirection: 'column', minHeight: 0, aspectRatio: '16 / 9' } : {}),
       }}
     >
-      {/* Same "Name (unit)" convention as ResultsMetricCards' own
-          card title, right next to this grid in the same view --
+      {/* Same "Name (unit)" convention as the results cards' own
+          title, right next to this grid in the same view --
           s.unit is already resolved by resultsSeries.js's
           expandSeries (v.units ?? v.outputUnits off the model
           variable), no new plumbing needed. */}
@@ -251,6 +273,35 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
           ancestor, sized by whatever's left after the title row
           above takes its own natural height. */}
       {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : chart}
+      {stats && (
+        <div style={{
+          display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: t.space.xs,
+          marginTop: t.space.sm, paddingTop: t.space.xs, borderTop: `1px solid ${d.border}`, flexShrink: 0,
+        }}>
+          <TileStat label="Peak" value={stats.peak} unit={s.unit} color={d.accent} />
+          <TileStat label="Avg" value={stats.avg} unit={s.unit} color={d.text} />
+          <TileStat label="Last" value={stats.last} unit={s.unit} color={d.success} />
+        </div>
+      )}
+    </div>
+  );
+}
+
+// One of the three figures under a tile. The value uses the same compact
+// ladder as the chart axis and the old metric cards ("202.3B", "1.2k"), so a
+// tile cannot disagree with the axis above it; the hover title keeps the exact
+// figure and units. Compact values are short enough for a third of a tile, and
+// the labels stay 9px so three columns never collide.
+function TileStat({ label, value, unit, color }) {
+  const { C: d } = useTheme();
+  return (
+    <div style={{ minWidth: 0, textAlign: 'center' }} title={formatGoalValue(value, unit)}>
+      <div style={{
+        fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color,
+        fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap',
+        overflow: 'hidden', textOverflow: 'ellipsis',
+      }}>{formatMetricNumber(value)}</div>
+      <div style={{ fontSize: '9px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{label}</div>
     </div>
   );
 }

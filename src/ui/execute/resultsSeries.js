@@ -179,7 +179,11 @@ export function seriesValueAt(result, series, i) {
     const total = present.reduce((sum, n) => sum + n, 0);
     return series.aggregate === 'mean' ? total / present.length : total;
   }
-  return series.element !== null ? raw?.[series.element] : raw;
+  // `null` and `undefined` both mean a scalar series. expandSeries always
+  // sets the key, but a caller-built series (a test, the published page's
+  // exposed list) may omit it; reading raw[undefined] would silently turn the
+  // whole series into no values.
+  return series.element != null ? raw?.[series.element] : raw;
 }
 
 // A series' finite values, for summaries (peak/mean/last).
@@ -386,20 +390,6 @@ export function groupBySubModel(items, model, resolveId = item => item.id) {
   const groups = [...byId.values()].filter(g => g.items.length > 0);
   if (ungrouped.items.length > 0) groups.push(ungrouped);
   return groups.length > 1 ? groups : null;
-}
-
-// The per-group `hiddenKeys` set fed into ResultsMetricCards/
-// ResultsOverlayChart/ResultsPerVariableGrid so rendering the SAME
-// component once per sub-model group (from groupBySubModel's series-shaped
-// groups) shows only that group's variables — no changes needed inside
-// those three components at all, since they already filter by hiddenKeys
-// for the unrelated "Series" show/hide affordance; this reuses that exact
-// mechanism instead of teaching each component a second grouping concept.
-export function maskToGroup(hiddenKeys, allSeries, groupSeries) {
-  const groupKeys = new Set(groupSeries.map(s => s.key));
-  const masked = new Set(hiddenKeys);
-  for (const s of allSeries) if (!groupKeys.has(s.key)) masked.add(s.key);
-  return masked;
 }
 
 // The modeller's output sections (engine/outputGroups.js), in section order, or

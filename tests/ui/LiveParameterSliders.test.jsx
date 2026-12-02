@@ -1,5 +1,5 @@
 import { describe, test, expect, vi, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, waitFor } from '@testing-library/react';
 import LiveParameterSliders from '../../src/ui/execute/LiveParameterSliders.jsx';
 
 beforeAll(() => {
@@ -66,6 +66,25 @@ describe('LiveParameterSliders', () => {
   test('returns null when there are no overridable constants', () => {
     const { container } = render(<LiveParameterSliders model={{ ...model, constants: [] }} onRunWithOverrides={vi.fn()} />);
     expect(container.firstChild).toBeNull();
+  });
+});
+
+// "Go to slider" from the read-only Parameters list: clear the panel's own
+// name filter, then scroll to and focus the requested row.
+describe('LiveParameterSliders — reveal a parameter', () => {
+  const wide = {
+    ...model,
+    constants: Array.from({ length: 8 }, (_, i) => ({ id: `c${i + 1}`, name: `Param ${i + 1}`, value: i + 1 })),
+  };
+
+  test('clears the filter and focuses the named slider', async () => {
+    const { rerender } = render(<LiveParameterSliders model={wide} onRunWithOverrides={vi.fn()} />);
+    fireEvent.change(screen.getByPlaceholderText('Filter parameters…'), { target: { value: 'Param 1' } });
+    expect(screen.queryByRole('slider', { name: 'Param 8' })).toBeNull();
+
+    rerender(<LiveParameterSliders model={wide} onRunWithOverrides={vi.fn()} reveal={{ id: 'c8', nonce: 1 }} />);
+    await waitFor(() => expect(screen.getByRole('slider', { name: 'Param 8' })).toBeTruthy());
+    await waitFor(() => expect(document.activeElement).toBe(screen.getByRole('slider', { name: 'Param 8' })));
   });
 });
 

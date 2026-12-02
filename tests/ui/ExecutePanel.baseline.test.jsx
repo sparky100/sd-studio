@@ -66,7 +66,7 @@ vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () =>
 vi.mock('../../src/ui/execute/ResultsOverlayChart.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => <div>FLOW_REPLAY</div> }));
-vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => <div>METRIC_CARDS</div> }));
+
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({
   default: ({ label, badge, badgeTitle, children }) => <div>{label}{badge != null && <span title={badgeTitle}>{badge}</span>}{children}</div>,
@@ -154,7 +154,7 @@ describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (on
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
     act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('results-at-a-glance')).toBeTruthy());
     onZenModeChange.mockClear();
     act(() => { screen.getByText('Switch to Diagram').click(); });
     expect(onZenModeChange).toHaveBeenCalledWith(true);
@@ -171,7 +171,7 @@ describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (on
       const onZenModeChange = vi.fn();
       render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
       act(() => { screen.getByText('Run').click(); });
-      await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+      await waitFor(() => expect(screen.getByTestId('results-at-a-glance')).toBeTruthy());
       act(() => { screen.getByText('Switch to Diagram').click(); });
       expect(onZenModeChange).not.toHaveBeenCalledWith(true);
     } finally {
@@ -183,7 +183,7 @@ describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (on
     const onZenModeChange = vi.fn();
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} onZenModeChange={onZenModeChange} />);
     act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('results-at-a-glance')).toBeTruthy());
     act(() => { screen.getByText('Switch to Diagram').click(); });
     onZenModeChange.mockClear();
     act(() => { screen.getByText('Switch to Overlay').click(); });
@@ -191,7 +191,7 @@ describe('ExecutePanel — Diagram (Flow) view drives zen mode automatically (on
   });
 });
 
-describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and Metrics', () => {
+describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and At a glance', () => {
   test('all three disappear when zenMode is true, but the Flow canvas itself stays', async () => {
     const { rerender } = render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} zenMode={false} onZenModeChange={() => {}} />);
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
@@ -202,43 +202,18 @@ describe('ExecutePanel — zen mode hides RunControls, LiveParameterSliders, and
     // below, same component instance).
     act(() => { screen.getByText('Switch to Diagram').click(); });
     act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
-    expect(screen.getByText('Metrics')).toBeTruthy();
+    await waitFor(() => expect(screen.getByTestId('results-at-a-glance')).toBeTruthy());
+    expect(screen.queryByText('Metrics')).toBeNull();
 
     rerender(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} zenMode onZenModeChange={() => {}} />);
     expect(screen.queryByText('NO_BASELINE')).toBeNull();
     expect(screen.queryByText('LIVE_SLIDERS')).toBeNull();
-    expect(screen.queryByText('METRIC_CARDS')).toBeNull();
-    expect(screen.queryByText('Metrics')).toBeNull();
+    expect(screen.queryByTestId('results-at-a-glance')).toBeNull();
     // Zen mode hides chrome, not the results view itself -- still in Flow
     // view (switched above), so that's ResultsFlowReplay (mocked), not a
     // "Results" section label (Flow renders as a direct child, no
     // ResultsSection wrapper).
     expect(screen.getByText('FLOW_REPLAY')).toBeTruthy();
-  });
-});
-
-// Regression: the Metrics badge is the TOTAL recorded series count, which
-// rarely matches how many cards ResultsMetricCards actually shows (it
-// filters to the curated Output Variables) — badgeTitle exists so that gap
-// is explained via tooltip instead of silently confusing.
-describe('ExecutePanel — Metrics badge tooltip explains total vs. curated count', () => {
-  test('badge shows the total series count; its title explains how many are actually shown', async () => {
-    // The mocked useSimulation (top of file) always returns a fixed
-    // single-series result ({timeSeries: {s1: [...]}}) regardless of the
-    // model, so seriesList is always length 1 here — the mismatch this test
-    // exercises is total(1) vs. curated(0), by curating a DIFFERENT
-    // variable ('s2', never actually recorded) so s1 ends up hidden.
-    const m = {
-      id: 'm1', name: 'Test',
-      stocks: [{ id: 's1', name: 'S1' }], flows: [], auxiliaries: [], constants: [],
-      experimentDefaults: { stopTime: 1, dt: 1, integrationMethod: 'euler', outputVariables: ['s2'] },
-    };
-    render(<ExecutePanel model={m} userId="u1" onResult={() => {}} onChange={() => {}} />);
-    act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
-    const badge = screen.getByText('1'); // total recorded: s1
-    expect(badge.title).toMatch(/1 variables recorded.*showing 0 curated output variables/);
   });
 });
 
@@ -269,14 +244,14 @@ describe('ExecutePanel — baseline availability (regression)', () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
     act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('results-at-a-glance')).toBeTruthy());
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
   });
 
   test('a second run makes the first run available as its baseline', async () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByText('Run').click(); });
-    await waitFor(() => expect(screen.getByText('METRIC_CARDS')).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId('results-at-a-glance')).toBeTruthy());
     expect(screen.getByText('NO_BASELINE')).toBeTruthy();
 
     act(() => { screen.getByText('Run').click(); });

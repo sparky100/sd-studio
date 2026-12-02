@@ -1,0 +1,67 @@
+import { describe, test, expect, afterEach, vi } from 'vitest';
+import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import ResultsAtAGlance from '../../src/ui/execute/ResultsAtAGlance.jsx';
+
+afterEach(cleanup);
+
+const model = {
+  stocks: [{ id: 's1', name: 'Customers', units: 'people' }],
+  flows: [],
+  auxiliaries: [],
+  goals: [
+    { id: 'g1', label: 'Customers above 10', variableId: 's1', metric: 'stock final value', operator: '>', target: 10 },
+    { id: 'g2', label: 'Cash stays positive', variableId: 's1', metric: 'always', operator: '>', target: 0 },
+  ],
+};
+
+const goalsEval = [
+  { ...model.goals[0], actual: 12, pass: true, evaluated: true },
+  { ...model.goals[1], actual: null, pass: false, evaluated: true, violatedAt: 2 },
+];
+
+const headlineRows = [
+  { key: 's1', label: 'Customers', unit: 'people', value: 1234 },
+];
+
+describe('ResultsAtAGlance', () => {
+  test('shows each goal as met or missed, with actual and target', () => {
+    render(<ResultsAtAGlance model={model} result={{ timeAxis: [0] }} goals={model.goals} goalsEval={goalsEval} headlineRows={headlineRows} />);
+    expect(screen.getByRole('listitem', { name: 'Customers above 10: met' })).toBeTruthy();
+    expect(screen.getByRole('listitem', { name: 'Cash stays positive: missed' })).toBeTruthy();
+    expect(screen.getByText('12 people > 10.0 people')).toBeTruthy();
+    expect(screen.getByText(/always > 0.00 people/)).toBeTruthy();
+    expect(screen.getByText(/violated at t=2/)).toBeTruthy();
+  });
+
+  test('shows the headline figures compactly, with the exact value on hover', () => {
+    render(<ResultsAtAGlance model={model} result={{ timeAxis: [0] }} goals={model.goals} goalsEval={goalsEval} headlineRows={headlineRows} />);
+    expect(screen.getByText('1.2k')).toBeTruthy();
+    expect(screen.getByText('1.2k').title).toBe('1,234 people');
+  });
+
+  test('"Edit goals" is the editor entry point and opens the editor in place', () => {
+    const onEditGoals = vi.fn();
+    const { rerender } = render(<ResultsAtAGlance model={model} result={null} goals={[]} goalsEval={[]} headlineRows={[]} onEditGoals={onEditGoals} />);
+    const button = screen.getByRole('button', { name: 'Edit goals' });
+    fireEvent.click(button);
+    expect(onEditGoals).toHaveBeenCalledTimes(1);
+    rerender(
+      <ResultsAtAGlance
+        model={model} result={null} goals={[]} goalsEval={[]} headlineRows={[]}
+        onEditGoals={onEditGoals} editingGoals goalsEditor={<div>GOALS_EDITOR</div>}
+      />,
+    );
+    expect(screen.getByRole('button', { name: 'Done editing' })).toBeTruthy();
+    // Not a separate block above the results: the editor is inside the
+    // At-a-glance card, under the goals it edits.
+    const card = screen.getByTestId('results-at-a-glance');
+    expect(card.contains(screen.getByText('GOALS_EDITOR'))).toBe(true);
+  });
+
+  test('before a run it says the figures arrive with the run; without an editor and without content it renders nothing', () => {
+    const { rerender } = render(<ResultsAtAGlance model={model} result={null} goals={model.goals} goalsEval={[]} headlineRows={[]} />);
+    expect(screen.getByText('Run the model to see them.')).toBeTruthy();
+    rerender(<ResultsAtAGlance model={{ ...model, goals: [] }} result={null} goals={[]} goalsEval={[]} headlineRows={[]} />);
+    expect(screen.queryByTestId('results-at-a-glance')).toBeNull();
+  });
+});

@@ -52,6 +52,52 @@ describe('ResultsPerVariableGrid', () => {
   });
 });
 
+// Peak / Avg / Last moved out of the old Metrics cards and onto the tile they
+// describe. The grid only shows them when asked: the published page and the
+// diagram replay pass no `showStats`, so their tiles are unchanged.
+describe('ResultsPerVariableGrid — tile statistics', () => {
+  test('no statistics by default', () => {
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} />);
+    expect(screen.queryByText('Peak')).toBeNull();
+    expect(screen.queryByText('Avg')).toBeNull();
+    expect(screen.queryByText('Last')).toBeNull();
+  });
+
+  test('shows Peak / Avg / Last compactly, with the exact value and units on hover', () => {
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} showStats />);
+    expect(screen.getByText('Peak')).toBeTruthy();
+    expect(screen.getByText('Avg')).toBeTruthy();
+    expect(screen.getByText('Last')).toBeTruthy();
+    expect(screen.getAllByText('3k').length).toBeGreaterThanOrEqual(2); // peak and last
+    expect(screen.getByText('2k')).toBeTruthy(); // avg
+    // Compact values are not the only number available: the hover title keeps
+    // the exact figure and its units.
+    const peak = screen.getAllByText('3k')[0];
+    expect(peak.parentElement.title).toBe('3,000 people');
+  });
+
+  test("reads the run's exact series when a result is supplied", () => {
+    const result = { timeAxis: [0, 1, 2], timeSeries: { pop: [1234, 1500, 1750] } };
+    render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} showStats result={result} />);
+    // Peak and Last are both 1750, so both read 1.8k.
+    expect(screen.getAllByText('1.8k').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('1.5k')).toBeTruthy(); // avg
+    expect(screen.getAllByText('1.8k')[0].parentElement.title).toBe('1,750 people');
+  });
+
+  test("the statistics are this run's, not a comparison line's", () => {
+    const cmpChartData = chartData.map(row => ({ ...row, cmp_r1_pop: row.pop * 100 }));
+    render(
+      <ResultsPerVariableGrid
+        model={model} seriesList={seriesList} chartData={cmpChartData} hiddenKeys={new Set()}
+        comparisonRuns={[{ id: 'r1', label: 'Baseline' }]} showStats
+      />,
+    );
+    expect(screen.getAllByText('3k').length).toBeGreaterThanOrEqual(2);
+    expect(screen.queryByText('300k')).toBeNull();
+  });
+});
+
 // 4A (FN-25, widened): comparison-run overlay lines on the per-variable grid.
 describe('ResultsPerVariableGrid — comparison runs', () => {
   const cmpChartData = chartData.map(row => ({ ...row, cmp_r1_pop: row.pop - 500 }));

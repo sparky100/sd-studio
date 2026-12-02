@@ -38,7 +38,7 @@ describe('ResultsSection', () => {
   });
 
   // Regression: the badge (e.g. Metrics' "46") is often a different count
-  // than what's actually rendered below it (ResultsMetricCards filters to
+  // than what's actually rendered below it (the results views filter to
   // curated Output Variables) — badgeTitle exists to explain that gap via
   // a tooltip instead of leaving it silently confusing.
   describe('badge tooltip', () => {

@@ -1,6 +1,6 @@
 import React from 'react';
 import { describe, test, expect, vi, afterEach } from 'vitest';
-import { render, screen, cleanup, act } from '@testing-library/react';
+import { render, screen, cleanup, act, fireEvent } from '@testing-library/react';
 
 // New "Parameters" section (user report: "for a saved run I should be able
 // to see the parameters settings" -> mirrored into the live Run tab too)
@@ -36,12 +36,14 @@ vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
   default: ({ onRun }) => <button onClick={onRun}>Run</button>,
 }));
 vi.mock('../../src/ui/execute/RunSettingsPanel.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({ default: () => null, evaluateGoals: () => [] }));
+vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({
+  default: () => <div>GOALS_EDITOR</div>,
+  evaluateGoals: () => [],
+}));
 vi.mock('../../src/ui/execute/LiveParameterSliders.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsOverlayChart.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => null }));
-vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
 
 const { default: ExecutePanel } = await import('../../src/ui/execute/ExecutePanel.jsx');
@@ -58,6 +60,18 @@ function model(overrides = {}) {
   };
 }
 
+describe('ExecutePanel — At a glance is the goals entry point', () => {
+  test('Edit goals opens the editor in place, and Done editing closes it — even before a run', () => {
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    expect(screen.getByTestId('results-at-a-glance')).toBeTruthy();
+    expect(screen.queryByText('GOALS_EDITOR')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Edit goals' }));
+    expect(screen.getByText('GOALS_EDITOR')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
+    expect(screen.queryByText('GOALS_EDITOR')).toBeNull();
+  });
+});
+
 describe('ExecutePanel — Parameters section', () => {
   test('shows the model\'s current parameter values once results are showing', async () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
@@ -67,7 +81,7 @@ describe('ExecutePanel — Parameters section', () => {
     act(() => { screen.getByText('Parameters').click(); });
     await screen.findByText('Growth Rate');
     expect(screen.getByText('0.10')).toBeTruthy(); // formatDisplayNumber: 2dp below magnitude 1
-    expect(screen.getByText('S')).toBeTruthy(); // the stock's own initial-value row
+    expect(screen.getByText('50')).toBeTruthy(); // the stock's own initial value
   });
 
   test('no results yet -> no Parameters section rendered at all', () => {
@@ -75,7 +89,7 @@ describe('ExecutePanel — Parameters section', () => {
     expect(screen.queryByText('Growth Rate')).toBeNull();
   });
 
-  test('groups Parameters (and Metrics) by sub-model when the model uses them, plus an Ungrouped bucket', async () => {
+  test('groups Parameters by sub-model when the model uses them, plus an Ungrouped bucket', async () => {
     const grouped = model({
       subModels: [{ id: 'sm1', name: 'Core' }],
       stocks: [
@@ -90,15 +104,12 @@ describe('ExecutePanel — Parameters section', () => {
     });
     render(<ExecutePanel model={grouped} userId="u1" onResult={() => {}} onChange={() => {}} />);
     act(() => { screen.getByText('Run').click(); });
-    // Both sections start collapsed — expand them to reach their group headings.
-    await screen.findByText('Metrics');
-    act(() => { screen.getByText('Metrics').click(); });
+    // Parameters starts collapsed — expand it to reach the group headings.
+    await screen.findByText('Parameters');
     act(() => { screen.getByText('Parameters').click(); });
     await screen.findByText('Growth Rate');
-    // Both the Metrics section (ResultsSubGroup wraps ResultsMetricCards,
-    // mocked to null here, but the group heading itself is real) and the
-    // Parameters section group under "Core".
-    expect(screen.getAllByText('Core').length).toBeGreaterThanOrEqual(2);
+    // The Parameters section groups under "Core" and the ungrouped bucket.
+    expect(screen.getAllByText('Core').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Ungrouped').length).toBeGreaterThanOrEqual(1);
   });
 

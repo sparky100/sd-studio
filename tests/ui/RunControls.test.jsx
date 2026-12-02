@@ -10,7 +10,6 @@ function renderControls(isMobile, overrides = {}) {
       status="idle" onRun={() => {}} onCancel={() => {}} validationErrors={[]}
       isMobile={isMobile}
       showSettings={false} onToggleSettings={() => {}}
-      showGoals={false} onToggleGoals={() => {}}
       showRealityChecks={false} onToggleRealityChecks={() => {}}
       showSliders={false} onToggleSliders={() => {}}
       canSaveRun={false} onSaveRun={() => {}} runSaved={null}
@@ -22,28 +21,32 @@ function renderControls(isMobile, overrides = {}) {
   );
 }
 
-describe('RunControls — Settings/Goals toggle layout', () => {
-  test('desktop: Settings and Goals are directly visible', () => {
+describe('RunControls — Settings/Reality Checks toggle layout', () => {
+  test('desktop: Settings and Reality Checks are directly visible, with no Goals toggle', () => {
     renderControls(false);
     expect(screen.getByRole('button', { name: /Settings/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
-  });
-
-  test('mobile: Settings/Goals are buried in the ☰ menu', () => {
-    renderControls(true);
-    expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /Reality Checks/ })).toBeTruthy();
+    // Goals editing now lives in At a glance's own "Edit goals" button.
     expect(screen.queryByRole('button', { name: /Goals/ })).toBeNull();
   });
 
-  test('mobile: Settings/Goals appear once the ☰ menu is opened', () => {
+  test('mobile: Settings/Reality Checks are buried in the ☰ menu', () => {
+    renderControls(true);
+    expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Reality Checks/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: /Goals/ })).toBeNull();
+  });
+
+  test('mobile: Settings/Reality Checks appear once the ☰ menu is opened', () => {
     renderControls(true);
     fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
     expect(screen.getByRole('button', { name: /Settings/ })).toBeTruthy();
-    expect(screen.getByRole('button', { name: /Goals/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Reality Checks/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Goals/ })).toBeNull();
   });
 });
 
-// 4E (FN-15): Reality Checks toggle sits beside Goals, same show/hide rules.
+// 4E (FN-15): Reality Checks toggle sits beside Settings, same show/hide rules.
 describe('RunControls — Reality Checks toggle (4E)', () => {
   test('desktop: Reality Checks is directly visible and calls onToggleRealityChecks', () => {
     const onToggle = vi.fn();

@@ -30,8 +30,8 @@ export function csvField(value) {
 // column "Var[Element]" instead of one "Var" column. Shared by the CSV
 // export and ResultsTable so both present array output the same way.
 // `unit` (v.units, undefined for a dangling id) rides along on every
-// column — same field ResultsPerVariableGrid/ResultsMetricCards already
-// read off resultsSeries.js's expandSeries, just resolved here instead
+// column — same field ResultsPerVariableGrid already reads off
+// resultsSeries.js's expandSeries, just resolved here instead
 // since these two callers work from columns, not a series list.
 // `options` (optional): { element, aggregate } — the segment scope the
 // results views use. `element` keeps one element's column (plus whole-
@@ -100,7 +100,7 @@ export function columnKey(column) {
 }
 
 // "Label (unit)" when a unit is present, else the bare label — same
-// optional-suffix convention as ResultsMetricCards.jsx's own card title.
+// optional-suffix convention as the per-variable tiles' own title.
 // Exported so ResultsTable.jsx's on-screen headers and this file's own
 // CSV header build from the exact same rule — a column header and a
 // metric card (and now the CSV you'd paste it into) never disagree on how

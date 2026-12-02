@@ -111,6 +111,58 @@ describe('ScenarioPanel — new scenario form parameter descriptions', () => {
   });
 });
 
+// A long scenario list used to push the only way to run a comparison off the
+// bottom of the panel. The button now sits above the list (and sticks), the
+// list is bounded, and a name/description filter makes one findable.
+describe('ScenarioPanel — long list, run button and filter', () => {
+  function manyScenarios() {
+    return Array.from({ length: 13 }, (_, i) => ({
+      id: `sc${i + 1}`,
+      name: i === 12 ? 'Special budget' : `Case ${String(i + 1).padStart(2, '0')}`,
+      description: i === 12 ? 'The one with the extra money' : '',
+      overrides: { c1: 0.1 + i / 100 },
+    }));
+  }
+
+  test('Run & Save is above the list and sticky, and the list is bounded with Show more', async () => {
+    getScenarios.mockResolvedValue({ data: manyScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Case 01')).toBeTruthy());
+
+    const run = screen.getByText('▶ Run & Save Comparison');
+    const first = screen.getByText('Case 01');
+    // compareDocumentPosition: 4 = first node follows the run button.
+    expect(run.compareDocumentPosition(first) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(run.parentElement.style.position).toBe('sticky');
+
+    // Ten at a time; three more behind Show more.
+    expect(screen.queryByText('Case 11')).toBeNull();
+    const more = screen.getByRole('button', { name: 'Show 3 more' });
+    fireEvent.click(more);
+    expect(screen.getByText('Case 11')).toBeTruthy();
+    expect(screen.getByText('Special budget')).toBeTruthy();
+  });
+
+  test('filters by name or description, and Clear restores the list', async () => {
+    getScenarios.mockResolvedValue({ data: manyScenarios() });
+    render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
+    await waitFor(() => expect(screen.getByText('Case 01')).toBeTruthy());
+
+    fireEvent.change(screen.getByLabelText('Filter scenarios by name or description'), { target: { value: 'special' } });
+    expect(screen.getByText('1 of 13')).toBeTruthy();
+    expect(screen.getByText('Special budget')).toBeTruthy();
+    expect(screen.queryByText('Case 01')).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByText('13 of 13')).toBeTruthy();
+    expect(screen.getByText('Case 01')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Filter scenarios by name or description'), { target: { value: 'extra money' } });
+    expect(screen.getByText('1 of 13')).toBeTruthy();
+    expect(screen.getByText('Special budget')).toBeTruthy();
+  });
+});
+
 describe('ScenarioPanel — multi-variable comparison (A)', () => {
   test('selecting 2 scenarios and running surfaces every output variable (not 1), with both scenario labels', async () => {
     getScenarios.mockResolvedValue({ data: fourScenarios() });

@@ -1,5 +1,5 @@
-import { describe, test, expect, afterEach } from 'vitest';
-import { render, screen, cleanup } from '@testing-library/react';
+import { describe, test, expect, afterEach, vi } from 'vitest';
+import { render, screen, cleanup, fireEvent } from '@testing-library/react';
 import ResultsParametersSection from '../../src/ui/execute/ResultsParametersSection.jsx';
 
 afterEach(cleanup);
@@ -64,5 +64,80 @@ describe('ResultsParametersSection', () => {
     expect(screen.getByText('Ungrouped')).toBeTruthy();
     expect(screen.getByText('Growth Rate')).toBeTruthy();
     expect(screen.getByText('Other Param')).toBeTruthy();
+  });
+});
+
+// The read-only Parameters list is a lookup, not a second editor: its filter
+// only narrows what is shown, and its override marks say what the run used.
+describe('ResultsParametersSection — filtering and overrides', () => {
+  function many(overrides = {}) {
+    return model({
+      subModels: [
+        { id: 'sm1', name: 'Supply' },
+        { id: 'sm2', name: 'Demand' },
+      ],
+      stocks: [{ id: 's1', name: 'Inventory', initialEquation: '100', subModelId: 'sm1' }],
+      constants: [
+        { id: 'c1', name: 'Growth Rate', value: 0.05, subModelId: 'sm1' },
+        { id: 'c2', name: 'Unit Rate', value: 12, subModelId: 'sm2' },
+        { id: 'c3', name: 'Other One', value: 1, subModelId: 'sm1' },
+        { id: 'c4', name: 'Other Two', value: 2, subModelId: 'sm2' },
+        { id: 'c5', name: 'Other Three', value: 3 },
+        { id: 'c6', name: 'Other Four', value: 4 },
+        { id: 'c7', name: 'Other Five', value: 5 },
+      ],
+      ...overrides,
+    });
+  }
+
+  test('a long list gets a name search and a sub-model filter, and Clear restores it', () => {
+    render(<ResultsParametersSection model={many()} />);
+    expect(screen.getByText('8 of 8')).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Filter parameters by name'), { target: { value: 'unit rate' } });
+    expect(screen.getByText('1 of 8')).toBeTruthy();
+    expect(screen.getByText('Unit Rate')).toBeTruthy();
+    expect(screen.queryByText('Growth Rate')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Clear' }));
+    expect(screen.getByText('8 of 8')).toBeTruthy();
+
+    fireEvent.change(screen.getByLabelText('Filter parameters by sub-model'), { target: { value: 'sm1' } });
+    expect(screen.getByText('3 of 8')).toBeTruthy(); // Inventory, Growth Rate, Other One
+    expect(screen.queryByText('Unit Rate')).toBeNull();
+  });
+
+  test('marks a slider override and links to its slider', () => {
+    const onGo = vi.fn();
+    render(
+      <ResultsParametersSection
+        model={many()}
+        overrideLabels={new Map([['c1', 'Set by the Parameters slider']])}
+        sliderIds={new Set(['c1'])}
+        onGoToSlider={onGo}
+      />,
+    );
+    expect(screen.getByText('Set by the Parameters slider')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Go to slider' }));
+    expect(onGo).toHaveBeenCalledWith('c1');
+  });
+
+  test('an override with no slider gets no link', () => {
+    render(
+      <ResultsParametersSection
+        model={many()}
+        overrideLabels={new Map([['c1', 'Set by a case']])}
+        sliderIds={new Set()}
+        onGoToSlider={() => {}}
+      />,
+    );
+    expect(screen.getByText('Set by a case')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Go to slider' })).toBeNull();
+  });
+
+  test('a saved run can say the value differs from the model as it is now', () => {
+    const runModel = many();
+    const current = many();
+    current.constants = current.constants.map(c => (c.id === 'c1' ? { ...c, value: 0.2 } : c));
+    render(<ResultsParametersSection model={runModel} compareModel={current} />);
+    expect(screen.getByText('Differs from the current model')).toBeTruthy();
   });
 });
