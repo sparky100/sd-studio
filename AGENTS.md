@@ -1,5 +1,72 @@
 # SD Studio — Sprint Log and Decisions
 
+## Run diagram: a reviewer can open a collapsed sub-model
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Sub-model fold state is model-level (`graph.subModelLayout`, shared by Design
+and every read-only canvas — ADR-024), and a large model auto-collapses every
+sub-model on first layout. So the Run/Results **Diagram** opened as a wall of
+boxes, and there was no way to open one to see how it was working. The fold
+toggle was deliberately still wired in `readOnly` (ADR-024's one exception),
+but it wrote through `onChange` — which no Run caller passes — so the button,
+and the View menu's fold rows, had no destination. Design's folds and Run's
+were the same state, so opening a box in Run would also have changed Design.
+
+### Fix — a per-surface fold override (option A)
+- **`withFoldOverride(model, override)`** (`VisualDesigner.jsx`, pure and
+  exported) returns the model with `graph.subModelLayout` patched for the
+  ids a read-only surface has opened or closed. With no override it returns
+  the model unchanged, so Design takes exactly the old path.
+- **`subModelFoldOverride`** (`{ [subModelId]: collapsed }`) is saved with
+  the surface's existing view prefs (`sd.runViewPrefs.<id>`); `loadViewPrefs`
+  validates the shape. The model's fold state remains the default, so Run
+  still opens as the author left it.
+- **The fold toggle writes the override in readOnly** and the model in
+  Design (`changeSubModelFolds`), so the box +, the View menu's per-sub-model
+  row and **Collapse all / Expand all** all work in Run and never edit the
+  model, add undo history or change Design. This also fixes the latent
+  no-handler throw on the other read-only canvases (`LoopDominancePanel`,
+  `Describe`'s diagram preview): they fold locally too.
+- **Every collapse-aware derivation reads the effective model** —
+  `buildGraphForRender`, `buildCollapsedContainerMap`,
+  `buildCollapsedPinMap`, the View menu's folded set and `structureKey` — so
+  members, pipes, causal-link rerouting to a collapsed container, ghost
+  hiding and port pins all follow the box that was opened.
+- **Focus opens the box**: selecting a variable (or a sub-model) in Run whose
+  sub-model is folded opens it first, because the pending-centre effect
+  cannot find an unrendered node. Explorer row clicks, search and the
+  Inspector's reveal all go through this.
+- **View menu → "Use Design's folds"** clears the override, shown only when
+  one exists.
+- **ADR-024 amended**: the model's fold state is still the shared default; a
+  surface may deviate locally, and the override is presentation only — it
+  never reaches the model file or the published payload.
+
+### Not changed
+- Design's fold behaviour (it still writes `graph.subModelLayout`), hidden
+  sub-models, Flatten, and the published simulator payload.
+- No "Run always starts fully collapsed/expanded" setting; the model's folds
+  are still what a fresh Run view opens with.
+- Layouts are shared as before: opening a box in Run shows the members where
+  the author arranged them and does not re-tidy the canvas.
+
+### Verification
+`tests/ui/VisualDesignerRunSubModelFolds.test.jsx` (new, 6): the pure
+override merge; opening a box in readOnly shows its members, calls no
+`onChange`, saves only the Run prefs and survives a remount; closing it is
+the same override; Design still writes the model and keeps no Run override;
+focusing a member opens its box; "Use Design's folds" resets. Updated
+`tests/ui/VisualDesignerSubModels.test.jsx` (the two assertions that pinned
+the old "readOnly calls onChange" contract) and ADR-024.
+`subModelCollisions`, `VisualDesignerLayoutPersistence`,
+`VisualDesignerStructureView`, `ViewMenu`, `VisualDesignerHideElements`,
+`VisualDesigner` 155 passing; full UI suite **268 files / 3,372 tests
+passing**; production build succeeds. No engine, prompt or MCP-bundled code
+changed, so the MCP bundle is not repacked.
+
+---
+
 ## Run results: At a glance, filters, tile metrics and the Scenario list
 **Date:** December 2026 | **Status:** Complete
 

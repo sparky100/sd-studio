@@ -114,16 +114,21 @@ describe('SubModelNode — Run view headline sparkline (ADR-024 §5)', () => {
 });
 
 describe('SubModelNode — readOnly (Run/Flow-replay) collapse exception', () => {
-  // ADR-024: collapse is a view action, not a model edit — it must stay
-  // interactive in readOnly mode even though every other node affordance
-  // (rename, drag, delete, connect) is disabled there.
-  test('the fold toggle still works in readOnly mode and still calls onChange', () => {
+  // ADR-024 (December 2026 amendment): opening/closing a box is a view
+  // action, so it stays live in readOnly mode — but it is the SURFACE's
+  // override, never a model edit. Every other node affordance (rename, drag,
+  // delete, connect) is disabled there.
+  test('the fold toggle stays live in readOnly mode without editing the model', () => {
     setMobile(false);
     const onChange = vi.fn();
-    render(<VisualDesigner model={modelWithSubModel()} onChange={onChange} readOnly />);
+    const { container } = render(<VisualDesigner model={modelWithSubModel()} onChange={onChange} readOnly />);
+    expect(container.querySelectorAll('[title="Collapse sub-model"]').length).toBe(1);
     fireEvent.click(screen.getByTitle('Collapse sub-model'));
-    expect(onChange).toHaveBeenCalledTimes(1);
-    expect(onChange.mock.calls[0][0].graph.subModelLayout.sm1.collapsed).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    // Folded on this canvas: the box now offers Expand and its members are gone.
+    expect(container.querySelectorAll('[title="Expand sub-model"]').length).toBe(1);
+    expect(within(container.querySelector('.react-flow')).getByTitle('Production — 2 variables, collapsed')).toBeTruthy();
+    expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeNull();
   });
 
   test('rename is disabled in readOnly mode (onRename is null)', () => {
@@ -293,13 +298,17 @@ describe('Fold from the View menu — same collapsed:true state as the canvas fo
     expect(container.querySelectorAll('[title="Expand sub-model"]').length).toBe(0);
   });
 
-  test('folding from the View menu works in readOnly too (it is a view action, ADR-024)', () => {
+  test('folding from the View menu works in readOnly as a surface override', () => {
     setMobile(false);
     const onChange = vi.fn();
-    render(<VisualDesigner model={modelWithTwoSubModels()} onChange={onChange} readOnly />);
+    const { container } = render(<VisualDesigner model={modelWithTwoSubModels()} onChange={onChange} readOnly />);
     openSubModelsDropdown();
     fireEvent.click(screen.getByRole('button', { name: 'Collapse Production' }));
-    expect(onChange.mock.calls[0][0].graph.subModelLayout.sm1.collapsed).toBe(true);
+    expect(onChange).not.toHaveBeenCalled();
+    // The canvas reflects it even though the model prop was not rewritten.
+    expect(container.querySelectorAll('[title="Expand sub-model"]').length).toBe(1);
+    expect(container.querySelector('.react-flow__node[data-id="s1"]')).toBeNull();
+    expect(container.querySelector('.react-flow__node[data-id="s2"]')).not.toBeNull();
   });
 });
 
