@@ -14,7 +14,7 @@ import { openAndPrintHtml, downloadBlob, safeFileStem } from '../../reports/repo
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { runConfigFor } from '../execute/FitToDataPanel.jsx';
 import { findVariable } from '../../engine/modelExplanation.js';
-import { formatGoalValue } from '../shared/charts/formatValue.js';
+import { formatGoalValue, labelWithUnit } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { plainName, plainSeriesLabel } from './plainNames.js';
@@ -187,6 +187,14 @@ export function finalValueOf(result, series) {
   return points.length > 0 ? points[points.length - 1][1] : null;
 }
 
+// A headline column's header: the output's name with its unit in brackets,
+// "Waiting time (year)". A percent output's cells already end in "%", so
+// its header does not repeat it.
+export function headlineHeader(series, variable) {
+  if (variable?.displayAsPercent) return series.label;
+  return labelWithUnit(series.label, series.unit ?? variable?.units);
+}
+
 // The headline table: one row per run (the baseline, then each case), one
 // column per headline output, each cell the value at the end of that run.
 // A run still going is a pending cell.
@@ -204,7 +212,7 @@ function HeadlineNumbers({ runs, results, headlines, model }) {
           <tr>
             <th style={{ ...cell, textAlign: 'left', color: d.textMuted, fontWeight: 600 }}>Case</th>
             {headlines.map(s => (
-              <th key={s.key} style={{ ...cell, color: d.textMuted, fontWeight: 600 }}>{s.label}</th>
+              <th key={s.key} style={{ ...cell, color: d.textMuted, fontWeight: 600 }}>{headlineHeader(s, varById.get(s.id))}</th>
             ))}
           </tr>
         </thead>

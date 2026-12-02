@@ -249,6 +249,22 @@ export function formatGoalValue(v, units) {
 const UNIT_SYNONYM_LOOKUP = { dollars: 'dollar', pounds: 'pound', euros: 'euro' };
 const DIMENSIONLESS_UNITS = new Set(['dmnl', 'dimensionless', 'fraction', 'unitless', '1']);
 
+// A label with its unit in brackets, for a column or row header: "Waiting
+// time (year)". The label is left alone when the variable has no unit, a
+// dimensionless one, or one the label already says as a whole word or
+// symbol ("Cost in £" with unit "£", "Delay years" with unit "years").
+export function labelWithUnit(label, unit) {
+  const text = String(label ?? '');
+  const u = String(unit ?? '').trim();
+  if (!u || DIMENSIONLESS_UNITS.has(u.toLowerCase())) return text;
+  const escaped = u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // A word unit must stand as a word ("year" is not in "yearly"); a symbol
+  // unit ("£", "%") just has to appear.
+  const pattern = /^\w/.test(u) && /\w$/.test(u) ? `\\b${escaped}\\b` : escaped;
+  if (new RegExp(pattern, 'i').test(text)) return text;
+  return `${text} (${u})`;
+}
+
 function formatPlainNumber(v) {
   const abs = Math.abs(v);
   if (abs > 0 && abs < 0.01) return v.toLocaleString(undefined, { maximumSignificantDigits: 2 });
