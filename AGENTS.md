@@ -17,12 +17,22 @@ panel.
 - **At a glance** (`ResultsAtAGlance.jsx`, `resultsAtAGlance.js`) replaces
   the Metrics section at the top of the shared `ResultsCanvas`: every goal
   (met / missed / not checked, with actual vs target, in the variable's
-  units) and the curated outputs' final values. It appears on the Run tab
-  (where it is also the goals editor entry point), Run History → Summary and
-  Scenarios.
+  units) and the chosen headline figures' final values. It appears on the Run
+  tab (where it is also the goals editor entry point), Run History → Summary
+  and Scenarios.
+- **Headline figures are a separate choice from Outputs**
+  (`headlineOutputs.js`, model-level `headlineOutputs`). The published
+  simulator's "Headline numbers" already work this way: a few key results,
+  not the charted list. Run → Settings → **Headline figures** picks them, in
+  the author's order; At a glance explains its choice and offers a button
+  straight to that group. Ticking an Output never makes it a headline, and
+  vice versa. The list is preserved through Describe edits and pruned when a
+  variable is deleted. A first publish seeds the published simulator's
+  Headline numbers from it, filtered to the outputs being exposed.
 - **Headline figures follow the segment picker** — East, West or the combined
   "all segments" value — so the quick read and the chart beside it cannot
-  disagree. With no curated outputs it falls back to the stocks.
+  disagree. No headline chosen means no headline strip (not a fallback to
+  Outputs or stocks).
 - **Peak / Avg / Last move onto each per-variable tile.** The old Metrics
   cards are gone (`ResultsMetricCards.jsx` and its test deleted, and
   `maskToGroup` with them). The stats row is under the title, above the tile
@@ -57,9 +67,11 @@ panel.
    be added; "Edit goals" toggles the existing `GoalsPanel` in place.
 2. **At a glance is read-only where there is no live model** (Summary,
    Scenarios). A saved run has no goals editor.
-3. **The headline strip follows the segment picker**, matching the charts
-   rather than the published page's whole-variable convention. The published
-   page keeps its own headline table.
+3. **Headlines are chosen, not inferred.** They are a separate list from
+   Outputs, because a key result is often not one of the charts (the published
+   page's headline numbers make the same distinction). The strip follows the
+   segment picker, matching the charts; the published page keeps its own
+   headline table.
 4. **Tile statistics use the compact ladder and exact hover**, never an
    overlay on the plot: a tile is narrow and a value can span 1e-3 to 1e12.
 5. **Override labels are per surface, and honest.** Slider overrides are only
@@ -80,19 +92,21 @@ panel.
 
 ### Verification
 New `tests/ui/resultsFilter.test.js`, `parameterOverrides.test.js`,
-`resultsAtAGlance.test.js`, `ResultsAtAGlance.test.jsx`,
-`ResultsCanvas.filter.test.jsx`; extended `ResultsPerVariableGrid` (stats
-on/off, exact hover, comparison independence), `ResultsParametersSection`
-(name/sub-model filter, override link, saved-run difference),
-`ScenarioPanel.perVariable` (sticky button above list, pagination, filter),
-`ExecutePanel.parameters` (Edit goals before a run), `LiveParameterSliders`
-(reveal focuses and clears the filter), and the existing ResultsCanvas/
+`headlineOutputs.test.js`, `resultsAtAGlance.test.js`,
+`ResultsAtAGlance.test.jsx`, `ResultsCanvas.filter.test.jsx`,
+`RunSettingsPanel.headlines.test.jsx`; extended `ResultsPerVariableGrid`
+(stats on/off, exact hover, comparison independence),
+`ResultsParametersSection` (name/sub-model filter, override link, saved-run
+difference), `ScenarioPanel.perVariable` (sticky button above list,
+pagination, filter), `ExecutePanel.parameters` (Edit goals before a run;
+Choose headline figures opens the group), `LiveParameterSliders` (reveal
+focuses and clears the filter), `resolveNodesDelete` and `preservedFields`
+(headline list pruned and preserved), and the existing ResultsCanvas/
 RunControls/Summary tests updated to the new contract.
-Engine 151 files / 2,601 passing (3 skipped by design). UI 265 files / 3,349
-tests: 3,348 passing; `initialSubModelLayout` timed out under the full run
-(the repository's known load-sensitive layout test) and passes alone, 25/25.
-Production build succeeds. No engine, prompt or MCP-bundled code changed, so
-the MCP bundle is not repacked.
+Engine 151 files / 2,601 passing (3 skipped by design). UI 267 files / 3,366
+tests, all passing (the full run was given `--maxWorkers=2` after the default
+worker count ran a few forks out of memory). Production build succeeds. No
+engine, prompt or MCP-bundled code changed, so the MCP bundle is not repacked.
 
 ---
 

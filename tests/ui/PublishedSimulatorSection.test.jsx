@@ -168,6 +168,24 @@ describe('PublishedSimulatorSection', () => {
     expect(settings.enabled).toBe(true);
   });
 
+  // The app's At-a-glance headlines seed the published headline numbers, but
+  // only for outputs the owner is exposing: a visitor cannot read a headline
+  // for a line that is not on the page.
+  test('a first publish starts headline numbers from the model’s chosen headlines, exposed only', async () => {
+    getSimulatorSettings.mockResolvedValue({ data: null, error: null });
+    saveSimulatorSettings.mockResolvedValue({ data: published, error: null });
+    render(<PublishedSimulatorSection modelId="m1" model={{
+      ...model,
+      experimentDefaults: { outputVariables: ['s1'] },
+      headlineOutputs: ['s1', 'f1'],
+    }} />);
+    fireEvent.click(await screen.findByText('Publish simulator'));
+    await waitFor(() => expect(saveSimulatorSettings).toHaveBeenCalled());
+    const [, settings] = saveSimulatorSettings.mock.calls[0];
+    expect(settings.exposedOutputs).toEqual(['s1']);
+    expect(settings.headlineOutputs).toEqual(['s1']);
+  });
+
   // The author curated these in Run → Settings → Output Variables. Those
   // are the outputs worth showing a client.
   test('the default outputs are the ones the author marked in the Run settings', async () => {

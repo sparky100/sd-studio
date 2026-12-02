@@ -81,6 +81,7 @@ function model() {
     id: 'm1', name: 'Test',
     stocks: [{ id: 's1', name: 'S' }], flows: [], auxiliaries: [], constants: [],
     experimentDefaults: { stopTime: 1, dt: 1, integrationMethod: 'euler', outputVariables: ['s1'] },
+    headlineOutputs: ['s1'],
   };
 }
 

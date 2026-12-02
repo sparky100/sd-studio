@@ -30,6 +30,9 @@ const flatModel = {
   experimentDefaults: {
     outputVariables: ['s1', 's2', 's3', 's4', 'f1', 'f2', 'a1', 'a2'],
   },
+  // The headline strip is its own choice; Alpha is the quick read even when
+  // the charts are filtered.
+  headlineOutputs: ['s1'],
 };
 
 function result() {

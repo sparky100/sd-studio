@@ -7,25 +7,29 @@ import {
 } from './resultsAtAGlance.js';
 
 // The quick read at the top of Results: every goal (met, missed or not
-// checked) and the curated output variables' final values, in the segment
+// checked) and the chosen headline figures' final values, in the segment
 // scope the charts are using.
 //
 // "Edit goals" is the only way into the goals editor on the Run tab; it opens
 // the existing GoalsPanel in place. Summary and Scenarios have no live model to
 // edit, so they render the same block read-only.
 export default function ResultsAtAGlance({
-  model, result, goals = [], goalsEval = [], headlineRows = [],
-  onEditGoals = null, editingGoals = false, goalsEditor = null,
+  model, result, goals = [], goalsEval = [], headlineRows = [], headlineChoiceCount = 0,
+  onEditGoals = null, editingGoals = false, goalsEditor = null, onChooseHeadlines = null,
 }) {
   const { C: d } = useTheme();
   const rows = goalsEval.length > 0 ? goalsEval : goals;
   const hasGoals = rows.length > 0;
   const canEdit = !!onEditGoals;
   const hasHeadlines = headlineRows.length > 0;
+  // On the Run tab the section is also the way to choose headlines; on a saved
+  // run it appears only when there is something to show (or a stale choice to
+  // explain).
+  const showHeadlineSection = hasHeadlines || !!onChooseHeadlines || headlineChoiceCount > 0;
   // Before a run on the Run tab the card is still useful: it is where goals
-  // are found and edited, and it says the figures arrive with the run. Other
-  // surfaces never render it without a result.
-  if (!hasGoals && !hasHeadlines && !(canEdit && !result)) return null;
+  // and headlines are found and edited, and it says the figures arrive with
+  // the run. Other surfaces never render it without a result.
+  if (!hasGoals && !showHeadlineSection && !(canEdit && !result)) return null;
 
   return (
     <div
@@ -104,15 +108,27 @@ export default function ResultsAtAGlance({
         {editingGoals && goalsEditor}
       </section>
 
+      {showHeadlineSection && (
       <section aria-label="Headline figures">
-        <div style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted, marginBottom: t.space.xs }}>
-          {result ? 'Headline figures, at the end of the run' : 'Headline figures'}
+        <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: t.space.sm, flexWrap: 'wrap', marginBottom: t.space.xs }}>
+          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>
+            {result ? 'Headline figures, at the end of the run' : 'Headline figures'}
+          </span>
+          {onChooseHeadlines && (
+            <button
+              type="button"
+              onClick={onChooseHeadlines}
+              style={{ padding: 0, background: 'none', border: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}
+            >Choose headline figures</button>
+          )}
         </div>
-        {!result ? (
-          <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>Run the model to see them.</p>
-        ) : !hasHeadlines ? (
+        {!hasHeadlines ? (
           <p style={{ margin: 0, fontSize: t.fontSize.xs, color: d.textMuted }}>
-            No output variables are recorded in this view — choose them in ⚙ Settings → Output sections.
+            {headlineChoiceCount > 0
+              ? (result
+                ? 'The chosen headline figures were not recorded in this run.'
+                : 'Run the model to see them.')
+              : 'No headline figures chosen. They are separate from Outputs: a key result need not be one of the charts.'}
           </p>
         ) : (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: t.space.sm }}>
@@ -137,6 +153,7 @@ export default function ResultsAtAGlance({
           </div>
         )}
       </section>
+      )}
     </div>
   );
 }

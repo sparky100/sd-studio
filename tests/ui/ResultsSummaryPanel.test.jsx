@@ -33,6 +33,8 @@ const modelSnapshot = {
   constants: [], tableFunctions: [], causalLinks: [],
   graph: { nodes: {}, edges: [] },
   experimentDefaults: { outputVariables: ['s1'], stopTime: 2, dt: 0.25, integrationMethod: 'rk4' },
+  // Headline figures are a separate choice from Outputs.
+  headlineOutputs: ['s1'],
   goals: [{ id: 'g1', label: 'Goal one', metric: 'stock final value', variableId: 's1', operator: '<', target: 100 }],
 };
 

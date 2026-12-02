@@ -1,11 +1,12 @@
-// The "At a glance" block's data: the curated headline figures at the end of
+// The "At a glance" block's data: the chosen headline figures at the end of
 // the run, and the goal rows. Pure, so the numbers can be tested without a
 // browser and the component stays a rendering layer.
 //
 // Headline figures follow the SEGMENT scope the charts are using. A model with
 // East and West charted separately shows East's and West's final values;
 // "All segments" shows the combined figure buildAggregateSeries computed. So
-// the quick read and the line beside it cannot disagree.
+// the quick read and the line beside it cannot disagree. WHICH variables are
+// headlines is `headlineOutputs.js`'s separate question.
 
 import { formatGoalValue, formatMetricNumber } from '../shared/charts/formatValue.js';
 import { seriesValueAt } from './resultsSeries.js';
@@ -14,19 +15,6 @@ export function unitsForVariable(model, id) {
   const v = [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || [])]
     .find(x => x.id === id);
   return v?.units ?? v?.outputUnits;
-}
-
-// The series the headline strip shows. The author's curated output variables
-// come first; with none curated, the stocks (the same fallback the published
-// page uses). Either way the list is already segment-scoped by the caller.
-export function headlineSeriesFor(seriesList, model, outputVariables) {
-  const list = seriesList || [];
-  if (Array.isArray(outputVariables) && outputVariables.length > 0) {
-    const keep = new Set(outputVariables);
-    return list.filter(s => keep.has(s.id));
-  }
-  const stocks = new Set((model?.stocks || []).map(s => s.id));
-  return list.filter(s => stocks.has(s.id));
 }
 
 // The last finite value of a series. A missing element at the final stored

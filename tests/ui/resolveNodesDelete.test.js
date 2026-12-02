@@ -20,6 +20,7 @@ describe('resolveNodesDelete — what else goes with a variable', () => {
     flows: [], auxiliaries: [{ id: 'a', name: 'A', equation: 'S' }], constants: [], tableFunctions: [],
     tests: [{ id: 't1', variableId: 'a' }, { id: 't2', variableId: 's' }],
     experimentDefaults: { stopTime: 5, outputVariables: ['a', 's'], hiddenSliderParams: ['a'] },
+    headlineOutputs: ['a', 's'],
     subModels: [{ id: 'sm', name: 'G', headlineVariableId: 'a' }, { id: 'sm2', name: 'H', headlineVariableId: 's' }],
   });
 
@@ -29,6 +30,7 @@ describe('resolveNodesDelete — what else goes with a variable', () => {
     expect(m.experimentDefaults.outputVariables).toEqual(['s']);
     expect(m.experimentDefaults.hiddenSliderParams).toEqual([]);
     expect(m.experimentDefaults.stopTime).toBe(5);
+    expect(m.headlineOutputs).toEqual(['s']);
     expect(m.subModels).toEqual([{ id: 'sm', name: 'G', headlineVariableId: null }, { id: 'sm2', name: 'H', headlineVariableId: 's' }]);
   });
 
