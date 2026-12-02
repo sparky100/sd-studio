@@ -164,7 +164,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
   };
 
   return (
-    <div style={{ maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
+    <div style={{ width: '100%', boxSizing: 'border-box', maxWidth: '100%', margin: '0 auto 16px', padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderRadius: t.radius.md }}>
       <SettingsGroup
         id="run" first title="Run settings" summary={runSettingsSummary(ed, nameOf)}
         open={openPanels.run} onToggle={() => togglePanel('run')}
