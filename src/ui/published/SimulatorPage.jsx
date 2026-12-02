@@ -4,7 +4,7 @@ import { publishedFingerprint, publishedRuns } from './precomputedRuns.js';
 import { useSimulation } from '../execute/useSimulation.js';
 import { publishedConfig } from './precomputedRuns.js';
 import { applyOverrides, listOverridableVariables, parseOverrideKey } from '../../engine/applyOverrides.js';
-import { expandSeries, buildChartData, filterChartDataToSeries, mergeComparisonData } from '../execute/resultsSeries.js';
+import { expandSeries, buildAggregateSeries, buildChartData, filterChartDataToSeries, mergeComparisonData, seriesForSegment, segmentChoicesFor, ALL_SEGMENTS } from '../execute/resultsSeries.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import { validateModel } from '../../engine/validator.js';
 import ResultsPerVariableGrid from '../execute/ResultsPerVariableGrid.jsx';
@@ -16,6 +16,7 @@ import { readShareParams, buildShareSearch, movedValues } from './shareLink.js';
 import { leverGroups } from '../execute/sliderUtils.js';
 import { plainName, plainSeriesLabel, plainModel } from './plainNames.js';
 import PublishedCaseComparison, { publishedOutputGroups, limitChartGroups, ShowAllCharts, FIRST_CHART_COUNT } from './PublishedCaseComparison.jsx';
+import SegmentPicker from '../shared/SegmentPicker.jsx';
 import { formatGoalValue } from '../shared/charts/formatValue.js';
 import { findVariable } from '../../engine/modelExplanation.js';
 import Markdown from '../shared/Markdown.jsx';
@@ -207,6 +208,9 @@ export default function SimulatorPage({ modelId }) {
   // or the interactive model (the exploration). The cases are the
   // deliverable, so they are what a client sees first.
   const [view, setView] = useState('compare');
+  // The segment a visitor is reading, shared by the charts and the data
+  // table. Null until a run supplies the segments; the first one is shown.
+  const [segmentChoice, setSegmentChoice] = useState(null);
   // On a phone the parameters start collapsed — see the aside below.
   const [paramsOpen, setParamsOpen] = useState(!isMobile);
   const sim = useSimulation();
@@ -468,17 +472,46 @@ export default function SimulatorPage({ modelId }) {
     () => (result && modelJson ? expandSeries(result, modelJson) : []),
     [result, modelJson],
   );
+  // The consolidated series for each segmented output — one line combining
+  // every element — charted when "All segments" is chosen.
+  const aggregateSeries = useMemo(
+    () => (result && modelJson ? buildAggregateSeries(result, modelJson) : []),
+    [result, modelJson],
+  );
+  // Chart data carries both readings, so switching segment does not rebuild
+  // it; the visible series is what filters it.
+  const allSeries = useMemo(() => [...seriesList, ...aggregateSeries], [seriesList, aggregateSeries]);
   const chartData = useMemo(
-    () => (result && modelJson ? buildChartData(result, seriesList, modelJson.experimentDefaults) : []),
-    [result, seriesList, modelJson],
+    () => (result && modelJson ? buildChartData(result, allSeries, modelJson.experimentDefaults) : []),
+    [result, allSeries, modelJson],
   );
 
   // Only the outputs the owner exposed are charted.
-  const visibleSeries = useMemo(
+  const exposedSeries = useMemo(
     () => (exposedOutputIds.size > 0
       ? seriesList.filter(s => exposedOutputIds.has(s.id))
       : seriesList).map(s => ({ ...s, label: plainSeriesLabel(s.label) })),
     [seriesList, exposedOutputIds],
+  );
+  const exposedAggregates = useMemo(
+    () => (exposedOutputIds.size > 0
+      ? aggregateSeries.filter(s => exposedOutputIds.has(s.id))
+      : aggregateSeries).map(s => ({ ...s, label: plainSeriesLabel(s.label) })),
+    [aggregateSeries, exposedOutputIds],
+  );
+  // One segment scope for the charts and the data table below, so a reader
+  // never sees one segment charted and another in the rows. The first
+  // element is the default, as before; "All segments" is a choice of its
+  // own and is never picked silently.
+  const segmentChoices = useMemo(() => segmentChoicesFor(exposedSeries), [exposedSeries]);
+  const chosenSegment = useMemo(() => {
+    if (segmentChoice === ALL_SEGMENTS && segmentChoices.some(c => c.value === ALL_SEGMENTS)) return ALL_SEGMENTS;
+    if (segmentChoice && segmentChoices.some(c => c.value === segmentChoice)) return segmentChoice;
+    return segmentChoices.find(c => c.value !== ALL_SEGMENTS)?.value ?? null;
+  }, [segmentChoice, segmentChoices]);
+  const visibleSeries = useMemo(
+    () => seriesForSegment(exposedSeries, exposedAggregates, chosenSegment),
+    [exposedSeries, exposedAggregates, chosenSegment],
   );
   // The Baseline as a comparison line on every chart, so a visitor always
   // sees how far their slider settings (or a case) move the model from it.
@@ -489,13 +522,14 @@ export default function SimulatorPage({ modelId }) {
     // Its chart data is built from its own series, so a variable missing
     // from one run is a gap in that line rather than a crash.
     const baselineSeries = expandSeries(baselineResult, modelJson);
+    const baselineAggregates = buildAggregateSeries(baselineResult, modelJson);
     return [{
       id: 'baseline',
       label: 'Baseline — the model as published',
-      series: seriesList,
-      chartData: buildChartData(baselineResult, baselineSeries, modelJson.experimentDefaults),
+      series: allSeries,
+      chartData: buildChartData(baselineResult, [...baselineSeries, ...baselineAggregates], modelJson.experimentDefaults),
     }];
-  }, [baselineResult, result, seriesList, modelJson]);
+  }, [baselineResult, result, allSeries, modelJson]);
   const visibleChartData = useMemo(
     () => filterChartDataToSeries(mergeComparisonData(chartData, baselineRuns), visibleSeries, baselineRuns),
     [chartData, visibleSeries, baselineRuns],
@@ -858,6 +892,9 @@ export default function SimulatorPage({ modelId }) {
                   onResults={setCaseResults}
                   initialResults={stored.status === 'stored' ? stored.runs : caseResults}
                   download={offerDownloads ? { title, description, sourceUrl: simulatorUrl(modelId) } : null}
+                  segment={chosenSegment}
+                  segmentChoices={segmentChoices}
+                  onSegmentChange={setSegmentChoice}
                 />
                 )
               )}
@@ -915,6 +952,9 @@ export default function SimulatorPage({ modelId }) {
                       ? `The model under “${selectedCase.name}”.`
                       : 'The model as published.'}
                   </p>
+                  {segmentChoices.length > 0 && (
+                    <SegmentPicker choices={segmentChoices} value={chosenSegment} onChange={setSegmentChoice} />
+                  )}
                   <div style={{ opacity: rerunning ? 0.5 : 1, transition: 'opacity 150ms' }} aria-busy={rerunning}>
                   {outputGroups ? chartLimit.groups.map(g => (
                     <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
@@ -970,6 +1010,13 @@ export default function SimulatorPage({ modelId }) {
                 exposedIds={exposedOutputList}
                 allowDownload={!!offerDownloads}
                 comparisons={caseComparisons}
+                element={chosenSegment === ALL_SEGMENTS ? undefined : (chosenSegment ?? undefined)}
+                aggregate={chosenSegment === ALL_SEGMENTS}
+                filterNote={chosenSegment === ALL_SEGMENTS
+                  ? 'All segments combined: levels and rates are summed; per-unit and ratio lines are averaged.'
+                  : chosenSegment
+                    ? `Showing ${segmentChoices.find(c => c.value === chosenSegment)?.label ?? chosenSegment}. Change the segment above.`
+                    : null}
               />
             </section>
           )}

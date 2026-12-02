@@ -50,6 +50,24 @@ export function ruleForUnits(units) {
   return 'end';
 }
 
+// The rule for combining segments (subscript elements) into one line. A
+// different question from ruleForUnits, which is about time: a price is read
+// at period end over time, but across segments it is averaged, not added.
+// Levels and rates add up (population, £/year); per-unit figures, ratios and
+// durations are averaged. A line with no units is treated as a level and
+// summed — the common case for a segmented stock or flow — and money or a
+// count with no denominator sums for the same reason.
+export function aggregateRuleForUnits(units) {
+  const text = String(units || '').trim();
+  if (!text) return 'sum';
+  if (/^(%|percent|percentage|dmnl|dimensionless|ratio|1)$/i.test(text)) return 'mean';
+  const parts = text.split('/').map(s => s.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.slice(1).some(isTimeUnitToken)) return 'sum';
+  if (parts.length > 1) return 'mean';
+  if (isTimeUnitToken(text)) return 'mean';
+  return 'sum';
+}
+
 // The time unit a rate is expressed in: £/year → 'years', MWh/month → 'months'.
 // null when the units are not a rate.
 export function rateTimeUnitOf(units) {
@@ -180,6 +198,21 @@ function seriesFor(result, id) {
   return [{ element: null, values: raw.map(v => Number(v)) }];
 }
 
+// One line for a subscripted variable, its elements combined step by step.
+// A missing element at a step is left out of that step's total rather than
+// turning the line into NaN.
+function combineSegments(series, units) {
+  if (series.length <= 1) return series;
+  const rule = aggregateRuleForUnits(units);
+  const values = series[0].values.map((_, i) => {
+    const present = series.map(s => s.values[i]).filter(Number.isFinite);
+    if (present.length === 0) return NaN;
+    const total = present.reduce((sum, v) => sum + v, 0);
+    return rule === 'mean' ? total / present.length : total;
+  });
+  return [{ element: null, values, aggregate: true, aggregateRule: rule }];
+}
+
 function aggregate(values, indices, rule, axis, factor = 1) {
   const picked = indices.filter(i => Number.isFinite(values[i]));
   if (picked.length === 0) return null;
@@ -212,7 +245,11 @@ function aggregate(values, indices, rule, axis, factor = 1) {
  * @param model   the model (sections come from model.outputGroups)
  * @param result  a run result ({ timeAxis, timeSeries })
  * @param options { period: 'year'|'quarter'|'month'|'slices', slices: number,
- *                  sectionIds: string[]|null }  — sectionIds null/omitted = all
+ *                  sectionIds: string[]|null, onlyVariableIds: string[]|null,
+ *                  element: string, aggregate: boolean }
+ *                  — sectionIds null/omitted = all; element keeps only that
+ *                  segment (plus whole-variable lines); aggregate replaces a
+ *                  subscripted variable's element rows with one combined row.
  */
 export function buildStatement(model, result, options = {}) {
   if (!result?.timeAxis?.length) {
@@ -259,25 +296,35 @@ export function buildStatement(model, result, options = {}) {
     for (const id of section.variableIds) {
       const variable = byId.get(id);
       if (!variable) continue;
-      const series = seriesFor(result, id);
-      if (series.length === 0) {
+      const allSeries = seriesFor(result, id);
+      if (allSeries.length === 0) {
         warnings.push(`${variable.name} was not recorded in this run.`);
         continue;
       }
+      // The segment scope: a chosen element keeps that element's rows (and a
+      // whole-variable line, if the variable has one); aggregate replaces the
+      // elements with one combined line. Omitted, every element is a row.
+      const series = options.aggregate
+        ? combineSegments(allSeries, variable.units)
+        : options.element != null
+          ? allSeries.filter(s => s.element == null || s.element === options.element)
+          : allSeries;
+      if (series.length === 0) continue;
       const rule = ruleForUnits(variable.units);
       const rateUnit = rule === 'integral' ? rateTimeUnitOf(variable.units) : null;
       const rateDays = rateUnit ? dayCountForTime(1, rateUnit) : null;
       const factor = (modelDaysPerStepUnit && rateDays) ? modelDaysPerStepUnit / rateDays : 1;
-      for (const { element, values } of series) {
+      for (const { element, values, aggregate: isAggregate } of series) {
         lines.push({
           kind: 'line',
           variableId: id,
           element,
-          label: element ? `${variable.name}[${element}]` : variable.name,
+          label: isAggregate ? `${variable.name} (all segments)` : (element ? `${variable.name}[${element}]` : variable.name),
           units: variable.units || '',
           rule,
           rateUnit,
           factor,
+          ...(isAggregate ? { aggregate: true } : {}),
           cells: columns.map(column => aggregate(values, column.indices, rule, result.timeAxis, factor)),
         });
       }

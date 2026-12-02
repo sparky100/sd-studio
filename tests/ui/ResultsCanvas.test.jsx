@@ -160,3 +160,49 @@ describe('ResultsCanvas — comparisons', () => {
     expect(screen.getAllByText('Scenario A').length).toBeGreaterThan(0);
   });
 });
+
+// The Run/Results segment scope: one picker above the charts, and the Data
+// and financial tables read the same choice.
+describe('ResultsCanvas — segment scope', () => {
+  const segmentedModel = () => model({
+    stocks: [{ id: 's_pop', name: 'Population', units: 'people', subscript: 'seg', initialEquation: '0' }],
+    flows: [], auxiliaries: [], constants: [],
+    subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+    experimentDefaults: { outputVariables: ['s_pop'] },
+    outputGroups: [{ id: 'g', name: 'Population', variableIds: ['s_pop'] }],
+  });
+  const segmentedResult = () => ({
+    timeAxis: [0, 1],
+    timeSeries: { s_pop: [{ East: 10, West: 20 }, { East: 14, West: 28 }] },
+    meta: {},
+  });
+
+  test('the Data view follows the picker: one segment, then the combined row', () => {
+    render(<ResultsCanvas model={segmentedModel()} result={segmentedResult()} view="Table" hiddenKeys={new Set()} />);
+    const picker = screen.getByLabelText('Segment');
+    expect(picker.value).toBe('__separate_segments__');
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toContain('Population[East] (people)');
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toContain('Population[West] (people)');
+
+    fireEvent.change(picker, { target: { value: 'East' } });
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toContain('Population[East] (people)');
+    expect(screen.queryByText('Population[West] (people)')).toBeNull();
+
+    fireEvent.change(picker, { target: { value: '__all_segments__' } });
+    expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toContain('Population (all segments) (people)');
+    expect(screen.getByText('30')).toBeTruthy();
+    expect(screen.getByText('42')).toBeTruthy();
+  });
+
+  test('a model with no subscripted outputs has no picker', () => {
+    render(<ResultsCanvas model={model()} result={result()} view="Table" hiddenKeys={new Set()} />);
+    expect(screen.queryByLabelText('Segment')).toBeNull();
+  });
+
+  test('the financial table follows the same choice', () => {
+    render(<ResultsCanvas model={segmentedModel()} result={segmentedResult()} view="Statement" hiddenKeys={new Set()} />);
+    fireEvent.change(screen.getByLabelText('Segment'), { target: { value: '__all_segments__' } });
+    expect(screen.getAllByText('Population (all segments)').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Population[East]')).toBeNull();
+  });
+});

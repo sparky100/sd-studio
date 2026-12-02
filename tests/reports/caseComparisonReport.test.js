@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { formatNumber, seriesPointsFromResult, lineChartSvg, caseComparisonHtml, chartSections, LINE_STYLES } from '../../src/reports/caseComparisonReport.js';
+import { ALL_SEGMENTS } from '../../src/engine/segments.js';
 
 describe('formatNumber', () => {
   test('three significant figures, thousands separated', () => {
@@ -21,6 +22,17 @@ describe('seriesPointsFromResult', () => {
   });
   test('one element of a subscripted series', () => {
     expect(seriesPointsFromResult(result, { id: 'a1', element: 'S' })).toEqual([[0, 2], [1, 4], [2, 6]]);
+  });
+
+  test('a consolidated segment series sums its elements, or averages a per-unit line', () => {
+    const sums = seriesPointsFromResult(result, {
+      id: 'a1', element: ALL_SEGMENTS, aggregate: 'sum', elements: ['N', 'S'],
+    });
+    expect(sums).toEqual([[0, 3], [1, 7], [2, 11]]);
+    const means = seriesPointsFromResult(result, {
+      id: 'a1', element: ALL_SEGMENTS, aggregate: 'mean', elements: ['N', 'S'],
+    });
+    expect(means).toEqual([[0, 1.5], [1, 3.5], [2, 5.5]]);
   });
 });
 

@@ -40290,6 +40290,16 @@ function ruleForUnits(units) {
   if (parts.length > 1) return "mean";
   return "end";
 }
+function aggregateRuleForUnits(units) {
+  const text2 = String(units || "").trim();
+  if (!text2) return "sum";
+  if (/^(%|percent|percentage|dmnl|dimensionless|ratio|1)$/i.test(text2)) return "mean";
+  const parts = text2.split("/").map((s) => s.trim()).filter(Boolean);
+  if (parts.length > 1 && parts.slice(1).some(isTimeUnitToken)) return "sum";
+  if (parts.length > 1) return "mean";
+  if (isTimeUnitToken(text2)) return "mean";
+  return "sum";
+}
 function rateTimeUnitOf(units) {
   const parts = String(units || "").split("/").map((s) => s.trim()).filter(Boolean);
   if (parts.length < 2) return null;
@@ -40382,6 +40392,17 @@ function seriesFor(result, id) {
   }
   return [{ element: null, values: raw.map((v) => Number(v)) }];
 }
+function combineSegments(series, units) {
+  if (series.length <= 1) return series;
+  const rule = aggregateRuleForUnits(units);
+  const values = series[0].values.map((_, i) => {
+    const present = series.map((s) => s.values[i]).filter(Number.isFinite);
+    if (present.length === 0) return NaN;
+    const total = present.reduce((sum, v) => sum + v, 0);
+    return rule === "mean" ? total / present.length : total;
+  });
+  return [{ element: null, values, aggregate: true, aggregateRule: rule }];
+}
 function aggregate(values, indices, rule, axis, factor = 1) {
   const picked = indices.filter((i) => Number.isFinite(values[i]));
   if (picked.length === 0) return null;
@@ -40430,25 +40451,28 @@ function buildStatement(model, result, options = {}) {
     for (const id of section.variableIds) {
       const variable = byId.get(id);
       if (!variable) continue;
-      const series = seriesFor(result, id);
-      if (series.length === 0) {
+      const allSeries = seriesFor(result, id);
+      if (allSeries.length === 0) {
         warnings.push(`${variable.name} was not recorded in this run.`);
         continue;
       }
+      const series = options.aggregate ? combineSegments(allSeries, variable.units) : options.element != null ? allSeries.filter((s) => s.element == null || s.element === options.element) : allSeries;
+      if (series.length === 0) continue;
       const rule = ruleForUnits(variable.units);
       const rateUnit = rule === "integral" ? rateTimeUnitOf(variable.units) : null;
       const rateDays = rateUnit ? dayCountForTime(1, rateUnit) : null;
       const factor = modelDaysPerStepUnit && rateDays ? modelDaysPerStepUnit / rateDays : 1;
-      for (const { element, values } of series) {
+      for (const { element, values, aggregate: isAggregate } of series) {
         lines.push({
           kind: "line",
           variableId: id,
           element,
-          label: element ? `${variable.name}[${element}]` : variable.name,
+          label: isAggregate ? `${variable.name} (all segments)` : element ? `${variable.name}[${element}]` : variable.name,
           units: variable.units || "",
           rule,
           rateUnit,
           factor,
+          ...isAggregate ? { aggregate: true } : {},
           cells: columns.map((column) => aggregate(values, column.indices, rule, result.timeAxis, factor))
         });
       }
@@ -44194,7 +44218,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.80";
+var VERSION = "0.8.81";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

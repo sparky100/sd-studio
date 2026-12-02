@@ -64,7 +64,16 @@ export function seriesPointsFromResult(result, series) {
   const values = result.timeSeries?.[series.id] || [];
   return result.timeAxis.map((time, i) => {
     const raw = values[i];
-    const v = series.element !== null && series.element !== undefined ? raw?.[series.element] : raw;
+    let v;
+    if (series.aggregate) {
+      const present = (series.elements || [])
+        .map(element => raw?.[element])
+        .filter(n => typeof n === 'number' && Number.isFinite(n));
+      const total = present.reduce((sum, n) => sum + n, 0);
+      v = present.length === 0 ? null : (series.aggregate === 'mean' ? total / present.length : total);
+    } else {
+      v = series.element !== null && series.element !== undefined ? raw?.[series.element] : raw;
+    }
     return [time, typeof v === 'number' && Number.isFinite(v) ? v : null];
   });
 }

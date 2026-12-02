@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, groupBySection, orderColumnsBySection, maskToGroup, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildAggregateSeries, segmentChoicesFor, seriesForSegment, ALL_SEGMENTS, SEPARATE_SEGMENTS, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, groupBySection, orderColumnsBySection, maskToGroup, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -190,6 +190,120 @@ describe('comparisonRunBadge', () => {
     expect(comparisonRunBadge(0)).toBe('R1');
     expect(comparisonRunBadge(1)).toBe('R2');
     expect(comparisonRunBadge(2)).toBe('R3');
+  });
+});
+
+// The consolidated segment reading: one series combining the elements, for
+// the published simulator's "All segments" option.
+const segmentModel = {
+  subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+  stocks: [{ id: 'pop', name: 'Population', units: 'people', subscripts: ['seg'] }],
+  auxiliaries: [
+    { id: 'price', name: 'Price', units: '£/person', subscripts: ['seg'] },
+    { id: 'total', name: 'Total customers', units: 'people' },
+  ],
+  flows: [],
+};
+
+describe('buildAggregateSeries', () => {
+  const result = {
+    timeAxis: [0, 1],
+    timeSeries: {
+      pop: [{ East: 1, West: 2 }, { East: 3, West: 5 }],
+      price: [{ East: 2, West: 4 }, { East: 4, West: 8 }],
+      total: [10, 20],
+    },
+  };
+
+  test('one combined series per subscripted variable, with its elements and rules', () => {
+    const series = buildAggregateSeries(result, segmentModel);
+    expect(series.map(s => s.id)).toEqual(['pop', 'price']);
+    expect(series[0]).toMatchObject({
+      key: `pop::${ALL_SEGMENTS}`,
+      element: ALL_SEGMENTS,
+      label: 'Population (all segments)',
+      aggregate: 'sum',
+      elements: ['East', 'West'],
+    });
+    // £/person is a per-unit figure, so its consolidated line is an average.
+    expect(series[1].aggregate).toBe('mean');
+  });
+
+  test('a model with no subscripted variables has nothing to combine', () => {
+    expect(buildAggregateSeries(result, { stocks: [], flows: [], auxiliaries: [{ id: 'total', name: 'Total', units: 'people' }] })).toEqual([]);
+  });
+
+  test('buildChartData sums or averages the elements at each step', () => {
+    const series = buildAggregateSeries(result, segmentModel);
+    const data = buildChartData(result, series, {});
+    expect(data.map(r => r[`pop::${ALL_SEGMENTS}`])).toEqual([3, 8]);
+    expect(data.map(r => r[`price::${ALL_SEGMENTS}`])).toEqual([3, 6]);
+  });
+
+  test('a missing element is left out of that step rather than turning the line into NaN', () => {
+    const sparse = {
+      timeAxis: [0, 1],
+      timeSeries: { pop: [{ East: 1, West: 2 }, { East: 3 }] },
+    };
+    const series = buildAggregateSeries(sparse, segmentModel).filter(s => s.id === 'pop');
+    expect(buildChartData(sparse, series, {}).map(r => r[`pop::${ALL_SEGMENTS}`])).toEqual([3, 3]);
+  });
+});
+
+describe('segmentChoicesFor', () => {
+  test('lists every element in model order, after an All segments option', () => {
+    const choices = segmentChoicesFor([
+      { id: 'pop', element: 'East' },
+      { id: 'pop', element: 'West' },
+      { id: 'price', element: 'East' },
+    ]);
+    expect(choices).toEqual([
+      { value: ALL_SEGMENTS, label: 'All segments' },
+      { value: 'East', label: 'East' },
+      { value: 'West', label: 'West' },
+    ]);
+  });
+
+  test('a composite element reads as comma-separated dimensions', () => {
+    const choices = segmentChoicesFor([{ id: 'pop', element: 'East|Widget' }]);
+    expect(choices).toEqual([{ value: 'East|Widget', label: 'East, Widget' }]);
+  });
+
+  test('one element needs no All segments option, and no elements means no picker', () => {
+    expect(segmentChoicesFor([{ id: 'pop', element: 'East' }])).toEqual([{ value: 'East', label: 'East' }]);
+    expect(segmentChoicesFor([{ id: 'total', element: null }])).toEqual([]);
+  });
+
+  test('the editor adds "Each segment separately" first, as its default reading', () => {
+    expect(segmentChoicesFor([{ id: 'pop', element: 'East' }, { id: 'pop', element: 'West' }], { separate: true })).toEqual([
+      { value: SEPARATE_SEGMENTS, label: 'Each segment separately' },
+      { value: ALL_SEGMENTS, label: 'All segments' },
+      { value: 'East', label: 'East' },
+      { value: 'West', label: 'West' },
+    ]);
+  });
+});
+
+describe('seriesForSegment', () => {
+  const whole = { key: 'total', id: 'total', element: null };
+  const east = { key: 'pop::East', id: 'pop', element: 'East' };
+  const west = { key: 'pop::West', id: 'pop', element: 'West' };
+  const combined = { key: `pop::${ALL_SEGMENTS}`, id: 'pop', element: ALL_SEGMENTS, aggregate: 'sum' };
+
+  test('a chosen element keeps whole-variable series and that element only', () => {
+    expect(seriesForSegment([whole, east, west], [combined], 'East')).toEqual([whole, east]);
+  });
+
+  test('All segments swaps the elements for the combined series in their place', () => {
+    expect(seriesForSegment([whole, east, west], [combined], ALL_SEGMENTS)).toEqual([whole, combined]);
+  });
+
+  test('no choice means no filter', () => {
+    expect(seriesForSegment([whole, east, west], [combined], null)).toEqual([whole, east, west]);
+  });
+
+  test('"Each segment separately" keeps every element', () => {
+    expect(seriesForSegment([whole, east, west], [combined], SEPARATE_SEGMENTS)).toEqual([whole, east, west]);
   });
 });
 

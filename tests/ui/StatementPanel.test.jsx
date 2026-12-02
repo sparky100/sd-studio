@@ -184,3 +184,50 @@ describe('StatementPanel — arranging the lines', () => {
     expect(written.outputGroups[0].name).toBe('P&L');
   });
 });
+
+// The published page's segment picker scopes the table too: one segment's
+// rows, or one combined row per variable for "All segments".
+describe('StatementPanel — a segment scope', () => {
+  const segmentedModel = () => ({
+    stocks: [{ id: 's_pop', name: 'Population', units: 'people', subscripts: ['seg'] }],
+    flows: [],
+    auxiliaries: [],
+    constants: [],
+    subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+    experimentDefaults: { stopTime: 2, dt: 1 },
+    outputGroups: [{ id: 'g', name: 'Population', variableIds: ['s_pop'] }],
+  });
+  const segmentedResult = () => ({
+    timeAxis: [0, 1, 2],
+    timeSeries: {
+      s_pop: [{ East: 10, West: 20 }, { East: 12, West: 24 }, { East: 14, West: 28 }],
+    },
+  });
+
+  test('element keeps that segment and says so', () => {
+    render(<StatementPanel model={segmentedModel()} result={segmentedResult()} element="East" filterNote="Showing East." />);
+    expect(screen.getByText('Population[East]')).toBeTruthy();
+    expect(screen.queryByText('Population[West]')).toBeNull();
+    expect(screen.getByText('Showing East.')).toBeTruthy();
+  });
+
+  test('aggregate shows one combined row, and the CSV follows it', () => {
+    render(<StatementPanel model={segmentedModel()} result={segmentedResult()} aggregate filterNote="All segments combined." />);
+    expect(screen.getByText('Population (all segments)')).toBeTruthy();
+    expect(screen.queryByText('Population[East]')).toBeNull();
+    expect(screen.getByText('All segments combined.')).toBeTruthy();
+    const row = screen.getByText('Population (all segments)').closest('tr');
+    expect(row.textContent).toContain('42');
+    fireEvent.click(screen.getByRole('button', { name: /Download CSV/ }));
+    const [text] = downloadText.mock.calls.at(-1);
+    expect(text).toContain('Population (all segments)');
+    expect(text).not.toContain('Population[East]');
+  });
+
+  test('without a scope every element is a row', () => {
+    render(<StatementPanel model={segmentedModel()} result={segmentedResult()} />);
+    expect(screen.getByText('Population[East]')).toBeTruthy();
+    expect(screen.getByText('Population[West]')).toBeTruthy();
+    expect(screen.queryByText('Population (all segments)')).toBeNull();
+  });
+});

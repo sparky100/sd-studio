@@ -44,7 +44,7 @@ function formatCell(value, units) {
 
 // onChangeModel (optional) lets the modeller arrange the lines: the report
 // layout editor opens above the table. The published page has no editor.
-export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true, comparisons = [], onChangeModel = null }) {
+export default function StatementPanel({ model, result, showScope = true, exposedIds = null, allowDownload = true, comparisons = [], onChangeModel = null, element = undefined, aggregate = false, filterNote = null }) {
   const { C: d } = useTheme();
   const [arranging, setArranging] = useState(false);
   const [period, setPeriod] = useState(null);
@@ -52,9 +52,17 @@ export default function StatementPanel({ model, result, showScope = true, expose
   const [runId, setRunId] = useState('this');
   const [mode, setMode] = useState('values');
 
+  // The segment scope, if a caller set one. `element` keeps one segment's
+  // rows (whole-variable lines still show); `aggregate` replaces every
+  // subscripted variable's element rows with one combined row.
+  const segmentOptions = {
+    ...(element != null ? { element } : {}),
+    ...(aggregate ? { aggregate: true } : {}),
+  };
+
   const statement = useMemo(
-    () => buildStatement(model, result, { ...(period ? { period } : {}), ...(exposedIds ? { onlyVariableIds: exposedIds } : {}) }),
-    [model, result, period, exposedIds],
+    () => buildStatement(model, result, { ...(period ? { period } : {}), ...(exposedIds ? { onlyVariableIds: exposedIds } : {}), ...segmentOptions }),
+    [model, result, period, exposedIds, element, aggregate],
   );
 
   const sectionIds = useMemo(
@@ -79,6 +87,7 @@ export default function StatementPanel({ model, result, showScope = true, expose
       period: statement.period,
       sectionIds,
       ...(exposedIds ? { onlyVariableIds: exposedIds } : {}),
+      ...segmentOptions,
     };
     const base = buildStatement(model, result, options);
     const chosen = selected.id === 'this' ? base : buildStatement(selected.model, selected.result, options);
@@ -88,7 +97,7 @@ export default function StatementPanel({ model, result, showScope = true, expose
     return (mode === 'difference' && selected.id !== 'this')
       ? differenceStatement(base, chosen)
       : chosen;
-  }, [model, result, selected, statement.period, sectionIds, exposedIds, mode]);
+  }, [model, result, selected, statement.period, sectionIds, exposedIds, mode, element, aggregate]);
 
   const toggle = (id) => setHidden(prev => {
     const next = new Set(prev);
@@ -190,6 +199,10 @@ export default function StatementPanel({ model, result, showScope = true, expose
             </label>
           ))}
         </div>
+      )}
+
+      {filterNote && (
+        <p style={{ margin: '0 0 8px', fontSize: t.fontSize.xs, color: d.textMuted }}>{filterNote}</p>
       )}
 
       {scoped.columns.length === 0 || scoped.rows.length === 0 ? (

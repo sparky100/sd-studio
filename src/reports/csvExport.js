@@ -7,6 +7,8 @@
 import { dateForTime, isCalendarModeEnabled } from '../engine/calendarTime.js';
 import { getSubscripts, elementsOfSubscripts } from '../engine/subscriptUtils.js';
 import { orderItemsBySections } from '../engine/outputGroups.js';
+import { ALL_SEGMENTS } from '../engine/segments.js';
+import { aggregateRuleForUnits } from '../engine/statementTable.js';
 
 function getVariable(id, model) {
   const all = [
@@ -31,10 +33,17 @@ export function csvField(value) {
 // column — same field ResultsPerVariableGrid/ResultsMetricCards already
 // read off resultsSeries.js's expandSeries, just resolved here instead
 // since these two callers work from columns, not a series list.
-export function expandOutputColumns(result, model) {
+// `options` (optional): { element, aggregate } — the segment scope the
+// results views use. `element` keeps one element's column (plus whole-
+// variable columns); `aggregate` replaces every subscripted variable's
+// element columns with one combined column, "Name (all segments)". Omitted,
+// every element gets its own column, exactly as before.
+export function expandOutputColumns(result, model, options = {}) {
   if (!result) return [];
   const ranges = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
   const columns = [];
+  const wantAggregate = options.aggregate === true;
+  const onlyElement = options.element;
   for (const id of Object.keys(result.timeSeries)) {
     const v = getVariable(id, model);
     // getSubscripts reads both the legacy `subscript` and the current
@@ -44,14 +53,50 @@ export function expandOutputColumns(result, model) {
     // Same element keys and labels as resultsSeries.js's expandSeries.
     const subs = getSubscripts(v);
     if (subs.length > 0) {
-      for (const element of elementsOfSubscripts(subs, ranges)) {
-        columns.push({ id, element, label: `${v.name}[${element.split('|').join(', ')}]`, unit: v.units });
+      const elements = elementsOfSubscripts(subs, ranges);
+      if (wantAggregate) {
+        columns.push({
+          id,
+          element: ALL_SEGMENTS,
+          label: `${v?.name || id} (all segments)`,
+          unit: v?.units,
+          aggregate: aggregateRuleForUnits(v?.units),
+          elements,
+        });
+      } else {
+        for (const element of elements) {
+          if (onlyElement != null && element !== onlyElement) continue;
+          columns.push({ id, element, label: `${v.name}[${element.split('|').join(', ')}]`, unit: v.units });
+        }
       }
     } else {
       columns.push({ id, element: null, label: v?.name || id, unit: v?.units });
     }
   }
   return columns;
+}
+
+// The value of one column at one step. An element reads its value; a
+// whole-variable column reads the number; an aggregate sums (or averages,
+// for a per-unit line) the elements present at that step.
+export function columnValue(raw, column) {
+  if (!column) return undefined;
+  if (column.aggregate) {
+    const present = (column.elements || [])
+      .map(element => raw?.[element])
+      .filter(n => typeof n === 'number' && Number.isFinite(n));
+    if (present.length === 0) return null;
+    const total = present.reduce((sum, n) => sum + n, 0);
+    return column.aggregate === 'mean' ? total / present.length : total;
+  }
+  return column.element !== null ? raw?.[column.element] : raw;
+}
+
+// The chart-data key for a column: the same key expandSeries/buildChartData
+// and mergeComparisonData use, so a table cell and a chart line can never
+// point at different data.
+export function columnKey(column) {
+  return column.element !== null && column.element !== undefined ? `${column.id}::${column.element}` : column.id;
 }
 
 // "Label (unit)" when a unit is present, else the bare label — same
@@ -75,11 +120,11 @@ export function columnHeaderLabel(c) {
 // renders, so an exported column reads identically to its on-screen one.
 // Defaults to [] so every pre-existing 3-arg call is byte-identical to
 // before this parameter existed.
-export function buildResultsCsv(result, model, timeUnit, comparisons = []) {
+export function buildResultsCsv(result, model, timeUnit, comparisons = [], options = {}) {
   if (!result || !result.timeAxis) return '';
   const ed = model?.experimentDefaults || {};
   const calMode = isCalendarModeEnabled(ed);
-  const columns = expandOutputColumns(result, model);
+  const columns = expandOutputColumns(result, model, options);
   // The modeller's output sections, when they have arranged any: columns are
   // reordered into section order and each header carries its section name,
   // "Section — Name (unit)". A separate group column would repeat the same
@@ -121,11 +166,11 @@ export function buildResultsCsv(result, model, timeUnit, comparisons = []) {
     const joinTime = Math.round(time * 1000) / 1000;
     const cells = [time, ...dateCell, ...ordered.flatMap(c => {
       const raw = result.timeSeries[c.id][i];
-      const key = c.element !== null ? `${c.id}::${c.element}` : c.id;
+      const key = columnKey(c);
       // Full precision (not rounded like ResultsTable.jsx's on-screen
       // cells) — this export is deliberately a full dump, same convention
       // the primary-run column already followed before comparisons existed.
-      return [c.element !== null ? raw?.[c.element] : raw, ...comparisonsByTime.map(cmp => cmp.byTime.get(joinTime)?.[key])];
+      return [columnValue(raw, c), ...comparisonsByTime.map(cmp => cmp.byTime.get(joinTime)?.[key])];
     })];
     return cells.map(csvField).join(',');
   });
