@@ -50,3 +50,14 @@ describe('GoalsPanel — a goal on one element', () => {
     expect(onChange.mock.calls[0][0].goals[0].element).toBe('West');
   });
 });
+
+describe('GoalsPanel — goal name field', () => {
+  test('the name box grows with the row rather than sitting at a fixed 80px', () => {
+    const model = { stocks: [{ id: 's', name: 'installed_homes' }], flows: [], auxiliaries: [], goals: [{ id: 'g1', label: 'Homes with a heat pump by 2036', metric: 'stock final value', variableId: 's', operator: '>', target: 300000 }] };
+    render(<GoalsPanel model={model} onChange={() => {}} goalsEval={[]} />);
+    const name = screen.getByLabelText('Goal name');
+    expect(name.style.width).toBe('');
+    expect(name.style.minWidth).toBe('140px');
+    expect(name.style.flex).toMatch(/^1 1 220px/);
+  });
+});

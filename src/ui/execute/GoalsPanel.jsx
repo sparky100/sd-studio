@@ -57,9 +57,9 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
             const elements = elementsOf(selectedVar);
             const ev = goalsEval.find(e => e.id === g.id);
             return (
-              <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` }}>
+              <div key={g.id} style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` }}>
                 {ev?.evaluated && <span style={{ display: 'flex', color: ev.pass ? d.success : d.danger, flexShrink: 0 }}>{ev.pass ? <IconCheck size={12} /> : <IconCircleX size={12} />}</span>}
-                <input type="text" value={g.label || ''} placeholder="Label" onChange={e => updateGoal(g.id, { label: e.target.value })} style={{ width: '80px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
+                <input type="text" value={g.label || ''} placeholder="Goal name" aria-label="Goal name" title={g.label || ''} onChange={e => updateGoal(g.id, { label: e.target.value })} style={{ flex: '1 1 220px', minWidth: '140px', maxWidth: '420px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
                 <select value={g.metric || 'stock final value'} onChange={e => updateGoal(g.id, { metric: e.target.value, variableId: null, element: null })} style={{ padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}>
                   <option value="stock final value">{`${NODE_LABELS.stock.singular} final`}</option>
                   <option value="stock mean">{`${NODE_LABELS.stock.singular} mean`}</option>
@@ -93,7 +93,7 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                   <option value=">=">{'>='}</option>
                   <option value="=">{'='}</option>
                 </select>
-                <input type="number" step="any" value={g.target ?? 0} onChange={e => updateGoal(g.id, { target: Number(e.target.value) })} style={{ width: '60px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
+                <input type="number" step="any" value={g.target ?? 0} aria-label={`Target for ${g.label || 'goal'}`} onChange={e => updateGoal(g.id, { target: Number(e.target.value) })} style={{ width: '100px', padding: '4px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }} />
                 {ev?.evaluated && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '60px', textAlign: 'right' }}>{ev.actual != null ? ev.actual.toFixed(2) : ''}</span>}
                 {ev && !ev.evaluated && ev.subscripted && (
                   <span title="A summary metric needs one element. Choose an element, or use an always/never goal for all elements." style={{ fontSize: t.fontSize.xs, color: d.warning }}>choose an element</span>
