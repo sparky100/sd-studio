@@ -9,9 +9,10 @@ import ResultsTable from './ResultsTable.jsx';
 import StatementPanel from './StatementPanel.jsx';
 import SeriesSelectList from '../shared/charts/SeriesSelectList.jsx';
 import {
-  expandSeries, buildChartData, groupBySubModel, maskToGroup,
-  mergeComparisonData, mergeBaselineData,
+  expandSeries, buildAggregateSeries, buildChartData, groupBySubModel, maskToGroup,
+  mergeComparisonData, mergeBaselineData, seriesForSegment, segmentChoicesFor, ALL_SEGMENTS, SEPARATE_SEGMENTS,
 } from './resultsSeries.js';
+import SegmentPicker from '../shared/SegmentPicker.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
@@ -49,11 +50,55 @@ export default function ResultsCanvas({
 }) {
   const { C: d } = useTheme();
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
+  // Which segment the results below read. One scope for the metrics, the
+  // charts, the Data table and the financial table, so they cannot disagree.
+  const [segmentChoice, setSegmentChoice] = useState(null);
 
   const seriesList = useMemo(() => expandSeries(result, model), [result, model]);
-  const visibleMetricCount = seriesList.filter(s => !hiddenKeys?.has(s.key)).length;
-  const chartData = useMemo(() => buildChartData(result, seriesList, model?.experimentDefaults), [result, seriesList, model]);
-  const hasData = chartData.length > 0 && seriesList.length > 0;
+  // One combined series per subscripted variable, available under "All
+  // segments". The chart data carries both readings; the visible list is
+  // what filters it.
+  const aggregateSeries = useMemo(() => buildAggregateSeries(result, model), [result, model]);
+  const allSeries = useMemo(() => [...seriesList, ...aggregateSeries], [seriesList, aggregateSeries]);
+  // The picker's choices come from the series the user is actually curating
+  // (outputVariables) so the default segment cannot belong only to a hidden
+  // variable and blank the visible charts. If everything is hidden, fall
+  // back to every recorded series so the picker still works.
+  const choiceSeries = useMemo(
+    () => {
+      const curated = seriesList.filter(s => !hiddenKeys?.has(s.key));
+      return curated.length > 0 ? curated : seriesList;
+    },
+    [seriesList, hiddenKeys],
+  );
+  const segmentChoices = useMemo(() => segmentChoicesFor(choiceSeries, { separate: true }), [choiceSeries]);
+  const chosenSegment = useMemo(() => {
+    if (segmentChoice === SEPARATE_SEGMENTS && segmentChoices.some(c => c.value === SEPARATE_SEGMENTS)) return SEPARATE_SEGMENTS;
+    if (segmentChoice === ALL_SEGMENTS && segmentChoices.some(c => c.value === ALL_SEGMENTS)) return ALL_SEGMENTS;
+    if (segmentChoice && segmentChoices.some(c => c.value === segmentChoice)) return segmentChoice;
+    // The editor keeps its long-standing per-element view by default; only
+    // a model with no segments has no choice at all.
+    return segmentChoices.some(c => c.value === SEPARATE_SEGMENTS)
+      ? SEPARATE_SEGMENTS
+      : (segmentChoices.find(c => c.value !== ALL_SEGMENTS)?.value ?? null);
+  }, [segmentChoice, segmentChoices]);
+  // An aggregate is hidden when every one of its elements is hidden, so the
+  // default "curated outputs only" rule still applies to the combined line.
+  const visibleSeries = useMemo(() => {
+    const scoped = seriesForSegment(seriesList, aggregateSeries, chosenSegment);
+    if (chosenSegment !== ALL_SEGMENTS || !hiddenKeys) return scoped;
+    return scoped.filter(s => !s.aggregate || (s.elements || []).some(el => !hiddenKeys.has(`${s.id}::${el}`)));
+  }, [seriesList, aggregateSeries, chosenSegment, hiddenKeys]);
+  // The table/statement scope: "each segment separately" means no filter at
+  // all, a real element is that element, and "All segments" is the combined
+  // column.
+  const scopedElement = chosenSegment === ALL_SEGMENTS || chosenSegment === SEPARATE_SEGMENTS
+    ? undefined
+    : (chosenSegment ?? undefined);
+  const scopedAggregate = chosenSegment === ALL_SEGMENTS;
+  const visibleMetricCount = visibleSeries.filter(s => !hiddenKeys?.has(s.key)).length;
+  const chartData = useMemo(() => buildChartData(result, allSeries, model?.experimentDefaults), [result, allSeries, model]);
+  const hasData = chartData.length > 0 && visibleSeries.length > 0;
 
   // Grid/Table: no separate baseline mechanism — when shown, it joins the
   // ordinary comparisons list under id 'baseline' (same convention
@@ -78,7 +123,7 @@ export default function ResultsCanvas({
   // the published rows, and will drive the financial table; they deliberately
   // do NOT replace sub-model headings here (product decision, October 2026:
   // "the previous grouping of outputs by sub-model was fine").
-  const resultGroups = useMemo(() => groupBySubModel(seriesList, model || {}), [seriesList, model]);
+  const resultGroups = useMemo(() => groupBySubModel(visibleSeries, model || {}), [visibleSeries, model]);
 
   function id(name) { return `${idPrefix}${name}`; }
 
@@ -86,16 +131,16 @@ export default function ResultsCanvas({
     <>
       {!zenMode && (
         <ResultsSection
-          id={id('metrics')} label="Metrics" badge={seriesList.length}
-          badgeTitle={`${seriesList.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output sections)`}
+          id={id('metrics')} label="Metrics" badge={visibleSeries.length}
+          badgeTitle={`${visibleSeries.length} variables recorded in this model — showing ${visibleMetricCount} curated output variable${visibleMetricCount === 1 ? '' : 's'} below (change these in ⚙ Settings → Output sections)`}
           defaultOpen={false}
         >
           {resultGroups ? resultGroups.map(g => (
             <ResultsSubGroup key={g.subModel?.id ?? 'ungrouped'} subModel={g.subModel} count={g.items.length}>
-              <ResultsMetricCards result={result} model={model} hiddenKeys={maskToGroup(hiddenKeys ?? new Set(), seriesList, g.items)} />
+              <ResultsMetricCards result={result} model={model} seriesList={g.items} hiddenKeys={maskToGroup(hiddenKeys ?? new Set(), allSeries, g.items)} />
             </ResultsSubGroup>
           )) : (
-            <ResultsMetricCards result={result} model={model} hiddenKeys={hiddenKeys} />
+            <ResultsMetricCards result={result} model={model} seriesList={visibleSeries} hiddenKeys={hiddenKeys} />
           )}
         </ResultsSection>
       )}
@@ -123,20 +168,39 @@ export default function ResultsCanvas({
           </div>
         ) : (
           <>
-            {seriesList.length > 0 && view !== 'Table' && (
+            {segmentChoices.length > 0 && (
+              <SegmentPicker choices={segmentChoices} value={chosenSegment} onChange={setSegmentChoice} compact />
+            )}
+            {visibleSeries.length > 0 && view !== 'Table' && (
               <button
                 onClick={() => setShowSeriesPanel(s => !s)}
                 style={{ marginBottom: t.space.sm, padding: '5px 12px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}
               >{`Series${showSeriesPanel ? ' ▴' : ' ▾'}`}</button>
             )}
             {showSeriesPanel && view !== 'Table' && (
-              <SeriesSelectList series={seriesList} hiddenKeys={hiddenKeys ?? new Set()} onChange={onHiddenKeysChange} />
+              <SeriesSelectList series={visibleSeries} hiddenKeys={hiddenKeys ?? new Set()} onChange={onHiddenKeysChange} />
             )}
 
             {view === 'Table' ? (
-              <ResultsTable result={result} model={model} comparisons={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} runMeta={runMeta} />
+              <ResultsTable
+                result={result}
+                model={model}
+                comparisons={gridComparisons}
+                hiddenKeys={hiddenKeys}
+                dateMode={dateMode}
+                runMeta={runMeta}
+                element={scopedElement}
+                aggregate={scopedAggregate}
+              />
             ) : view === 'Statement' ? (
-              <StatementPanel model={model} result={result} comparisons={comparisons} onChangeModel={onChangeModel} />
+              <StatementPanel
+                model={model}
+                result={result}
+                comparisons={comparisons}
+                onChangeModel={onChangeModel}
+                element={scopedElement}
+                aggregate={scopedAggregate}
+              />
             ) : view === 'Overlay' ? (
               resultGroups ? resultGroups.map(g => {
                 // Unlike Per variable below, ResultsOverlayChart's
@@ -157,7 +221,7 @@ export default function ResultsCanvas({
                 );
               }) : (
                 <ResultsOverlayChart
-                  model={model} seriesList={seriesList} combinedChartData={overlayChartData}
+                  model={model} seriesList={visibleSeries} combinedChartData={overlayChartData}
                   showBaseline={showBaseline} baselineSeries={baselineSeries} comparisonRuns={comparisons}
                   hiddenKeys={hiddenKeys} onToggleKey={onToggleHiddenKey} result={result} dateMode={dateMode}
                 />
@@ -168,7 +232,7 @@ export default function ResultsCanvas({
                   <ResultsPerVariableGrid model={model} seriesList={g.items} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
                 </ResultsSubGroup>
               )) : (
-                <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
+                <ResultsPerVariableGrid model={model} seriesList={visibleSeries} chartData={gridChartData} comparisonRuns={gridComparisons} hiddenKeys={hiddenKeys} dateMode={dateMode} onTraceVariable={onTraceVariable} />
               )
             )}
             {footer}

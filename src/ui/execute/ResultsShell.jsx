@@ -1,7 +1,7 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { getRuns, getRun } from '../../db/models.js';
 import { useRunComparison } from './useRunComparison.js';
-import { expandSeries, buildChartData } from './resultsSeries.js';
+import { expandSeries, buildAggregateSeries, buildChartData } from './resultsSeries.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsSummaryPanel from './ResultsSummaryPanel.jsx';
@@ -99,8 +99,11 @@ export default function ResultsShell({ modelId, model, userId, zenMode, onZenMod
       if (!run || !run.results) continue;
       const runModel = run.model_snapshot || model;
       const series = expandSeries(run.results, runModel);
+      // Carry the consolidated segment series too, so the Data table and
+      // charts can show "All segments" for a compared run.
+      const allSeries = [...series, ...buildAggregateSeries(run.results, runModel)];
       out.push({
-        id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config),
+        id, label: run.run_label || 'Untitled run', series: allSeries, chartData: buildChartData(run.results, allSeries, run.experiment_config),
         // Everything below is only read by ResultsTable.jsx's JSON/Markdown
         // export (buildRunAnalysisJson/Markdown, runAnalysisExport.js) —
         // every other consumer of `comparisons` still only reads

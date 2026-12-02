@@ -1,6 +1,7 @@
 import { describe, test, expect, vi, afterEach } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import ResultsTable from '../../src/ui/execute/ResultsTable.jsx';
+import { ALL_SEGMENTS } from '../../src/engine/segments.js';
 
 afterEach(cleanup);
 
@@ -197,5 +198,51 @@ describe('ResultsTable — output sections do not band the table', () => {
     const headers = screen.getAllByRole('columnheader').map(th => th.textContent);
     expect(headers).toEqual(['Time', 'Margin (£/yr)', 'Cash (£)', 'Debt (£)']);
     expect(screen.queryByText('Cash & funding')).toBeNull();
+  });
+});
+
+// The Run/Results segment scope reaches the Data view: one element's
+// columns, or one combined column per subscripted variable.
+describe('ResultsTable — segment scope', () => {
+  const segmentedModel = () => ({
+    name: 'Segments',
+    stocks: [{ id: 's_pop', name: 'Population', subscripts: ['seg'] }],
+    flows: [], auxiliaries: [], constants: [],
+    subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+  });
+  const segmentedResult = () => ({
+    timeAxis: [0, 1],
+    timeSeries: { s_pop: [{ East: 10, West: 20 }, { East: 14, West: 28 }] },
+  });
+
+  test('element keeps that segment column and drops the others', () => {
+    render(<ResultsTable result={segmentedResult()} model={segmentedModel()} element="East" />);
+    expect(screen.getByText('Population[East]')).toBeTruthy();
+    expect(screen.queryByText('Population[West]')).toBeNull();
+  });
+
+  test('aggregate shows one combined column with the summed values', () => {
+    render(<ResultsTable result={segmentedResult()} model={segmentedModel()} aggregate />);
+    expect(screen.getByText('Population (all segments)')).toBeTruthy();
+    expect(screen.queryByText('Population[East]')).toBeNull();
+    expect(screen.getByText('30')).toBeTruthy();
+    expect(screen.getByText('42')).toBeTruthy();
+  });
+
+  test('a hidden combined column stays hidden', () => {
+    render(<ResultsTable result={segmentedResult()} model={segmentedModel()} aggregate hiddenKeys={new Set([`s_pop::${ALL_SEGMENTS}`])} />);
+    expect(screen.queryByText('Population (all segments)')).toBeNull();
+  });
+
+  test('the CSV follows the scope, including a comparison column', async () => {
+    const writeText = vi.fn(() => Promise.resolve());
+    Object.defineProperty(navigator, 'clipboard', { value: { writeText }, configurable: true });
+    const key = `s_pop::${ALL_SEGMENTS}`;
+    const comparisons = [{ id: 'c1', label: 'High', chartData: [{ time: 0, [key]: 60 }, { time: 1, [key]: 84 }] }];
+    render(<ResultsTable result={segmentedResult()} model={segmentedModel()} aggregate comparisons={comparisons} />);
+    fireEvent.click(screen.getByRole('button', { name: /Copy CSV/ }));
+    expect(writeText.mock.calls[0][0]).toBe(
+      'time,Population (all segments),Population (all segments) (High)\n0,30,60\n1,42,84',
+    );
   });
 });

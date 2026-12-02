@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { buildStatement, differenceStatement, ruleForUnits, periodChoices } from '../../src/engine/statementTable.js';
+import { buildStatement, differenceStatement, ruleForUnits, aggregateRuleForUnits, periodChoices } from '../../src/engine/statementTable.js';
 
 // The financial table is the one place where the arithmetic is the feature:
 // a rate summed as stored values would overstate a year by the number of steps
@@ -201,7 +201,85 @@ describe('statement sections and scope', () => {
     const statement = buildStatement(m, run, { period: 'slices', slices: 1 });
     expect(statement.rows.filter(r => r.kind === 'line').map(r => r.label)).toEqual(['Revenue[East]', 'Revenue[West]']);
   });
+
+  test('a segment scope keeps that element and any whole-variable line', () => {
+    const statement = buildStatement(segmentedModel(), segmentedRun(), { period: 'slices', slices: 1, element: 'East' });
+    const lines = statement.rows.filter(r => r.kind === 'line');
+    expect(lines.map(r => r.label)).toEqual(['Population[East]', 'Price[East]', 'Share[East]', 'Total']);
+    expect(lines.find(r => r.label === 'Population[East]').cells[0]).toBe(14);
+    expect(lines.find(r => r.label === 'Price[East]').cells[0]).toBeCloseTo(3, 6);
+    expect(lines.find(r => r.label === 'Share[East]').cells[0]).toBeCloseTo(0.2, 6);
+    expect(lines.find(r => r.label === 'Total').cells[0]).toBe(300);
+  });
+
+  test('an aggregate row combines the elements: levels and rates summed, per-unit lines averaged', () => {
+    const statement = buildStatement(segmentedModel(), segmentedRun(), { period: 'slices', slices: 1, aggregate: true });
+    const lines = statement.rows.filter(r => r.kind === 'line');
+    expect(lines.map(r => r.label)).toEqual([
+      'Population (all segments)', 'Price (all segments)', 'Share (all segments)', 'Total',
+    ]);
+    expect(lines[0].aggregate).toBe(true);
+    // Population is a level: end of period, summed across segments.
+    expect(lines[0].cells[0]).toBe(42);
+    // Price is £/person: a mean across segments, then the period mean.
+    expect(lines[1].cells[0]).toBeCloseTo(4, 6);
+    // A dimensionless ratio is averaged across segments; the temporal rule
+    // still reads it at period end.
+    expect(lines[2].cells[0]).toBeCloseTo(0.5, 6);
+    // A whole-variable line is not combined with anything.
+    expect(lines[3].cells[0]).toBe(300);
+  });
 });
+
+describe('aggregateRuleForUnits', () => {
+  test.each([
+    ['people', 'sum'],
+    ['accounts', 'sum'],
+    ['£', 'sum'],
+    ['£/year', 'sum'],
+    ['people/year', 'sum'],
+    ['£/accounts/years', 'sum'],
+    ['widgets', 'sum'],
+    ['£/person', 'mean'],
+    ['£/MWh', 'mean'],
+    ['people/person', 'mean'],
+    ['1', 'mean'],
+    ['dmnl', 'mean'],
+    ['%', 'mean'],
+    ['ratio', 'mean'],
+    ['years', 'mean'],
+    ['', 'sum'],
+  ])('%s → %s', (units, rule) => expect(aggregateRuleForUnits(units)).toBe(rule));
+});
+
+// A segmented model and run for the scope tests above: a level in people, a
+// per-person price, a dimensionless share, and a whole-variable total.
+function segmentedModel() {
+  return model({
+    stocks: [],
+    auxiliaries: [
+      { id: 'a_pop', name: 'Population', units: 'people', subscripts: ['seg'] },
+      { id: 'a_price', name: 'Price', units: '£/person', subscripts: ['seg'] },
+      { id: 'a_ratio', name: 'Share', units: '1', subscripts: ['seg'] },
+      { id: 'a_total', name: 'Total', units: 'people' },
+    ],
+    subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+    outputGroups: [{ id: 'g', name: 'Segments', variableIds: ['a_pop', 'a_price', 'a_ratio', 'a_total'] }],
+    experimentDefaults: { stopTime: 2, dt: 1 },
+  });
+}
+
+function segmentedRun() {
+  return {
+    timeAxis: [0, 1, 2],
+    timeSeries: {
+      a_pop: [{ East: 10, West: 20 }, { East: 12, West: 24 }, { East: 14, West: 28 }],
+      a_price: [{ East: 2, West: 4 }, { East: 3, West: 5 }, { East: 4, West: 6 }],
+      a_ratio: [{ East: 0.2, West: 0.4 }, { East: 0.2, West: 0.6 }, { East: 0.2, West: 0.8 }],
+      a_total: [100, 200, 300],
+    },
+  };
+}
 
 // Comparison: the chosen run minus this run, cell by cell. The tests pin the
 // arithmetic, the row identity (variable + element) and the honest blank where

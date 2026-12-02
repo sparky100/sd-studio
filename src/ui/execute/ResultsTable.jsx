@@ -1,7 +1,7 @@
 import { useState, Fragment } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { buildResultsCsv, expandOutputColumns, columnHeaderLabel } from '../../reports/csvExport.js';
+import { buildResultsCsv, expandOutputColumns, columnHeaderLabel, columnValue, columnKey } from '../../reports/csvExport.js';
 import { buildRunAnalysisJson, buildRunAnalysisMarkdown } from '../../reports/runAnalysisExport.js';
 import { IconDownload, IconClipboard } from '../shared/Icon.jsx';
 import { downloadText } from '../shared/downloadText.js';
@@ -23,7 +23,7 @@ import { formatDateAtStep, stepMsOf } from '../shared/charts/formatValue.js';
 // Markdown export. Omitted callers just get a less-described export (a
 // bare "Untitled run" entry using the `model`/`result` props already
 // passed) rather than losing the CSV export, which doesn't need it.
-export default function ResultsTable({ result, model, hiddenKeys, dateMode, comparisons = [], runMeta = null }) {
+export default function ResultsTable({ result, model, hiddenKeys, dateMode, comparisons = [], runMeta = null, element = undefined, aggregate = false }) {
   const { C: d } = useTheme();
   const [copyStatus, setCopyStatus] = useState(null); // 'copied' | 'failed' | null
   if (!result || !result.timeAxis || result.timeAxis.length === 0) return null;
@@ -36,7 +36,10 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   const startDate = model?.experimentDefaults?.startDate;
   const timeUnit = model?.experimentDefaults?.timeUnit;
   const dateStepMs = showDates ? stepMsOf(result.timeAxis, time => dateForTime(startDate, time, timeUnit)?.valueOf()) : undefined;
-  const allColumns = expandOutputColumns(result, model);
+  const allColumns = expandOutputColumns(result, model, {
+    ...(element != null ? { element } : {}),
+    ...(aggregate ? { aggregate: true } : {}),
+  });
   // Same curation as Overlay/Per variable (see resultsSeries.js's
   // computeDefaultHiddenKeys) — a model can record dozens of columns, so
   // the table starts on the curated outputVariables set too, not every one.
@@ -45,7 +48,7 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   // download is a "give me all the data" action, distinct from the
   // on-screen curated default.
   const columns = hiddenKeys
-    ? allColumns.filter(c => !hiddenKeys.has(c.element !== null ? `${c.id}::${c.element}` : c.id))
+    ? allColumns.filter(c => !hiddenKeys.has(columnKey(c)))
     : allColumns;
 
   // Index each comparison's chartData rows by time so a lookup per table
@@ -85,7 +88,10 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   function handleDownload() {
     const timeUnit = model?.experimentDefaults?.timeUnit;
   const dateStepMs = showDates ? stepMsOf(result.timeAxis, time => dateForTime(startDate, time, timeUnit)?.valueOf()) : undefined;
-    const csv = buildResultsCsv(result, model, timeUnit, comparisons);
+    const csv = buildResultsCsv(result, model, timeUnit, comparisons, {
+      ...(element != null ? { element } : {}),
+      ...(aggregate ? { aggregate: true } : {}),
+    });
     downloadText(csv, `${safeName}_results.csv`, 'text/csv');
   }
 
@@ -107,7 +113,10 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
   function handleCopy() {
     const timeUnit = model?.experimentDefaults?.timeUnit;
   const dateStepMs = showDates ? stepMsOf(result.timeAxis, time => dateForTime(startDate, time, timeUnit)?.valueOf()) : undefined;
-    const csv = buildResultsCsv(result, model, timeUnit, comparisons);
+    const csv = buildResultsCsv(result, model, timeUnit, comparisons, {
+      ...(element != null ? { element } : {}),
+      ...(aggregate ? { aggregate: true } : {}),
+    });
     if (!navigator.clipboard?.writeText) { setCopyStatus('failed'); return; }
     navigator.clipboard.writeText(csv).then(
       () => { setCopyStatus('copied'); setTimeout(() => setCopyStatus(null), 1500); },
@@ -172,8 +181,8 @@ export default function ResultsTable({ result, model, hiddenKeys, dateMode, comp
                   </td>
                   {columns.map((c, ci) => {
                     const raw = result.timeSeries[c.id][i];
-                    const v = c.element !== null ? raw?.[c.element] : raw;
-                    const key = c.element !== null ? `${c.id}::${c.element}` : c.id;
+                    const v = columnValue(raw, c);
+                    const key = columnKey(c);
                     return (
                       <Fragment key={`${c.id}::${c.element ?? ''}::${ci}`}>
                         <td style={tdStyle}>{typeof v === 'number' ? Math.round(v * 10) / 10 : ''}</td>

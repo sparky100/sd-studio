@@ -1,5 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { buildResultsCsv, buildDefinitionsCsv, buildStatementCsv, expandOutputColumns, columnHeaderLabel } from '../../src/reports/csvExport.js';
+import { ALL_SEGMENTS } from '../../src/engine/segments.js';
 
 function model() {
   return {
@@ -314,5 +315,49 @@ describe('buildStatementCsv', () => {
   test('a label containing a comma is quoted, so the columns stay aligned', () => {
     const s = { columns: [{ label: '2026' }], rows: [{ kind: 'line', label: 'Cash, net', units: '£', rule: 'end', cells: [1] }] };
     expect(buildStatementCsv(s).split('\n')[1]).toBe('"Cash, net",£,end,1');
+  });
+});
+
+// The Run/Results segment scope reaches the export too: one element's
+// columns, or one combined column per subscripted variable.
+describe('segment scope in the results export', () => {
+  const segmentedModel = () => ({
+    stocks: [{ id: 's_pop', name: 'Population', subscripts: ['seg'] }],
+    flows: [], auxiliaries: [], constants: [],
+    subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
+  });
+  const segmentedResult = () => ({
+    timeAxis: [0, 1],
+    timeSeries: { s_pop: [{ East: 10, West: 20 }, { East: 14, West: 28 }] },
+  });
+
+  test('one element keeps that element column only', () => {
+    const columns = expandOutputColumns(segmentedResult(), segmentedModel(), { element: 'East' });
+    expect(columns.map(c => c.label)).toEqual(['Population[East]']);
+  });
+
+  test('aggregate makes one combined column, and the CSV sums its values', () => {
+    const columns = expandOutputColumns(segmentedResult(), segmentedModel(), { aggregate: true });
+    expect(columns.map(c => c.label)).toEqual(['Population (all segments)']);
+    const lines = buildResultsCsv(segmentedResult(), segmentedModel(), undefined, [], { aggregate: true }).split('\n');
+    expect(lines[0]).toBe('time,Population (all segments)');
+    expect(lines[1]).toBe('0,30');
+    expect(lines[2]).toBe('1,42');
+  });
+
+  test('a comparison export carries the combined column too', () => {
+    const key = `s_pop::${ALL_SEGMENTS}`;
+    const comparisons = [{
+      id: 'c1', label: 'High', chartData: [{ time: 0, [key]: 60 }, { time: 1, [key]: 84 }],
+    }];
+    const lines = buildResultsCsv(segmentedResult(), segmentedModel(), undefined, comparisons, { aggregate: true }).split('\n');
+    expect(lines[0]).toBe('time,Population (all segments),Population (all segments) (High)');
+    expect(lines[1]).toBe('0,30,60');
+    expect(lines[2]).toBe('1,42,84');
+  });
+
+  test('without a scope every element keeps its own column', () => {
+    const columns = expandOutputColumns(segmentedResult(), segmentedModel());
+    expect(columns.map(c => c.label)).toEqual(['Population[East]', 'Population[West]']);
   });
 });

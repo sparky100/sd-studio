@@ -1,5 +1,103 @@
 # SD Studio — Sprint Log and Decisions
 
+## Published simulator: a consolidated segment view, and the data table follows it
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+On a published simulator whose outputs are subscripted, the case comparison
+charted one segment at a time (deliberately — four segments and four cases
+is sixteen lines), but there was no consolidated reading at all: a visitor
+could not see the total across segments unless the model happened to expose
+a whole-variable `SUM(...)` output. The segment picker also stopped at the
+charts. "See the data" listed one row per element regardless of which
+segment was charted, and its CSV did the same. "Try it" had no picker at
+all and drew every element.
+
+### What shipped
+- **One cross-segment rule** (`aggregateRuleForUnits`, statementTable.js):
+  the consolidation adds levels and rates (population, £/year) and averages
+  per-unit figures, ratios and durations (£/person, £/MWh, dmnl, %).
+  Deliberately not the temporal `ruleForUnits`, which answers a different
+  question (a price is read at period end over time).
+- **A consolidated series** per subscripted output (`buildAggregateSeries`),
+  labelled "Name (all segments)", with `ALL_SEGMENTS`,
+  `segmentChoicesFor` and `seriesForSegment` in resultsSeries.js.
+  `buildChartData` sums or averages the elements at each step, leaving a
+  missing element out of that step rather than making the line NaN.
+- **A shared `SegmentPicker`** in both the comparison and "Try it", with an
+  "All segments" option first. The default remains the first segment, as
+  before; the sentence under the picker changes to say what "All segments"
+  combines.
+- **The table follows the charts**: `buildStatement` takes optional
+  `element` (one segment, whole-variable lines kept) and `aggregate` (one
+  combined row per variable, labelled "Name (all segments)"). `StatementPanel`
+  carries both plus a `filterNote`, and its CSV is built from the same
+  statement, so the export cannot disagree with the page.
+- **The published page owns the segment choice** (`SimulatorPage`), so the
+  comparison, "Try it" and "See the data" read the same segment and keep it
+  when the visitor switches view.
+- **The Run tab, Run History Summary and Scenarios get the same control**:
+  `ResultsCanvas` shows the picker once a run has segments, and it scopes
+  Metrics, Per variable, Overlay, the Data table and the financial table.
+  `ResultsTable` gains one combined column per variable (its CSV follows),
+  `ResultsMetricCards` computes from the scoped series, and comparison runs
+  carry the consolidated series too.
+- **The case comparison PDF follows the page's choice.** Its chart builder
+  understands the consolidated series, so printing while a segment (or All
+  segments) is selected produces that view rather than ignoring the picker.
+- **MCP 0.8.81** repacked — `loop_statement` ships the same engine code.
+
+### Decisions
+1. The consolidated line is generated and labelled, never presented as a
+   model variable. A model's own `SUM(...)` output remains the canonical
+   total and still shows alongside the segments.
+2. Sum versus average comes from the units, not the variable's kind, and
+   the picker says so: "levels and rates are summed; per-unit and ratio
+   lines are averaged."
+3. The table follows the picker rather than always listing every element:
+   two readings of the same published model that disagree are worse than a
+   picker that scopes both.
+4. "All segments" is a choice, not a silent default; existing published
+   pages open on the first segment they did before. In the Run tab the
+   default is "Each segment separately", so the editor's results look as
+   they always have; its picker's choices come from the curated outputs, so
+   a hidden variable cannot blank the charts by supplying the only default
+   segment.
+5. The core of this is one picker component (`shared/SegmentPicker.jsx`)
+   and one set of pure helpers (`resultsSeries.js`) used by both the public
+   page and the editor; neither re-implements the other's arithmetic.
+
+### Not changed
+- The consolidated line is not added to the published headline numbers
+  (which are whole-variable outputs by design).
+- The Data view's JSON/Markdown exports remain full-run records; the
+  on-screen table and its CSV follow the segment scope.
+- The Diagram (Flow) replay still reads each element by definition.
+
+### Verification
+`tests/engine/statementTable.test.js` (+18: the aggregate rule table, the
+`element` scope keeping that segment and whole-variable lines, the combined
+row summing levels/rates and averaging per-unit/ratio lines),
+`tests/ui/resultsSeries.test.js` (+15: aggregate descriptors, sum/mean chart
+data, missing elements, choices, selection), `tests/ui/StatementPanel.test.jsx`
+(+3: element scope, combined row and CSV, all rows without a scope),
+`tests/ui/csvExport.test.js` (+4: element columns, combined columns and their
+CSV values, comparison columns, unscoped output),
+`tests/ui/ResultsTable.test.jsx` (+4: element scope, combined column and
+values, hidden combined column, CSV with a comparison),
+`tests/ui/ResultsCanvas.test.jsx` (+3: the Data view follows the picker, no
+picker without segments, the financial table follows),
+`tests/reports/caseComparisonReport.test.js` (+1: a consolidated series sums
+or averages its elements), and `tests/ui/SimulatorPage.segments.test.jsx`
+(3: the picker opens on a segment and the table follows, All segments
+combines both, Try it keeps the choice). Engine 151 files / 2,604 passing;
+UI suite 261 files / 3,315 passing, with two load-sensitive timeouts under
+load (`DefineCausalLinks`, `initialSubModelLayout`) that pass together on
+rerun (41/41); production build succeeds; MCP **0.8.81** repacked, `check`
+current, e2e 26/26.
+
+---
+
 ## Oscillation: discriminate by DT, not by period
 **Date:** December 2026 | **Status:** Complete
 

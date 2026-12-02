@@ -13,7 +13,7 @@ import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
 import SaveSliderRunDialog from './SaveSliderRunDialog.jsx';
-import { expandSeries, buildChartData, computeDefaultHiddenKeys, describeOverrides } from './resultsSeries.js';
+import { expandSeries, buildAggregateSeries, buildChartData, computeDefaultHiddenKeys, describeOverrides } from './resultsSeries.js';
 import { createRun, createScenario } from '../../db/models.js';
 import { useRunComparison } from './useRunComparison.js';
 import { applyOverrides } from '../../engine/applyOverrides.js';
@@ -311,9 +311,17 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     () => (baselineRef ? expandSeries(baselineRef, model) : []),
     [baselineRef, model]
   );
+  const baselineAggregates = useMemo(
+    () => (baselineRef ? buildAggregateSeries(baselineRef, model) : []),
+    [baselineRef, model]
+  );
+  const baselineAllSeries = useMemo(
+    () => [...baselineSeries, ...baselineAggregates],
+    [baselineSeries, baselineAggregates]
+  );
   const baselineChartData = useMemo(
-    () => (baselineRef ? buildChartData(baselineRef, baselineSeries, model.experimentDefaults) : []),
-    [baselineRef, baselineSeries, model.experimentDefaults]
+    () => (baselineRef ? buildChartData(baselineRef, baselineAllSeries, model.experimentDefaults) : []),
+    [baselineRef, baselineAllSeries, model.experimentDefaults]
   );
   const hasData = chartData.length > 0 && seriesList.length > 0;
 
@@ -333,8 +341,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       if (!run || !run.results) continue;
       const runModel = run.model_snapshot || model;
       const series = expandSeries(run.results, runModel);
+      // Include the consolidated segment series so a comparison's Data
+      // table and charts can show "All segments" too.
+      const aggregates = buildAggregateSeries(run.results, runModel);
+      const allSeries = [...series, ...aggregates];
       out.push({
-        id, label: run.run_label || 'Untitled run', series, chartData: buildChartData(run.results, series, run.experiment_config),
+        id, label: run.run_label || 'Untitled run', series: allSeries, chartData: buildChartData(run.results, allSeries, run.experiment_config),
         // Only read by ResultsTable.jsx's JSON/Markdown export — see
         // ResultsShell.jsx's identical comparisons memo for why.
         runAt: run.run_at, seed: run.base_seed, config: run.experiment_config, model: runModel, result: run.results,
@@ -368,9 +380,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // exactly like any other comparison run.
   const gridTableComparisons = useMemo(() => (
     showBaseline && baselineRef
-      ? [{ id: 'baseline', label: 'Baseline', series: baselineSeries, chartData: baselineChartData }, ...comparisonRuns]
+      ? [{ id: 'baseline', label: 'Baseline', series: baselineAllSeries, chartData: baselineChartData }, ...comparisonRuns]
       : comparisonRuns
-  ), [showBaseline, baselineRef, baselineSeries, baselineChartData, comparisonRuns]);
+  ), [showBaseline, baselineRef, baselineAllSeries, baselineChartData, comparisonRuns]);
 
   const showResults = status === 'complete' || (simulationResult && !result);
 

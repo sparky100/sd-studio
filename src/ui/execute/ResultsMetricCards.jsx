@@ -1,11 +1,14 @@
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { expandSeries } from './resultsSeries.js';
+import { expandSeries, seriesValues } from './resultsSeries.js';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
 
 const formatNumber = formatMetricNumber;
 
-export default function ResultsMetricCards({ result, model, hiddenKeys }) {
+// `seriesList` (optional): the already-scoped list the result canvas is
+// showing (one segment, or one combined series per variable). Omitted, the
+// cards show every element, exactly as before.
+export default function ResultsMetricCards({ result, model, hiddenKeys, seriesList: provided = null }) {
   const { C: d } = useTheme();
   if (!result?.timeSeries || Object.keys(result.timeSeries).length === 0) return null;
 
@@ -13,13 +16,10 @@ export default function ResultsMetricCards({ result, model, hiddenKeys }) {
   // other results view already filters by — this used to show a card for
   // literally every recorded variable regardless of what the user actually
   // asked to see.
-  const seriesList = expandSeries(result, model).filter(s => !hiddenKeys?.has(s.key));
+  const seriesList = (provided || expandSeries(result, model)).filter(s => !hiddenKeys?.has(s.key));
 
   const metrics = seriesList.map(s => {
-    const rawSeries = result.timeSeries[s.id];
-    const values = s.element !== null
-      ? rawSeries.map(v => v?.[s.element]).filter(v => typeof v === 'number' && Number.isFinite(v))
-      : rawSeries.filter(v => typeof v === 'number' && Number.isFinite(v));
+    const values = seriesValues(result, s);
 
     if (values.length === 0) return null;
 

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useBatchSimulation } from '../execute/useBatchSimulation.js';
 import { buildComparisonRuns } from '../execute/comparisonRuns.js';
-import { expandSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, groupBySubModel } from '../execute/resultsSeries.js';
+import { expandSeries, buildAggregateSeries, buildChartData, mergeComparisonData, filterChartDataToSeries, seriesForSegment, groupBySubModel } from '../execute/resultsSeries.js';
 import { groupItemsBySections, hasAuthoredSections } from '../../engine/outputGroups.js';
 import ResultsPerVariableGrid, { ResultsGridToolbar } from '../execute/ResultsPerVariableGrid.jsx';
 import ResultsSubGroup from '../execute/ResultsSubGroup.jsx';
@@ -19,6 +19,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { plainName, plainSeriesLabel } from './plainNames.js';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
+import SegmentPicker from '../shared/SegmentPicker.jsx';
 
 // The published case comparison — the second tier of the published
 // simulator.
@@ -228,7 +229,7 @@ function HeadlineNumbers({ runs, results, headlines, model }) {
   );
 }
 
-export default function PublishedCaseComparison({ model, cases, exposedOutputIds, headlineOutputIds = [], config, download = null, onBaselineResult = null, onResults = null, initialResults = null }) {
+export default function PublishedCaseComparison({ model, cases, exposedOutputIds, headlineOutputIds = [], config, download = null, onBaselineResult = null, onResults = null, initialResults = null, segment = null, segmentChoices = [], onSegmentChange = null }) {
   const { C: d } = useTheme();
   const [downloadNote, setDownloadNote] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
@@ -310,13 +311,21 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     () => (baseResult ? expandSeries(baseResult, model) : []),
     [baseResult, model],
   );
+  // One consolidated series per subscripted output, available when "All
+  // segments" is chosen. Built from the baseline so a comparison run computes
+  // its own combined line for every case too.
+  const aggregateSeries = useMemo(
+    () => (baseResult ? buildAggregateSeries(baseResult, model) : []),
+    [baseResult, model],
+  );
+  const allSeries = useMemo(() => [...seriesList, ...aggregateSeries], [seriesList, aggregateSeries]);
   const chartData = useMemo(
-    () => (baseResult ? buildChartData(baseResult, seriesList, model?.experimentDefaults) : []),
-    [baseResult, seriesList, model],
+    () => (baseResult ? buildChartData(baseResult, allSeries, model?.experimentDefaults) : []),
+    [baseResult, allSeries, model],
   );
   const comparisonRuns = useMemo(
-    () => buildComparisonRuns(results, cases || [], seriesList, model?.experimentDefaults),
-    [results, cases, seriesList, model],
+    () => buildComparisonRuns(results, cases || [], allSeries, model?.experimentDefaults),
+    [results, cases, allSeries, model],
   );
   const merged = useMemo(
     () => mergeComparisonData(chartData, comparisonRuns),
@@ -331,24 +340,18 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       : seriesList).map(s => ({ ...s, label: plainSeriesLabel(s.label) })),
     [seriesList, exposedOutputIds],
   );
-  // A subscripted output has one chart per segment, each with a line per
-  // case. Four segments and four cases is sixteen lines on one chart, so the
-  // comparison shows one segment at a time, picked here. The segments are
-  // the elements of the exposed subscripted outputs, in the model's order.
-  const segmentChoices = useMemo(() => {
-    const seen = new Map();
-    for (const s of exposedSeries) {
-      if (s.element != null && !seen.has(s.element)) seen.set(s.element, s.element.split('|').join(', '));
-    }
-    return [...seen].map(([element, label]) => ({ element, label }));
-  }, [exposedSeries]);
-  const [segment, setSegment] = useState(null);
-  const chosenSegment = segment ?? segmentChoices[0]?.element ?? null;
+  const exposedAggregates = useMemo(
+    () => (exposedOutputIds && exposedOutputIds.size > 0
+      ? aggregateSeries.filter(s => exposedOutputIds.has(s.id))
+      : aggregateSeries).map(s => ({ ...s, label: plainSeriesLabel(s.label) })),
+    [aggregateSeries, exposedOutputIds],
+  );
+  // The segment choice is owned by the published page (see SimulatorPage):
+  // the data table below the charts filters to the same segment, so the two
+  // readings cannot disagree. Whole-variable series always stay.
   const visibleSeries = useMemo(
-    () => (chosenSegment == null
-      ? exposedSeries
-      : exposedSeries.filter(s => s.element == null || s.element === chosenSegment)),
-    [exposedSeries, chosenSegment],
+    () => seriesForSegment(exposedSeries, exposedAggregates, segment),
+    [exposedSeries, exposedAggregates, segment],
   );
   const visibleChartData = useMemo(
     () => filterChartDataToSeries(merged, visibleSeries, comparisonRuns),
@@ -596,18 +599,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
       )}
 
       {segmentChoices.length > 0 && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap', marginBottom: t.space.md, fontSize: t.fontSize.xs, color: d.textMuted }}>
-          <label htmlFor="published-segment">Segment</label>
-          <select
-            id="published-segment"
-            value={chosenSegment ?? ''}
-            onChange={e => setSegment(e.target.value)}
-            style={{ padding: '4px 8px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: d.surface, color: d.text, fontSize: t.fontSize.xs }}
-          >
-            {segmentChoices.map(c => <option key={c.element} value={c.element}>{c.label}</option>)}
-          </select>
-          <span>Each segment is charted on its own, so the case lines stay readable.</span>
-        </div>
+        <SegmentPicker choices={segmentChoices} value={segment} onChange={onSegmentChange} />
       )}
 
       {visibleSeries.length > 0 ? (

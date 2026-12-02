@@ -6,6 +6,10 @@
 import { buildRow } from './chartRow.js';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
 import { groupItemsBySections, orderItemsBySections } from '../../engine/outputGroups.js';
+import { aggregateRuleForUnits } from '../../engine/statementTable.js';
+import { ALL_SEGMENTS, SEPARATE_SEGMENTS } from '../../engine/segments.js';
+
+export { ALL_SEGMENTS, SEPARATE_SEGMENTS };
 
 export function findVar(id, model) {
   const all = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])];
@@ -77,6 +81,75 @@ export function expandSeries(result, model) {
   return series;
 }
 
+// One consolidated series per subscripted variable: its elements summed, or
+// averaged for a per-unit/ratio line (see aggregateRuleForUnits). The
+// descriptor carries the elements and the rule; buildChartData does the
+// arithmetic at each step, and buildStatement does the same for the table.
+// The label says what it is, so a visitor cannot mistake it for a model
+// variable that the author wrote.
+export function buildAggregateSeries(result, model) {
+  if (!result || !model) return [];
+  const rangeById = Object.fromEntries((model.subscriptRanges || []).map(r => [r.id, r]));
+  const out = [];
+  for (const id of Object.keys(result.timeSeries)) {
+    const v = findVar(id, model);
+    const subs = getSubscripts(v);
+    if (subs.length === 0) continue;
+    const elements = elementsOfSubscripts(subs, rangeById);
+    if (elements.length === 0) continue;
+    const unit = v?.units ?? v?.outputUnits;
+    out.push({
+      key: `${id}::${ALL_SEGMENTS}`,
+      id,
+      element: ALL_SEGMENTS,
+      label: `${v?.name || id} (all segments)`,
+      unit,
+      aggregate: aggregateRuleForUnits(unit),
+      elements,
+    });
+  }
+  return out;
+}
+
+// The segment options for a set of series: every element in model order, and
+// — when there is more than one — an "All segments" option. The editor also
+// asks for `separate: true`, which adds "Each segment separately" first and
+// keeps that as its default reading. No subscripted outputs means no picker.
+export function segmentChoicesFor(seriesList, { separate = false } = {}) {
+  const seen = new Map();
+  for (const s of seriesList || []) {
+    if (s.element != null && s.element !== ALL_SEGMENTS && s.element !== SEPARATE_SEGMENTS && !seen.has(s.element)) {
+      seen.set(s.element, s.element.split('|').join(', '));
+    }
+  }
+  const elements = [...seen].map(([value, label]) => ({ value, label }));
+  if (elements.length <= 1) return elements;
+  const choices = [{ value: ALL_SEGMENTS, label: 'All segments' }, ...elements];
+  return separate ? [{ value: SEPARATE_SEGMENTS, label: 'Each segment separately' }, ...choices] : choices;
+}
+
+// What a surface charts for the chosen segment. Whole-variable series always
+// stay; a chosen element keeps its own rows, ALL_SEGMENTS swaps every
+// subscripted variable's element series for its one combined series, and
+// SEPARATE_SEGMENTS (or null) keeps the long-standing per-element view.
+export function seriesForSegment(seriesList, aggregateSeries, choice) {
+  if (choice == null || choice === SEPARATE_SEGMENTS) return seriesList;
+  if (choice !== ALL_SEGMENTS) {
+    return seriesList.filter(s => s.element == null || s.element === choice);
+  }
+  const aggregateById = new Map((aggregateSeries || []).map(s => [s.id, s]));
+  const out = [];
+  const seen = new Set();
+  for (const s of seriesList) {
+    if (s.element == null) { out.push(s); continue; }
+    if (seen.has(s.id)) continue;
+    seen.add(s.id);
+    const aggregate = aggregateById.get(s.id);
+    if (aggregate) out.push(aggregate);
+  }
+  return out;
+}
+
 // Which series keys should start hidden on a fresh run — the engine records
 // a time series for every stock/flow/auxiliary unconditionally (see
 // src/engine/integrator.js), but experimentDefaults.outputVariables is the
@@ -92,13 +165,41 @@ export function computeDefaultHiddenKeys(seriesList, outputVariables) {
   return new Set(seriesList.filter(s => !keep.has(s.id)).map(s => s.key));
 }
 
+// The value of one series at one stored step. An element reads its own
+// value, a whole-variable series reads the number, and a consolidated series
+// sums (or averages) the elements present at that step. Used by the chart
+// data and the metric cards so both read the same number.
+export function seriesValueAt(result, series, i) {
+  const raw = result?.timeSeries?.[series.id]?.[i];
+  if (series.aggregate) {
+    const present = (series.elements || [])
+      .map(element => raw?.[element])
+      .filter(n => typeof n === 'number' && Number.isFinite(n));
+    if (present.length === 0) return null;
+    const total = present.reduce((sum, n) => sum + n, 0);
+    return series.aggregate === 'mean' ? total / present.length : total;
+  }
+  return series.element !== null ? raw?.[series.element] : raw;
+}
+
+// A series' finite values, for summaries (peak/mean/last).
+export function seriesValues(result, series) {
+  const raw = result?.timeSeries?.[series.id];
+  if (!Array.isArray(raw)) return [];
+  const out = [];
+  for (let i = 0; i < raw.length; i++) {
+    const v = seriesValueAt(result, series, i);
+    if (typeof v === 'number' && Number.isFinite(v)) out.push(v);
+  }
+  return out;
+}
+
 export function buildChartData(result, seriesList, experimentDefaults) {
   if (!result || !result.timeAxis) return [];
   return result.timeAxis.map((time, i) => {
     const row = buildRow(time, experimentDefaults);
     for (const s of seriesList) {
-      const raw = result.timeSeries[s.id][i];
-      const v = s.element !== null ? raw?.[s.element] : raw;
+      const v = seriesValueAt(result, s, i);
       row[s.key] = typeof v === 'number' ? Math.round(v * 10000) / 10000 : null;
     }
     return row;
