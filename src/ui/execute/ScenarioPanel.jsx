@@ -20,6 +20,9 @@ import ProposalReview from './ProposalReview.jsx';
 import { isProposal, isStaleProposal, proposalSummary, PROPOSAL_STATUS_LABELS } from '../../engine/proposals.js';
 
 const BASELINE_LABEL = 'Baseline';
+// Scenarios are listed a page at a time inside a bounded scroll area. Without
+// this a long list pushed "Run & Save Comparison" off the bottom of the panel.
+const SCENARIO_PAGE = 10;
 // Per variable first, matching the Run tab / Run History's own default —
 // Scenarios never offered Diagram (a scenario has no single "the" model
 // snapshot the way a saved run does — each variant has its own).
@@ -203,6 +206,17 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
   const experimentScenarios = useMemo(() => scenarios.filter(s => !isProposal(s)), [scenarios]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState({});
+  // A display-only filter over the scenario list. It never changes what is
+  // selected or what a comparison runs; it is how to find one among many.
+  const [scenarioFilter, setScenarioFilter] = useState('');
+  const [visibleScenarios, setVisibleScenarios] = useState(SCENARIO_PAGE);
+  const filteredScenarios = useMemo(() => {
+    const q = scenarioFilter.trim().toLowerCase();
+    if (!q) return scenarios;
+    return scenarios.filter(s => [s.name, s.description].some(text => String(text || '').toLowerCase().includes(q)));
+  }, [scenarios, scenarioFilter]);
+  useEffect(() => { setVisibleScenarios(SCENARIO_PAGE); }, [scenarioFilter, modelId]);
+  const shownScenarios = filteredScenarios.slice(0, visibleScenarios);
   const [showForm, setShowForm] = useState(false);
   const [editingScenario, setEditingScenario] = useState(null); // the scenario row being edited, or null
   // ADR-046: the form is saving a proposal (a scenario for the owner to
@@ -385,6 +399,27 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
     () => buildComparisonRuns(results, ranScenarios, seriesList, model.experimentDefaults, lastRunsRef.current),
     [results, ranScenarios, seriesList, model.experimentDefaults],
   );
+  // Which parameters the cases in THIS comparison set, so the read-only
+  // baseline Parameters list can say so. A case is a set of values; naming it
+  // is what makes that visible without opening every case.
+  const scenarioOverrideLabels = useMemo(() => {
+    const namesById = new Map();
+    for (const s of ranScenarios) {
+      for (const id of Object.keys(s.overrides || {})) {
+        const names = namesById.get(id) || [];
+        names.push(s.name);
+        namesById.set(id, names);
+      }
+    }
+    const out = new Map();
+    for (const [id, names] of namesById) {
+      out.set(id, {
+        label: names.length === 1 ? `Set by ${names[0]}` : `Set by ${names.length} cases`,
+        title: `Set by ${names.join(', ')}`,
+      });
+    }
+    return out.size > 0 ? out : null;
+  }, [ranScenarios]);
   const failedResults = results ? results.filter(r => r.error) : [];
   const hasResults = status === 'complete' && !!baselineEntry?.result;
 
@@ -460,13 +495,62 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
           />
         )}
 
+        {/* Run & Save lives above the list and stays there while the list
+            scrolls. It used to sit after the list, so a long scenario list
+            pushed the only way to run a comparison off the bottom. */}
+        {scenarios.length > 0 && (
+          <div style={{
+            position: 'sticky', top: 0, zIndex: 6, background: d.bg,
+            paddingTop: t.space.sm, paddingBottom: t.space.sm,
+            borderBottom: `1px solid ${d.border}`, marginBottom: t.space.md,
+            display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap',
+          }}>
+            <button
+              onClick={() => handleRunComparison()} disabled={status === 'running'}
+              style={{
+                padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
+                cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
+                opacity: status === 'running' ? 0.6 : 1,
+              }}
+            >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run & Save Comparison'}</button>
+            {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Saved to Run History</span>}
+            {runSaved === 'error' && <span title="The comparison finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save to Run History</span>}
+          </div>
+        )}
+
         {loading ? (
           <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>Loading scenarios…</p>
         ) : scenarios.length === 0 ? (
           <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>No scenarios yet. Create one to compare against the baseline.</p>
         ) : (
           <div style={{ marginBottom: t.space.sm }}>
-            {scenarios.map(s => {
+            {scenarios.length > 6 && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.xs, marginBottom: t.space.sm }}>
+                <input
+                  type="search"
+                  value={scenarioFilter}
+                  onChange={e => setScenarioFilter(e.target.value)}
+                  placeholder="Filter scenarios by name or description…"
+                  aria-label="Filter scenarios by name or description"
+                  style={{
+                    flex: '1 1 200px', minWidth: 150, background: 'transparent',
+                    border: `1px solid ${d.border}`, borderRadius: 4, color: d.text,
+                    fontSize: '11px', padding: '5px 8px', fontFamily: 'inherit',
+                  }}
+                />
+                <span style={{ fontSize: '11px', color: d.textMuted, whiteSpace: 'nowrap' }} aria-live="polite">
+                  {filteredScenarios.length} of {scenarios.length}
+                </span>
+                {scenarioFilter && (
+                  <button type="button" onClick={() => setScenarioFilter('')} style={{ background: 'none', border: 'none', padding: 0, cursor: 'pointer', fontSize: '10px', color: d.accent }}>Clear</button>
+                )}
+              </div>
+            )}
+            <div style={{
+              maxHeight: 'min(50vh, 460px)', overflowY: 'auto',
+              border: `1px solid ${d.border}`, borderRadius: t.radius.md, padding: '0 10px',
+            }}>
+            {shownScenarios.map(s => {
               const stale = staleOverrideIds(s, overridables);
               const checked = !!selected[s.id];
               // A: cap simultaneous scenario selection at MAX_COMPARISON_RUNS
@@ -519,6 +603,17 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
                 </div>
               );
             })}
+            {filteredScenarios.length === 0 && (
+              <p style={{ fontSize: t.fontSize.sm, color: d.textMuted, padding: t.space.md, margin: 0 }}>No scenarios match this filter.</p>
+            )}
+            </div>
+            {filteredScenarios.length > visibleScenarios && (
+              <button
+                type="button"
+                onClick={() => setVisibleScenarios(n => n + SCENARIO_PAGE)}
+                style={{ ...btnStyle, marginTop: t.space.sm }}
+              >{`Show ${Math.min(SCENARIO_PAGE, filteredScenarios.length - visibleScenarios)} more`}</button>
+            )}
             {selectedCount >= MAX_COMPARISON_RUNS && (
               <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '4px' }}>{`Up to ${MAX_COMPARISON_RUNS} scenarios at a time (plus baseline).`}</div>
             )}
@@ -528,21 +623,6 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
               These same scenarios can be published as named cases on a public
               simulator: Access &amp; Sharing → Published simulator → Cases to publish.
             </div>
-          </div>
-        )}
-
-        {scenarios.length > 0 && (
-          <div style={{ display: 'flex', gap: t.space.md, alignItems: 'center', marginBottom: t.space.lg, flexWrap: 'wrap' }}>
-            <button
-              onClick={() => handleRunComparison()} disabled={status === 'running'}
-              style={{
-                padding: '9px 20px', background: d.accent, color: d.accentText, border: 'none', borderRadius: t.radius.md,
-                cursor: 'pointer', fontWeight: t.fontWeight.semibold, fontSize: t.fontSize.base,
-                opacity: status === 'running' ? 0.6 : 1,
-              }}
-            >{status === 'running' ? `Running ${progress.done}/${progress.total}…` : '▶ Run & Save Comparison'}</button>
-            {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Saved to Run History</span>}
-            {runSaved === 'error' && <span title="The comparison finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save to Run History</span>}
           </div>
         )}
 
@@ -577,6 +657,7 @@ export default function ScenarioPanel({ model, modelId, userId, onResults, onOpe
               model={model} result={baselineEntry.result} comparisons={comparisonRuns}
               hiddenKeys={hiddenKeys} onToggleHiddenKey={toggleSeriesKey} onHiddenKeysChange={setHiddenKeys}
               view={view} dateMode={dateMode} runMeta={runMeta}
+              parameterOverrides={scenarioOverrideLabels}
             />
             {failedResults.length > 0 && (
               <p style={{ color: d.danger, fontSize: t.fontSize.xs, marginTop: t.space.sm }}>

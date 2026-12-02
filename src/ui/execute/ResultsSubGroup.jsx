@@ -3,7 +3,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 
 // Lightweight collapsible for ONE sub-model's slice of a results section
-// (Metrics/Parameters/Overlay/Per variable) — deliberately NOT
+// (Parameters/Overlay/Per variable) — deliberately NOT
 // ResultsSection.jsx reused nested: that's a bordered, uppercase-header box
 // tuned for top-level sections, never designed or used nested anywhere in
 // the codebase, and stacking that same heavy treatment two deep read wrong

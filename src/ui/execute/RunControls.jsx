@@ -3,7 +3,7 @@ import ValidationPanel from '../shared/ValidationPanel.jsx';
 import RunComparisonPicker from './RunComparisonPicker.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
-import { IconTarget, IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
+import { IconSave, IconMenu, IconGear, IconAlertTriangle, IconCheck } from '../shared/Icon.jsx';
 import { progressText, heavyRunHint } from './runTime.js';
 
 // 4E: Reality Checks reuses the alert-triangle glyph (no dedicated icon in
@@ -43,7 +43,6 @@ export default function RunControls({
   progress, costNote,
   isMobile,
   showSettings, onToggleSettings,
-  showGoals, onToggleGoals,
   showRealityChecks, onToggleRealityChecks,
   showSliders, onToggleSliders,
   canSaveRun, onSaveRun, runSaved,
@@ -111,10 +110,6 @@ export default function RunControls({
                   title='Adjust parameters to preview — click "Save this preview" to keep a result.'
                 ><IconSliders size={12} />Parameters</button>
                 <button
-                  onClick={() => { onToggleGoals(); setShowMenu(false); }}
-                  style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showGoals ? d.accent + '18' : 'none', color: showGoals ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
-                ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
-                <button
                   onClick={() => { onToggleRealityChecks(); setShowMenu(false); }}
                   style={{ padding: '6px 12px', border: 'none', borderRadius: t.radius.sm, background: showRealityChecks ? d.accent + '18' : 'none', color: showRealityChecks ? d.accent : d.text, cursor: 'pointer', fontSize: t.fontSize.xs, textAlign: 'left' }}
                 ><IconRealityChecks size={12} style={{ marginRight: 4 }} />Reality Checks</button>
@@ -134,10 +129,6 @@ export default function RunControls({
             title='Adjust parameters to preview — click "Save this preview" to keep a result.'
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showSliders ? d.accent : 'none', color: showSliders ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs, display: 'flex', alignItems: 'center', gap: '4px' }}
           ><IconSliders size={12} />Parameters</button>
-          <button
-            onClick={onToggleGoals}
-            style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showGoals ? d.accent : 'none', color: showGoals ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}
-          ><IconTarget size={12} style={{ marginRight: 4 }} />Goals</button>
           <button
             onClick={onToggleRealityChecks}
             style={{ padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: showRealityChecks ? d.accent : 'none', color: showRealityChecks ? d.accentText : d.textMuted, cursor: 'pointer', fontSize: t.fontSize.xs }}

@@ -42,7 +42,6 @@ vi.mock('../../src/ui/execute/ResultsPerVariableGrid.jsx', () => ({
   ),
 }));
 vi.mock('../../src/ui/execute/ResultsFlowReplay.jsx', () => ({ default: () => <div>FLOW_REPLAY</div> }));
-vi.mock('../../src/ui/execute/ResultsMetricCards.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsTable.jsx', () => ({ default: () => null }));
 vi.mock('../../src/ui/execute/ResultsSection.jsx', () => ({ default: ({ children }) => <div>{children}</div> }));
 vi.mock('../../src/ui/execute/CausesStripPanel.jsx', () => ({

@@ -53,11 +53,11 @@ describe('buildResultsCsv', () => {
     expect(buildResultsCsv(result(), model(), 'unitless').split('\n')[0]).toBe('time,Inventory,Shipment Rate');
   });
 
-  // Same "Name (unit)" column-header convention as ResultsMetricCards'
+  // Same "Name (unit)" column-header convention as the chart tiles'
   // card title and ResultsPerVariableGrid's chart title, so a results
   // table, its CSV export, and every other results surface agree on how
   // to present a variable's dimension.
-  test('a variable column header includes its units when present, matching ResultsMetricCards\' convention', () => {
+  test('a variable column header includes its units when present, matching the chart tiles\' convention', () => {
     const m = { stocks: [{ id: 's1', name: 'Inventory', units: 'units' }], flows: [{ id: 'f1', name: 'Shipment Rate', units: 'units/week' }], auxiliaries: [], constants: [] };
     const csv = buildResultsCsv(result(), m);
     expect(csv.split('\n')[0]).toBe('time,Inventory (units),Shipment Rate (units/week)');

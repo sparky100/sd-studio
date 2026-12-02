@@ -91,19 +91,18 @@ describe('ResultsSummaryPanel', () => {
     });
   });
 
-  test('renders metric cards with peak, avg and last values', () => {
+  test('renders peak, avg and last values on the per-variable tile', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-    // Metrics starts collapsed now — expand it to reach the cards.
-    fireEvent.click(screen.getByText('Metrics'));
-    // "reservoir (units)" now legitimately appears more than once on this
-    // panel — the metric card's own title AND the results table's column
-    // header both carry units (same convention, ResultsMetricCards.jsx/
-    // csvExport.js's columnHeaderLabel) — same getAllByText[0] pattern the
-    // '100' assertion just below already uses for its own multi-match text.
+    // The old Metrics section is gone; its three figures now sit under the
+    // tile they describe, so no expand step is needed.
     expect(screen.getAllByText('reservoir (units)')[0]).toBeTruthy();
     expect(screen.getAllByText('100')[0]).toBeTruthy(); // peak
     expect(screen.getByText('95')).toBeTruthy(); // avg (285/3)
-    expect(screen.getByText('90')).toBeTruthy(); // last
+    // 90 is both the tile's "Last" and the at-a-glance headline.
+    expect(screen.getAllByText('90').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText('Peak')).toBeTruthy();
+    expect(screen.getByText('Avg')).toBeTruthy();
+    expect(screen.getByText('Last')).toBeTruthy();
   });
 
   test('renders goals section', () => {
@@ -243,7 +242,7 @@ describe('ResultsSummaryPanel', () => {
     });
   });
 
-  test('zen mode hides Run details, Metrics, Goals and Model changes, but keeps the view tabs', () => {
+  test('zen mode hides Run details, At a glance and Model changes, but keeps the view tabs', () => {
     const { rerender } = render(<ResultsSummaryPanel model={modelSnapshot} run={run} zenMode={false} onZenModeChange={() => {}} />);
     // Per variable (the default) is already a non-Flow view, so Model
     // changes (view-gated to "not Flow") already has something to assert
@@ -252,16 +251,15 @@ describe('ResultsSummaryPanel', () => {
     // switching under zenMode={false}.
     fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText('Run details')).toBeTruthy();
+    expect(screen.getByTestId('results-at-a-glance')).toBeTruthy();
     expect(screen.getByText('Goals')).toBeTruthy();
     expect(screen.getByText('Model changes')).toBeTruthy();
 
     rerender(<ResultsSummaryPanel model={modelSnapshot} run={run} zenMode onZenModeChange={() => {}} />);
     expect(screen.queryByText('Run details')).toBeNull();
+    expect(screen.queryByTestId('results-at-a-glance')).toBeNull();
     expect(screen.queryByText('Goals')).toBeNull();
     expect(screen.queryByText('Model changes')).toBeNull();
-    // The two "Metrics" instances (section header + card labels) collapse
-    // to zero -- getByText would throw on >1 match, so assert via queryAll.
-    expect(screen.queryAllByText('Metrics').length).toBe(0);
     // View tabs (and the Results/charts section itself) stay reachable.
     expect(screen.getByText('Overlay')).toBeTruthy();
   });
@@ -335,13 +333,12 @@ describe('ResultsSummaryPanel — Parameters section', () => {
 // regression for a model that doesn't use sub-models at all is the main
 // safety net (grouping must be purely additive).
 describe('ResultsSummaryPanel — sub-model grouping', () => {
-  test('a model with no sub-models renders Metrics with no group headers at all (no regression)', () => {
+  test('a model with no sub-models renders no group headers at all (no regression)', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-    fireEvent.click(screen.getByText('Metrics'));
     expect(screen.queryByText('Ungrouped')).toBeNull();
   });
 
-  test('a model that uses sub-models groups Metrics and Parameters by sub-model, plus an Ungrouped bucket', () => {
+  test('a model that uses sub-models groups Parameters by sub-model, plus an Ungrouped bucket', () => {
     const grouped = {
       ...modelSnapshot,
       subModels: [{ id: 'sm1', name: 'Reservoir System' }],
@@ -350,12 +347,11 @@ describe('ResultsSummaryPanel — sub-model grouping', () => {
       constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1, subModelId: 'sm1' }],
     };
     render(<ResultsSummaryPanel model={modelSnapshot} run={{ ...run, model_snapshot: grouped }} />);
-    // Both sections start collapsed — expand them to reach their group headings.
-    fireEvent.click(screen.getByText('Metrics'));
+    // Parameters starts collapsed — expand it to reach its group headings.
     fireEvent.click(screen.getByText('Parameters'));
-    const groupHeadings = screen.getAllByText('Reservoir System');
-    // At least Metrics AND Parameters each get their own "Reservoir System" group heading.
-    expect(groupHeadings.length).toBeGreaterThanOrEqual(2);
+    // Parameters and the chart group both carry the heading; the point is
+    // that Parameters itself is grouped, with an ungrouped bucket.
+    expect(screen.getAllByText('Reservoir System').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Ungrouped').length).toBeGreaterThanOrEqual(1);
   });
 });

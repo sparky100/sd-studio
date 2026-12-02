@@ -30,7 +30,7 @@ describe('ResultsTable', () => {
   });
 
   // Same "Name (unit)" convention every other results surface uses
-  // (ResultsMetricCards' card title, ResultsPerVariableGrid's chart
+  // (ResultsPerVariableGrid's chart title, its table column header,
   // title) — columnHeaderLabel (csvExport.js) is the single shared rule.
   test('a variable\'s units appear in its column header', () => {
     const m = { name: 'Test Model', stocks: [{ id: 's1', name: 'Inventory', units: 'units' }], flows: [], auxiliaries: [], constants: [] };

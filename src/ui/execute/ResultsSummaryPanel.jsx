@@ -2,7 +2,6 @@ import { useState, useEffect, useMemo } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
-import { IconCheck, IconCircleX } from '../shared/Icon.jsx';
 import ResultsCanvas from './ResultsCanvas.jsx';
 import ResultsFlowReplay from './ResultsFlowReplay.jsx';
 import ResultsSection from './ResultsSection.jsx';
@@ -11,7 +10,7 @@ import CausesStripPanel from './CausesStripPanel.jsx';
 import ErrorBoundary from '../shared/ErrorBoundary.jsx';
 import { expandSeries, buildChartData, computeDefaultHiddenKeys } from './resultsSeries.js';
 import { evaluateGoals } from './GoalsPanel.jsx';
-import { formatMetricNumber, formatDuration } from '../shared/charts/formatValue.js';
+import { formatDuration } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import ReportActions from './ReportActions.jsx';
@@ -23,8 +22,6 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // state and every `view === 'Table'|'Flow'` comparison below keep the
 // original values as their stable id.
 const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram', Statement: 'Financial table' };
-
-const formatNumber = formatMetricNumber;
 
 // 4A (FN-25, widened): `comparisons` — [{id,label,series,chartData}], built
 // by ResultsShell from its own comparisonRunIds/cache — the saved-run
@@ -71,7 +68,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
 
   // seriesList/chartData here are the "expandSeries" (subscript-expanded)
   // shape — used for the Diagram (Flow) view below and for computing the
-  // default hidden-series set. Metrics/Parameters/Per variable/Overlay/Data
+  // default hidden-series set. At a glance/Parameters/Per variable/Overlay/Data
   // (the non-Flow views) are rendered by the shared ResultsCanvas, which
   // computes its own copy of the same thing from the same (result, snapshot)
   // inputs.
@@ -162,7 +159,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
     // scrolling exactly as before, just from this box instead of
     // ResultsShell's -- Flow view gets no outer scroll at all, but ONLY in
     // the side-by-side (!isTablet) layout, same reasoning as ExecutePanel.jsx:
-    // in the stacked fallback, Run details/Metrics/Goals above plus the
+    // in the stacked fallback, Run details/At a glance above plus the
     // stacked canvas/time-series/table below can exceed a phone's viewport,
     // and clipping instead of scrolling made whatever didn't fit
     // permanently unreachable.
@@ -204,25 +201,6 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             <SecondaryMetadataItem label="Warmup" value={String(cfg.warmupPeriod ?? '0')} />
             <SecondaryMetadataItem label="Stochastic" value={cfg.stochasticTerms ? 'Yes' : 'No'} />
             <SecondaryMetadataItem label="Engine" value={`v${run.engine_version}`} />
-          </div>
-        </ResultsSection>
-      )}
-
-      {/* Goals */}
-      {!zenMode && snapshot?.goals?.length > 0 && (
-        <ResultsSection id="goals" label="Goals" badge={goalsEval.filter(g => g.evaluated).length} defaultOpen={true}>
-          <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.sm }}>
-            {goalsEval.map(g => {
-              const pass = g.evaluated && g.pass;
-              const fail = g.evaluated && !g.pass;
-              return (
-                <div key={g.id} style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, background: d.bg, padding: '6px 10px', borderRadius: t.radius.sm, border: `1px solid ${d.border}` }}>
-                  <span style={{ display: 'flex', alignItems: 'center', fontSize: '12px', color: pass ? d.success : fail ? d.danger : d.textMuted, flexShrink: 0 }}>{g.evaluated ? (pass ? <IconCheck size={12} /> : <IconCircleX size={12} />) : '—'}</span>
-                  <span style={{ flex: 1, fontSize: t.fontSize.sm, color: d.text }}>{g.label}</span>
-                  <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{g.actual != null ? formatNumber(g.actual) : '—'} {g.operator} {g.target}</span>
-                </div>
-              );
-            })}
           </div>
         </ResultsSection>
       )}
@@ -282,6 +260,8 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
             model={snapshot} result={result} comparisons={comparisons}
             hiddenKeys={hiddenKeys} onToggleHiddenKey={toggleSeriesKey} onHiddenKeysChange={setHiddenKeys}
             view={view} dateMode={dateMode} onTraceVariable={setTraceRootId}
+            goalsEval={goalsEval}
+            compareModel={model}
             runMeta={{ id: run.id, label: run.run_label || 'Untitled run', runAt: run.run_at, seed: run.base_seed, config: cfg, model: snapshot }}
           />
         )}

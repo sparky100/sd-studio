@@ -1,5 +1,28 @@
-// Pure helper for live parameter slider range fallback — extracted so it
-// can be unit-tested without any DOM or Supabase dependency.
+// Pure helpers for the live parameter sliders — extracted so they can be
+// unit-tested without any DOM or Supabase dependency.
+
+import { listOverridableVariables } from '../../engine/applyOverrides.js';
+
+// The parameters that actually get a slider: constants only (a stock initial
+// condition is not a slider), minus the ones the author hid in Run → Settings.
+// An explicit `includeIds` replaces the hidden list — the published simulator's
+// owner-chosen set. Shared with ResultsParametersSection so "has a slider" is
+// decided in one place, not guessed.
+export function sliderParameters(model, { includeIds = null } = {}) {
+  const hidden = new Set(model?.experimentDefaults?.hiddenSliderParams || []);
+  return listOverridableVariables(model || {}).filter(p => {
+    if (p.kind !== 'constant') return false;
+    if (includeIds) return includeIds.has(p.id);
+    return !hidden.has(p.id);
+  });
+}
+
+// The DOM id of one parameter's slider row. "Go to slider" on the read-only
+// Parameters list scrolls to it; a row id is enough (the range/checkbox input
+// inside is focused by the caller).
+export function sliderRowId(id) {
+  return `sd-slider-${id}`;
+}
 
 export function computeSliderRange(param) {
   if (param.min != null && param.max != null && param.min < param.max) {

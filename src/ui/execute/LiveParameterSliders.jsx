@@ -1,6 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
-import { listOverridableVariables } from '../../engine/applyOverrides.js';
-import { computeSliderRange, groupSliderParams } from './sliderUtils.js';
+import { computeSliderRange, groupSliderParams, sliderParameters, sliderRowId } from './sliderUtils.js';
 import { isBooleanConstant } from './resultsSeries.js';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import t from '../shared/tokens.js';
@@ -35,17 +34,14 @@ import { IconInfo } from '../shared/Icon.jsx';
 // the sliders. The key is what triggers the reset, so it must change when
 // the values do; the values themselves are read from a ref, because a
 // fresh object every render would re-seed on every render.
-export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null, groupOf = null, valueText = null }) {
+export default function LiveParameterSliders({ model, onRunWithOverrides, expanded, includeIds = null, intro, resetKey = null, resetTo = null, highlightIds = null, groupOf = null, valueText = null, reveal = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
-  const hiddenParams = new Set(model.experimentDefaults?.hiddenSliderParams || []);
-  const params = listOverridableVariables(model).filter(p => {
-    if (p.kind !== 'constant') return false;
-    // An explicit include-list — the published simulator — decides what is
-    // shown; otherwise the model's own hidden-parameter list applies.
-    if (includeIds) return includeIds.has(p.id);
-    return !hiddenParams.has(p.id);
-  });
+  // An explicit include-list — the published simulator — decides what is
+  // shown; otherwise the model's own hidden-parameter list applies. The rule
+  // lives in sliderUtils.js so ResultsParametersSection's "Go to slider" can
+  // ask the same question.
+  const params = sliderParameters(model, { includeIds });
   const [overrides, setOverrides] = useState(() => Object.fromEntries(params.map(p => [p.id, p.value])));
   const controlled = typeof expanded === 'boolean';
   const open = controlled ? expanded : true;
@@ -85,6 +81,21 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
   // One at a time is enough (no reason to stack several open at once).
   const [expandedId, setExpandedId] = useState(null);
   const debounceRef = useRef(null);
+
+  // "Go to slider" from the read-only Parameters list: clear this panel's own
+  // name filter (otherwise the row could be hidden), then bring it into view
+  // and focus its input. The object identity is the trigger, so asking for the
+  // same parameter twice still works.
+  useEffect(() => {
+    if (!reveal?.id) return;
+    setFilter('');
+    const handle = setTimeout(() => {
+      const row = document.getElementById(sliderRowId(reveal.id));
+      row?.scrollIntoView?.({ block: 'center', behavior: 'smooth' });
+      row?.querySelector('input')?.focus?.();
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [reveal]);
 
   useEffect(() => {
     if (params.length === 0 || !onRunWithOverrides) return;
@@ -164,7 +175,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
         if (isBool) {
           const boolVal = overrides[p.id] ?? p.value ?? 0;
           return (
-            <div key={p.id} style={{ marginBottom: t.space.md }}>
+            <div key={p.id} id={sliderRowId(p.id)} data-slider-id={p.id} style={{ marginBottom: t.space.md }}>
               {/* A plain div, not a <label> — the nested <label> below
                   already handles click-to-toggle for the checkbox itself
                   (aria-label on the input covers accessibility); wrapping
@@ -196,7 +207,7 @@ export default function LiveParameterSliders({ model, onRunWithOverrides, expand
           ? valueText(p, val)
           : ((model.constants || []).find(c => c.id === (p.baseId || p.id))?.displayAsPercent ? `${formatDisplayNumber(val * 100)}%` : formatDisplayNumber(Number(val)));
         return (
-          <div key={p.id} style={{ marginBottom: t.space.md }}>
+          <div key={p.id} id={sliderRowId(p.id)} data-slider-id={p.id} style={{ marginBottom: t.space.md }}>
             {/* A plain div, not a <label> — see the boolean row's identical
                 note above; the range input already has its own aria-label. */}
             <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text }}>

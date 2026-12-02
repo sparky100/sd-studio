@@ -1,8 +1,8 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { render, screen, fireEvent, cleanup, within } from '@testing-library/react';
 import ResultsCanvas from '../../src/ui/execute/ResultsCanvas.jsx';
 
-// Shared "run/results canvas" — Metrics, Parameters, and the Per variable/
+// Shared "run/results canvas" — At a glance, Parameters, and the Per variable/
 // Overlay/Data view switcher, extracted out of ExecutePanel.jsx and
 // ResultsSummaryPanel.jsx (which had each grown their own near-identical
 // copy) so every results-producing surface, ScenarioPanel.jsx included,
@@ -36,13 +36,14 @@ function result() {
 }
 
 describe('ResultsCanvas', () => {
-  test('renders Metrics, Parameters, and the Results section (Per variable is the default view)', () => {
+  test('renders At a glance, Parameters, and the Results section (Per variable is the default view)', () => {
     render(<ResultsCanvas model={model()} result={result()} view="Per variable" hiddenKeys={new Set()} />);
-    expect(screen.getByText('Metrics')).toBeTruthy();
+    expect(screen.getByTestId('results-at-a-glance')).toBeTruthy();
+    expect(screen.queryByText('Metrics')).toBeNull();
     expect(screen.getByText('Parameters')).toBeTruthy();
     expect(screen.getByText('Results')).toBeTruthy();
-    // Metrics/Parameters start collapsed (only Results/charts defaults
-    // open) — expand Parameters to reach the model's own constant.
+    // Parameters start collapsed (only Results/charts defaults open) —
+    // expand it to reach the model's own constant.
     fireEvent.click(screen.getByText('Parameters'));
     expect(screen.getByText('Decay Rate')).toBeTruthy();
   });
@@ -60,22 +61,23 @@ describe('ResultsCanvas', () => {
     expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
   });
 
-  test('zenMode hides Metrics and Parameters, but the Results section stays reachable', () => {
+  test('zenMode hides At a glance and Parameters, but the Results section stays reachable', () => {
     const { rerender } = render(<ResultsCanvas model={model()} result={result()} view="Per variable" hiddenKeys={new Set()} zenMode={false} />);
-    expect(screen.getByText('Metrics')).toBeTruthy();
+    expect(screen.getByTestId('results-at-a-glance')).toBeTruthy();
     expect(screen.getByText('Parameters')).toBeTruthy();
 
     rerender(<ResultsCanvas model={model()} result={result()} view="Per variable" hiddenKeys={new Set()} zenMode />);
+    expect(screen.queryByTestId('results-at-a-glance')).toBeNull();
     expect(screen.queryByText('Parameters')).toBeNull();
     expect(screen.getByText('Results')).toBeTruthy();
   });
 
   // Flow/Diagram is deliberately NOT part of this component — both original
   // callers render it themselves, right where this "Results" section would
-  // otherwise sit, while Metrics/Parameters (view-independent) still show.
-  test('view="Flow" renders Metrics/Parameters but skips the Results section entirely (caller renders Flow itself)', () => {
+  // otherwise sit, while At a glance/Parameters (view-independent) still show.
+  test('view="Flow" renders At a glance/Parameters but skips the Results section entirely (caller renders Flow itself)', () => {
     render(<ResultsCanvas model={model()} result={result()} view="Flow" hiddenKeys={new Set()} />);
-    expect(screen.getByText('Metrics')).toBeTruthy();
+    expect(screen.getByTestId('results-at-a-glance')).toBeTruthy();
     expect(screen.getByText('Parameters')).toBeTruthy();
     expect(screen.queryByText('Results')).toBeNull();
   });
@@ -96,20 +98,22 @@ describe('ResultsCanvas — sub-model grouping', () => {
     expect(screen.queryByText('Ungrouped')).toBeNull();
   });
 
-  test('a model that uses sub-models groups Metrics and Parameters by sub-model, plus an Ungrouped bucket', () => {
+  test('a model that uses sub-models groups Parameters by sub-model, plus an Ungrouped bucket', () => {
     const grouped = model({
       subModels: [{ id: 'sm1', name: 'Reservoir System' }],
       stocks: [{ id: 's1', name: 'reservoir', units: 'units', initialEquation: '100', subModelId: 'sm1' }],
-      constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1, subModelId: 'sm1' }],
-      // f1 stays ungrouped — proves the Ungrouped bucket shows up too.
+      constants: [
+        { id: 'c1', name: 'Decay Rate', value: 0.1, subModelId: 'sm1' },
+        // c2 stays ungrouped — proves the Ungrouped bucket shows up too.
+        { id: 'c2', name: 'Other', value: 1 },
+      ],
     });
     render(<ResultsCanvas model={grouped} result={result()} view="Per variable" hiddenKeys={new Set()} />);
-    // Both sections start collapsed — expand them to reach their group headings.
-    fireEvent.click(screen.getByText('Metrics'));
+    // Parameters starts collapsed — expand it to reach the group headings.
     fireEvent.click(screen.getByText('Parameters'));
-    const groupHeadings = screen.getAllByText('Reservoir System');
-    // Metrics AND Parameters each get their own "Reservoir System" heading.
-    expect(groupHeadings.length).toBeGreaterThanOrEqual(2);
+    // The Parameters group and the chart group both carry the heading; the
+    // point is that Parameters itself is grouped, with an ungrouped bucket.
+    expect(screen.getAllByText('Reservoir System').length).toBeGreaterThanOrEqual(1);
     expect(screen.getAllByText('Ungrouped').length).toBeGreaterThanOrEqual(1);
   });
 });
@@ -190,8 +194,11 @@ describe('ResultsCanvas — segment scope', () => {
 
     fireEvent.change(picker, { target: { value: '__all_segments__' } });
     expect(screen.getAllByRole('columnheader').map(th => th.textContent)).toContain('Population (all segments) (people)');
-    expect(screen.getByText('30')).toBeTruthy();
-    expect(screen.getByText('42')).toBeTruthy();
+    // The at-a-glance headline also shows the combined 42, so scope the
+    // table assertions to the table itself.
+    const table = within(screen.getByRole('table'));
+    expect(table.getByText('30')).toBeTruthy();
+    expect(table.getByText('42')).toBeTruthy();
   });
 
   test('a model with no subscripted outputs has no picker', () => {

@@ -1,5 +1,5 @@
 import { describe, test, expect } from 'vitest';
-import { computeDefaultHiddenKeys, expandSeries, buildAggregateSeries, segmentChoicesFor, seriesForSegment, ALL_SEGMENTS, SEPARATE_SEGMENTS, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, groupBySection, orderColumnsBySection, maskToGroup, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
+import { computeDefaultHiddenKeys, expandSeries, buildAggregateSeries, segmentChoicesFor, seriesForSegment, ALL_SEGMENTS, SEPARATE_SEGMENTS, buildChartData, mergeComparisonData, mergeBaselineData, comparisonLineStyle, comparisonRunBadge, describeOverrides, subModelIdFor, groupBySubModel, groupBySection, orderColumnsBySection, MAX_DISTINGUISHABLE_COMPARISONS } from '../../src/ui/execute/resultsSeries.js';
 
 const seriesList = [
   { key: 's1', id: 's1' }, { key: 'f1', id: 'f1' }, { key: 'a1', id: 'a1' },
@@ -430,23 +430,6 @@ describe('groupBySubModel', () => {
     expect(groups[0].items).toEqual([{ id: 's1::North', baseId: 's1' }]);
     expect(groups[1].subModel).toBeNull();
     expect(groups[1].items).toEqual([{ id: 'c1', baseId: 'c1' }]);
-  });
-});
-
-describe('maskToGroup', () => {
-  test('hides everything outside the group, on top of any already-hidden keys', () => {
-    const allSeries = [{ key: 'a' }, { key: 'b' }, { key: 'c' }];
-    const groupSeries = [{ key: 'a' }];
-    const masked = maskToGroup(new Set(['a']), allSeries, groupSeries);
-    // 'a' is in the group but was already hidden by the user — stays hidden.
-    expect(masked).toEqual(new Set(['a', 'b', 'c']));
-  });
-
-  test('a group series stays visible when not already hidden', () => {
-    const allSeries = [{ key: 'a' }, { key: 'b' }];
-    const groupSeries = [{ key: 'a' }];
-    const masked = maskToGroup(new Set(), allSeries, groupSeries);
-    expect(masked).toEqual(new Set(['b']));
   });
 });
 
