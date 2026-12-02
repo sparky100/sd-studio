@@ -23,6 +23,8 @@ function model(overrides = {}) {
     constants: [{ id: 'c1', name: 'Decay Rate', value: 0.1 }],
     tableFunctions: [], causalLinks: [],
     experimentDefaults: { outputVariables: ['s1'] },
+    // Headline figures are a separate choice from Outputs.
+    headlineOutputs: ['s1'],
     ...overrides,
   };
 }
@@ -173,6 +175,7 @@ describe('ResultsCanvas — segment scope', () => {
     flows: [], auxiliaries: [], constants: [],
     subscriptRanges: [{ id: 'seg', name: 'Segment', elements: ['East', 'West'] }],
     experimentDefaults: { outputVariables: ['s_pop'] },
+    headlineOutputs: ['s_pop'],
     outputGroups: [{ id: 'g', name: 'Population', variableIds: ['s_pop'] }],
   });
   const segmentedResult = () => ({

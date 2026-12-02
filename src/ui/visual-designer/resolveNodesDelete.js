@@ -83,6 +83,9 @@ export function resolveNodesDelete(model, ids) {
       // ignored by a run, but left behind they are stale entries in the
       // settings and in the published simulator's defaults.
       ...(u.experimentDefaults ? { experimentDefaults: withoutVariable(u.experimentDefaults, id) } : {}),
+      // ...and the headline figures. A deleted variable cannot be a headline;
+      // the rest keep their order.
+      ...(Array.isArray(u.headlineOutputs) ? { headlineOutputs: u.headlineOutputs.filter(v => v !== id) } : {}),
       // ...and the curated output groups. The group itself stays (see
       // withoutGroupMember above).
       ...(Array.isArray(u.outputGroups) ? { outputGroups: withoutGroupMember(u.outputGroups, id) } : {}),

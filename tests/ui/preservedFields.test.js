@@ -8,6 +8,7 @@ const sourceModel = {
   assumptions: [{ id: 'a1', text: 'Real assumption' }],
   backingLinks: [{ id: 'bl1', targetType: 'stock', targetId: 's1' }],
   outputGroups: [{ id: 'g1', name: 'Cash & funding', variableIds: ['s1'] }],
+  headlineOutputs: ['s1'],
 };
 
 describe('restorePreservedFields', () => {
@@ -58,6 +59,13 @@ describe('restorePreservedFields', () => {
     expect(restorePreservedFields(candidate, sourceModel).outputGroups).toEqual(sourceModel.outputGroups);
     const guessed = { stocks: [], outputGroups: [{ id: 'x', name: 'Invented', variableIds: ['s1'] }] };
     expect(restorePreservedFields(guessed, sourceModel).outputGroups).toEqual(sourceModel.outputGroups);
+  });
+
+  test('a Describe edit cannot wipe the chosen headline figures', () => {
+    const candidate = { stocks: [], headlineOutputs: [] };
+    expect(restorePreservedFields(candidate, sourceModel).headlineOutputs).toEqual(['s1']);
+    const guessed = { stocks: [], headlineOutputs: ['invented'] };
+    expect(restorePreservedFields(guessed, sourceModel).headlineOutputs).toEqual(['s1']);
   });
 
   // subModels (ADR-024) is deliberately NOT in PRESERVED_FIELDS — see

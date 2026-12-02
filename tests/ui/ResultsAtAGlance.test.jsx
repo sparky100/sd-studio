@@ -58,8 +58,32 @@ describe('ResultsAtAGlance', () => {
     expect(card.contains(screen.getByText('GOALS_EDITOR'))).toBe(true);
   });
 
+  test('without a headline choice it offers the settings; a stale choice says it was not recorded', () => {
+    const onChooseHeadlines = vi.fn();
+    const { rerender } = render(
+      <ResultsAtAGlance
+        model={model} result={{ timeAxis: [0] }} goals={[]} goalsEval={[]} headlineRows={[]}
+        onChooseHeadlines={onChooseHeadlines}
+      />,
+    );
+    expect(screen.getByText(/No headline figures chosen/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose headline figures' }));
+    expect(onChooseHeadlines).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <ResultsAtAGlance
+        model={model} result={{ timeAxis: [0] }} goals={[]} goalsEval={[]} headlineRows={[]}
+        headlineChoiceCount={2}
+      />,
+    );
+    expect(screen.getByText('The chosen headline figures were not recorded in this run.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Choose headline figures' })).toBeNull();
+  });
+
   test('before a run it says the figures arrive with the run; without an editor and without content it renders nothing', () => {
-    const { rerender } = render(<ResultsAtAGlance model={model} result={null} goals={model.goals} goalsEval={[]} headlineRows={[]} />);
+    const { rerender } = render(
+      <ResultsAtAGlance model={model} result={null} goals={model.goals} goalsEval={[]} headlineRows={[]} headlineChoiceCount={1} />,
+    );
     expect(screen.getByText('Run the model to see them.')).toBeTruthy();
     rerender(<ResultsAtAGlance model={{ ...model, goals: [] }} result={null} goals={[]} goalsEval={[]} headlineRows={[]} />);
     expect(screen.queryByTestId('results-at-a-glance')).toBeNull();

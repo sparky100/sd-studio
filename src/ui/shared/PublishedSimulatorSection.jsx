@@ -484,7 +484,10 @@ function OwnerSimulatorSection({ modelId, model }) {
         description: mj?.description || '',
         exposedParams: sel.params,
         exposedOutputs: sel.outputs,
-        headlineOutputs: [],
+        // The app's At-a-glance headlines are a first answer to the published
+        // page's headline numbers. Only an exposed output can be a headline:
+        // a visitor cannot be shown a value for a line they cannot see.
+        headlineOutputs: (mj?.headlineOutputs || []).filter(id => sel.outputs.includes(id)),
         exposedScenarios: [],
         enabled: true,
         ...SHARING_DEFAULTS,

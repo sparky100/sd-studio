@@ -62,6 +62,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // fresh on every click (not just the id) so asking twice for the same row
   // still re-scrolls it.
   const [sliderReveal, setSliderReveal] = useState(null);
+  // "Choose headline figures" in At a glance opens Settings and reveals the
+  // Headline figures group.
+  const [headlineReveal, setHeadlineReveal] = useState(null);
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   // Matches ResultsFlowReplay.jsx's own breakpoint for switching from the
   // side-by-side canvas/chart layout to its stacked fallback -- the
@@ -434,6 +437,11 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     setSliderReveal({ id: parameterId, nonce: Date.now() });
   }
 
+  function chooseHeadlines() {
+    setShowSettings(true);
+    setHeadlineReveal({ nonce: Date.now() });
+  }
+
   return (
     // height:'100%' + this component being the scroll owner (overflowY
     // below) is what lets Flow view's canvas fill the viewport like the
@@ -497,7 +505,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
         );
       })()}
 
-      {showSettings && <RunSettingsPanel model={model} isMobile={isMobile} onChange={onChange} lastRunMeta={displayResult?.meta} />}
+      {showSettings && (
+        <RunSettingsPanel
+          model={model} isMobile={isMobile} onChange={onChange}
+          lastRunMeta={displayResult?.meta} revealSection={headlineReveal}
+        />
+      )}
 
       {showRealityChecks && <RealityChecksPanel model={model} />}
 
@@ -528,6 +541,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             onEditGoals={() => setShowGoals(s => !s)}
             editingGoals={showGoals}
             goalsEditor={goalsEditor}
+            onChooseHeadlines={chooseHeadlines}
           />
         </div>
       )}
@@ -587,6 +601,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
             onEditGoals={() => setShowGoals(s => !s)}
             editingGoals={showGoals}
             goalsEditor={goalsEditor}
+            onChooseHeadlines={chooseHeadlines}
             parametersModel={liveRunMeta.model}
             parameterOverrides={sliderOverrideLabels}
             sliderIds={sliderIds}

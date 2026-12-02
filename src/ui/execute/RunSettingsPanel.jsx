@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import DtAssessment from './DtAssessment.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -10,14 +10,15 @@ import { IconAlertTriangle } from '../shared/Icon.jsx';
 import { groupBySubModel, groupSliderParams } from './sliderUtils.js';
 import { filterVariables } from './variableFilter.js';
 import VariableFilterBar from './VariableFilterBar.jsx';
-import { runSettingsSummary, outputsSummary, sectionsSummary, slidersSummary } from './runSettingsSummary.js';
+import { runSettingsSummary, outputsSummary, sectionsSummary, slidersSummary, headlinesSummary } from './runSettingsSummary.js';
+import { headlineChoices, selectedHeadlineIds, withHeadlineOutputs } from './headlineOutputs.js';
 import { runCostNote } from './runTime.js';
 
 // Which panels are open is a per-browser convenience, not part of the model:
 // the run settings start open (they are what most visits are for), the output
 // list, the report layout and the slider list start closed.
 const OPEN_PANELS_KEY = 'sd.runSettings.open';
-const DEFAULT_OPEN_PANELS = { run: true, outputs: false, sections: false, sliders: false };
+const DEFAULT_OPEN_PANELS = { run: true, outputs: false, headline: false, sections: false, sliders: false };
 
 function readOpenPanels() {
   try {
@@ -54,14 +55,25 @@ function SettingsGroup({ id, title, summary, open, onToggle, first, children }) 
 // toggle. Edits go straight back to the model via onChange (experimentDefaults,
 // plus the model-level output groups). lastRunMeta, the latest run's meta,
 // turns the step count into a time estimate for this device.
-export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMeta = null }) {
+export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMeta = null, revealSection = null }) {
   const { C: d } = useTheme();
   const [openPanels, setOpenPanels] = useState(readOpenPanels);
-  // The two long lists (Outputs, Slider parameters) each have their own
-  // name/state filter. Session state, not saved: it is a way of finding
-  // something now, not a property of the model or of the reader.
+  // The long lists (Outputs, Headline figures, Slider parameters) each have
+  // their own name/state filter. Session state, not saved: it is a way of
+  // finding something now, not a property of the model or of the reader.
   const [outputFilter, setOutputFilter] = useState({ query: '', status: 'all' });
+  const [headlineFilter, setHeadlineFilter] = useState({ query: '', status: 'all' });
   const [sliderFilter, setSliderFilter] = useState({ query: '', status: 'all' });
+  // "Choose headline figures" in At a glance opens this panel and brings the
+  // section into view, so the button does not leave the user hunting for it.
+  useEffect(() => {
+    if (!revealSection) return;
+    setOpenPanels(prev => (prev.headline ? prev : { ...prev, headline: true }));
+    const handle = setTimeout(() => {
+      document.getElementById('run-settings-headline')?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    }, 0);
+    return () => clearTimeout(handle);
+  }, [revealSection]);
   function togglePanel(key) {
     setOpenPanels(prev => {
       const next = { ...prev, [key]: !prev[key] };
@@ -113,6 +125,20 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
     const ids = new Set(vars.map(v => v.id));
     const kept = tickedOutputIds(model).filter(id => !ids.has(id));
     onChange(withTickedOutputs(model, shown ? [...kept, ...vars.map(v => v.id)] : kept));
+  }
+  // Headline figures are a separate curation from Outputs (see
+  // headlineOutputs.js): the final values at the top of the results, chosen in
+  // the author's order. Ticking one never changes what is charted.
+  const headlineIds = selectedHeadlineIds(model);
+  const headlineSet = new Set(headlineIds);
+  const allHeadlineChoices = headlineChoices(model);
+  const visibleHeadlines = filterVariables(allHeadlineChoices, headlineFilter, v => headlineSet.has(v.id));
+  const headlineGroups = groupBySubModel(visibleHeadlines, model, v => v.id);
+  function setHeadlinesShown(items, shown) {
+    const ids = new Set(items.map(v => v.id));
+    const kept = headlineIds.filter(id => !ids.has(id));
+    const next = shown ? [...kept, ...items.map(v => v.id)] : kept;
+    onChange(withHeadlineOutputs(model, next));
   }
   // Same constant list LiveParameterSliders.jsx shows — kept in sync so this
   // checklist always matches what the sliders panel can possibly display.
@@ -334,6 +360,57 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
                   style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer', padding: '2px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: tickedSet.has(v.id) ? d.accent + '14' : 'transparent' }}
                 >
                   <input type="checkbox" checked={tickedSet.has(v.id)} onChange={e => setOutputsShown([v], e.target.checked)} />
+                  {v.units ? `${v.name} (${v.units})` : v.name}
+                </label>
+              ))}
+            </div>
+          </div>
+        ))}
+      </div>
+      </SettingsGroup>
+      <SettingsGroup
+        id="headline" title="Headline figures" summary={headlinesSummary(headlineIds.length, allHeadlineChoices.length)}
+        open={openPanels.headline} onToggle={() => togglePanel('headline')}
+      >
+      <div>
+        <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>
+          The final values shown at the top of the results. Chosen separately from Outputs: a key result is often not one of the charts.
+        </p>
+        <VariableFilterBar
+          noun="headline figures"
+          query={headlineFilter.query} onQuery={query => setHeadlineFilter(f => ({ ...f, query }))}
+          status={headlineFilter.status} onStatus={status => setHeadlineFilter(f => ({ ...f, status }))}
+          matches={visibleHeadlines.length} total={allHeadlineChoices.length}
+          onClear={() => setHeadlineFilter({ query: '', status: 'all' })}
+        />
+        {headlineIds.length > 0 && (
+          <button type="button" style={{ ...linkButton, marginBottom: t.space.sm }} onClick={() => onChange(withHeadlineOutputs(model, []))}>
+            Clear all headline figures
+          </button>
+        )}
+        {headlineGroups.length === 0 && (
+          <p style={{ fontSize: '10px', color: d.textMuted, margin: 0 }}>
+            {allHeadlineChoices.length === 0
+              ? 'This model has no stocks, flows or calculations to show.'
+              : 'No headline figures match the filter. Clear it to see them all.'}
+          </p>
+        )}
+        {headlineGroups.map(g => (
+          <div key={g.id ?? 'none'} style={{ marginBottom: t.space.sm }}>
+            {g.name && (
+              <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: '4px' }}>
+                <span style={{ fontSize: '10px', fontWeight: t.fontWeight.semibold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{g.name}</span>
+                <button type="button" style={linkButton} aria-label={`Select all headline figures in ${g.name}`} onClick={() => setHeadlinesShown(g.items, true)}>All</button>
+                <button type="button" style={linkButton} aria-label={`Clear headline figures in ${g.name}`} onClick={() => setHeadlinesShown(g.items, false)}>None</button>
+              </div>
+            )}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs }}>
+              {g.items.map(v => (
+                <label
+                  key={v.id}
+                  style={{ display: 'flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.text, cursor: 'pointer', padding: '2px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: headlineSet.has(v.id) ? d.accent + '14' : 'transparent' }}
+                >
+                  <input type="checkbox" checked={headlineSet.has(v.id)} onChange={e => setHeadlinesShown([v], e.target.checked)} />
                   {v.units ? `${v.name} (${v.units})` : v.name}
                 </label>
               ))}
