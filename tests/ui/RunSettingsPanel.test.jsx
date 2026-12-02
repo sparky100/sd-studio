@@ -307,3 +307,15 @@ describe('RunSettingsPanel — the stop rule', () => {
     expect(screen.getByText(/no single-valued stock, flow or auxiliary/)).toBeTruthy();
   });
 });
+
+// ExecutePanel stacks this panel in a flex column. With auto side margins and
+// no width, a flex item shrinks to its content, so the box jumped between a
+// narrow card and the full screen as panels were opened. It must always take
+// the full width.
+describe('RunSettingsPanel — width', () => {
+  test('the panel takes the full width whatever is open', () => {
+    const { container } = render(<RunSettingsPanel model={baseModel({ stopTime: 10 })} onChange={() => {}} />);
+    expect(container.firstChild.style.width).toBe('100%');
+    expect(container.firstChild.style.boxSizing).toBe('border-box');
+  });
+});

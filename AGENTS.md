@@ -1,5 +1,20 @@
 # SD Studio — Sprint Log and Decisions
 
+## Run settings use the full width on a wide screen
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+On a wide screen the Run → Settings box changed width as panels were opened:
+a narrow centred card with everything closed, the full screen once Outputs
+was open. ExecutePanel stacks these boxes in a flex column, and a flex item
+with `margin: 0 auto` and no width shrinks to its content.
+
+### Fix
+`RunSettingsPanel`, `RealityChecksPanel`, `GoalsPanel` and
+`LiveParameterSliders` set `width: '100%'` (`border-box`), so each always
+spans the same width as the toolbar and results. Regression test in
+`tests/ui/RunSettingsPanel.test.jsx`.
+
 ## Run diagram: a reviewer can open a collapsed sub-model
 **Date:** December 2026 | **Status:** Complete
 
