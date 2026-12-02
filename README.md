@@ -1,4 +1,4 @@
-# lool
+# Loop
 
 Browser-based, no-code System Dynamics modelling tool implementing the Forrester-Sterman methodology.
 
