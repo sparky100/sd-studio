@@ -102,9 +102,9 @@ export default function ResultsOverlayChart({
   // instead of only striking it through.
   const series = seriesList
     .filter(s => !hiddenKeys?.has(s.key))
-    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(-1, chartPalette) : colorForKey(s.key), ...lineStyle(s.id, model) }));
+    .map(s => ({ key: s.key, label: s.label, unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(-1, chartPalette) : colorForKey(s.key), ...lineStyle(s.id, model), tooltipLabel: colourByRun ? 'This run' : undefined }));
   const visibleBaselineSeries = showBaseline
-    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(0, chartPalette) : colorForKey(s.key) }))
+    ? baselineSeries.filter(s => !hiddenKeys?.has(s.key)).map(s => ({ ...s, unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(0, chartPalette) : colorForKey(s.key), tooltipLabel: colourByRun ? 'Baseline' : undefined }))
     : undefined;
 
   // 4A: extra comparison-run lines ride the ordinary `series` prop (not a
@@ -121,6 +121,9 @@ export default function ResultsOverlayChart({
         const style = comparisonLineStyle(runIdx + 1); // +1: slot 0 is the legacy baseline's look
         return {
           key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`,
+          // One variable on the chart: the tooltip names only the run (the
+          // variable is the same on every row). Several: keep both.
+          tooltipLabel: colourByRun ? run.label : undefined,
           unit: normalized ? '%' : s.unit, color: colourByRun ? runColor(runIdx + 1, chartPalette) : colorForKey(s.key),
           strokeWidth: 1.25, strokeDasharray: style.strokeDasharray, opacity: colourByRun ? undefined : style.opacity,
           // Same "R1"/"R2" tag ResultsPerVariableGrid prints at a comparison
