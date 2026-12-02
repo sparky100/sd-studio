@@ -19,7 +19,10 @@
 // outputs, so an edit that returns an empty array must not wipe a report's
 // section order. It is not something the model builder legitimately proposes,
 // unlike subModels below.
-export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests', 'outputGroups', 'openQuestions'];
+// "headlineOutputs" (the chosen At-a-glance figures) is the same kind of
+// display curation: separate from the Outputs list, and never the LLM's to
+// rewrite.
+export const PRESERVED_FIELDS = ['referenceModes', 'evidence', 'assumptions', 'backingLinks', 'loopNames', 'tests', 'outputGroups', 'headlineOutputs', 'openQuestions'];
 
 export function restorePreservedFields(candidateModel, sourceModel) {
   let restored = { ...candidateModel };

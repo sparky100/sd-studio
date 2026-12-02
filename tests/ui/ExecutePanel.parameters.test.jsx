@@ -35,7 +35,9 @@ vi.mock('../../src/db/models.js', () => ({
 vi.mock('../../src/ui/execute/RunControls.jsx', () => ({
   default: ({ onRun }) => <button onClick={onRun}>Run</button>,
 }));
-vi.mock('../../src/ui/execute/RunSettingsPanel.jsx', () => ({ default: () => null }));
+vi.mock('../../src/ui/execute/RunSettingsPanel.jsx', () => ({
+  default: ({ revealSection }) => <div>{`SETTINGS${revealSection ? ' REVEAL' : ''}`}</div>,
+}));
 vi.mock('../../src/ui/execute/GoalsPanel.jsx', () => ({
   default: () => <div>GOALS_EDITOR</div>,
   evaluateGoals: () => [],
@@ -60,7 +62,7 @@ function model(overrides = {}) {
   };
 }
 
-describe('ExecutePanel — At a glance is the goals entry point', () => {
+describe('ExecutePanel — At a glance is the setup entry point', () => {
   test('Edit goals opens the editor in place, and Done editing closes it — even before a run', () => {
     render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
     expect(screen.getByTestId('results-at-a-glance')).toBeTruthy();
@@ -69,6 +71,13 @@ describe('ExecutePanel — At a glance is the goals entry point', () => {
     expect(screen.getByText('GOALS_EDITOR')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Done editing' }));
     expect(screen.queryByText('GOALS_EDITOR')).toBeNull();
+  });
+
+  test('Choose headline figures opens Settings and reveals the Headline figures group', () => {
+    render(<ExecutePanel model={model()} userId="u1" onResult={() => {}} onChange={() => {}} />);
+    expect(screen.queryByText('SETTINGS')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Choose headline figures' }));
+    expect(screen.getByText('SETTINGS REVEAL')).toBeTruthy();
   });
 });
 

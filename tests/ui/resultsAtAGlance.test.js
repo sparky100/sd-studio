@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   finalValueOf, goalActualText, goalConditionText, goalNotCheckedReason, headlineExactText,
-  headlineRowsFor, headlineSeriesFor, headlineValueText, isAssertionGoal,
+  headlineRowsFor, headlineValueText, isAssertionGoal,
 } from '../../src/ui/execute/resultsAtAGlance.js';
 import { ALL_SEGMENTS } from '../../src/ui/execute/resultsSeries.js';
 
@@ -30,13 +30,7 @@ const segmented = [
   },
 ];
 
-describe('resultsAtAGlance — headline series and values', () => {
-  test('uses the curated outputs, or the stocks when none are curated', () => {
-    expect(headlineSeriesFor(series, model, ['s1']).map(s => s.key)).toEqual(['s1']);
-    expect(headlineSeriesFor(series, model, []).map(s => s.key)).toEqual(['s1', 's2']);
-    expect(headlineSeriesFor(segmented, model, ['s1']).map(s => s.key)).toEqual(['s1::East', 's1::West', 's1::' + ALL_SEGMENTS]);
-  });
-
+describe('resultsAtAGlance — headline values', () => {
   test('reads the last finite value, skipping a missing final element', () => {
     const result = { timeAxis: [0, 1, 2], timeSeries: { s1: [10, 12, null] } };
     expect(finalValueOf(result, series[0])).toBe(12);

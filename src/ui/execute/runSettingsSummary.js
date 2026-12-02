@@ -43,6 +43,14 @@ export function outputsSummary(ticked, total) {
   return ticked === total ? `All ${total} shown` : `${ticked} of ${total} shown`;
 }
 
+// Headline figures are a chosen few, so the useful summary is how many, not a
+// fraction of every output.
+export function headlinesSummary(chosen, total) {
+  if (total === 0) return 'No outputs yet';
+  if (chosen === 0) return 'None chosen';
+  return `${chosen} chosen`;
+}
+
 // Arranged by hand: up to three section names, then "…", so a closed panel
 // stays one line. Otherwise the headings follow the sub-models.
 export function sectionsSummary(sections = [], authored = false) {

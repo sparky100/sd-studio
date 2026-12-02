@@ -14,7 +14,8 @@ import {
   mergeComparisonData, mergeBaselineData, seriesForSegment, segmentChoicesFor, ALL_SEGMENTS, SEPARATE_SEGMENTS,
 } from './resultsSeries.js';
 import { filterSeries, isFilterActive, subModelChoicesFor } from './resultsFilter.js';
-import { headlineRowsFor, headlineSeriesFor } from './resultsAtAGlance.js';
+import { headlineSeriesFor, selectedHeadlineIds } from './headlineOutputs.js';
+import { headlineRowsFor } from './resultsAtAGlance.js';
 import { evaluateGoals } from '../../engine/goalsEvaluation.js';
 import SegmentPicker from '../shared/SegmentPicker.jsx';
 import t from '../shared/tokens.js';
@@ -53,6 +54,7 @@ export default function ResultsCanvas({
   showBaseline = false, baselineSeries = [], baselineChartData = [],
   idPrefix = '', footer = null,
   goalsEval = null, onEditGoals = null, editingGoals = false, goalsEditor = null,
+  onChooseHeadlines = null,
   parametersModel = null, compareModel = null,
   parameterOverrides = null, sliderIds = null, onGoToSlider = null,
 }) {
@@ -139,13 +141,15 @@ export default function ResultsCanvas({
     [filterActive, filteredSeries],
   );
 
-  // At a glance: the goals + the curated outputs' final values. The headline
-  // list respects the legend's show/hide state, exactly as the charts do, and
-  // follows the segment picker through visibleSeries.
-  const headlineRows = useMemo(() => {
-    const curated = visibleSeries.filter(s => !hiddenKeys?.has(s.key));
-    return headlineRowsFor(result, headlineSeriesFor(curated, model, model?.experimentDefaults?.outputVariables));
-  }, [result, visibleSeries, model, hiddenKeys]);
+  // At a glance: the goals + the author's chosen headline figures, in their
+  // chosen order. The headline list is deliberately NOT the Outputs list and
+  // does not follow the Series show/hide state: a key result is still a key
+  // result when its chart is hidden. The segment picker still scopes it.
+  const headlineRows = useMemo(
+    () => headlineRowsFor(result, headlineSeriesFor(visibleSeries, model)),
+    [result, visibleSeries, model],
+  );
+  const headlineChoiceCount = useMemo(() => selectedHeadlineIds(model).length, [model]);
   const resolvedGoalsEval = goalsEval ?? (result && model?.goals ? evaluateGoals(model.goals, result, model) : []);
 
   // Grid/Table: no separate baseline mechanism — when shown, it joins the
@@ -182,9 +186,11 @@ export default function ResultsCanvas({
           goals={model?.goals || []}
           goalsEval={resolvedGoalsEval}
           headlineRows={headlineRows}
+          headlineChoiceCount={headlineChoiceCount}
           onEditGoals={onEditGoals}
           editingGoals={editingGoals}
           goalsEditor={goalsEditor}
+          onChooseHeadlines={onChooseHeadlines}
         />
       )}
 
