@@ -3,13 +3,20 @@ import { LineChart, Line, Area, XAxis, YAxis, CartesianGrid, Tooltip, Legend, Br
 import t from '../tokens.js';
 import { useTheme } from '../ThemeContext.jsx';
 import { colorForId } from './seriesColor.js';
-import { formatAxisTick, formatTooltipValue, formatDateTick, formatDateAtStep, stepMsOf } from './formatValue.js';
+import { formatAxisTick, formatDateTick, formatDateAtStep, stepMsOf } from './formatValue.js';
 import { dateAxisProps } from './dateAxis.js';
 import { exportChartAsPng } from './chartExport.js';
 import { IconDownload } from '../Icon.jsx';
+import ChartTooltip from './ChartTooltip.jsx';
 
 function stripBaselinePrefix(dataKey) {
   return typeof dataKey === 'string' && dataKey.startsWith('baseline_') ? dataKey.slice(9) : dataKey;
+}
+
+// Tooltip header for a plain (non-calendar) time axis: "t = 12.5", a
+// fractional DT step's float noise trimmed.
+function formatTimeLabel(v) {
+  return typeof v === 'number' && Number.isFinite(v) ? `t = ${Number(v.toPrecision(6))}` : v;
 }
 
 // Default y-axis domain when a caller doesn't pass yDomain — 10% padding on
@@ -171,6 +178,12 @@ export default function ResultsChart({
   const resolvedHeight = height ?? (mode === 'overlay' ? 320 : 120);
   const tickFontSize = mode === 'small-multiple' ? t.chartTick.small : t.chartTick.base;
   const unitByKey = Object.fromEntries((series || []).map(s => [s.key, s.unit]));
+  // Optional shorter name for the hover tooltip (e.g. just the run name on a
+  // per-variable tile whose title already names the variable).
+  const tooltipLabelByKey = Object.fromEntries([
+    ...(series || []).filter(s => s.tooltipLabel).map(s => [s.key, s.tooltipLabel]),
+    ...(baselineSeries || []).filter(s => s.tooltipLabel).map(s => [`baseline_${s.key}`, s.tooltipLabel]),
+  ]);
 
   // UX-38: units never appeared on the axis itself, only in the tooltip —
   // scoped to 'overlay' mode only ("closes the overlay gap" per the
@@ -203,6 +216,18 @@ export default function ResultsChart({
     const domain = paddedAutoDomain(extent);
     return { domain, ticks: niceTicks(domain[0], domain[1]) };
   }, [yDomain, data, series, baselineSeries, bands, referenceDots, hiddenKeys]);
+
+  // A numeric y range for the tooltip to judge which half of the plot the
+  // lines at the cursor are in (ChartTooltip). Keyword ends of a yDomain
+  // override ('auto', 'dataMin', …) fall back to the data's own extent.
+  const tooltipYDomain = useMemo(() => {
+    if (autoYAxis) return autoYAxis.domain;
+    const extent = yExtent({ data, series, baselineSeries, bands, referenceDots, hiddenKeys });
+    if (!extent) return null;
+    const lo = typeof yDomain?.[0] === 'number' ? yDomain[0] : extent[0];
+    const hi = typeof yDomain?.[1] === 'number' ? yDomain[1] : extent[1];
+    return [lo, hi];
+  }, [autoYAxis, yDomain, data, series, baselineSeries, bands, referenceDots, hiddenKeys]);
 
   // A short `s.endLabel` (e.g. "R1") prints right at that series' own last
   // plotted point — see resultsSeries.js's comparisonRunBadge for why: on a
@@ -336,10 +361,26 @@ export default function ResultsChart({
                 label={singleUnit ? { value: singleUnit, angle: -90, position: 'insideLeft', fontSize: tickFontSize, fill: d.textMuted } : undefined}
               />
               {showTooltip && (
+                // Compact tooltip (ChartTooltip.jsx): unit once in the
+                // header, short names, pinned to the top of the plot (it
+                // moves itself to the bottom when the lines at the cursor
+                // are up there) and set further off the cursor
+                // horizontally, so it no longer sits on the lines it reads.
                 <Tooltip
-                  contentStyle={{ fontSize: '12px', background: d.surfaceAlt, border: `1px solid ${d.border}`, color: d.text }}
-                  labelFormatter={dateMode ? v => formatDateAtStep(v, stepMsOf(data, row => row?.date), timeUnit) : undefined}
-                  formatter={(value, name, props) => [formatTooltipValue(value, unitByKey[stripBaselinePrefix(props.dataKey)]), name]}
+                  offset={18}
+                  position={{ y: 5 }}
+                  isAnimationActive={false}
+                  wrapperStyle={{ zIndex: 5 }}
+                  content={(
+                    <ChartTooltip
+                      labelFormatter={dateMode ? v => formatDateAtStep(v, stepMsOf(data, row => row?.date), timeUnit) : formatTimeLabel}
+                      unitByKey={unitByKey}
+                      tooltipLabelByKey={tooltipLabelByKey}
+                      keyOf={stripBaselinePrefix}
+                      yDomain={tooltipYDomain}
+                      colors={{ background: d.surfaceAlt, border: d.border, text: d.text, muted: d.textMuted }}
+                    />
+                  )}
                 />
               )}
               {showLegend && (

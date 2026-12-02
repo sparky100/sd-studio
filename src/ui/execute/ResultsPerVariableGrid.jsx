@@ -158,6 +158,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
             onTraceVariable={onTraceVariable}
             showStats={showStats}
             result={result}
+            currentRunLabel={currentRunLabel}
           />
         ))}
       </div>
@@ -173,7 +174,7 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
 // (chartData/cursorX) legitimately change every scrub tick, but a resize
 // drag or a keystroke in the parent's filter box used to rebuild every tile
 // too.
-function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, modelSafeName, chartPalette, xLabel, resolvedDateMode, xDomain, cursorX, eventBands, startAtZero, chartHeight, fillHeight, animate, onTraceVariable, showStats, result }) {
+function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, modelSafeName, chartPalette, xLabel, resolvedDateMode, xDomain, cursorX, eventBands, startAtZero, chartHeight, fillHeight, animate, onTraceVariable, showStats, result, currentRunLabel }) {
   const { C: d } = useTheme();
 
   // UX-39: the tile's line color comes from this variable's position in the
@@ -193,15 +194,18 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
     const style = comparisonLineStyle(runIdx);
     return {
       key: `cmp_${run.id}_${s.key}`, label: `${s.label} (${run.label})`, unit: s.unit,
+      // The tile's title already names the variable: the tooltip says only
+      // which run each row is.
+      tooltipLabel: run.label,
       color: runColor(runIdx, chartPalette), strokeWidth: 1.75, strokeDasharray: style.strokeDasharray,
       endLabel: comparisonRunBadge(runIdx),
     };
   }), [comparisonRuns, s.key, s.label, s.unit, chartPalette]);
 
   const chartSeries = useMemo(() => [
-    { key: s.key, label: s.label, unit: s.unit, color, ...lineStyle(s.id, model) },
+    { key: s.key, label: s.label, unit: s.unit, color, ...lineStyle(s.id, model), tooltipLabel: comparisonRuns.length > 0 ? currentRunLabel : undefined },
     ...comparisonLines,
-  ], [s.key, s.label, s.unit, s.id, color, model, comparisonLines]);
+  ], [s.key, s.label, s.unit, s.id, color, model, comparisonLines, comparisonRuns.length, currentRunLabel]);
 
   // Peak / Avg / Last moved out of the old Metrics cards and onto the tile
   // they describe. Read from the run's own series when the caller passes the
