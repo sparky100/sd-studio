@@ -1,5 +1,5 @@
 {
-  "version": "0.8.81",
-  "notes": "Results and published simulators can now show all segments combined as well as one segment at a time: levels and rates are summed, per-unit and ratio lines averaged, and the Data table, financial table and CSV follow the same choice. The case comparison PDF follows it too.",
-  "serverSha256": "5e29b817584c4f91c434895022b522243b4232ae7f8cdef8a44b432a67ae77e9"
+  "version": "0.8.82",
+  "notes": "Deleting a variable now also removes it from the model's headline figures (the bundled delete cascade), so an edited model cannot keep a headline pointing at something that no longer exists.",
+  "serverSha256": "17bd03b8aaa6d63744d69e940235405721718d40c37e8a7a63c51cf65248597b"
 }
