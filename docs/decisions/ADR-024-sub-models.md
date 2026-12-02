@@ -192,6 +192,25 @@ interaction lockout (collapse is a view action, not a model edit) — the
 same fine-grained-exception pattern `showInteractive={!readOnly &&
 !structureView}` already used for Structure view.
 
+#### Amendment (December 2026): a read-only surface may fold for itself
+
+The "Run-view collapse state is shared with Design" limitation was found in
+use: a reviewer could not open a collapsed sub-model in the Run/Results
+Diagram, and the fold toggle's write had no `onChange` on that surface. The
+model's `graph.subModelLayout` is still the default, but a read-only canvas
+now keeps its own `subModelFoldOverride` (`{ [subModelId]: collapsed }`) in
+`sd.runViewPrefs.<id>` and renders `withFoldOverride(model, override)`.
+
+- Opening or closing a box in Run, the View menu's fold controls and
+  "Expand all / Collapse all" change the override, never the model (no
+  edit, no undo entry, Design untouched).
+- Focusing a variable (or a sub-model) inside a folded box opens it first in
+  Run, so the pending-centre effect can find the node.
+- "Use Design's folds" in the View menu clears the override.
+- The override is saved with the surface's other view prefs, so it survives
+  tab switches and reloads. It is presentation only: it never reaches the
+  model file or the published payload.
+
 ### Headline sparkline
 
 No new computation. `computeScrubValues`/`computeScrubHistory` already run
@@ -254,11 +273,11 @@ blocking error.
   the documented upgrade path, contingent on doing the parent-relative-
   coordinate work across `alignmentGuides.js`/`autoLayout.js`/duplicate as
   its own dedicated effort — not something this ADR forecloses.
-- **Run-view collapse state is shared with Design, not independently
-  overridable per view.** A deliberate simplicity choice; if usage shows
-  real demand for "always start Run view fully collapsed regardless of how
-  I left Design," that's a small additive follow-up (a
-  `runViewDefaultCollapsed` flag, or an ephemeral local override), not a
-  redesign.
+- **Run-view collapse state is shared with Design by default.** A read-only
+  surface may open or close boxes for itself through a per-surface override
+  saved with its own view prefs (added December 2026 — see the amendment
+  above). The model's fold state is still what Run opens with; the override
+  is what the reviewer changed. There is no separate stored "Run starts fully
+  collapsed" default.
 - **No nested sub-models** (a sub-model can't contain sub-sectors) — flat
   list only, same "single dimension" scope-down ADR-007 chose for sectors.

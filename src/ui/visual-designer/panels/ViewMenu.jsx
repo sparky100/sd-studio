@@ -39,6 +39,7 @@ export default function ViewMenu({
   loopEdgesOnly, onToggleLoopEdgesOnly,
   sectors = [], hiddenSubModelIds, onToggleSubModelHidden, flattenSubModels, onToggleFlattenSubModels, onManageSubModels,
   collapsedSubModelIds = null, onToggleSubModelCollapsed, onCollapseAllSubModels, onExpandAllSubModels,
+  hasSubModelFoldOverride = false, onResetSubModelFolds = null,
   hiddenElementCount = 0, onShowHiddenElements,
   onApplyViewPreset = null,
   compact = false,
@@ -207,6 +208,17 @@ export default function ViewMenu({
                     }}
                   >Expand all</button>
                 </div>
+              )}
+              {onResetSubModelFolds && hasSubModelFoldOverride && (
+                <button
+                  onClick={onResetSubModelFolds}
+                  title="Close and open sub-models exactly as the model's own layout has them. This view only — Design is unchanged."
+                  style={{
+                    display: 'block', width: 'calc(100% - 12px)', margin: '2px 6px 4px', padding: '4px 6px',
+                    background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+                    color: d.accent, fontSize: t.fontSize.xs, cursor: 'pointer',
+                  }}
+                >Use Design's folds</button>
               )}
               <label
                 style={rowStyle(false)}

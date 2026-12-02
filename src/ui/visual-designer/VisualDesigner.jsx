@@ -795,8 +795,30 @@ function loadViewPrefs(modelId, readOnly = false) {
       showLoopLabels: typeof parsed.showLoopLabels === 'boolean' ? parsed.showLoopLabels : null,
       hiddenElementIds: Array.isArray(parsed.hiddenElementIds) ? new Set(parsed.hiddenElementIds) : null,
       loopEdgesOnly: !!parsed.loopEdgesOnly,
+      // Run-surface sub-model fold overrides: { [subModelId]: collapsed }.
+      // Only read/written by a readOnly canvas (see withFoldOverride); an
+      // unknown shape is ignored rather than trusted.
+      subModelFoldOverride: parsed.subModelFoldOverride && typeof parsed.subModelFoldOverride === 'object' && !Array.isArray(parsed.subModelFoldOverride)
+        ? Object.fromEntries(Object.entries(parsed.subModelFoldOverride).filter(([, v]) => typeof v === 'boolean'))
+        : null,
     };
   } catch { return null; }
+}
+
+// A read-only canvas's own fold state, applied over the model's. The model
+// keeps the author's `graph.subModelLayout` (Design's fold state, and the
+// default for every surface); the override records only where a reviewer
+// deviated in Run — "open this box to see how it works" — so collapsing a
+// box there never edits the model, adds undo history, or changes Design.
+// Returns `model` unchanged when there is no override, so Design (which never
+// writes one) is byte-for-byte the old path.
+const NO_FOLD_OVERRIDE = {};
+export function withFoldOverride(model, override) {
+  const ids = override ? Object.keys(override) : [];
+  if (ids.length === 0) return model;
+  const layout = { ...(model.graph?.subModelLayout || {}) };
+  for (const id of ids) layout[id] = { ...layout[id], collapsed: !!override[id] };
+  return { ...model, graph: { ...(model.graph || {}), subModelLayout: layout } };
 }
 
 // Legacy fallbacks, read only when a surface has no saved bundle yet, so
@@ -884,7 +906,19 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // renders that correctly
   // from the very first paint, not a flash of today's plain defaults that
   // then snaps over once a later effect catches up.
-  const initial = useMemo(() => buildGraphForRender(model, openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
+  // Read-only canvases (Run/Results diagram, Dominance and Describe previews)
+  // keep their own sub-model folds. The model's `graph.subModelLayout` is the
+  // author's default and still applies on first open; this override records
+  // only the boxes the reviewer opened or closed here. Design holds no
+  // override at all, so its path is unchanged.
+  const [subModelFoldOverride, setSubModelFoldOverride] = useState(
+    () => (readOnly ? loadViewPrefs(model.id, readOnly)?.subModelFoldOverride || NO_FOLD_OVERRIDE : NO_FOLD_OVERRIDE),
+  );
+  const displayModel = useMemo(
+    () => withFoldOverride(model, subModelFoldOverride),
+    [model, subModelFoldOverride],
+  );
+  const initial = useMemo(() => buildGraphForRender(displayModel, openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChangeRaw] = useNodesState(initial.nodes);
   const stable = useStableCallbacks();
   // React Flow re-measures the render-only overlay nodes (clouds, loop-label
@@ -1328,9 +1362,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds), loopEdgesOnly }));
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds), loopEdgesOnly, subModelFoldOverride }));
     } catch { /* ignore */ }
-  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds, loopEdgesOnly]);
+  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds, loopEdgesOnly, subModelFoldOverride]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -1352,6 +1386,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     setHiddenElementIds(prefs?.hiddenElementIds || new Set());
     setShowLoopLabels(overlay.labels);
     setLoopEdgesOnly(prefs?.loopEdgesOnly ?? false);
+    setSubModelFoldOverride(readOnly ? prefs?.subModelFoldOverride || NO_FOLD_OVERRIDE : NO_FOLD_OVERRIDE);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
 
@@ -1493,7 +1528,35 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Inspector/explorer show it), but it stays hidden on canvas until the
   // eye (or the badge/View menu) brings it back. With the node not
   // rendered, the centering below simply finds nothing to center on.
+  // Variable id → its sub-model, so a focus request can open the box it
+  // belongs to in one lookup. Re-computed only when the variable lists
+  // change; a drag replaces the graph but not these arrays.
+  const subModelOfVariable = useMemo(() => {
+    const map = new Map();
+    for (const list of [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]) {
+      for (const v of list || []) if (v?.id) map.set(v.id, v.subModelId);
+    }
+    return map;
+  }, [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]);
+  // The current override, read inside focusOnCanvas without making its
+  // identity (and therefore every memoised consumer of focusOnCanvas) change
+  // on each fold.
+  const foldOverrideRef = useRef(subModelFoldOverride);
+  foldOverrideRef.current = subModelFoldOverride;
+
   const focusOnCanvas = useCallback((id, kind) => {
+    // In Run, a member of a folded sub-model has no node to centre on. Open
+    // that box first — as a surface override, so Design is untouched — before
+    // the pending-centre effect looks for the node. Design keeps its own
+    // behaviour: its fold state is the model's, and it has the fold controls.
+    const openHere = subModelId => {
+      if (!readOnly || !subModelId) return;
+      const override = foldOverrideRef.current;
+      const collapsed = override[subModelId] !== undefined
+        ? override[subModelId]
+        : !!model.graph?.subModelLayout?.[subModelId]?.collapsed;
+      if (collapsed) setSubModelFoldOverride(prev => ({ ...prev, [subModelId]: false }));
+    };
     // A ghost placement: centre on that copy and leave the selection (the
     // variable itself) as it is.
     if (isGhostNodeId(id)) {
@@ -1503,12 +1566,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     }
     // A sub-model's canvas node is its container, `subModel:<id>`.
     if (kind === 'subModel') {
-      const nodeId = String(id).startsWith('subModel:') ? id : `subModel:${id}`;
+      const subModelId = String(id).startsWith('subModel:') ? id.slice('subModel:'.length) : id;
+      openHere(subModelId);
+      const nodeId = `subModel:${subModelId}`;
       select(nodeId, 'subModel');
       pendingFocusCenterRef.current = nodeId;
       setFocusCenterTick(t => t + 1);
       return;
     }
+    openHere(subModelOfVariable.get(id));
     select(id, { stock: 'stock', flow: 'flow', auxiliary: 'auxiliary', constant: 'constant', tableFunction: 'tableFunction' }[kind] ?? kind);
     if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) setStructureView(false);
     if (kind && !ALWAYS_VISIBLE_KINDS.includes(kind)) {
@@ -1516,7 +1582,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     }
     pendingFocusCenterRef.current = id;
     setFocusCenterTick(t => t + 1);
-  }, [select, structureView]);
+  }, [select, structureView, readOnly, model.graph?.subModelLayout, subModelOfVariable]);
 
   // Explorer navigation must respect the chosen diagram. Other reveal paths
   // (e.g. Inspector) keep their existing ability to switch to Full.
@@ -1540,7 +1606,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // flip. Turning structureView off relies on this same rebuild to bring
   // manual positions back -- that fallback only ever overwrote the local
   // React Flow node state, never model.graph.nodes itself.
-  const sk = structureKey(model);
+  const sk = structureKey(displayModel);
   // Queues a fit-to-view for the effect below, but only when THIS effect's
   // rebuild was actually triggered by structureView flipping (not by an
   // ordinary sk/historyRestoreToken-driven model edit, which shouldn't yank
@@ -1558,7 +1624,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     // which passes no third argument) -- same "first paint" gap every
     // other measurement-aware call site already accepts.
     const measuredSizeByNodeId = new Map(nodes.filter(n => n.measured).map(n => [n.id, n.measured]));
-    const { nodes: n, edges: e } = buildGraphForRender(model, structureView, measuredSizeByNodeId, flattenSubModels, hiddenSubModelIds);
+    const { nodes: n, edges: e } = buildGraphForRender(displayModel, structureView, measuredSizeByNodeId, flattenSubModels, hiddenSubModelIds);
     setNodes(n); setEdges(e);
     if (prevStructureViewRef.current !== structureView) {
       pendingStructureFitRef.current = true;
@@ -1838,7 +1904,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // members) don't exist in that render, so collapsed-aware ghost/collapse
   // edge rerouting must be skipped too: links keep their real member-node
   // endpoints (see ghostAwareEdges below).
-  const collapsedContainerMap = useMemo(() => (flattenSubModels ? new Map() : buildCollapsedContainerMap(model)), [flattenSubModels, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]);
+  const collapsedContainerMap = useMemo(() => (flattenSubModels ? new Map() : buildCollapsedContainerMap(displayModel)), [flattenSubModels, displayModel]);
   const anySubModelCollapsed = collapsedContainerMap.size > 0;
   const ghostInstancesByVariableId = useMemo(
     () => buildInstancesByVariableId(fittedNodes, model, collapsedContainerMap),
@@ -1865,8 +1931,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // components read data.sourcePin/targetPin and place that end on the
   // container's edge; every other rerouted edge is unchanged.
   const collapsedPinMap = useMemo(
-    () => (collapsedContainerMap.size > 0 ? buildCollapsedPinMap(model) : new Map()),
-    [collapsedContainerMap, model.subModels, model.graph?.subModelLayout, model.stocks, model.flows, model.auxiliaries, model.constants], // eslint-disable-line react-hooks/exhaustive-deps
+    () => (collapsedContainerMap.size > 0 ? buildCollapsedPinMap(displayModel) : new Map()),
+    [collapsedContainerMap, displayModel], // eslint-disable-line react-hooks/exhaustive-deps
   );
   const ghostAwareEdges = useMemo(() => {
     if (!(model.graph?.ghosts?.length > 0) && !anySubModelCollapsed) return edges;
@@ -2821,19 +2887,27 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     onChange(updated);
   }
 
-  // Toggles a sub-model's collapsed state — a view action, persisted in
-  // graph.subModelLayout (shared between Design and Run/Replay, see
-  // ADR-024's "Run View Mechanics" section) rather than local component
-  // state, so it's the one interactive affordance that stays live even in
-  // readOnly mode (see the SubModelNode data wiring below).
+  // Toggles a sub-model's collapsed state. Design writes the model
+  // (`graph.subModelLayout`, the author's own fold state); a readOnly canvas
+  // writes only its surface override, so opening a box while reviewing a run
+  // never edits the model, adds undo history, or changes Design. See
+  // withFoldOverride above and ADR-024's Run View Mechanics amendment.
   function toggleSubModelCollapsed(subModelId) {
-    const layout = model.graph?.subModelLayout || {};
+    const layout = displayModel.graph?.subModelLayout || {};
     const current = !!layout[subModelId]?.collapsed;
     changeSubModelFolds({ [subModelId]: !current });
   }
 
   function changeSubModelFolds(changes) {
-    if (readOnly || flattenSubModels) {
+    if (readOnly) {
+      setSubModelFoldOverride(prev => {
+        const next = { ...prev };
+        for (const [id, collapsed] of Object.entries(changes)) next[id] = !!collapsed;
+        return next;
+      });
+      return;
+    }
+    if (flattenSubModels) {
       const layout = { ...(model.graph?.subModelLayout || {}) };
       for (const [id, collapsed] of Object.entries(changes)) layout[id] = { ...layout[id], collapsed };
       onChange({ ...model, graph: { ...(model.graph || {}), subModelLayout: layout } });
@@ -2880,13 +2954,19 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     foldFrameRef.current = requestAnimationFrame(measure);
   }
 
-  // Which sub-models the View menu shows as folded. Collapse state lives
-  // in graph.subModelLayout — the model, shared Design↔Run (ADR-024) — so
-  // it's read straight off the model rather than surface-local state.
+  // Which sub-models the View menu shows as folded: the effective fold state
+  // for THIS surface (the model's default plus a Run override), so the menu
+  // and the canvas cannot disagree.
   const collapsedSubModelIdsForMenu = useMemo(
-    () => new Set((model.subModels || []).filter(sm => model.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => sm.id)),
-    [model.subModels, model.graph?.subModelLayout],
+    () => new Set((displayModel.subModels || []).filter(sm => displayModel.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => sm.id)),
+    [displayModel],
   );
+  const hasSubModelFoldOverride = readOnly && Object.keys(subModelFoldOverride).length > 0;
+  // Back to the author's folds in one click (a Run-only escape hatch; Design
+  // has nothing to reset).
+  function resetSubModelFolds() {
+    if (readOnly) setSubModelFoldOverride(NO_FOLD_OVERRIDE);
+  }
 
   // Collapse/expand EVERY sub-model in one write (the View menu's
   // "Collapse all" / "Expand all") — same graph.subModelLayout persistence
@@ -3882,6 +3962,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               onToggleSubModelCollapsed={toggleSubModelCollapsed}
               onCollapseAllSubModels={() => setAllSubModelsCollapsed(true)}
               onExpandAllSubModels={() => setAllSubModelsCollapsed(false)}
+              hasSubModelFoldOverride={hasSubModelFoldOverride}
+              onResetSubModelFolds={readOnly ? resetSubModelFolds : null}
               onManageSubModels={!readOnly && onNavigateToTab ? () => onNavigateToTab('model', 'forms', 'sectors') : null}
               hiddenElementCount={hiddenElementCount}
               onShowHiddenElements={() => setHiddenElementIds(new Set())}
