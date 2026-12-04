@@ -124,10 +124,17 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       style: { width: layout.nodeWidth, height: layout.nodeHeight, background: colors.fill, color: palette.text,
         borderColor: colors.border, borderStyle: 'dashed', cursor: 'pointer' },
     };
+    // A feedback partner sits under the sub-model, which sends from its right
+    // side and receives on its left. With the usual left-in, right-out handles
+    // the two edges leave sideways and cross in an X through the diagram.
+    // Turned round (in on the right, out on the left), the edges form one loop:
+    // down the right side into the partner, back up the left into the sub-model.
+    const feedback = layout.feedbackIds?.includes(node.id);
     return {
     id: node.id,
     position: layout.positions[node.id],
-    sourcePosition: Position.Right, targetPosition: Position.Left,
+    sourcePosition: feedback ? Position.Left : Position.Right,
+    targetPosition: feedback ? Position.Right : Position.Left,
     selected: node.id === selectedId,
     data: { label: <span>
       <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</strong>
@@ -152,9 +159,18 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       '--xy-node-boxshadow-selected': `0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44` },
     };
   }), [shown, layout, selectedId, palette, expandedIds, expandableIds, direction]);
-  const edges = useMemo(() => (shown?.edges || []).map(edge => ({
+  // Keyed by content, so changing the arrangement keeps the same edge objects.
+  const feedbackKey = layout?.feedbackIds?.join('\n') ?? '';
+  const edges = useMemo(() => {
+    const feedbackIds = new Set(feedbackKey ? feedbackKey.split('\n') : []);
+    return (shown?.edges || []).map(edge => ({
     ...edge,
-    type: 'default',
+    // A curve between handles stacked one above the other has no sideways pull
+    // and draws as a straight line over the side columns; a stepped edge steps
+    // out from the sub-model's side, runs down and comes back in.
+    ...(feedbackIds.has(edge.source) || feedbackIds.has(edge.target)
+      ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
+      : { type: 'default' }),
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
       edge.type === 'initial-condition' ? 'initial condition' :
       edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
@@ -162,7 +178,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
-  })), [shown, palette]);
+    }));
+  }, [shown, palette, feedbackKey]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.

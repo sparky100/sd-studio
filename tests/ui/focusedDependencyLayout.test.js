@@ -219,6 +219,8 @@ describe('sub-model boundary layout', () => {
     expect(loop.x).toBe(0);
     expect(loop.y).toBeGreaterThan(Math.max(input.y, out.y) + layout.nodeHeight);
     expect(layout.height).toBeGreaterThan(layout.nodeHeight * 2);
+    // The view turns only the feedback partner's handles round.
+    expect(layout.feedbackIds).toEqual(['loop']);
   });
 
   test('no two nodes share a position', () => {
