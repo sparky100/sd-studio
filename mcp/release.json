@@ -1,3 +1,3 @@
 {
-  "notes": "Deleting a variable now also removes it from the model's headline figures (the bundled delete cascade), so an edited model cannot keep a headline pointing at something that no longer exists."
+  "notes": "Evidence sources are carried into the model documentation as safe links: a web address in a record's source now opens from the document, and a non-web string is never made clickable."
 }

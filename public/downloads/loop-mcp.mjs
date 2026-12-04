@@ -37891,6 +37891,49 @@ function updateNotice(update, current) {
   ].join(" ");
 }
 
+// ../src/shared/evidenceSource.js
+var URL_IN_TEXT = /https?:\/\/[^\s<>"'`]+/gi;
+function trimTrailing(url) {
+  let out = String(url || "");
+  while (/[.,;:!?]$/.test(out)) out = out.slice(0, -1);
+  for (const [open, close] of [["(", ")"], ["[", "]"], ["{", "}"]]) {
+    while (out.endsWith(close)) {
+      const opens = (out.match(new RegExp(`\\${open}`, "g")) || []).length;
+      const closes = (out.match(new RegExp(`\\${close}`, "g")) || []).length;
+      if (closes <= opens) break;
+      out = out.slice(0, -1);
+    }
+  }
+  return out;
+}
+function safeHref(candidate) {
+  try {
+    const url = new URL(candidate);
+    return url.protocol === "http:" || url.protocol === "https:" ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+function evidenceSourceParts(value) {
+  const text2 = String(value || "");
+  if (!text2) return [];
+  const parts = [];
+  let last = 0;
+  URL_IN_TEXT.lastIndex = 0;
+  let match;
+  while (match = URL_IN_TEXT.exec(text2)) {
+    const candidate = trimTrailing(match[0]);
+    const href = safeHref(candidate);
+    if (!href) continue;
+    if (match.index > last) parts.push({ type: "text", text: text2.slice(last, match.index) });
+    parts.push({ type: "link", text: candidate, href });
+    last = match.index + candidate.length;
+    URL_IN_TEXT.lastIndex = last;
+  }
+  if (last < text2.length) parts.push({ type: "text", text: text2.slice(last) });
+  return parts;
+}
+
 // ../src/reports/modelDocumentation.js
 var PORT_GROUPS = [
   { port: "in", title: "Inputs" },
@@ -37903,6 +37946,9 @@ var KIND_LABEL = {
   auxiliary: "Auxiliary",
   constant: "Constant"
 };
+function mdWithLinks(value) {
+  return evidenceSourceParts(value).map((part) => part.type === "link" ? `[${part.text}](${part.href})` : part.text).join("");
+}
 function equationFor(v, kind) {
   if (kind === "stock") return v.initialEquation || "";
   if (kind === "flow") return v.equation || "";
@@ -38325,12 +38371,12 @@ function modelDocumentationMarkdown(doc) {
       } else {
         for (const b of v.backing) {
           const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
-          out.push(`- **${label} ${b.name}:** ${b.detail}`);
+          out.push(`- **${label} ${b.name}:** ${mdWithLinks(b.detail)}`);
         }
         for (const eb of elementBacking) {
           for (const b of eb.backing) {
             const label = b.recordType === "evidence" ? "Evidence" : "Assumption";
-            out.push(`- **${label} ${b.name} \u2014 ${eb.label}:** ${b.detail}`);
+            out.push(`- **${label} ${b.name} \u2014 ${eb.label}:** ${mdWithLinks(b.detail)}`);
           }
         }
       }
@@ -38361,7 +38407,7 @@ function modelDocumentationMarkdown(doc) {
     out.push("");
     for (const e of doc.evidence) {
       const bits = [e.description];
-      if (e.source) bits.push(`\u2014 ${e.source}`);
+      if (e.source) bits.push(`\u2014 ${mdWithLinks(e.source)}`);
       if (e.dateCaptured) bits.push(`(captured ${e.dateCaptured})`);
       if (e.pointCount) bits.push(`(${e.pointCount} data point${e.pointCount === 1 ? "" : "s"})`);
       out.push(`- **${e.name}** (${e.type})${e.description ? ` \u2014 ${bits.filter(Boolean).join(" ")}` : ""}`);
@@ -44221,7 +44267,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.82";
+var VERSION = "0.8.83";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

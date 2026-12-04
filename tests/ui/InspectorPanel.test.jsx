@@ -437,6 +437,42 @@ describe('InspectorPanel — evidence and assumption names', () => {
   });
 });
 
+// The evidence record's `source` used to exist in the model but have no
+// editor and no display. It is now editable beside the record, and a web
+// address in it is a safe link.
+describe('InspectorPanel — evidence source', () => {
+  function modelWithEvidence(source) {
+    return {
+      ...baseModel,
+      constants: [{ id: 'c1', name: 'total_population' }],
+      evidence: [{ id: 'e1', name: 'Census source', type: 'literature', description: 'Census', source }],
+      backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'variable', targetId: 'c1' }],
+    };
+  }
+
+  test('the source field is editable and patches the record', () => {
+    const onChange = vi.fn();
+    render(<InspectorPanel model={modelWithEvidence('')} onChange={onChange} selectedId="c1" selectedType="constant" />);
+    fireEvent.change(screen.getByLabelText('Evidence source'), { target: { value: 'ONS 2025' } });
+    expect(onChange).toHaveBeenCalledWith(expect.objectContaining({
+      evidence: [expect.objectContaining({ id: 'e1', source: 'ONS 2025' })],
+    }));
+  });
+
+  test('a URL in the source renders a safe link beside the field', () => {
+    render(<InspectorPanel model={modelWithEvidence('ONS 2025; https://example.com/report')} onChange={() => {}} selectedId="c1" selectedType="constant" />);
+    const link = screen.getByRole('link', { name: 'https://example.com/report' });
+    expect(link.getAttribute('href')).toBe('https://example.com/report');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+  });
+
+  test('an unsafe scheme is never turned into a link', () => {
+    render(<InspectorPanel model={modelWithEvidence('javascript:alert(1)')} onChange={() => {}} selectedId="c1" selectedType="constant" />);
+    expect(screen.queryAllByRole('link').some(link => /^javascript:/i.test(link.getAttribute('href') || ''))).toBe(false);
+  });
+});
+
 // BackingSection's reciprocal "Open in Define" jump icon (IconLink) — lets
 // an evidence/assumption chip shown here open that same record's own card
 // on the Define tab's Evidence/Assumptions list (FormsEditor.jsx), instead

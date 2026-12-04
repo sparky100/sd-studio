@@ -512,6 +512,55 @@ describe('per-element evidence in the documentation', () => {
   });
 });
 
+describe('evidence sources in the documentation', () => {
+  function citedModel(source) {
+    return {
+      name: 'Cited model',
+      description: '',
+      stocks: [{ id: 's1', name: 'Capacity', units: 'GW', initialEquation: '10' }],
+      flows: [], auxiliaries: [], constants: [], tableFunctions: [], subModels: [], causalLinks: [], referenceModes: [],
+      goals: [],
+      evidence: [{ id: 'e1', name: 'Census', type: 'data', description: 'Capacity data', source, dataPoints: [] }],
+      assumptions: [],
+      backingLinks: [{ id: 'b1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }],
+      experimentDefaults: {},
+    };
+  }
+
+  test('a web address in a source is a link in the Markdown and the HTML', () => {
+    const doc = buildModelDocumentation(citedModel('ONS 2025; https://example.com/data'));
+    const md = modelDocumentationMarkdown(doc);
+    expect(md).toContain('[https://example.com/data](https://example.com/data)');
+    const html = modelDocumentationHtml(doc);
+    expect(html).toContain('<a href="https://example.com/data" target="_blank" rel="noopener noreferrer nofollow">https://example.com/data</a>');
+  });
+
+  test('the link appears both in the per-variable backing and in the Evidence table', () => {
+    const doc = buildModelDocumentation(citedModel('https://example.com/data'));
+    const html = modelDocumentationHtml(doc);
+    const matches = html.match(/<a href="https:\/\/example\.com\/data"/g) || [];
+    expect(matches).toHaveLength(2); // the stock's backing line and the Evidence table
+  });
+
+  test('a source with no web address is still plain text', () => {
+    const md = modelDocumentationMarkdown(buildModelDocumentation(citedModel('National Grid')));
+    expect(md).toContain('National Grid');
+    expect(md).not.toContain('](http');
+  });
+
+  test('an unsafe scheme is never emitted as a link', () => {
+    const md = modelDocumentationMarkdown(buildModelDocumentation(citedModel('javascript:alert(1)')));
+    expect(md).not.toContain('](javascript:');
+    const html = modelDocumentationHtml(buildModelDocumentation(citedModel('javascript:alert(1)')));
+    expect(html).not.toContain('href="javascript:');
+  });
+
+  test('query-string ampersands are escaped inside the href', () => {
+    const html = modelDocumentationHtml(buildModelDocumentation(citedModel('https://example.com/data?a=1&b=2')));
+    expect(html).toContain('href="https://example.com/data?a=1&amp;b=2"');
+  });
+});
+
 describe('segment coverage in the documentation', () => {
   test('counts the individual elements that are backed', () => {
     const m = {

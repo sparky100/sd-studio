@@ -425,6 +425,40 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     expect(screen.getByText('Industry name')).toBeTruthy();
     expect(screen.queryByText('Census name')).toBeNull();
   });
+
+  test('a source is editable and its URL is a safe link, even folded', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure', source: 'ONS 2025; https://example.com/census' }],
+    };
+    render(<ControlledFormsEditor initialModel={model} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+
+    // Visible before expanding: the citation can be opened straight from the list.
+    let link = screen.getByRole('link', { name: 'https://example.com/census' });
+    expect(link.getAttribute('href')).toBe('https://example.com/census');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer nofollow');
+
+    expandRecords();
+    fireEvent.change(screen.getByLabelText('Evidence source'), { target: { value: 'Updated: https://example.org/new' } });
+    link = screen.getByRole('link', { name: 'https://example.org/new' });
+    expect(link.getAttribute('href')).toBe('https://example.org/new');
+  });
+
+  test('editing the source field patches the evidence record and no unsafe scheme becomes a link', () => {
+    const model = {
+      ...modelWithBackables(),
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure', source: 'javascript:alert(1)' }],
+    };
+    let latest = null;
+    render(<FormsEditor model={model} onChange={m => { latest = m; }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expandRecords();
+    expect(screen.queryAllByRole('link').some(a => /^javascript:/i.test(a.getAttribute('href') || ''))).toBe(false);
+    fireEvent.change(screen.getByLabelText('Evidence source'), { target: { value: 'https://example.com/census' } });
+    expect(latest.evidence[0].source).toBe('https://example.com/census');
+  });
 });
 
 // Keeps the model in state so adds and edits show up, as in the app.
