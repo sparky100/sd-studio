@@ -70,6 +70,29 @@ function Bullets({ items, tone = 'muted' }) {
   );
 }
 
+// The one type ladder inside "How this works", so the headings read in order:
+//   1. the section title ("How this works") — 12px bold, from CollapsibleSection;
+//   2. a part label ("HOW IT IS CALCULATED", "USED BY", "INFLOWS") — 10px
+//      UPPERCASE, muted. Small capitals with letterspacing read as large as
+//      12px mixed case, so at the shared 11px bright recipe they out-shouted
+//      the section title above them; 10px muted keeps them a label;
+//   3. a variable's name — 12px semibold link, the thing each row is about;
+//   4. its details (kind, units, equation, value) — 11px muted, indented under
+//      the name so it is clear which row they belong to.
+const LABEL_SIZE = '10px';
+const DETAIL_INDENT = 16; // the derivation chevron's 12px + its 4px gap
+
+function PartLabel({ children, tone = 'text', as = 'div', style }) {
+  const { C: d } = useTheme();
+  return (
+    <SubHeading
+      as={as}
+      tone={tone}
+      style={{ fontSize: LABEL_SIZE, ...(tone === 'warning' ? null : { color: d.textMuted }), ...style }}
+    >{children}</SubHeading>
+  );
+}
+
 // A foldable sub-heading inside "How this works". Each starts collapsed so the
 // explanation opens as a list of headings and the reader unfolds the one part
 // they want, instead of a wall — the derivation tree below is then its own
@@ -91,7 +114,7 @@ function SubSection({ title, tone = 'muted', children, defaultOpen = false, test
         }}
       >
         <span style={{ fontSize: '9px', color: d.textMuted, width: 10, flexShrink: 0, textAlign: 'center' }}>{open ? '▾' : '▸'}</span>
-        <SubHeading tone={tone === 'warning' ? 'warning' : 'text'}>{title}</SubHeading>
+        <PartLabel as="span" tone={tone === 'warning' ? 'warning' : 'text'}>{title}</PartLabel>
       </button>
       {open && children}
     </div>
@@ -108,6 +131,12 @@ function DerivationNode({ node, onSelect }) {
   const [open, setOpen] = useState(false);
   const selectable = !!node.id && node.kind !== 'unknown';
   const hasParts = node.children.length > 0 || node.inflows.length > 0 || node.outflows.length > 0;
+  // Details sit under the name, not under the chevron, so each equation is
+  // visibly part of the row above it.
+  const detailStyle = {
+    fontSize: t.fontSize.xs, color: d.textMuted, wordBreak: 'break-word',
+    marginTop: 1, paddingLeft: DETAIL_INDENT, lineHeight: 1.45,
+  };
 
   return (
     <div style={{ marginBottom: t.space.xs }}>
@@ -133,30 +162,30 @@ function DerivationNode({ node, onSelect }) {
             title={`Select ${node.name} on the canvas`}
             style={{
               background: 'none', border: 'none', padding: 0, cursor: 'pointer',
-              fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.accent,
+              fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.accent,
               textAlign: 'left', textDecoration: 'underline', textDecorationColor: d.accent + '55',
             }}
           >{node.name}</button>
         ) : (
-          <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>{node.name}</span>
+          <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.textMuted }}>{node.name}</span>
         )}
-        <span style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>{node.kind}</span>
-        {node.units && <span style={{ fontSize: '10px', color: d.textMuted }}>({node.units})</span>}
+        <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{node.kind}</span>
+        {node.units && <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>({node.units})</span>}
       </div>
 
       {node.source && node.source.label !== 'Value' && (
-        <div style={{ fontFamily: t.fontMono, fontSize: '11px', color: d.textMuted, wordBreak: 'break-word', marginTop: 1 }}>
-          {node.source.label}: {node.source.text}
+        <div style={{ ...detailStyle, fontFamily: t.fontMono }}>
+          <span style={{ fontFamily: t.fontFamily }}>{node.source.label}:</span> {node.source.text}
         </div>
       )}
       {node.source && node.source.label === 'Value' && (
-        <div style={{ fontFamily: t.fontMono, fontSize: '11px', color: d.textMuted, wordBreak: 'break-word', marginTop: 1 }}>
+        <div style={{ ...detailStyle, fontFamily: t.fontMono }}>
           = {node.source.text}
         </div>
       )}
 
       {node.note && (
-        <div style={{ fontSize: '11px', color: node.parseError ? d.danger : d.textMuted, fontStyle: 'italic', marginTop: 1 }}>
+        <div style={{ ...detailStyle, color: node.parseError ? d.danger : d.textMuted, fontStyle: 'italic' }}>
           {node.note}
         </div>
       )}
@@ -169,7 +198,7 @@ function DerivationNode({ node, onSelect }) {
 
       {open && node.inflows.length > 0 && (
         <div style={{ marginTop: 3 }}>
-          <div style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>inflows</div>
+          <PartLabel style={{ paddingLeft: DETAIL_INDENT }}>inflows</PartLabel>
           <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 5, paddingLeft: 10 }}>
             {node.inflows.map((f, i) => <DerivationNode key={`in-${f.id}-${i}`} node={f} onSelect={onSelect} />)}
           </div>
@@ -178,7 +207,7 @@ function DerivationNode({ node, onSelect }) {
 
       {open && node.outflows.length > 0 && (
         <div style={{ marginTop: 3 }}>
-          <div style={{ fontSize: '10px', color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.04em' }}>outflows</div>
+          <PartLabel style={{ paddingLeft: DETAIL_INDENT }}>outflows</PartLabel>
           <div style={{ borderLeft: `1px solid ${d.border}`, marginLeft: 5, paddingLeft: 10 }}>
             {node.outflows.map((f, i) => <DerivationNode key={`out-${f.id}-${i}`} node={f} onSelect={onSelect} />)}
           </div>
@@ -344,9 +373,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {stocks.length > 0 && (
         <div data-testid="explain-holds">
-          <SubHeading as="div" style={{ marginBottom: 2 }}>
+          <PartLabel style={{ marginBottom: 2 }}>
             What it holds
-          </SubHeading>
+          </PartLabel>
           {stocks.map(s => (
             <div key={s.id} style={{ fontSize: t.fontSize.xs, color: d.text, marginBottom: 3 }}>
               <button
@@ -364,9 +393,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {internalFlows.length > 0 && (
         <div>
-          <SubHeading as="div" style={{ marginBottom: 2 }}>
+          <PartLabel style={{ marginBottom: 2 }}>
             How it moves
-          </SubHeading>
+          </PartLabel>
           {internalFlows.map(f => (
             <div key={f.id} style={{ fontSize: t.fontSize.xs, color: d.text }}>
               {`${f.from || '—'} → ${f.to || '—'}  (${f.name})`}
@@ -381,9 +410,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
       {/* The boundary is the point of this panel: what the sub-model takes
           in, and what it feeds to the outside. */}
       <div data-testid="explain-boundary-in">
-        <SubHeading as="div" style={{ marginBottom: 2 }}>
+        <PartLabel style={{ marginBottom: 2 }}>
           Takes in from outside
-        </SubHeading>
+        </PartLabel>
         {boundary.inputs.length === 0
           ? <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Nothing — it is self-contained.</div>
           : boundary.inputs.map(i => (
@@ -395,9 +424,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
       </div>
 
       <div data-testid="explain-boundary-out">
-        <SubHeading as="div" style={{ marginBottom: 2 }}>
+        <PartLabel style={{ marginBottom: 2 }}>
           Feeds to the outside
-        </SubHeading>
+        </PartLabel>
         {boundary.outputs.length === 0
           ? <div style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>Nothing — nothing outside uses it.</div>
           : boundary.outputs.map(o => (
@@ -410,9 +439,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {loops.length > 0 && (
         <div>
-          <SubHeading as="div" style={{ marginBottom: 2 }}>
+          <PartLabel style={{ marginBottom: 2 }}>
             Feedback loops
-          </SubHeading>
+          </PartLabel>
           {loops.map(l => (
             <div key={l.stableId} style={{ fontSize: t.fontSize.xs, color: d.text }}>
               <span style={{ fontWeight: t.fontWeight.bold }}>{l.type === 'R' ? 'Reinforcing' : 'Balancing'}</span>
@@ -424,9 +453,9 @@ export function ExplainSubModelBody({ explanation, onSelect, onAskAbout }) {
 
       {goals.length > 0 && (
         <div>
-          <SubHeading as="div" style={{ marginBottom: 2 }}>
+          <PartLabel style={{ marginBottom: 2 }}>
             Goals
-          </SubHeading>
+          </PartLabel>
           <Bullets items={goals.map(g => `${g.label || g.variable} — ${g.metric} ${g.operator} ${g.target}`)} />
         </div>
       )}
