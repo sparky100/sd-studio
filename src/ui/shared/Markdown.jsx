@@ -1,19 +1,68 @@
+import { Fragment } from 'react';
 import t from './tokens.js';
 
 // Minimal markdown renderer for LLM-generated text: headers, bold/italic/code,
 // bullet/numbered lists, and GFM-style pipe tables. Intentionally not a full
 // CommonMark implementation.
-function parseInline(text, keyPrefix) {
-  const parts = text.split(/(\*\*[^*]+\*\*|`[^`]+`|\*[^*]+\*|_[^_]+_)/g);
-  return parts.filter(part => part !== '').map((part, i) => {
-    const key = `${keyPrefix}-${i}`;
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={key}>{part.slice(2, -2)}</strong>;
-    if (part.startsWith('`') && part.endsWith('`')) return <code key={key}>{part.slice(1, -1)}</code>;
-    if ((part.startsWith('*') && part.endsWith('*')) || (part.startsWith('_') && part.endsWith('_'))) {
-      return <em key={key}>{part.slice(1, -1)}</em>;
-    }
-    return part;
-  });
+//
+// Variable names are snake_case, and the answers that pass through here are
+// full of them ("waiting_homes / minimum_delivery_time"). Two rules keep a
+// name literal:
+// - `_` only opens or closes emphasis at a word boundary, as in CommonMark,
+//   so the underscores inside a name are never markup. `*` emphasis needs a
+//   non-space next to each marker, so "a * b * c" in a formula stays a product.
+// - A bare snake_case identifier is shown in code style, like a backticked
+//   one, so a name reads as a name wherever the answer forgot the backticks.
+const INLINE_RE = new RegExp([
+  '\\*\\*[^*]+\\*\\*',  // **bold**
+  '`[^`]+`',  // `code`
+  '\\*[^*\\s](?:[^*]*[^*\\s])?\\*',  // *italic*
+  '(?<![A-Za-z0-9_])_[^_\\s](?:[^_]*[^_\\s])?_(?![A-Za-z0-9_])',  // _italic_
+].join('|'), 'g');
+
+// A letter-led word with at least one inner underscore: waiting_homes,
+// jobs_per_team, budget_floor2. Not _private, not trailing_, not snake__.
+const IDENTIFIER_RE = /(?<![A-Za-z0-9_])([A-Za-z][A-Za-z0-9]*(?:_[A-Za-z0-9]+)+)(?![A-Za-z0-9_])/g;
+
+function codeStyle(d) {
+  return {
+    fontFamily: t.fontMono,
+    fontSize: '0.92em',
+    background: d?.surfaceAlt || 'rgba(127, 127, 127, 0.12)',
+    borderRadius: '3px',
+    padding: '0 3px',
+  };
+}
+
+function withIdentifiers(text, keyPrefix, d) {
+  const parts = text.split(IDENTIFIER_RE);
+  if (parts.length === 1) return text;
+  // split with one capture group alternates: plain, name, plain, name, ...
+  return parts.map((part, i) => (i % 2 === 1
+    ? <code key={`${keyPrefix}-id-${i}`} style={codeStyle(d)}>{part}</code>
+    : part)).filter(part => part !== '');
+}
+
+export function parseInline(text, keyPrefix, d) {
+  const out = [];
+  let last = 0;
+  let n = 0;
+  const plain = (str) => {
+    const key = `${keyPrefix}-${n++}`;
+    const rendered = withIdentifiers(str, key, d);
+    out.push(typeof rendered === 'string' ? rendered : <Fragment key={key}>{rendered}</Fragment>);
+  };
+  for (const match of text.matchAll(INLINE_RE)) {
+    const part = match[0];
+    if (match.index > last) plain(text.slice(last, match.index));
+    const key = `${keyPrefix}-${n++}`;
+    if (part.startsWith('**')) out.push(<strong key={key}>{withIdentifiers(part.slice(2, -2), key, d)}</strong>);
+    else if (part.startsWith('`')) out.push(<code key={key} style={codeStyle(d)}>{part.slice(1, -1)}</code>);
+    else out.push(<em key={key}>{withIdentifiers(part.slice(1, -1), key, d)}</em>);
+    last = match.index + part.length;
+  }
+  if (last < text.length) plain(text.slice(last));
+  return out;
 }
 
 // GFM pipe-table separator row — a header row is only treated as a table
@@ -122,7 +171,7 @@ export default function Markdown({ text, d, style }) {
                 margin: idx === 0 ? `0 0 ${t.space.sm}` : `${t.space.lg} 0 ${t.space.sm}`,
               }}
             >
-              {parseInline(b.text, key)}
+              {parseInline(b.text, key, d)}
             </div>
           );
         }
@@ -137,7 +186,7 @@ export default function Markdown({ text, d, style }) {
                   <tr>
                     {b.header.map((cell, ci) => (
                       <th key={`${key}-h-${ci}`} style={{ ...cellStyle(b.aligns[ci]), fontWeight: t.fontWeight.semibold, color: d.text }}>
-                        {parseInline(cell, `${key}-h-${ci}`)}
+                        {parseInline(cell, `${key}-h-${ci}`, d)}
                       </th>
                     ))}
                   </tr>
@@ -147,7 +196,7 @@ export default function Markdown({ text, d, style }) {
                     <tr key={`${key}-r-${ri}`}>
                       {b.header.map((_, ci) => (
                         <td key={`${key}-r-${ri}-${ci}`} style={cellStyle(b.aligns[ci])}>
-                          {row[ci] !== undefined ? parseInline(row[ci], `${key}-r-${ri}-${ci}`) : ''}
+                          {row[ci] !== undefined ? parseInline(row[ci], `${key}-r-${ri}-${ci}`, d) : ''}
                         </td>
                       ))}
                     </tr>
@@ -160,18 +209,18 @@ export default function Markdown({ text, d, style }) {
         if (b.type === 'ul') {
           return (
             <ul key={key} style={{ margin: `0 0 ${t.space.sm}`, paddingLeft: '20px' }}>
-              {b.items.map((item, j) => <li key={`${key}-${j}`} style={{ marginBottom: '4px' }}>{parseInline(item, `${key}-${j}`)}</li>)}
+              {b.items.map((item, j) => <li key={`${key}-${j}`} style={{ marginBottom: '4px' }}>{parseInline(item, `${key}-${j}`, d)}</li>)}
             </ul>
           );
         }
         if (b.type === 'ol') {
           return (
             <ol key={key} style={{ margin: `0 0 ${t.space.sm}`, paddingLeft: '20px' }}>
-              {b.items.map((item, j) => <li key={`${key}-${j}`} style={{ marginBottom: '4px' }}>{parseInline(item, `${key}-${j}`)}</li>)}
+              {b.items.map((item, j) => <li key={`${key}-${j}`} style={{ marginBottom: '4px' }}>{parseInline(item, `${key}-${j}`, d)}</li>)}
             </ol>
           );
         }
-        return <p key={key} style={{ margin: `0 0 ${t.space.sm}` }}>{parseInline(b.text, key)}</p>;
+        return <p key={key} style={{ margin: `0 0 ${t.space.sm}` }}>{parseInline(b.text, key, d)}</p>;
       })}
     </div>
   );
