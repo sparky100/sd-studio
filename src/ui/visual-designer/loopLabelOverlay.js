@@ -79,3 +79,53 @@ export function buildLoopLabelOverlay(loops, liveNodes) {
   placeLoopType(loops?.balancing || [], 'B', nodeById, nodes);
   return nodes;
 }
+
+// ADR-050: which loops get a chip. A view preference (View menu → Loop
+// labels → "Label"), saved with the other per-model view prefs:
+//   auto     — the long-standing default: the top loops that matter once a
+//              run has ranked them, otherwise the named mechanisms.
+//   named    — only loops the modeller named (model.loopNames).
+//   top      — only the N loops that matter most in the latest run; none
+//              until a run has ranked them (nothing is invented from structure).
+//   namedTop — the named loops plus the top N.
+//   all      — every detected loop, plus named ones the search did not reach.
+export const LOOP_LABEL_MODES = ['auto', 'named', 'top', 'namedTop', 'all'];
+export const DEFAULT_LOOP_LABEL_MODE = 'auto';
+export const DEFAULT_LOOP_LABEL_TOP_N = 5;
+export const MAX_LOOP_LABEL_TOP_N = 20;
+// 'auto' with no ranking: named mechanisms, at most this many (as before).
+const AUTO_NAMED_CAP = 20;
+
+export function normalizeLoopLabelMode(mode) {
+  return LOOP_LABEL_MODES.includes(mode) ? mode : DEFAULT_LOOP_LABEL_MODE;
+}
+
+export function normalizeLoopLabelTopN(n) {
+  const v = Math.round(Number(n));
+  if (!Number.isFinite(v)) return DEFAULT_LOOP_LABEL_TOP_N;
+  return Math.min(MAX_LOOP_LABEL_TOP_N, Math.max(1, v));
+}
+
+// Whether a mode needs a ranked run to label anything beyond named loops.
+export function loopLabelModeUsesRanking(mode) {
+  return mode === 'auto' || mode === 'top' || mode === 'namedTop';
+}
+
+// Picks the loops to label, as { reinforcing, balancing } for
+// buildLoopLabelOverlay. `ranked` is the loops that matter, most important
+// first, or null when there is no usable ranking (no run yet, still
+// working, or too complex for the quick analysis). `autoTopN` is how many
+// ranked loops 'auto' shows (CANVAS_CHIP_LOOPS).
+export function selectLabelledLoops({ mode, topN, structuralLoops = [], namedLoops = [], ranked = null, autoTopN = DEFAULT_LOOP_LABEL_TOP_N }) {
+  const n = normalizeLoopLabelTopN(topN);
+  let kept;
+  switch (normalizeLoopLabelMode(mode)) {
+    case 'named': kept = namedLoops; break;
+    case 'top': kept = ranked ? ranked.slice(0, n) : []; break;
+    case 'namedTop': kept = [...namedLoops, ...(ranked ? ranked.slice(0, n) : [])]; break;
+    case 'all': kept = [...structuralLoops, ...namedLoops]; break;
+    default: kept = ranked ? ranked.slice(0, autoTopN) : namedLoops.slice(0, AUTO_NAMED_CAP);
+  }
+  const unique = [...new Map(kept.filter(Boolean).map(l => [l.stableId, l])).values()];
+  return { reinforcing: unique.filter(l => l.type === 'R'), balancing: unique.filter(l => l.type === 'B') };
+}

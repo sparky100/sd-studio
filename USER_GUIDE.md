@@ -118,7 +118,7 @@ On the **Draw** canvas, a **Variables** panel on the left lists every variable, 
 **What the canvas shows** is controlled by the **View** menu (top-right of the canvas). It has everything in one place:
 - **Diagram:** **Full** is your own arrangement of the whole model; **Stocks & flows** shows just the stock-and-flow backbone on its own tidy layout, which never disturbs the Full one.
 - **Show on canvas:** tick Auxiliaries, Constants or Table Functions to draw them in the Full diagram. Stocks and Flows are always shown.
-- **Overlays:** the dotted **Causal links** arrows and the **Loop labels** (R/B) markers.
+- **Overlays:** the dotted **Causal links** arrows and the **Loop labels** (R/B) markers. With loop labels on, **Label** chooses which loops get a marker, so a busy model stays readable: **Suggested** (the top loops once a run has ranked them, otherwise the loops you named), **Named loops only**, **Top loops only**, **Named + top loops**, or **All loops**. For the top-loop choices, **Top** sets how many (1 to 20). Top loops come from a run: in Design, run the model; the Run tab's Diagram ranks its own run.
 - **Sub-models:** show or hide each sub-model, or **Flatten sub-models** to drop the coloured containers.
 
 None of this changes the model. Each model remembers its View settings, and the **Run** tab's Diagram has its own separate View settings, so changing one never affects the other. Clicking a hidden variable in the Variables panel brings it onto the canvas for you.
