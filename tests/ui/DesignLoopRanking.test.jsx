@@ -99,3 +99,65 @@ test('without a ranking only named mechanisms receive chips, not arbitrary short
   expect(chips(container)).toHaveLength(1);
   expect(chips(container)[0].dataset.id).toBe(loopLabelNodeId(loop.stableId));
 });
+
+// ADR-050: the View menu's "Label" choice restricts which loops get chips.
+const chipIds = container => [...chips(container)].map(c => c.dataset.id.slice(loopLabelNodeId('').length));
+const pickMode = label => fireEvent.change(viewCheckbox(/Which loops to label/), { target: { value: label } });
+
+test('Named loops only: just the named loops, even with a ranked run', async () => {
+  const loop = allLoops[allLoops.length - 1];
+  const m = { ...covid, loopNames: { [loop.stableId]: 'Named one' } };
+  const { container } = render(<VisualDesigner model={m} onChange={() => {}} loopRun={{ result, model: m, current: true }} />);
+  toggleViewOption(/Loop labels/);
+  pickMode('named'); closeViewMenu();
+  expect(chipIds(container)).toEqual([loop.stableId]);
+});
+
+test('Top loops only: exactly the top N that matter, and the count is adjustable', async () => {
+  const matters = ranking.loops.filter(l => l.matters);
+  const { container } = render(<VisualDesigner model={covid} onChange={() => {}} loopRun={{ result, model: covid, current: true }} />);
+  toggleViewOption(/Loop labels/);
+  pickMode('top');
+  fireEvent.change(viewCheckbox(/How many top loops/), { target: { value: '1' } });
+  closeViewMenu();
+  await waitFor(() => expect(chips(container)).toHaveLength(1));
+  expect(chipIds(container)).toEqual([matters[0].baseStableId || matters[0].stableId]);
+});
+
+test('Top loops only without a run labels nothing and says why', () => {
+  const { container } = render(<VisualDesigner model={covid} onChange={() => {}} />);
+  toggleViewOption(/Loop labels/);
+  pickMode('top');
+  expect(screen.getByTestId('loop-label-note').textContent).toMatch(/Run the model/);
+  closeViewMenu();
+  expect(chips(container)).toHaveLength(0);
+});
+
+test('All loops labels every detected loop', () => {
+  const { container } = render(<VisualDesigner model={covid} onChange={() => {}} />);
+  toggleViewOption(/Loop labels/);
+  pickMode('all'); closeViewMenu();
+  expect(chips(container).length).toBe(allLoops.length);
+});
+
+test('the label choice is remembered per model with the view prefs', () => {
+  const m = { ...covid, id: 'labels-model' };
+  const { unmount } = render(<VisualDesigner model={m} onChange={() => {}} />);
+  toggleViewOption(/Loop labels/);
+  pickMode('named'); closeViewMenu();
+  unmount();
+  expect(JSON.parse(localStorage.getItem('sd.viewPrefs.labels-model')).loopLabelMode).toBe('named');
+  render(<VisualDesigner model={m} onChange={() => {}} />);
+  toggleViewOption(/Loop labels/);
+  expect(viewCheckbox(/Which loops to label/).value).toBe('named');
+});
+
+test('the Run diagram ranks its own result for Top loops only', async () => {
+  const { container } = render(<VisualDesigner model={covid} readOnly simulationResult={result} />);
+  toggleViewOption(/Loop labels/);
+  pickMode('top');
+  fireEvent.change(viewCheckbox(/How many top loops/), { target: { value: '2' } });
+  closeViewMenu();
+  const matters = ranking.loops.filter(l => l.matters);
+  await waitFor(() => expect(chips(container)).toHaveLength(Math.min(2, matters.length)));
+});

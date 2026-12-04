@@ -23,6 +23,16 @@ import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 export const DIAGRAM_LABELS = { full: 'Full', stocksFlows: 'Stocks & flows' };
 
+// ADR-050: which loops get a label once Loop labels is on. Values match
+// loopLabelOverlay.js's LOOP_LABEL_MODES.
+export const LOOP_LABEL_MODE_OPTIONS = [
+  { value: 'auto', label: 'Suggested', title: 'The top loops once a run has ranked them, otherwise the loops you named' },
+  { value: 'named', label: 'Named loops only', title: 'Only loops you have given a name' },
+  { value: 'top', label: 'Top loops only', title: 'Only the loops that matter most in the latest run' },
+  { value: 'namedTop', label: 'Named + top loops', title: 'Your named loops plus the loops that matter most in the latest run' },
+  { value: 'all', label: 'All loops', title: 'Every detected loop (can crowd a large model)' },
+];
+
 const KIND_ROWS = [
   { kind: 'stock', locked: true },
   { kind: 'flow', locked: true },
@@ -36,6 +46,7 @@ export default function ViewMenu({
   visibleTypes, onToggleType,
   showOverlays, showCausalLinks, onToggleCausalLinks, causalLinkCount,
   hasLoops, showLoopLabels, onToggleLoopLabels,
+  loopLabelMode = 'auto', onChangeLoopLabelMode = null, loopLabelTopN = 5, onChangeLoopLabelTopN = null, loopLabelNote = null,
   loopEdgesOnly, onToggleLoopEdgesOnly,
   sectors = [], hiddenSubModelIds, onToggleSubModelHidden, flattenSubModels, onToggleFlattenSubModels, onManageSubModels,
   collapsedSubModelIds = null, onToggleSubModelCollapsed, onCollapseAllSubModels, onExpandAllSubModels,
@@ -140,6 +151,38 @@ export default function ViewMenu({
                   <input type="checkbox" checked={showLoopLabels} onChange={e => onToggleLoopLabels(e.target.checked)} />
                   <span style={labelText}>Loop labels (R/B)</span>
                 </label>
+              )}
+              {hasLoops && showLoopLabels && onChangeLoopLabelMode && (
+                <div style={{ padding: '2px 6px 4px 30px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <span style={{ ...labelText, fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '36px' }}>Label</span>
+                    <select
+                      aria-label="Which loops to label"
+                      value={loopLabelMode}
+                      onChange={e => onChangeLoopLabelMode(e.target.value)}
+                      title={LOOP_LABEL_MODE_OPTIONS.find(o => o.value === loopLabelMode)?.title}
+                      style={{ flex: 1, minHeight: '32px', background: d.surface, color: d.text, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs }}
+                    >
+                      {LOOP_LABEL_MODE_OPTIONS.map(o => <option key={o.value} value={o.value} title={o.title}>{o.label}</option>)}
+                    </select>
+                  </label>
+                  {(loopLabelMode === 'top' || loopLabelMode === 'namedTop') && onChangeLoopLabelTopN && (
+                    <label style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                      <span style={{ ...labelText, fontSize: t.fontSize.xs, color: d.textMuted, minWidth: '36px' }}>Top</span>
+                      <input
+                        type="number" min={1} max={20} step={1}
+                        aria-label="How many top loops to label"
+                        value={loopLabelTopN}
+                        onChange={e => { if (e.target.value !== '') onChangeLoopLabelTopN(e.target.value); }}
+                        style={{ width: '64px', minHeight: '32px', background: d.surface, color: d.text, border: `1px solid ${d.border}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, padding: '0 6px' }}
+                      />
+                      <span style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>loops</span>
+                    </label>
+                  )}
+                  {loopLabelNote && (
+                    <div data-testid="loop-label-note" style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{loopLabelNote}</div>
+                  )}
+                </div>
               )}
               {hasLoops && showCausalLinks && (
                 <label style={rowStyle(false)} title="Hide causal links that lie on no feedback loop">

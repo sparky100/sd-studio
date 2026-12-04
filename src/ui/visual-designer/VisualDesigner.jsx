@@ -15,7 +15,7 @@ import ConfirmDeleteDialog from '../shared/ConfirmDeleteDialog.jsx';
 import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import { useLoopRanking } from '../shared/useLoopRanking.js';
 import { structuralLoopLimit } from '../../engine/loopDominance.js';
-import { LoopRankingContext, indexRanking, UNRANKED_CHIP_LOOPS } from './loopRankingContext.js';
+import { LoopRankingContext, indexRanking, CANVAS_CHIP_LOOPS } from './loopRankingContext.js';
 import RightPanel from './panels/RightPanel.jsx';
 import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
 import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry, refitSubModelContainers } from './subModelCollisions.js';
@@ -48,7 +48,10 @@ import CloudNode from './nodes/CloudNode.jsx';
 import LoopLabelNode from './nodes/LoopLabelNode.jsx';
 import { buildCloudOverlay, parseCloudNodeId } from './cloudOverlay.js';
 import { useStableItems, useStableCallbacks } from './stableRenderItems.js';
-import { buildLoopLabelOverlay, parseLoopLabelNodeId } from './loopLabelOverlay.js';
+import {
+  buildLoopLabelOverlay, parseLoopLabelNodeId, selectLabelledLoops, loopLabelModeUsesRanking,
+  normalizeLoopLabelMode, normalizeLoopLabelTopN, DEFAULT_LOOP_LABEL_MODE, DEFAULT_LOOP_LABEL_TOP_N,
+} from './loopLabelOverlay.js';
 import { resolveNodesDelete } from './resolveNodesDelete.js';
 import { isGhostNodeId, resolveVariableId, buildGhostNodes, setGhostPosition, ghostEntryIdFromNodeId, ghostableKind, addGhostEntry, removeGhostEntry, cascadeDeleteGhostsForVariable, buildInstancesByVariableId, buildCollapsedContainerMap, resolveNearestInstancePair, primaryInstancesOnly } from './ghosts.js';
 import { VARIABLE_LIST_KEY, createVariable } from '../shared/variableFactory.js';
@@ -795,6 +798,9 @@ function loadViewPrefs(modelId, readOnly = false) {
       showLoopLabels: typeof parsed.showLoopLabels === 'boolean' ? parsed.showLoopLabels : null,
       hiddenElementIds: Array.isArray(parsed.hiddenElementIds) ? new Set(parsed.hiddenElementIds) : null,
       loopEdgesOnly: !!parsed.loopEdgesOnly,
+      // ADR-050: which loops get a label, and how many top loops.
+      loopLabelMode: normalizeLoopLabelMode(parsed.loopLabelMode),
+      loopLabelTopN: normalizeLoopLabelTopN(parsed.loopLabelTopN ?? DEFAULT_LOOP_LABEL_TOP_N),
       // Run-surface sub-model fold overrides: { [subModelId]: collapsed }.
       // Only read/written by a readOnly canvas (see withFoldOverride); an
       // unknown shape is ignored rather than trusted.
@@ -970,6 +976,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Persisted with the other view prefs (per model, per surface) — it used
   // to be one global switch shared by every model and by Design and Run.
   const [showLoopLabels, setShowLoopLabels] = useState(() => loadLoopLabelsPref(model.id, readOnly));
+  // ADR-050: which loops are labelled (all / named / top N …). Unlike the
+  // on/off switch, Design remembers this too: it only ever reduces clutter.
+  const [loopLabelMode, setLoopLabelMode] = useState(() => loadViewPrefs(model.id, readOnly)?.loopLabelMode ?? DEFAULT_LOOP_LABEL_MODE);
+  const [loopLabelTopN, setLoopLabelTopN] = useState(() => loadViewPrefs(model.id, readOnly)?.loopLabelTopN ?? DEFAULT_LOOP_LABEL_TOP_N);
   const [rfInstance, setRfInstance] = useState(null);
   const [paneMenu, setPaneMenu] = useState(null); // { x, y, flowPos }
   const [nodeMenu, setNodeMenu] = useState(null); // { x, y, nodeId, nodeType }
@@ -1362,9 +1372,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
     try {
-      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds), loopEdgesOnly, subModelFoldOverride }));
+      localStorage.setItem(key, JSON.stringify({ showCausalLinks, visibleTypes: Array.from(visibleTypes), structureView, flattenSubModels, hiddenSubModelIds: Array.from(hiddenSubModelIds), showLoopLabels, hiddenElementIds: Array.from(hiddenElementIds), loopEdgesOnly, subModelFoldOverride, loopLabelMode, loopLabelTopN }));
     } catch { /* ignore */ }
-  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds, loopEdgesOnly, subModelFoldOverride]);
+  }, [readOnly, model.id, showCausalLinks, visibleTypes, structureView, flattenSubModels, hiddenSubModelIds, showLoopLabels, hiddenElementIds, loopEdgesOnly, subModelFoldOverride, loopLabelMode, loopLabelTopN]);
 
   // Belt-and-suspenders re-sync if this same component instance ever ends
   // up rendering a DIFFERENT model.id without unmounting first (today's
@@ -1386,6 +1396,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     setHiddenElementIds(prefs?.hiddenElementIds || new Set());
     setShowLoopLabels(overlay.labels);
     setLoopEdgesOnly(prefs?.loopEdgesOnly ?? false);
+    setLoopLabelMode(prefs?.loopLabelMode ?? DEFAULT_LOOP_LABEL_MODE);
+    setLoopLabelTopN(prefs?.loopLabelTopN ?? DEFAULT_LOOP_LABEL_TOP_N);
     setSubModelFoldOverride(readOnly ? prefs?.subModelFoldOverride || NO_FOLD_OVERRIDE : NO_FOLD_OVERRIDE);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [model.id]);
@@ -1659,7 +1671,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
 
   // Which loops matter, from the latest run (scored off the main thread).
   // Only the editable Design canvas ranks; read-only canvases pass no run.
-  const loopRanking = useLoopRanking(readOnly ? null : loopRun?.model, readOnly ? null : loopRun?.result);
+  // A read-only canvas (the Run diagram) ranks too, but only when its loop
+  // labels are on and set to show top loops (ADR-050) — scoring is not free,
+  // and nothing else on a read-only canvas uses the ranking.
+  const rankForRunLabels = readOnly && effectiveShowLoopLabels && loopLabelModeUsesRanking(loopLabelMode)
+    && !!simulationResult?.timeSeries && !highlightLoopId;
+  const loopRanking = useLoopRanking(
+    readOnly ? (rankForRunLabels ? model : null) : loopRun?.model,
+    readOnly ? (rankForRunLabels ? simulationResult : null) : loopRun?.result,
+  );
   // Known from structure alone, so Design can say so before any run.
   const structuralLimit = useMemo(
     () => (readOnly ? null : structuralLoopLimit(model, loops)),
@@ -1687,18 +1707,36 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     ...(exploredLoop?.model === model ? [exploredLoop.loop] : []),
   ].map(loop => [loop.stableId, loop])).values()], [structuralLoops, savedMechanisms, loopRankingValue, exploredLoop, model]);
   const loopLinkIds = useMemo(() => causalLinkIdsOnLoops(allLoops), [allLoops]);
-  // Once there is a ranking the canvas carries chips for the few loops that
-  // matter most, never one per loop; without one it is as before.
-  // Without a ranking, show only explicitly named mechanisms. Short paths
-  // are not evidence of importance and must not become default recommendations.
-  const chipLoops = useMemo(() => {
-    if (loopRankingValue?.status === 'ready' && !loopRankingValue.tooComplex) {
-      const kept = allLoops.filter(l => loopRankingValue.chipIds.has(l.stableId));
-      return { reinforcing: kept.filter(l => l.type === 'R'), balancing: kept.filter(l => l.type === 'B') };
-    }
-    const kept = savedMechanisms.slice(0, UNRANKED_CHIP_LOOPS);
-    return { reinforcing: kept.filter(l => l.type === 'R'), balancing: kept.filter(l => l.type === 'B') };
-  }, [allLoops, savedMechanisms, loopRankingValue]);
+  // Which loops carry a chip (ADR-050): the View menu's "Label" choice.
+  // 'auto' keeps the long-standing default — once there is a ranking, the
+  // few loops that matter most, never one per loop; without one, only
+  // explicitly named mechanisms (short paths are not evidence of importance
+  // and must not become default recommendations).
+  const labelRankedLoops = useMemo(() => {
+    const status = readOnly ? loopRanking.status : loopRankingValue?.status;
+    const tooComplex = readOnly
+      ? (loopRanking.ranking?.method === 'full' ? null : loopRanking.ranking?.tooComplex)
+      : loopRankingValue?.tooComplex;
+    if (status !== 'ready' || tooComplex) return null;
+    const byStableId = readOnly ? indexRanking(loopRanking.ranking).byStableId : loopRankingValue.byStableId;
+    const loopById = new Map(allLoops.map(l => [l.stableId, l]));
+    return [...byStableId.values()].filter(l => l.matters).sort((a, b) => a.order - b.order)
+      .map(l => loopById.get(l.stableId) || l).filter(l => l.nodeIds?.length);
+  }, [readOnly, loopRanking, loopRankingValue, allLoops]);
+  const chipLoops = useMemo(() => selectLabelledLoops({
+    mode: loopLabelMode, topN: loopLabelTopN, structuralLoops, namedLoops: savedMechanisms,
+    ranked: labelRankedLoops, autoTopN: CANVAS_CHIP_LOOPS,
+  }), [loopLabelMode, loopLabelTopN, structuralLoops, savedMechanisms, labelRankedLoops]);
+  // Said in the View menu when the choice needs a ranking there isn't.
+  const loopLabelNote = useMemo(() => {
+    if (loopLabelMode !== 'top' && loopLabelMode !== 'namedTop') return null;
+    if (labelRankedLoops) return labelRankedLoops.length ? null : 'No loop matters enough in this run to label.';
+    const status = readOnly ? loopRanking.status : loopRankingValue?.status;
+    if (status === 'working') return 'Ranking loops from the run…';
+    if (status === 'ready') return 'This model is too complex for the quick ranking. Run the full loop analysis to rank it.';
+    if (readOnly && !simulationResult?.timeSeries) return 'Top loops come from a run, and this view has none.';
+    return 'Top loops come from a run. Run the model to rank them.';
+  }, [loopLabelMode, labelRankedLoops, readOnly, loopRanking.status, loopRankingValue?.status, simulationResult]);
   const allVariables = useMemo(() => [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || []), ...(model.constants || [])], [model]);
   const nameOf = useCallback(id => allVariables.find(v => v.id === id)?.name || id, [allVariables]);
   const hovLoop = hoveredLoop?.model === model ? hoveredLoop.loop : null;
@@ -3953,6 +3991,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
               onToggleLoopEdgesOnly={setLoopEdgesOnly}
               showLoopLabels={effectiveShowLoopLabels}
               onToggleLoopLabels={handleToggleLoopLabels}
+              loopLabelMode={loopLabelMode}
+              onChangeLoopLabelMode={setLoopLabelMode}
+              loopLabelTopN={loopLabelTopN}
+              onChangeLoopLabelTopN={n => setLoopLabelTopN(normalizeLoopLabelTopN(n))}
+              loopLabelNote={effectiveShowLoopLabels ? loopLabelNote : null}
               sectors={sectors}
               hiddenSubModelIds={hiddenSubModelIds}
               onToggleSubModelHidden={toggleSubModelHidden}
