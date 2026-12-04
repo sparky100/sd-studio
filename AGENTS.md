@@ -29,6 +29,39 @@ emphasis). Single-word names without an underscore are not code-styled.
 HelpAssistantMarkdown and the Ask/Overview/AI Insights/Simulator/Help
 consumers' tests pass.
 
+---
+
+## "How this works": one heading ladder
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot: in the Inspector's **How this works** panel the
+part headings ("HOW IT IS CALCULATED", "USED BY") looked as big as, or
+bigger than, the section title above them, and the variable rows had no
+clear order — the monospace equation read larger than the name it belonged
+to, started under the chevron instead of the name, and the uppercase kind tag
+("FLOW") competed with both. The part headings used the shared 11px bright
+`SubHeading`; 11px capitals with 0.08em letterspacing read larger than the
+12px mixed-case bold section title.
+
+### Fix (`ExplainPanel.jsx` only)
+1. Section title — unchanged, 12px bold (`CollapsibleSection`).
+2. Part labels (`PartLabel`) — 10px uppercase, muted; also used for
+   inflows/outflows and every sub-model heading in the same panel.
+3. Variable name — 12px semibold link, the anchor of each row.
+4. Details — kind and units 11px muted in plain case; equation, value and
+   note 11px muted, indented 16px so they sit under the name.
+
+`Heading.jsx`'s shared recipes are unchanged; other inspectors keep them.
+
+### Verification
+`tests/ui/ExplainPanel.test.jsx` (+1: the part label is smaller than the
+section title, the name larger than its equation, the equation indented).
+ExplainPanel, InspectorPanel, AskPanel, FormsEditor, RightPanel 133 passing.
+Before/after: `docs/reviews/2026-12/explain-headings-{before,after}.png`.
+
+---
+
 ## Run settings use the full width on a wide screen
 **Date:** December 2026 | **Status:** Complete
 

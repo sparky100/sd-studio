@@ -51,6 +51,23 @@ function model() {
 }
 
 describe('ExplainVariableBody', () => {
+  test('headings follow one ladder: part labels sit below the section title, names above their details', () => {
+    const m = model();
+    render(<ExplainSection model={m} variableId="a_util" onSelect={vi.fn()} />);
+    const px = (el) => parseFloat(el.style.fontSize);
+    const sectionTitle = screen.getByText('How this works');
+    const partLabel = screen.getByText('How it is calculated');
+    const name = screen.getByRole('button', { name: 'Utilisation' });
+    const equation = screen.getByText(/Capacity \* "Base rate"/);
+    // The uppercase part label must be smaller than the section title it
+    // belongs to (caps + letterspacing read larger than mixed case).
+    expect(px(partLabel)).toBeLessThan(px(sectionTitle));
+    // A variable's name anchors its row; its equation is a smaller detail,
+    // indented under the name rather than the chevron.
+    expect(px(name)).toBeGreaterThan(px(equation));
+    expect(parseFloat(equation.style.paddingLeft)).toBeGreaterThan(0);
+  });
+
   test('How it is calculated is open by default; its parts still fold', () => {
     const m = model();
     render(<ExplainVariableBody explanation={explainVariable(m, 'a_util')} onSelect={vi.fn()} />);
