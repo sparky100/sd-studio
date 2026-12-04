@@ -14,6 +14,8 @@ import SubscriptSelector, { subscriptFieldPatch } from './SubscriptSelector.jsx'
 import ExceptClauseEditor from './ExceptClauseEditor.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import EvidenceSource from '../shared/EvidenceSource.jsx';
+import { hasEvidenceSourceLink } from '../../shared/evidenceSource.js';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { BackingSection } from '../visual-designer/InspectorPanel.jsx';
 import { ExplainSection } from '../visual-designer/panels/ExplainPanel.jsx';
@@ -1189,6 +1191,11 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
                 style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, display: 'flex', padding: '2px 4px' },
               }, React.createElement(IconTrash, { size: 14 })),
             ),
+            // The source (and its link) stays visible without expanding the
+            // card, so a reader can open the citation straight from the list.
+            isEvidence && hasEvidenceSourceLink(record.source) && React.createElement('div', {
+              style: { paddingLeft: 19, marginTop: 2, fontSize: '11px', minWidth: 0 },
+            }, React.createElement(EvidenceSource, { source: record.source, linksOnly: true })),
           );
         }
         return React.createElement('div', {
@@ -1221,6 +1228,19 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
               title: 'Delete', 'aria-label': `Delete ${isEvidence ? 'evidence' : 'assumption'}`,
               style: { flexShrink: 0, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '7px 10px', display: 'flex' },
             }, React.createElement(IconTrash, { size: 14 })),
+          ),
+          // Source, for an evidence record only (an assumption has no
+          // citation). Free text, with any web address shown as a link.
+          isEvidence && React.createElement(React.Fragment, null,
+            React.createElement('input', {
+              type: 'text', value: record.source || '',
+              placeholder: 'Source or link (e.g. https://…)', 'aria-label': 'Evidence source',
+              onChange: e => updateRecord(activeTab, record.id, { source: e.target.value }),
+              style: { ...inStyle, width: '100%', boxSizing: 'border-box' },
+            }),
+            hasEvidenceSourceLink(record.source) && React.createElement('div', {
+              style: { fontSize: t.fontSize.xs, minWidth: 0, marginTop: 2 },
+            }, React.createElement(EvidenceSource, { source: record.source, linksOnly: true })),
           ),
           // Type-specific fields
           isEvidence

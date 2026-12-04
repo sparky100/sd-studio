@@ -1,5 +1,5 @@
 {
-  "version": "0.8.82",
-  "notes": "Deleting a variable now also removes it from the model's headline figures (the bundled delete cascade), so an edited model cannot keep a headline pointing at something that no longer exists.",
-  "serverSha256": "17bd03b8aaa6d63744d69e940235405721718d40c37e8a7a63c51cf65248597b"
+  "version": "0.8.83",
+  "notes": "Evidence sources are carried into the model documentation as safe links: a web address in a record's source now opens from the document, and a non-web string is never made clickable.",
+  "serverSha256": "2f81b8b28f7bf2b9092b7c052ca89ee57f2a46233b50025a91a2a6a4f0c6c36d"
 }

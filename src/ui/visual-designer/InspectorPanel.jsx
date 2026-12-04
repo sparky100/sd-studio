@@ -8,6 +8,8 @@ import { inferPolarity, modelPolarityContext } from '../../engine/polarityInfere
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
 import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
+import EvidenceSource from '../shared/EvidenceSource.jsx';
+import { hasEvidenceSourceLink } from '../../shared/evidenceSource.js';
 import t from '../shared/tokens.js';
 import { Caption } from '../shared/Heading.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -154,6 +156,12 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
                 {linkLabel(bl) && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{linkLabel(bl)}</div>}
                 <input type="text" value={ev.name || ''} placeholder="Name" aria-label="Evidence name" onChange={e => updateEvidence(ev.id, { name: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
                 <textarea value={ev.description || ''} rows={4} placeholder="What's the evidence?" aria-label="Evidence" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
+                <input type="text" value={ev.source || ''} placeholder="Source or link (e.g. https://…)" aria-label="Evidence source" onChange={e => updateEvidence(ev.id, { source: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
+                {hasEvidenceSourceLink(ev.source) && (
+                  <div style={{ fontSize: t.fontSize.xs, marginBottom: t.space.xs, minWidth: 0 }}>
+                    <EvidenceSource source={ev.source} linksOnly />
+                  </div>
+                )}
                 <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                   <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
                     <option value="data">Data</option>

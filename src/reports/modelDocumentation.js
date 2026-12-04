@@ -18,6 +18,7 @@ import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups
 import { outlineForFormula, outlineToText, allVariableNames } from '../engine/formulaOutline.js';
 import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts, constantValueText } from '../engine/subscriptUtils.js';
 import { markdownToHtml } from '../shared/markdown.js';
+import { evidenceSourceParts } from '../shared/evidenceSource.js';
 
 // The kinds of element a variable can be, in the order a reader wants
 // them: the accumulation backbone first, then what moves it, then what is
@@ -59,6 +60,24 @@ function esc(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+// A source is free text and may contain a web address ("ONS 2025;
+// https://…"). In the document, only http(s) addresses become links — and
+// the text around them is escaped exactly as before, so a source cannot
+// inject markup into the printed file.
+function escWithLinks(value) {
+  return evidenceSourceParts(value).map(part => part.type === 'link'
+    ? `<a href="${esc(part.href)}" target="_blank" rel="noopener noreferrer nofollow">${esc(part.text)}</a>`
+    : esc(part.text)).join('');
+}
+
+// The Markdown form of the same decision: an explicit link, so the address
+// stays clickable in a document pasted into an email or a repository.
+function mdWithLinks(value) {
+  return evidenceSourceParts(value).map(part => part.type === 'link'
+    ? `[${part.text}](${part.href})`
+    : part.text).join('');
 }
 
 // The equation a reader should see for a variable of each kind: a stock
@@ -557,12 +576,12 @@ export function modelDocumentationMarkdown(doc) {
       } else {
         for (const b of v.backing) {
           const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-          out.push(`- **${label} ${b.name}:** ${b.detail}`);
+          out.push(`- **${label} ${b.name}:** ${mdWithLinks(b.detail)}`);
         }
         for (const eb of elementBacking) {
           for (const b of eb.backing) {
             const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-            out.push(`- **${label} ${b.name} — ${eb.label}:** ${b.detail}`);
+            out.push(`- **${label} ${b.name} — ${eb.label}:** ${mdWithLinks(b.detail)}`);
           }
         }
       }
@@ -596,7 +615,7 @@ export function modelDocumentationMarkdown(doc) {
     out.push('');
     for (const e of doc.evidence) {
       const bits = [e.description];
-      if (e.source) bits.push(`— ${e.source}`);
+      if (e.source) bits.push(`— ${mdWithLinks(e.source)}`);
       if (e.dateCaptured) bits.push(`(captured ${e.dateCaptured})`);
       if (e.pointCount) bits.push(`(${e.pointCount} data point${e.pointCount === 1 ? '' : 's'})`);
       out.push(`- **${e.name}** (${e.type})${e.description ? ` — ${bits.filter(Boolean).join(' ')}` : ''}`);
@@ -650,7 +669,7 @@ export function modelDocumentationHtml(doc) {
     if (!backing.length) return '<em>none recorded</em>';
     return backing.map(b => {
       const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-      return `<strong>${label} ${esc(b.name)}:</strong> ${esc(b.detail)}`;
+      return `<strong>${label} ${esc(b.name)}:</strong> ${escWithLinks(b.detail)}`;
     }).join('<br>');
   };
 
@@ -777,7 +796,7 @@ ${doc.causalLinks.length > 0 ? `<h2>${doc.subModels.length > 0 ? 4 : 3}. Causal 
 
 ${doc.goals.length > 0 ? `<h2>Goals</h2><table><tr><th>Goal</th><th>Variable</th><th>Metric</th><th>Target</th></tr>${doc.goals.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.variable)}</td><td>${esc(g.metric)}</td><td>${esc(g.operator)} ${esc(g.target)}</td></tr>`).join('')}</table>` : ''}
 
-${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Name</th><th>Type</th><th>Description</th><th>Source</th><th>Captured</th></tr>${doc.evidence.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.type)}</td><td>${esc(e.description)}</td><td>${esc(e.source)}</td><td>${esc(e.dateCaptured)}</td></tr>`).join('')}</table>` : ''}
+${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Name</th><th>Type</th><th>Description</th><th>Source</th><th>Captured</th></tr>${doc.evidence.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.type)}</td><td>${esc(e.description)}</td><td>${escWithLinks(e.source)}</td><td>${esc(e.dateCaptured)}</td></tr>`).join('')}</table>` : ''}
 
 ${doc.assumptions.length > 0 ? `<h2>Assumptions</h2><table><tr><th>Name</th><th>Assumption</th><th>Status</th><th>Confidence</th></tr>${doc.assumptions.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(a.text)}</td><td>${a.contested ? 'Contested' : '—'}</td><td>${esc(a.confidence)}</td></tr>`).join('')}</table>` : ''}
 

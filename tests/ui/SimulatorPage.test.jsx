@@ -667,7 +667,10 @@ describe('SimulatorPage — notes and downloads', () => {
     stubPrintWindow();
     const mj = {
       ...modelJson,
-      evidence: [{ id: 'e1', type: 'data', description: 'Grid statistics 2025', dataPointCount: 12 }],
+      evidence: [{
+        id: 'e1', type: 'data', description: 'Grid statistics 2025',
+        source: 'National Grid; https://example.com/grid-2025', dataPointCount: 12,
+      }],
       backingLinks: [{ id: 'b1', recordType: 'evidence', recordId: 'e1', targetType: 'stock', targetId: 's1' }],
     };
     getPublishedSimulator.mockResolvedValue({ data: payload({ includesEvidence: true, model: { ...payload().model, model_json: mj } }), error: null });
@@ -675,7 +678,10 @@ describe('SimulatorPage — notes and downloads', () => {
     fireEvent.click(await screen.findByText('Model documentation'));
     fireEvent.click(screen.getByText('Open as web page'));
     await waitFor(() => expect(opened).toHaveLength(1));
-    expect(opened[0].document.html).toContain('Grid statistics 2025');
+    const html = opened[0].document.html;
+    expect(html).toContain('Grid statistics 2025');
+    // The visitor can follow the record's source from the published documentation.
+    expect(html).toContain('<a href="https://example.com/grid-2025" target="_blank" rel="noopener noreferrer nofollow">https://example.com/grid-2025</a>');
   });
 
   test('the owner can switch the downloads off', async () => {
