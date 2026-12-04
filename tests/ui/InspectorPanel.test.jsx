@@ -529,3 +529,33 @@ describe('InspectorPanel — ghost list', () => {
     expect(screen.queryByTestId('ghost-list')).toBeNull();
   });
 });
+
+describe('InspectorPanel — evidence source (ADR-051)', () => {
+  function ControlledInspector({ initialModel }) {
+    const [model, setModel] = useState(initialModel);
+    return <InspectorPanel model={model} onChange={setModel} selectedId="c1" selectedType="constant" />;
+  }
+  const model = {
+    ...baseModel,
+    evidence: [{ id: 'e1', name: 'Cap', type: 'literature', description: 'Ofgem cap', source: 'Ofgem (2026), https://www.ofgem.gov.uk/cap.' }],
+    backingLinks: [{ id: 'bl1', recordType: 'evidence', recordId: 'e1', targetType: 'variable', targetId: 'c1' }],
+  };
+
+  test('shows the source and links to it in a new tab', () => {
+    render(<ControlledInspector initialModel={model} />);
+    expect(screen.getByLabelText('Evidence source').value).toBe('Ofgem (2026), https://www.ofgem.gov.uk/cap.');
+    const link = screen.getByRole('link', { name: /ofgem\.gov\.uk\/cap/ });
+    expect(link.getAttribute('href')).toBe('https://www.ofgem.gov.uk/cap');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  test('editing the source updates the record and its link; a non-http link is not followable', () => {
+    render(<ControlledInspector initialModel={model} />);
+    fireEvent.change(screen.getByLabelText('Evidence source'), { target: { value: 'javascript:alert(1)' } });
+    expect(screen.getByLabelText('Evidence source').value).toBe('javascript:alert(1)');
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.change(screen.getByLabelText('Evidence source'), { target: { value: 'https://ons.gov.uk/census' } });
+    expect(screen.getByRole('link', { name: /ons\.gov\.uk\/census/ }).getAttribute('href')).toBe('https://ons.gov.uk/census');
+  });
+});

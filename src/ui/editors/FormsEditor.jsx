@@ -14,6 +14,7 @@ import SubscriptSelector, { subscriptFieldPatch } from './SubscriptSelector.jsx'
 import ExceptClauseEditor from './ExceptClauseEditor.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import EvidenceSourceField from '../shared/EvidenceSourceField.jsx';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
 import { BackingSection } from '../visual-designer/InspectorPanel.jsx';
 import { ExplainSection } from '../visual-designer/panels/ExplainPanel.jsx';
@@ -1222,6 +1223,10 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
               style: { flexShrink: 0, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, color: d.danger, cursor: 'pointer', padding: '7px 10px', display: 'flex' },
             }, React.createElement(IconTrash, { size: 14 })),
           ),
+          // ADR-051: where the evidence came from, with its links followable.
+          isEvidence && React.createElement(EvidenceSourceField, {
+            value: record.source, onChange: v => updateRecord(activeTab, record.id, { source: v }), inStyle,
+          }),
           // Type-specific fields
           isEvidence
             ? React.createElement('div', null,

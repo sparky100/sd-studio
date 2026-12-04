@@ -18,6 +18,7 @@ import { buildOutputSections, hasAuthoredSections } from '../engine/outputGroups
 import { outlineForFormula, outlineToText, allVariableNames } from '../engine/formulaOutline.js';
 import { elementLabel, elementVariableName, getSubscripts, elementsOfSubscripts, constantValueText } from '../engine/subscriptUtils.js';
 import { markdownToHtml } from '../shared/markdown.js';
+import { splitSourceText } from '../shared/sourceLinks.js';
 
 // The kinds of element a variable can be, in the order a reader wants
 // them: the accumulation backbone first, then what moves it, then what is
@@ -59,6 +60,17 @@ function esc(value) {
     .replace(/>/g, '&gt;')
     .replace(/"/g, '&quot;')
     .replace(/'/g, '&#39;');
+}
+
+// Escaped text with every http(s) URL in it made a link that opens in a new
+// tab (ADR-051): an evidence source names where a number came from, and a
+// reader of the documentation should be able to go there. Other schemes
+// stay as text (see shared/sourceLinks.js).
+function linkifyEsc(value) {
+  if (value === null || value === undefined) return '';
+  return splitSourceText(String(value))
+    .map(p => p.url ? `<a href="${esc(p.url)}" target="_blank" rel="noopener noreferrer">${esc(p.text)}</a>` : esc(p.text))
+    .join('');
 }
 
 // The equation a reader should see for a variable of each kind: a stock
@@ -650,7 +662,7 @@ export function modelDocumentationHtml(doc) {
     if (!backing.length) return '<em>none recorded</em>';
     return backing.map(b => {
       const label = b.recordType === 'evidence' ? 'Evidence' : 'Assumption';
-      return `<strong>${label} ${esc(b.name)}:</strong> ${esc(b.detail)}`;
+      return `<strong>${label} ${esc(b.name)}:</strong> ${linkifyEsc(b.detail)}`;
     }).join('<br>');
   };
 
@@ -777,7 +789,7 @@ ${doc.causalLinks.length > 0 ? `<h2>${doc.subModels.length > 0 ? 4 : 3}. Causal 
 
 ${doc.goals.length > 0 ? `<h2>Goals</h2><table><tr><th>Goal</th><th>Variable</th><th>Metric</th><th>Target</th></tr>${doc.goals.map(g => `<tr><td>${esc(g.label)}</td><td>${esc(g.variable)}</td><td>${esc(g.metric)}</td><td>${esc(g.operator)} ${esc(g.target)}</td></tr>`).join('')}</table>` : ''}
 
-${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Name</th><th>Type</th><th>Description</th><th>Source</th><th>Captured</th></tr>${doc.evidence.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.type)}</td><td>${esc(e.description)}</td><td>${esc(e.source)}</td><td>${esc(e.dateCaptured)}</td></tr>`).join('')}</table>` : ''}
+${doc.evidence.length > 0 ? `<h2>Evidence</h2><table><tr><th>Name</th><th>Type</th><th>Description</th><th>Source</th><th>Captured</th></tr>${doc.evidence.map(e => `<tr><td>${esc(e.name)}</td><td>${esc(e.type)}</td><td>${esc(e.description)}</td><td>${linkifyEsc(e.source)}</td><td>${esc(e.dateCaptured)}</td></tr>`).join('')}</table>` : ''}
 
 ${doc.assumptions.length > 0 ? `<h2>Assumptions</h2><table><tr><th>Name</th><th>Assumption</th><th>Status</th><th>Confidence</th></tr>${doc.assumptions.map(a => `<tr><td>${esc(a.name)}</td><td>${esc(a.text)}</td><td>${a.contested ? 'Contested' : '—'}</td><td>${esc(a.confidence)}</td></tr>`).join('')}</table>` : ''}
 

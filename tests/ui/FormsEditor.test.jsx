@@ -703,3 +703,32 @@ describe('independent compact filters', () => {
     expect(screen.getByLabelText('Filter Stocks').value).toBe('');
   });
 });
+
+describe('FormsEditor — evidence source (ADR-051)', () => {
+  test('the Evidence card shows an editable source with a link that opens in a new tab', () => {
+    render(<ControlledFormsEditor initialModel={{
+      ...baseModel(), assumptions: [], backingLinks: [],
+      evidence: [{ id: 'ev1', type: 'data', description: 'Census figure', source: 'ONS' }],
+    }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
+    expandRecords();
+    const input = screen.getByLabelText('Evidence source');
+    expect(input.value).toBe('ONS');
+    expect(screen.queryByRole('link')).toBeNull();
+    fireEvent.change(input, { target: { value: 'ONS Census 2021, https://www.ons.gov.uk/census' } });
+    const link = screen.getByRole('link', { name: /ons\.gov\.uk\/census/ });
+    expect(link.getAttribute('href')).toBe('https://www.ons.gov.uk/census');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+
+  test('assumption cards have no source field', () => {
+    render(<ControlledFormsEditor initialModel={{
+      ...baseModel(), evidence: [], backingLinks: [],
+      assumptions: [{ id: 'as1', text: 'Linear growth' }],
+    }} />);
+    fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
+    expandRecords();
+    expect(screen.queryByLabelText('Evidence source')).toBeNull();
+  });
+});

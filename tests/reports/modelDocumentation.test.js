@@ -533,3 +533,27 @@ describe('segment coverage in the documentation', () => {
     expect(md).toContain('Segments with backing evidence | 1 of 2 (50%)');
   });
 });
+
+describe('evidence source links in the documentation (ADR-051)', () => {
+  const linked = {
+    ...model,
+    evidence: [
+      { id: 'e1', type: 'data', description: 'Historical capacity data', source: 'National Grid FES 2026, https://www.nationalgrideso.com/fes.', dataPoints: [] },
+      { id: 'e2', type: 'literature', description: 'Bad link', source: 'javascript:alert(1) and https://x.org/"onmouseover="alert(1)', dataPoints: [] },
+    ],
+  };
+  const html = modelDocumentationHtml(buildModelDocumentation(linked));
+
+  test('a URL in a source becomes a link that opens in a new tab', () => {
+    expect(html).toContain('<a href="https://www.nationalgrideso.com/fes" target="_blank" rel="noopener noreferrer">https://www.nationalgrideso.com/fes</a>.');
+  });
+
+  test('the backing listing under a variable links the source too', () => {
+    expect(html).toMatch(/<strong>Evidence [^<]*:<\/strong>[^<]*<a href="https:\/\/www\.nationalgrideso\.com\/fes"/);
+  });
+
+  test('non-http schemes stay text and a URL cannot break out of its attribute', () => {
+    expect(html).not.toContain('href="javascript:');
+    expect(html).not.toMatch(/"onmouseover="/);
+  });
+});

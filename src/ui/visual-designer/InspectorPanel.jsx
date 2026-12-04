@@ -7,6 +7,7 @@ import { parseEquation } from '../../engine/equations.js';
 import { inferPolarity, modelPolarityContext } from '../../engine/polarityInference.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import EvidenceSourceField from '../shared/EvidenceSourceField.jsx';
 import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import t from '../shared/tokens.js';
 import { Caption } from '../shared/Heading.jsx';
@@ -154,6 +155,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
                 {linkLabel(bl) && <div style={{ fontSize: '10px', color: d.accent, marginBottom: '2px' }}>{linkLabel(bl)}</div>}
                 <input type="text" value={ev.name || ''} placeholder="Name" aria-label="Evidence name" onChange={e => updateEvidence(ev.id, { name: e.target.value })} style={{ ...inStyle, marginBottom: t.space.xs }} />
                 <textarea value={ev.description || ''} rows={4} placeholder="What's the evidence?" aria-label="Evidence" onChange={e => updateEvidence(ev.id, { description: e.target.value })} style={{ ...inStyle, resize: 'vertical', marginBottom: t.space.xs }} />
+                <EvidenceSourceField value={ev.source} onChange={v => updateEvidence(ev.id, { source: v })} inStyle={inStyle} style={{ marginBottom: t.space.xs }} />
                 <div style={{ display: 'flex', gap: t.space.xs, alignItems: 'center', marginBottom: t.space.xs }}>
                   <select value={ev.type || 'data'} onChange={e => updateEvidence(ev.id, { type: e.target.value })} style={{ ...inStyle, flex: 1 }}>
                     <option value="data">Data</option>
