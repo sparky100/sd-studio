@@ -1,5 +1,42 @@
 # SD Studio — Sprint Log and Decisions
 
+## Boundary view: feedback edges to a partner below no longer cross
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot (Heat Pumps Demonstrator, "Households and
+waiting" → `installed_homes`): the two dashed feedback edges between a
+collapsed sub-model and a variable that both feeds it and reads from it were
+drawn as two long S-curves crossing in an X through the middle of the
+diagram, with their two labels stacked on top of each other at the crossing.
+
+### Cause
+`layoutSubModelBoundary` puts such a feedback partner in a row under the
+sub-model, but `FocusedDependencyView` gave every node the same handles:
+in on the left, out on the right. So sub-model → partner left the
+sub-model's right side and had to enter the partner's left side, and
+partner → sub-model left the partner's right side and entered the
+sub-model's left. Each bezier set off sideways towards the opposite side,
+so the pair crossed, and both midpoints (the labels) fell on the same spot.
+
+### Fix
+- The layout returns `feedbackIds` (the partners it put in the row below).
+- The view turns those nodes' handles round: in on the right, out on the
+  left. Sub-model → partner now runs down the right side and partner →
+  sub-model back up the left, one loop that reads in the right direction.
+- Their edges are stepped (`smoothstep`, offset 36), because a bezier
+  between two handles stacked vertically has no sideways pull and drew as a
+  straight line through the side column's edge.
+
+### Verification
+`tests/ui/focusedDependencyLayout.test.js` (the partner is reported in
+`feedbackIds`); focused-dependency, boundary fixture and Focus tests 89 + 277
+passing; production build succeeds. Before/after captured on the supplier
+model's Non-payment & debt sub-model (`missed_payments`), which reproduces
+the reported shape. No MCP-bundled code changed.
+
+---
+
 ## Run settings use the full width on a wide screen
 **Date:** December 2026 | **Status:** Complete
 

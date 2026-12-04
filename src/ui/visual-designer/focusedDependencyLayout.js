@@ -202,6 +202,8 @@ export function layoutSubModelBoundary(graph, options = {}) {
 
   return {
     positions, groups, nodeWidth, nodeHeight,
+    // The view turns these nodes' handles round so the loop reads as a circle.
+    feedbackIds: both.map(node => node.id),
     width: Math.max((left.columns + right.columns) * (nodeWidth + columnGap) + nodeWidth, rowWidth),
     height: totalHeight,
   };
