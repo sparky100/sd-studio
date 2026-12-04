@@ -159,12 +159,16 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       '--xy-node-boxshadow-selected': `0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44` },
     };
   }), [shown, layout, selectedId, palette, expandedIds, expandableIds, direction]);
-  const edges = useMemo(() => (shown?.edges || []).map(edge => ({
+  // Keyed by content, so changing the arrangement keeps the same edge objects.
+  const feedbackKey = layout?.feedbackIds?.join('\n') ?? '';
+  const edges = useMemo(() => {
+    const feedbackIds = new Set(feedbackKey ? feedbackKey.split('\n') : []);
+    return (shown?.edges || []).map(edge => ({
     ...edge,
     // A curve between handles stacked one above the other has no sideways pull
     // and draws as a straight line over the side columns; a stepped edge steps
     // out from the sub-model's side, runs down and comes back in.
-    ...(layout?.feedbackIds?.some(id => id === edge.source || id === edge.target)
+    ...(feedbackIds.has(edge.source) || feedbackIds.has(edge.target)
       ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
       : { type: 'default' }),
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
@@ -174,7 +178,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
-  })), [shown, palette, layout]);
+    }));
+  }, [shown, palette, feedbackKey]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.
