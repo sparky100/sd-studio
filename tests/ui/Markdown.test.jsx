@@ -87,3 +87,64 @@ describe('Markdown — GFM pipe tables', () => {
     expect(screen.getAllByRole('cell').length).toBe(3);
   });
 });
+
+describe('Markdown — snake_case variable names stay literal', () => {
+  // The answer from the Ask tab on Heat Pumps Installations that rendered as
+  // "waitinghomes in homes, this gives the rate ... deliverycapacity" in italics.
+  const answer = 'The first term is the queue cleared over a minimum delivery time of 0.125 year. '
+    + 'With waiting_homes in homes, this gives the rate if the queue could be completed in that time. '
+    + 'The second term is delivery_capacity, which is itself MIN(physical_capacity, funded_capacity).';
+
+  test('underscores inside names never become italics', () => {
+    const { container } = render(<Markdown text={answer} d={d} />);
+    expect(container.querySelector('em')).toBeNull();
+    expect(container.textContent).toContain('waiting_homes in homes');
+    expect(container.textContent).toContain('delivery_capacity');
+    expect(container.textContent).toContain('MIN(physical_capacity, funded_capacity)');
+  });
+
+  test('bare snake_case names are shown in code style', () => {
+    render(<Markdown text={answer} d={d} />);
+    for (const name of ['waiting_homes', 'delivery_capacity', 'physical_capacity', 'funded_capacity']) {
+      expect(screen.getByText(name).tagName).toBe('CODE');
+    }
+  });
+
+  test('names inside bold keep their underscores and the bold', () => {
+    const { container } = render(<Markdown text={'**installations = MIN(waiting_homes / minimum_delivery_time, delivery_capacity)**, in home/year.'} d={d} />);
+    const strong = container.querySelector('strong');
+    expect(strong.textContent).toBe('installations = MIN(waiting_homes / minimum_delivery_time, delivery_capacity)');
+    expect(strong.querySelectorAll('code')).toHaveLength(3);
+    expect(container.querySelector('em')).toBeNull();
+  });
+
+  test('a list item with several names and × products', () => {
+    const { container } = render(<Markdown text={'- **funded_capacity** = IF paid_grant > 0, then available_budget / MAX(budget_floor, paid_grant), otherwise physical_capacity. Here available_budget = scheme_budget × market_budget_share × budget_multiplier.'} d={d} />);
+    expect(container.querySelector('em')).toBeNull();
+    expect(container.textContent).toContain('MAX(budget_floor, paid_grant)');
+    expect(container.textContent).toContain('scheme_budget × market_budget_share × budget_multiplier');
+  });
+
+  test('a formula with spaced asterisks is a product, not italics', () => {
+    const { container } = render(<Markdown text={'rate = a * b * c'} d={d} />);
+    expect(container.querySelector('em')).toBeNull();
+    expect(container.textContent).toBe('rate = a * b * c');
+  });
+
+  test('real emphasis still works with either marker', () => {
+    render(<Markdown text={'This is _really_ important, *very* much so, and **bold**.'} d={d} />);
+    expect(screen.getByText('really').tagName).toBe('EM');
+    expect(screen.getByText('very').tagName).toBe('EM');
+    expect(screen.getByText('bold').tagName).toBe('STRONG');
+  });
+
+  test('a backticked name stays one code span', () => {
+    render(<Markdown text={'See `jobs_per_team` here.'} d={d} />);
+    expect(screen.getByText('jobs_per_team').tagName).toBe('CODE');
+  });
+
+  test('plain words and leading/trailing underscores are not code', () => {
+    const { container } = render(<Markdown text={'Plain words, _private and trailing_ marks.'} d={d} />);
+    expect(container.querySelector('code')).toBeNull();
+  });
+});

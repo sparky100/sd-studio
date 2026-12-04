@@ -1,5 +1,36 @@
 # SD Studio — Sprint Log and Decisions
 
+## Ask answers: variable names keep their underscores
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot of Ask on Heat Pumps Installations: "waiting_homes
+in homes" read as "waiting*homes in homes, this gives the rate…*" in italics,
+and `delivery_capacity`, `paid_grant`, `active_teams` lost their underscores.
+The shared `Markdown.jsx` treated any `_…_` as emphasis, so the underscore in
+one name opened italics and the next name's underscore closed it.
+
+### Fix
+`src/ui/shared/Markdown.jsx` (used by Ask, AI Insights, the Overview notes,
+the published page and Help):
+- `_` emphasis only opens and closes at a word boundary (CommonMark's rule),
+  so an intraword underscore is never markup. `*` emphasis needs a non-space
+  inside each marker, so `a * b * c` stays a product.
+- A bare snake_case identifier (letter-led, with an inner `_`) is rendered in
+  code style, like a backticked one, also inside bold and italics.
+- Inline code gets the mono font and a light tint.
+
+### Not changed
+The prompt; the HTML renderer in `src/shared/markdown.js` (it has no `_`
+emphasis). Single-word names without an underscore are not code-styled.
+
+### Verification
+`tests/ui/Markdown.test.jsx` (+8, using the reported answer). Markdown,
+HelpAssistantMarkdown and the Ask/Overview/AI Insights/Simulator/Help
+consumers' tests pass.
+
+---
+
 ## Boundary view: feedback edges to a partner below no longer cross
 **Date:** December 2026 | **Status:** Complete
 
