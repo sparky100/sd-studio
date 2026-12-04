@@ -1,4 +1,4 @@
-# ADR-050: Evidence sources are editable and URLs are safe links
+# ADR-051: Evidence sources are editable and URLs are safe links
 
 **Status:** Accepted
 **Date:** 2026-12-04
