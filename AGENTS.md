@@ -6101,3 +6101,7 @@ Describe used to greet an existing model with all of `modelSummary()` (the full 
 - Count chips ("9 stocks · 53 constants") expand into the names, with units and constant values.
 - It renders from the live model, so it stays current.
 - The greeting is stored as `{ kind: 'modelSummary' }` and filtered out of the AI history, since the prompt already carries the whole model. Old saved chats that start with the text dump render as the card too (`isModelSummaryMessage`).
+
+## Results tiles: Peak/Avg/Last no longer spill out of the tile
+
+Reported with a screenshot (Compare and Run history, group header "Customers"): the Peak / Avg / Last figures printed over the next group's run legend. `ResultsChart`'s root is `height: 100%`; as a direct child of a tile (a stretched grid item) it resolved to the whole tile, and the title above and the stats row below were added on top, so the tile overflowed. `ResultsPerVariableGrid` now wraps the chart in an auto-height `<div>` in the non-`fillHeight` case, so the percentage computes as auto. Checked at 1100px and 420px wide in dark theme; the fix is layout-only, no theme colours involved. Pinned structurally in `tests/ui/ResultsPerVariableGrid.test.jsx` (jsdom has no layout). No ADR: no design decision.

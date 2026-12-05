@@ -276,7 +276,15 @@ function ResultTile({ series: s, seriesList, chartData, comparisonRuns, model, m
           this wrapper (flex:1, minHeight:0) is that definite
           ancestor, sized by whatever's left after the title row
           above takes its own natural height. */}
-      {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : chart}
+      {/* The plain-height case gets its own wrapper too: ResultsChart's root is
+          height:100%, and as a direct child of the tile (a stretched grid
+          item, so a definite height) that resolved to the whole tile, then
+          the title above and the Peak/Avg/Last row below were added on top.
+          The tile then overflowed and the stats spilled out of its bottom,
+          over the next group's header and legend. Under an auto-height
+          wrapper the percentage computes as auto, so the tile is exactly as
+          tall as its parts. */}
+      {fillHeight ? <div style={{ flex: '1 1 0%', minHeight: 0 }}>{chart}</div> : <div>{chart}</div>}
       {stats && (
         <div style={{
           display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: t.space.xs,
