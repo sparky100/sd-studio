@@ -210,3 +210,90 @@ export function layoutSubModelBoundary(graph, options = {}) {
 }
 
 export const BOUNDARY_MAX_ROWS = 8;
+
+// One feedback loop, read round in order. The dependency layout above folds a
+// loop into a single column (it is one strongly connected component), so a
+// loop gets its own: variables round an oval, clockwise from the top, with
+// each node's handles turned to face its neighbours. On a narrow screen the
+// loop is a single column read top to bottom, closing back up the side.
+// Returns `handles` ({ [id]: { source, target } } as 'top' | 'right' |
+// 'bottom' | 'left') and `closingEdgeId` for the column's return edge.
+export function layoutLoopRing(graph, options = {}) {
+  if (!graph) return null;
+  const nodeWidth = options.nodeWidth ?? 180;
+  const nodeHeight = options.nodeHeight ?? 64;
+  const nodes = [...(graph.nodes || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+  const count = nodes.length;
+  const positions = {};
+  const handles = {};
+  if (options.vertical) {
+    const rowGap = options.rowGap ?? 56;
+    nodes.forEach((node, i) => {
+      positions[node.id] = { x: 0, y: i * (nodeHeight + rowGap) };
+      // Down the column, except the last step, which leaves the bottom
+      // node's right side and runs back up beside the column into the top
+      // node's right side, clear of the nodes and labels in between.
+      handles[node.id] = { source: i === count - 1 && count > 1 ? 'right' : 'bottom', target: i === 0 && count > 1 ? 'right' : 'top' };
+    });
+    const last = nodes.at(-1)?.id, first = nodes[0]?.id;
+    const closing = count > 1 ? (graph.edges || []).find(edge => edge.source === last && edge.target === first) : null;
+    return { positions, handles, closingEdgeId: closing?.id ?? null, nodeWidth, nodeHeight,
+      width: nodeWidth, height: count ? count * nodeHeight + (count - 1) * rowGap : 0 };
+  }
+  // A long loop on an oval spreads thinly round a huge circle; a rectangle
+  // keeps the same reading order (clockwise from the top left) in far less
+  // room. Each node faces the neighbours either side of it.
+  if (count > (options.ringMax ?? 12)) return layoutLoopRectangle(nodes, { nodeWidth, nodeHeight, ...options });
+  // Neighbours at least `spacing` apart (centre to centre) can't overlap:
+  // two boxes overlap only when their centres are closer than the box
+  // diagonal, which `spacing` exceeds. Longer loops widen into an oval,
+  // which only moves nodes further apart and suits a landscape screen.
+  const spacing = options.spacing ?? Math.hypot(nodeWidth, nodeHeight) + 40;
+  const radius = count > 1 ? Math.max(options.minRadius ?? 150, spacing / (2 * Math.sin(Math.PI / count))) : 0;
+  const stretch = count >= 6 ? 1.4 : 1;
+  const side = (x, y) => Math.abs(x) >= Math.abs(y) ? (x >= 0 ? 'right' : 'left') : (y >= 0 ? 'bottom' : 'top');
+  const opposite = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' };
+  nodes.forEach((node, i) => {
+    // Clockwise on screen (y grows downwards), starting at the top.
+    const angle = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(count, 1);
+    const cx = Math.cos(angle) * radius * stretch, cy = Math.sin(angle) * radius;
+    positions[node.id] = { x: Math.round(cx - nodeWidth / 2), y: Math.round(cy - nodeHeight / 2) };
+    // The direction of travel round the ring: out on the side it heads to,
+    // in on the side it comes from.
+    const out = side(-Math.sin(angle) * stretch, Math.cos(angle));
+    handles[node.id] = { source: out, target: opposite[out] };
+  });
+  const xs = Object.values(positions).map(p => p.x), ys = Object.values(positions).map(p => p.y);
+  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight,
+    width: count ? Math.max(...xs) + nodeWidth - Math.min(...xs) : 0,
+    height: count ? Math.max(...ys) + nodeHeight - Math.min(...ys) : 0 };
+}
+
+function layoutLoopRectangle(nodes, { nodeWidth, nodeHeight, columnGap = 150, rowGap = 60 }) {
+  const count = nodes.length;
+  // As many columns as rows: a node is about twice as wide (with its gap)
+  // as it is tall, so this comes out landscape on screen. The perimeter
+  // holds every node with at most one spare slot.
+  const rows = Math.max(2, Math.ceil((count + 4) / 4));
+  let cols = rows;
+  while (2 * (cols + rows) - 4 > count + 1 && cols > 2) cols--;
+  const slots = [];
+  for (let c = 0; c < cols; c++) slots.push([c, 0]);
+  for (let r = 1; r < rows; r++) slots.push([cols - 1, r]);
+  for (let c = cols - 2; c >= 0; c--) slots.push([c, rows - 1]);
+  for (let r = rows - 2; r >= 1; r--) slots.push([0, r]);
+  const positions = {};
+  nodes.forEach((node, i) => {
+    const [c, r] = slots[Math.floor((i * slots.length) / count)];
+    positions[node.id] = { x: c * (nodeWidth + columnGap), y: r * (nodeHeight + rowGap) };
+  });
+  const side = (dx, dy) => Math.abs(dx) >= Math.abs(dy) ? (dx >= 0 ? 'right' : 'left') : (dy >= 0 ? 'bottom' : 'top');
+  const handles = {};
+  nodes.forEach((node, i) => {
+    const here = positions[node.id];
+    const next = positions[nodes[(i + 1) % count].id], previous = positions[nodes[(i - 1 + count) % count].id];
+    handles[node.id] = { source: side(next.x - here.x, next.y - here.y), target: side(previous.x - here.x, previous.y - here.y) };
+  });
+  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight,
+    width: cols * nodeWidth + (cols - 1) * columnGap, height: rows * nodeHeight + (rows - 1) * rowGap };
+}

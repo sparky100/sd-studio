@@ -39,6 +39,7 @@ import { detectLoops } from '../../engine/loops.js';
 import { causalLinkIdsOnLoops, keepEdgeForLoopFilter, selectedLoopEdgeMatcher } from './loopEdgeFilter.js';
 import { namedMechanisms } from '../shared/loopBrowser.js';
 import FocusedDependencyView from './FocusedDependencyView.jsx';
+import { loopTargetId } from './focusedLoopGraph.js';
 import { viewPresetState } from './viewPresets.js';
 import { computeAutoLayout, nodeDim } from './autoLayout.js';
 import { buildDropConnectModel, dropConnectMenu } from './dropConnect.js';
@@ -2246,7 +2247,17 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     onCanvasNodeSelect?.(id, kind);
   }, [select, onCanvasNodeSelect]);
 
+  // The dependency view in loop mode: just this loop's variables and links.
+  // The loop stays selected, so the inspector keeps showing it.
+  function openLoopFocus(stableId) {
+    dependencyViewport.current = rfInstance?.getViewport();
+    dependencySelection.current = { selectedId, selectedType, rightPanelScope, inspectorOpen, selectedNodeIds, trigger: document.activeElement };
+    if (selectedId !== stableId || selectedType !== 'feedbackLoop') select(stableId, 'feedbackLoop');
+    setDependencyTargetId(loopTargetId({ stableId }));
+  }
+
   function openFocus(nodeId) {
+    if (selectedType === 'feedbackLoop' && nodeId === selectedId) { openLoopFocus(nodeId); return; }
     const variableId = resolveVariableId(nodeId, model);
     const kind = getNodeType(nodeId);
     if (!VARIABLE_LIST_KEY[kind]) return;
@@ -3774,6 +3785,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       onSelectLoop={(stableId, loop) => { if (loop) setExploredLoop({ model, loop }); select(stableId, 'feedbackLoop'); }}
       selectedLoop={selectedType === 'feedbackLoop' ? allLoops.find(loop => loop.stableId === selectedId) : null}
       selectedLoopId={selectedType === 'feedbackLoop' ? selectedId : null}
+      onFocusLoop={readOnly ? null : openLoopFocus}
       nameOf={nameOf}
       onDeleteLink={deleteCausalLink}
       focusHealth={focusHealth}
@@ -3968,11 +3980,11 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 <button type="button" onClick={() => applyViewPreset('everything')} style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Show all</button>
               </div>
             )}
-            {!readOnly && selectedId && VARIABLE_LIST_KEY[selectedType] && (
+            {!readOnly && selectedId && (VARIABLE_LIST_KEY[selectedType] || selectedType === 'feedbackLoop') && (
               <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
                 border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
                 ...(isMobile ? { width: 44, minHeight: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' } : null) }}
-                aria-label="Focus" title="Focus relationship explorer" onClick={() => openFocus(selectedId)}>
+                aria-label="Focus" title={selectedType === 'feedbackLoop' ? 'Show this loop on its own' : 'Focus relationship explorer'} onClick={() => openFocus(selectedId)}>
                 {isMobile ? <IconTarget size={18} /> : 'Focus'}</button>
             )}
             <ViewMenu
@@ -4355,7 +4367,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
 
         </div>
         {!readOnly && dependencyTargetId && (
-          <FocusedDependencyView model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d}
+          <FocusedDependencyView model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d} loops={allLoops}
             onRefocus={setDependencyTargetId}
             onSelect={selectAndNotify} onExit={() => {
               setDependencyTargetId(null);

@@ -1,5 +1,50 @@
 # SD Studio — Sprint Log and Decisions
 
+## Dependency view: one loop on its own
+**Date:** December 2026 | **Status:** Complete (first of two PRs)
+
+### Problem
+On a large model the canvas highlighting of a loop still draws the whole
+model, faded; a 32-variable loop in the supplier model is a thread through
+hundreds of nodes. The dependency view (Focus) already presents one
+variable's logic on its own, but had no way to show a loop.
+
+### What shipped
+- **`focusedLoopGraph.js`** (new, pure): `buildFocusedLoopGraph(model, loop)`
+  returns the loop's variables in order (from its first stock) and one link
+  per step, each with its type and sign, matching `engine/loops.js`: a drawn
+  link is the edge when there is one, a flow into a stock is `+ inflow`, out
+  of one `− outflow`, otherwise the reading equation's sign. Links in the
+  loop's `unsignedLinks` (or with no sign) are `unchecked`. Works from a node
+  path alone, for full-analysis loops. Loop ids in the view are
+  `loop:<stableId>`.
+- **`layoutLoopRing`**: up to 12 variables round a ring (an oval from 6),
+  clockwise from the top, each node's handles facing its neighbours; longer
+  loops go clockwise round a rectangle; on a phone one column with the last
+  step running back up the right-hand side.
+- **Loop mode in `FocusedDependencyView`**: title "Loop · {mechanism name,
+  else R3, else the path start}", the Loop Inspector's type chip, a line
+  from `loopTypeWords` with the rule "Follow the arrows round: no − links or
+  an even number makes a loop reinforcing, an odd number makes it
+  balancing", and the unchecked links named (first 3, dotted on the
+  diagram) in the polarity warning's words. Direction and Arrange by are
+  hidden. A link click (or a named unchecked link) opens the drawn arrow in
+  the inspector, or the variable whose equation reads it. Refocus on a
+  variable leaves the loop; Back returns to it.
+- **Ways in**: "Show this loop on its own" in the Loop Inspector, and the
+  canvas Focus button when a loop is selected.
+
+### Not changed
+The canvas loop highlighting and the Run → Dominance diagram. No 8-item cap
+applies inside a loop. No engine or MCP-bundled code.
+
+### Verification
+`tests/ui/focusedLoopGraph.test.js` (18) and
+`tests/ui/VisualDesignerLoopFocus.test.jsx` (9). Full UI suite 271 files /
+3,448 passing; production build succeeds.
+
+---
+
 ## Ask answers: variable names keep their underscores
 **Date:** December 2026 | **Status:** Complete
 

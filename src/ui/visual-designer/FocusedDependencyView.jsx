@@ -1,7 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal } from '@xyflow/react';
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
-import { layoutFocusedDependencies, layoutSubModelBoundary } from './focusedDependencyLayout.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary, layoutLoopRing } from './focusedDependencyLayout.js';
+import { buildFocusedLoopGraph, isLoopTargetId, stableIdOfTarget, loopTargetId } from './focusedLoopGraph.js';
+import { loopTypeWords } from '../../engine/loopDominanceSummary.js';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
 import { collapseBoundaryGroups, groupKey, EXPANDED_GROUP_CAP } from './boundaryGroups.js';
 import FocusViewExport from './panels/FocusViewExport.jsx';
@@ -9,6 +12,8 @@ import t from '../shared/tokens.js';
 import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp } from '../shared/Icon.jsx';
 
 // Match the Variable Explorer's SD glyphs, with text so type never depends on colour.
+const HANDLE_POSITIONS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
+
 const NODE_TYPES = {
   stock: { label: 'Stock', Icon: IconKindStock, colorKey: 'sdStock' },
   flow: { label: 'Flow', Icon: IconKindFlow, colorKey: 'sdFlow' },
@@ -22,21 +27,34 @@ const NODE_TYPES = {
 
 // A separate, temporary Flow store keeps layout and viewport changes away from
 // the authoring canvas. No change handlers here can write back to the model.
-export default function FocusedDependencyView({ model, targetId, subModelId, selectedId, onSelect, onRefocus, onExit, palette }) {
+// `loops`: loops the view may be asked to show by id (`loop:<stableId>`), as
+// the canvas lists them. A loop id the list doesn't hold resolves from those
+// the view has already shown, so Back still finds it.
+export default function FocusedDependencyView({ model, targetId, subModelId, selectedId, onSelect, onRefocus, onExit, palette, loops = [] }) {
   const [history, setHistory] = useState([]);
+  const shownLoops = useRef(new Map());
+  const resolveLoop = useCallback(id => {
+    const stableId = stableIdOfTarget(id);
+    const loop = loops.find(item => item.stableId === stableId) || shownLoops.current.get(stableId);
+    if (loop) shownLoops.current.set(stableId, loop);
+    return loop || null;
+  }, [loops]);
   const [restored, setRestored] = useState(null);
   const [direction, setDirection] = useState('dependencies');
   const influenceIndex = useMemo(() => direction === 'influences' ? buildFocusedInfluenceIndex(model) : null, [model, direction]);
   const subModelIndex = useMemo(() => subModelId ? buildFocusedInfluenceIndex(model) : null, [model, subModelId]);
-  const buildGraph = useCallback((id, expandedIds = [], mode = direction, shown = {}) => id === subModelId
+  const buildGraph = useCallback((id, expandedIds = [], mode = direction, shown = {}) => isLoopTargetId(id)
+    ? buildFocusedLoopGraph(model, resolveLoop(id)) : id === subModelId
     ? buildSubModelBoundaryGraph(model, subModelId, subModelIndex) : mode === 'influences'
     ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds, { shown })
-    : buildFocusedDependencyGraph(model, id, expandedIds, { shown }), [model, direction, influenceIndex, subModelId, subModelIndex]);
+    : buildFocusedDependencyGraph(model, id, expandedIds, { shown }), [model, direction, influenceIndex, subModelId, subModelIndex, resolveLoop]);
   // Resolve against the live model: a deleted variable is no longer a destination.
   const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions, model.subModels].flatMap(items => items || []);
-  const previousIndex = history.findLastIndex(entry => variables.some(variable => variable.id === entry.targetId));
+  const targetName = id => isLoopTargetId(id) ? buildFocusedLoopGraph(model, resolveLoop(id))?.label
+    : variables.find(variable => variable.id === id)?.name;
+  const previousIndex = history.findLastIndex(entry => !!targetName(entry.targetId));
   const previous = history[previousIndex];
-  const previousName = variables.find(variable => variable.id === previous?.targetId)?.name;
+  const previousName = previous ? targetName(previous.targetId) : null;
   return <DependencyDiagram key={`${targetId}:${direction}`} {...{ model, targetId, selectedId, onSelect, onExit, palette, direction, buildGraph }}
     restored={restored} previousName={previousName}
     onDirectionChange={mode => {
@@ -64,6 +82,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   const exitButton = useRef(null);
   const diagramRoot = useRef(null);
   useEffect(() => { exitButton.current?.focus(); }, []);
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [expandedIds, setExpandedIds] = useState(() => restored?.expandedIds || []);
   // How many inputs or outputs each expanded variable shows; "Show N more" adds to it.
   const [shownCounts, setShownCounts] = useState(() => restored?.shownCounts || {});
@@ -91,9 +110,11 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     const valid = new Set(graph?.nodes.filter(node => node.expandable).map(node => node.id));
     setExpandedIds(ids => ids.every(id => valid.has(id)) ? ids : ids.filter(id => valid.has(id)));
   }, [graph]);
-  const layout = useMemo(() => shown?.direction === 'boundary'
+  const loopView = graph?.direction === 'loop';
+  const layout = useMemo(() => shown?.direction === 'loop' ? layoutLoopRing(shown, { vertical: isMobile })
+    : shown?.direction === 'boundary'
     ? layoutSubModelBoundary(shown, { arrangeBy, model })
-    : layoutFocusedDependencies(shown, { arrangeBy, model }), [shown, arrangeBy, model]);
+    : layoutFocusedDependencies(shown, { arrangeBy, model }), [shown, arrangeBy, model, isMobile]);
   useEffect(() => {
     if (!flow) return;
     const frame = requestAnimationFrame(() => {
@@ -130,11 +151,13 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     // Turned round (in on the right, out on the left), the edges form one loop:
     // down the right side into the partner, back up the left into the sub-model.
     const feedback = layout.feedbackIds?.includes(node.id);
+    // In a loop each node faces its neighbours round the ring.
+    const turned = layout.handles?.[node.id];
     return {
     id: node.id,
     position: layout.positions[node.id],
-    sourcePosition: feedback ? Position.Left : Position.Right,
-    targetPosition: feedback ? Position.Right : Position.Left,
+    sourcePosition: turned ? HANDLE_POSITIONS[turned.source] : feedback ? Position.Left : Position.Right,
+    targetPosition: turned ? HANDLE_POSITIONS[turned.target] : feedback ? Position.Right : Position.Left,
     selected: node.id === selectedId,
     data: { label: <span>
       <strong title={node.name} style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{node.name}</strong>
@@ -161,25 +184,30 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   }), [shown, layout, selectedId, palette, expandedIds, expandableIds, direction]);
   // Keyed by content, so changing the arrangement keeps the same edge objects.
   const feedbackKey = layout?.feedbackIds?.join('\n') ?? '';
+  const closingEdgeId = layout?.closingEdgeId ?? null;
   const edges = useMemo(() => {
     const feedbackIds = new Set(feedbackKey ? feedbackKey.split('\n') : []);
     return (shown?.edges || []).map(edge => ({
     ...edge,
+    // The column layout's last step runs back up beside the column.
+    ...(edge.id === closingEdgeId ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } } : {}),
     // A curve between handles stacked one above the other has no sideways pull
     // and draws as a straight line over the side columns; a stepped edge steps
     // out from the sub-model's side, runs down and comes back in.
     ...(feedbackIds.has(edge.source) || feedbackIds.has(edge.target)
       ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
-      : { type: 'default' }),
+      : edge.id === closingEdgeId ? {} : { type: 'default' }),
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
       edge.type === 'initial-condition' ? 'initial condition' :
       edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
+      edge.unchecked ? (edge.polarity ? 'sign not checked' : '? sign not checked') : '',
       edge.type === 'group' ? `${edge.variables} variables` : edge.memberLinks > 1 ? `${edge.memberLinks} members` : '',
       edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
+    ...(edge.unchecked ? { style: { stroke: palette.warning ?? palette.accent, strokeDasharray: '2 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
     }));
-  }, [shown, palette, feedbackKey]);
+  }, [shown, palette, feedbackKey, closingEdgeId]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.
@@ -200,6 +228,15 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     else setGroup(node.groupKey, { expanded: true, shown: (groupState[node.groupKey]?.shown ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP });
   }
   const target = graph?.nodes.find(node => node.id === targetId);
+  // A drawn link opens in the inspector, where its sign is set or confirmed;
+  // a step with no drawn arrow opens the variable whose equation reads it.
+  function selectLink(edge) {
+    if (edge.causalLinkId) onSelect(edge.causalLinkId, 'causalLink');
+    else {
+      const reader = graph?.nodes.find(node => node.id === edge.target);
+      if (reader) onSelect(reader.id, reader.kind);
+    }
+  }
   const selected = graph?.nodes.find(node => node.id === selectedId);
   const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
     border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
@@ -211,14 +248,15 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         {previousName && <button type="button" style={buttonStyle} onClick={onBack}
           title={`Back to ${previousName}`}>← Back</button>}
         <strong>{graph?.label || `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${target?.name || 'variable'}`}</strong>
-        {graph?.direction !== 'boundary' && (
+        {loopView && <LoopTypeChip loop={graph.loop} palette={palette} />}
+        {!loopView && graph?.direction !== 'boundary' && (
           <select aria-label="Exploration direction" value={direction} style={buttonStyle} disabled={!!graph?.label}
             onChange={event => onDirectionChange(event.target.value)}>
             <option value="dependencies">Dependencies</option>
             <option value="influences">Influences</option>
           </select>
         )}
-        <label style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+        {!loopView && <label style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
           Arrange by
           <select aria-label="Arrange by" value={arrangeBy} style={buttonStyle}
             onChange={event => setArrangeBy(event.target.value)}>
@@ -226,19 +264,20 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
             <option value="sub-model">Sub-model</option>
             <option value="alphabetical">Alphabetical</option>
           </select>
-        </label>
-        <span>{graph?.label ? 'Members and boundary relationships' : direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>
+        </label>}
+        {!loopView && <span>{graph?.label ? 'Members and boundary relationships' : direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>}
         {selected && selected.id !== targetId && <>
           {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
           <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, {
             targetId, selectedId, expandedIds, shownCounts, direction, arrangeBy, groupState, viewport: flow?.getViewport(),
           })}>Refocus on {selected.name}</button>
         </>}
-        <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={graph?.label || target?.name || 'variable'}
-          direction={direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
+        <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={loopView ? graph.name : graph?.label || target?.name || 'variable'}
+          direction={loopView ? 'loop' : direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
         <button ref={exitButton} type="button" onClick={onExit}
           style={buttonStyle}>Exit dependency view</button>
       </div>
+      {loopView && <LoopSummary graph={graph} isMobile={isMobile} palette={palette} onSelectLink={selectLink} />}
       {graph?.warnings.some(warning => warning.type !== 'truncated') && (
         <div role="status" style={{ padding: t.space.md }}>
           {graph.warnings.filter(warning => warning.type !== 'truncated').map((warning, i) => (
@@ -248,8 +287,10 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       )}
       <div ref={diagramRoot} style={{ flex: 1, minHeight: 0 }}>
         <ReactFlow nodes={nodes} edges={edges} fitView={!restored?.viewport} fitViewOptions={{ padding: 0.2 }} onInit={setFlow}
+          // A long loop is wider than the default zoom-out allows to fit.
+          minZoom={loopView ? 0.1 : undefined}
           nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false}
-          deleteKeyCode={null} onNodeClick={(_, node) => {
+          deleteKeyCode={null} onEdgeClick={loopView ? (_, edge) => selectLink(edge) : undefined} onNodeClick={(_, node) => {
             const extra = shown?.nodes.find(item => item.id === node.id && (item.kind === 'group' || item.kind === 'more'));
             if (extra) openGroupNode(extra);
             else onSelect(node.id, node.data.kind);
@@ -277,4 +318,40 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       </div>
     </section>
   );
+}
+
+// The loop's type in the Loop Inspector's colours and words: "R3 · Reinforcing".
+function LoopTypeChip({ loop, palette }) {
+  const color = loop.type === 'R' ? palette.polarityPositive : palette.polarityNegative;
+  const type = loop.type === 'R' ? 'Reinforcing' : 'Balancing';
+  return <span data-testid="loop-type-chip" style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, color,
+    padding: `2px ${t.space.sm}`, background: color + '18', borderRadius: t.radius.sm }}>
+    {/\d/.test(loop.label || '') ? `${loop.label} · ${type}` : type}
+  </span>;
+}
+
+// The header names the first few unchecked links, as the polarity warning
+// does; the rest are dotted on the diagram and open from there.
+const UNCHECKED_LISTED = 3;
+
+// What the loop does, and any link whose sign nobody has checked, in the
+// polarity warning's own words. On a phone only the first line is shown.
+function LoopSummary({ graph, isMobile, palette, onSelectLink }) {
+  const { loop, nodes, uncheckedLinks } = graph;
+  const words = loopTypeWords(loop);
+  const linkButton = { background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit',
+    textDecoration: 'underline', cursor: 'pointer', overflowWrap: 'anywhere' };
+  return <div data-testid="loop-summary" style={{ padding: `0 ${t.space.md} ${t.space.sm}`, fontSize: t.fontSize.sm }}>
+    <div>{`${words.charAt(0).toUpperCase()}${words.slice(1)} · ${nodes.length} variable${nodes.length === 1 ? '' : 's'}.`}
+      {!isMobile && ' Follow the arrows round: no − links or an even number makes a loop reinforcing, an odd number makes it balancing.'}</div>
+    {uncheckedLinks.length > 0 && <div style={{ color: palette.textMuted }}>
+      {uncheckedLinks.length === 1 ? "1 link's sign isn't checked, drawn dotted: " : `${uncheckedLinks.length} links' signs aren't checked, drawn dotted: `}
+      {uncheckedLinks.slice(0, UNCHECKED_LISTED).map((link, i) => <span key={link.id}>{i > 0 && ', '}
+        <button type="button" style={linkButton} onClick={() => onSelectLink(link)}
+          title={link.causalLinkId ? 'Open this arrow to check its sign' : 'No arrow is drawn: opens the variable whose equation reads it'}>
+          {link.fromName} → {link.toName}</button></span>)}
+      {uncheckedLinks.length > UNCHECKED_LISTED && ` and ${uncheckedLinks.length - UNCHECKED_LISTED} more`}
+      {`. Select ${uncheckedLinks.length === 1 ? 'it' : 'one'} to set or confirm its sign.`}
+    </div>}
+  </div>;
 }

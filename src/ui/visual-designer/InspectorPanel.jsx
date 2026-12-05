@@ -230,7 +230,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false }) {
+export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false, onFocusLoop = null }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -461,6 +461,11 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
           )}
         </div>
 
+        {onFocusLoop && (
+          <button type="button" onClick={() => onFocusLoop(loop.stableId)}
+            style={{ marginBottom: t.space.md, padding: '6px 10px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
+              background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>Show this loop on its own</button>
+        )}
         {Field({ label: 'Mechanism name' }, <input aria-label="Mechanism name" type="text" value={model.loopNames?.[selectedId] || ''}
           placeholder="Name this feedback mechanism" readOnly={!onChange} style={inStyle}
           onChange={event => {
