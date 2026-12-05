@@ -253,3 +253,22 @@ describe('ResultsPerVariableGrid — per-tile PNG export', () => {
     expect(screen.getAllByRole('button', { name: 'PNG' })).toHaveLength(2);
   });
 });
+
+// Layout regression: the chart's root is height:100%. As a direct child of the
+// tile (a stretched grid item) that resolved to the whole tile, so the title
+// and the Peak/Avg/Last row were added on top and the stats spilled out of the
+// tile's bottom, over the next group's header and run legend. jsdom has no
+// layout, so assert the structure that prevents it: the chart sits inside an
+// auto-height wrapper, never directly under the tile.
+describe('ResultsPerVariableGrid — tile layout', () => {
+  test('the chart is wrapped so its 100% height cannot resolve against the tile', () => {
+    const { container } = render(
+      <ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} showStats />,
+    );
+    const tile = container.querySelector('[data-testid="results-chart-grid"]').children[0];
+    const chartRoot = container.querySelector('.recharts-responsive-container')?.closest('div[style*="height: 100%"]');
+    expect(chartRoot).toBeTruthy();
+    expect(chartRoot.parentElement).not.toBe(tile);
+    expect(chartRoot.parentElement.parentElement).toBe(tile);
+  });
+});
