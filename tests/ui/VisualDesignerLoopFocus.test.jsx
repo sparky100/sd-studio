@@ -17,6 +17,7 @@ import FocusedDependencyView from '../../src/ui/visual-designer/FocusedDependenc
 import { PALETTES } from '../../src/ui/shared/ThemeContext.jsx';
 import { detectLoops } from '../../src/engine/loops.js';
 import { loopTargetId } from '../../src/ui/visual-designer/focusedLoopGraph.js';
+import { LoopRankingContext } from '../../src/ui/visual-designer/loopRankingContext.js';
 import { toggleViewOption, closeViewMenu, viewCheckbox } from './viewMenuHelpers.js';
 
 let mobile = false;
@@ -124,6 +125,56 @@ describe('loop mode of the dependency view', () => {
     const xs = new Set(capture.dependency.nodes.map(node => node.position.x));
     expect(xs.size).toBe(1);
     expect(screen.getByTestId('loop-summary').textContent).not.toContain('Follow the arrows round');
+  });
+});
+
+describe('moving between loops', () => {
+  test('a variable’s view lists the loops through it, and choosing one opens it with Back to the variable', () => {
+    const { rerender, onRefocus } = renderView({ targetId: 'population' });
+    const picker = screen.getByRole('combobox', { name: 'Loops through Population' });
+    const options = within(picker).getAllByRole('option').map(option => option.textContent);
+    expect(options[0]).toBe('Loops through Population (3)');
+    expect(options).toContain(`${deathsLoop.label} · Population → Deaths`);
+    fireEvent.change(picker, { target: { value: deathsLoop.stableId } });
+    expect(onRefocus).toHaveBeenLastCalledWith(loopTargetId(deathsLoop));
+    // The loop came from the picker, not the list the view was given.
+    rerender(<FocusedDependencyView model={model} loops={[]} palette={PALETTES.light} onSelect={vi.fn()} onRefocus={onRefocus} onExit={vi.fn()} targetId={loopTargetId(deathsLoop)} />);
+    expect(screen.getByTestId('loop-type-chip')).toBeTruthy();
+    expect(screen.getByRole('button', { name: '← Back' }).title).toBe('Back to Population');
+  });
+
+  test('loops that matter in the last run come first', () => {
+    const ranking = { status: 'ready', tooComplex: null, byStableId: new Map([[crowdingLoop.stableId, { ...crowdingLoop, order: 0 }]]) };
+    render(<LoopRankingContext.Provider value={ranking}>
+      <FocusedDependencyView model={model} targetId="population" loops={[]} palette={PALETTES.light} onSelect={vi.fn()} onRefocus={vi.fn()} onExit={vi.fn()} />
+    </LoopRankingContext.Provider>);
+    const options = within(screen.getByRole('combobox', { name: 'Loops through Population' })).getAllByRole('option');
+    expect(options[1].value).toBe(crowdingLoop.stableId);
+  });
+
+  test('no picker for a constant or a variable on no loop', () => {
+    renderView({ targetId: 'capacity' });
+    expect(screen.queryByRole('combobox', { name: /Loops through/ })).toBeNull();
+  });
+
+  test('picking a link names the other loops that use it, and opens one', () => {
+    const { onRefocus } = renderView();
+    act(() => capture.dependency.onEdgeClick({}, capture.dependency.edges.at(-1)));
+    const alsoIn = screen.getByTestId('loop-also-in');
+    const births = loops.find(loop => loop.nodeIds.length === 2 && loop.nodeIds.includes('births'));
+    expect(alsoIn.textContent).toBe(`Births → Population is also in: ${births.label}.`);
+    fireEvent.click(within(alsoIn).getByRole('button', { name: births.label }));
+    expect(onRefocus).toHaveBeenLastCalledWith(loopTargetId(births));
+    act(() => capture.dependency.onEdgeClick({}, capture.dependency.edges[1]));
+    expect(screen.getByTestId('loop-also-in').textContent).toBe('Crowding → Room is in no other loop.');
+  });
+
+  test('where there is no inspector, unchecked links are named but not offered', () => {
+    const { onSelect } = renderView({ canOpenLinks: false });
+    expect(screen.queryByRole('button', { name: 'Crowding → Room' })).toBeNull();
+    expect(screen.getByTestId('loop-summary').textContent).toContain('Crowding → Room, Room → Births. Set or confirm signs in Design.');
+    act(() => capture.dependency.onEdgeClick({}, capture.dependency.edges[1]));
+    expect(onSelect).not.toHaveBeenCalled();
   });
 });
 

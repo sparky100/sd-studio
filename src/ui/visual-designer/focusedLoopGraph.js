@@ -6,6 +6,7 @@
 import { findVariable } from '../../engine/modelExplanation.js';
 import { tableMonotonicity } from '../../engine/polarityInference.js';
 import { equationPolarity } from './focusedDependencyGraph.js';
+import { exploreLoopsThrough } from '../../engine/loopPaths.js';
 
 // The dependency view's history and refocus work on ids; a loop gets one that
 // can't clash with a variable id.
@@ -22,7 +23,7 @@ export function loopDisplayName(model, loop, nameOf) {
   const named = model.loopNames?.[loop.stableId]?.trim() || loop.mechanismName?.trim();
   if (named) return named;
   if (/\d/.test(loop.label || '')) return loop.label;
-  return pathStart(loop.nodeIds || [], nameOf);
+  return pathStart(rotateToStock(model, loop.nodeIds || []), nameOf);
 }
 
 // The sign of one step a → b of the loop and where it comes from. Matches
@@ -100,4 +101,56 @@ export function buildFocusedLoopGraph(model, loop) {
       .map(edge => ({ ...edge, fromName: nameOf(edge.source), toName: nameOf(edge.target) })),
     warnings: [],
   };
+}
+
+// How many loops a picker lists before pointing at Model → Loops, matching
+// the dependency view's other caps.
+export const LOOP_CHOICES = 8;
+// How many paths the search through one variable looks at. The ranked loops
+// come first; these fill in, shortest first.
+const SEARCH_LIMIT = 50;
+
+const takesStep = (loop, { source, target }) => (loop.nodeIds || []).some((id, i, ids) => id === source && ids[(i + 1) % ids.length] === target);
+
+// `known`: loops already listed elsewhere (the canvas's), so a path found
+// here keeps the number it has there (R3) rather than just its type.
+function candidateLoops(model, variableId, rankedLoops, known = []) {
+  const byStableId = new Map(known.map(loop => [loop.stableId, loop]));
+  const ranked = (rankedLoops || []).filter(loop => loop.nodeIds?.includes(variableId));
+  const found = exploreLoopsThrough(model, variableId, SEARCH_LIMIT);
+  const shortest = [...found.loops].sort((a, b) => a.nodeIds.length - b.nodeIds.length);
+  const named = new Map(Object.entries(model.loopNames || {}));
+  const merged = new Map();
+  for (const found of [...ranked, ...shortest]) {
+    const loop = byStableId.get(found.stableId) || found;
+    if (!merged.has(loop.stableId)) merged.set(loop.stableId, named.has(loop.stableId) ? { ...loop, mechanismName: named.get(loop.stableId) } : loop);
+  }
+  return { loops: [...merged.values()], truncated: found.truncated };
+}
+
+// The loops through a variable, for the dependency view's picker.
+export function loopsThroughVariable(model, variableId, rankedLoops = [], cap = LOOP_CHOICES, known = []) {
+  const { loops, truncated } = candidateLoops(model, variableId, rankedLoops, known);
+  return { loops: loops.slice(0, cap), more: loops.length > cap || truncated };
+}
+
+// Other loops that take the same step (one link) as the loop on screen.
+export function loopsSharingStep(model, step, currentLoop, rankedLoops = [], known = []) {
+  const { loops, truncated } = candidateLoops(model, step.source, rankedLoops, known);
+  const nameOf = id => findVariable(model, id)?.variable?.name ?? id;
+  return {
+    loops: loops.filter(loop => loop.stableId !== currentLoop?.stableId && takesStep(loop, step)),
+    more: truncated,
+    nameOf: loop => loopDisplayName(model, loop, nameOf),
+  };
+}
+
+// One line per loop in a picker: "R3 · Price and demand", or for a loop
+// with no number "Reinforcing · Customers → churn → …".
+export function loopChoiceLabel(model, loop) {
+  const nameOf = id => findVariable(model, id)?.variable?.name ?? id;
+  const named = model.loopNames?.[loop.stableId]?.trim() || loop.mechanismName?.trim();
+  const path = pathStart(rotateToStock(model, loop.nodeIds || []), nameOf);
+  const head = /\d/.test(loop.label || '') ? loop.label : loop.type === 'R' ? 'Reinforcing' : 'Balancing';
+  return `${head} · ${named || path}`;
 }

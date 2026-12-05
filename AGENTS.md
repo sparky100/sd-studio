@@ -1,5 +1,35 @@
 # SD Studio — Sprint Log and Decisions
 
+## Dependency view: more ways into a loop, and between loops
+**Date:** December 2026 | **Status:** Complete (second of two PRs, on the loop view)
+
+### What shipped
+- **Run → Dominance**: "Show on its own" beside Hide and Back to loops
+  swaps the diagram for the selected loop in the dependency view's loop
+  mode, and "Show on the diagram" (or Exit) swaps back. The diagram stays
+  the default. An element copy shows its Design loop's variables, as the
+  diagram does. With no inspector there, unchecked links are named but not
+  offered as buttons ("Set or confirm signs in Design.", `canOpenLinks`).
+- **"Loops through {variable}"** picker in a variable's Dependencies or
+  Influences view (not a constant, not a sub-model, hidden when no loop
+  passes through it): loops that matter in the last run first (Design's
+  ranking context), then the shortest of up to 50 paths found, 8 listed,
+  then "More in Model → Loops". A loop the canvas lists keeps its number
+  (R3). Choosing one opens it, with Back to the variable.
+- **"Also in"**: picking a link in a loop says which other loops take the
+  same link ("Births → Population is also in: R1, B4 and more."), each a
+  button that opens that loop. One loop at a time; no overlay.
+- `focusedLoopGraph.js`: `loopsThroughVariable`, `loopsSharingStep`,
+  `loopChoiceLabel`; a path-start name now starts at the loop's stock.
+
+### Verification
+`tests/ui/focusedLoopGraph.test.js` (+6), `VisualDesignerLoopFocus.test.jsx`
+(+5), `LoopDominancePanel.test.jsx` (+1). Full UI suite 271 files / 3,457
+passing; production build succeeds. On the supplier model the picker's
+search takes at most 19 ms for any of its 202 variables.
+
+---
+
 ## Dependency view: one loop on its own
 **Date:** December 2026 | **Status:** Complete (first of two PRs)
 

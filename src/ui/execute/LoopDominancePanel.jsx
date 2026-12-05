@@ -10,6 +10,8 @@ import {
   summarizeDominance, unscoredReason, formatTime, splitByImportance, filterLoopEntries, MATTERS_THRESHOLD,
 } from '../../engine/loopDominanceSummary.js';
 import VisualDesigner from '../visual-designer/VisualDesigner.jsx';
+import FocusedDependencyView from '../visual-designer/FocusedDependencyView.jsx';
+import { loopTargetId } from '../visual-designer/focusedLoopGraph.js';
 import ResizableDominanceCanvas from './ResizableDominanceCanvas.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -315,6 +317,11 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   const [selectedId, setSelectedId] = useState(null);
   const [showDiagram, setShowDiagram] = useState(true);
+  // "Show on its own": the dependency view's loop mode in place of the
+  // diagram. The diagram stays the default; this is one click away.
+  const [onItsOwn, setOnItsOwn] = useState(false);
+  const [soloTarget, setSoloTarget] = useState(null);
+  const [soloSelectedId, setSoloSelectedId] = useState(null);
   const diagramSection = useRef(null);
   const loopList = useRef(null);
   const selectedLoopTrigger = useRef(null);
@@ -369,6 +376,12 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
     if (!selectedId || !loopById[selectedId]) setSelectedId(ranking.scored[0]?.loop.id || ranking.unscored[0]?.loop.id || null);
   }, [ranking, loopById]); // eslint-disable-line react-hooks/exhaustive-deps
   const selected = selectedId ? loopById[selectedId] : null;
+  // The Design loop a selected row stands for: an element copy shows its
+  // model variables, as the diagram does, and reads its signs from them.
+  const designLoop = useMemo(() => selected && (selected.baseNodeIds
+    ? { ...selected, stableId: selected.baseStableId || selected.stableId, nodeIds: selected.baseNodeIds, linkIds: undefined }
+    : selected), [selected]);
+  useEffect(() => { setSoloTarget(null); setSoloSelectedId(null); }, [designLoop?.stableId]);
 
   const renameLoop = onChange ? (stableId, name) => {
     const next = { ...(model.loopNames || {}) };
@@ -664,6 +677,10 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                   <button type="button" onClick={() => setShowDiagram(v => !v)} style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>
                     {showDiagram ? 'Hide' : 'Show'}
                   </button>
+                  {showDiagram && <button type="button" onClick={() => setOnItsOwn(v => !v)} aria-pressed={onItsOwn}
+                    style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>
+                    {onItsOwn ? 'Show on the diagram' : 'Show on its own'}
+                  </button>}
                   <button type="button" onClick={() => {
                     const trigger = [...(loopList.current?.parentElement?.querySelectorAll('[data-loop-id]') || [])]
                       .find(row => row.dataset.loopId === selectedLoopTrigger.current?.dataset.loopId);
@@ -673,7 +690,11 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                 </div>
                 {showDiagram && (
                   <ResizableDominanceCanvas palette={d}>
-                    <VisualDesigner model={model} readOnly minHeight={0} highlightLoopId={selected.baseStableId || selected.stableId} highlightLoopNodeIds={selected.baseNodeIds || selected.nodeIds} />
+                    {onItsOwn
+                      ? <FocusedDependencyView key={designLoop.stableId} model={model} palette={d} loops={[designLoop]}
+                          targetId={soloTarget || loopTargetId(designLoop)} selectedId={soloSelectedId}
+                          onSelect={id => setSoloSelectedId(id)} onRefocus={setSoloTarget} onExit={() => setOnItsOwn(false)} />
+                      : <VisualDesigner model={model} readOnly minHeight={0} highlightLoopId={selected.baseStableId || selected.stableId} highlightLoopNodeIds={selected.baseNodeIds || selected.nodeIds} />}
                   </ResizableDominanceCanvas>
                 )}
               </div>
