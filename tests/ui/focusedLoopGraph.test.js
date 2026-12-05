@@ -1,6 +1,6 @@
 import { describe, test, expect } from 'vitest';
 import { detectLoops } from '../../src/engine/loops.js';
-import { buildFocusedLoopGraph, loopTargetId, isLoopTargetId, stableIdOfTarget, loopDisplayName } from '../../src/ui/visual-designer/focusedLoopGraph.js';
+import { buildFocusedLoopGraph, loopTargetId, isLoopTargetId, stableIdOfTarget, loopDisplayName, loopsThroughVariable, loopsSharingStep, loopChoiceLabel } from '../../src/ui/visual-designer/focusedLoopGraph.js';
 import { layoutLoopRing } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 
 // Births reinforce Population, deaths balance it, and crowding shuts births
@@ -147,5 +147,34 @@ describe('layoutLoopRing', () => {
     expect(layout.handles.v2).toEqual({ source: 'bottom', target: 'top' });
     expect(layout.handles.v4).toEqual({ source: 'right', target: 'top' });
     expect(layout.handles.v0).toEqual({ source: 'bottom', target: 'right' });
+  });
+});
+
+describe('finding other loops', () => {
+  test('the loops through a variable: ranked ones first, then the shortest, capped', () => {
+    const through = loopsThroughVariable(model, 'population');
+    expect(through.loops.map(loop => loop.nodeIds.length)).toEqual([2, 2, 4]);
+    expect(through.more).toBe(false);
+    const ranked = [{ ...loopThrough('population', 'crowding', 'room', 'births'), order: 0 }];
+    expect(loopsThroughVariable(model, 'population', ranked).loops[0].nodeIds).toHaveLength(4);
+    const capped = loopsThroughVariable(model, 'population', [], 2);
+    expect(capped.loops).toHaveLength(2);
+    expect(capped.more).toBe(true);
+    expect(loopsThroughVariable(model, 'birth_rate').loops).toEqual([]);
+  });
+
+  test('other loops that take the same link', () => {
+    const current = loopThrough('population', 'crowding', 'room', 'births');
+    const shared = loopsSharingStep(model, { source: 'births', target: 'population' }, current);
+    expect(shared.loops.map(loop => loop.nodeIds.length)).toEqual([2]);
+    expect(shared.nameOf(shared.loops[0])).toBe('Population → Births');
+    expect(loopsSharingStep(model, { source: 'crowding', target: 'room' }, current).loops).toEqual([]);
+  });
+
+  test('a picker line names the loop by number or type, then by name or path', () => {
+    const numbered = loopThrough('population', 'deaths');
+    expect(loopChoiceLabel(model, numbered)).toBe(`${numbered.label} · Population → Deaths`);
+    expect(loopChoiceLabel({ ...model, loopNames: { [numbered.stableId]: 'Mortality' } }, numbered)).toBe(`${numbered.label} · Mortality`);
+    expect(loopChoiceLabel(model, { ...numbered, label: 'B' })).toBe('Balancing · Population → Deaths');
   });
 });
