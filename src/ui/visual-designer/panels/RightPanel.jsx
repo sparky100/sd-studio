@@ -35,6 +35,8 @@ export default function RightPanel({
   // LoopsPanel directly.
   showCausalLinks, allLoops, causalLinks, variables,
   onHoverLoop, onSelectLoop, selectedLoopId, selectedLoop, nameOf, onDeleteLink,
+  // The Loop Inspector's "Show this loop on its own" (the dependency view's loop mode).
+  onFocusLoop,
   // Step 5: one-shot "open Health and scroll to it" signal from the
   // model-health banner's "review in Model panel" link — forwarded
   // straight through to ModelTab, which owns Health's own open state.
@@ -110,7 +112,7 @@ export default function RightPanel({
             isMobile={isMobile} onClose={isMobile ? null : onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
-            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal}
+            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal} onFocusLoop={onFocusLoop}
           />
         )}
       </div>

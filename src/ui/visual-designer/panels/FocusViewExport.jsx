@@ -33,7 +33,7 @@ export default function FocusViewExport({ canvasRoot, modelName, targetName, dir
       }
       if (printWindow.closed) throw new Error('Print window closed');
       const doc = printWindow.document;
-      const title = `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${targetName}`;
+      const title = direction === 'loop' ? `Loop · ${targetName}` : `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${targetName}`;
       doc.title = title;
       doc.body.replaceChildren();
       const style = doc.createElement('style');
@@ -43,7 +43,8 @@ export default function FocusViewExport({ canvasRoot, modelName, targetName, dir
       heading.textContent = title;
       const context = doc.createElement('p');
       const arrangement = { relationship: 'Relationship type', 'sub-model': 'Sub-model', alphabetical: 'Alphabetical' }[arrangeBy];
-      context.textContent = [modelName, `Arrange by: ${arrangement}`].filter(Boolean).join(' · ');
+      // A loop is always drawn in its own order, so there is no arrangement to name.
+      context.textContent = [modelName, direction === 'loop' ? null : `Arrange by: ${arrangement}`].filter(Boolean).join(' · ');
       const img = doc.createElement('img');
       img.alt = title;
       img.onload = () => {
