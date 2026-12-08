@@ -54,6 +54,21 @@ describe('current Focus view outputs', () => {
     expect(screen.getByRole('button', { name: 'Print' }).disabled).toBe(false);
   });
 
+  test('Both is named in the print title and download filename', async () => {
+    const win = printWindow();
+    capture.mockResolvedValue(image);
+    const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
+    setup({ direction: 'both', targetName: 'Cash' });
+    fireEvent.click(screen.getByRole('button', { name: 'Print' }));
+    await waitFor(() => expect(win.document.querySelector('img')).toBeTruthy());
+    expect(win.document.title).toBe('Dependencies and influences of Cash');
+    fireEvent(win.document.querySelector('img'), new Event('load'));
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Download image' }).disabled).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: 'Download image' }));
+    await waitFor(() => expect(click).toHaveBeenCalledOnce());
+    expect(click.mock.instances[0].download).toBe('AB-model-focus-both-Cash.png');
+  });
+
   test('explains blocked print windows without capturing or silently failing', () => {
     vi.spyOn(window, 'open').mockReturnValue(null);
     setup();

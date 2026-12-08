@@ -39,7 +39,9 @@ test.each(['dependencies', 'influences'])('supplier model: %s entry, expansion, 
   act(() => cap.author.onNodeClick({}, { id: target.id }));
   onChange.mockClear();
   fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true }));
-  if (index) fireEvent.change(screen.getByRole('combobox', { name: 'Exploration direction' }), { target: { value: direction } });
+  // The supplier model is large: Both builds its influence index lazily.
+  await waitFor(() => expect(cap.dependency).toBeTruthy(), { timeout: 30000 });
+  fireEvent.change(screen.getByRole('combobox', { name: 'Exploration direction' }), { target: { value: direction } });
   const graph = buildGraph(target.id);
   expect(cap.dependency.nodes.map(n => n.id).sort()).toEqual(graph.nodes.map(n => n.id).sort());
   const dependency = graph.nodes.find(n => n.id !== target.id && n.expandable);

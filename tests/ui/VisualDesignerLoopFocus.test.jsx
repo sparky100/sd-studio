@@ -106,7 +106,7 @@ describe('loop mode of the dependency view', () => {
     expect(onRefocus).toHaveBeenLastCalledWith('room');
     const props = { model, loops, palette: PALETTES.light, onSelect: vi.fn(), onRefocus, onExit: vi.fn() };
     rerender(<FocusedDependencyView {...props} targetId="room" selectedId="room" />);
-    expect(screen.getByText('Dependencies of Room')).toBeTruthy();
+    expect(screen.getByText('Dependencies and influences of Room')).toBeTruthy();
     expect(screen.getByRole('button', { name: '← Back' }).title).toBe(`Back to Loop · ${crowdingLoop.label}`);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(onRefocus).toHaveBeenLastCalledWith(loopTargetId(crowdingLoop));
