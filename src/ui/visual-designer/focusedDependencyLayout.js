@@ -4,6 +4,7 @@ import { focusOrdering, defaultFocusArrangement } from './focusedDependencyOrder
 
 export function layoutFocusedDependencies(graph, options = {}) {
   if (!graph) return null;
+  if (graph.direction === 'both') return layoutBothSides(graph, options);
   const nodeWidth = options.nodeWidth ?? 180;
   const nodeHeight = options.nodeHeight ?? 64;
   const columnGap = options.columnGap ?? 90;
@@ -99,6 +100,63 @@ export function layoutFocusedDependencies(graph, options = {}) {
   const minX = Math.min(0, ...Object.values(positions).map(p => p.x));
   const minY = Math.min(0, ...Object.values(positions).map(p => p.y));
   return { positions, nodeWidth, nodeHeight, width: Math.max(0, ...Object.values(positions).map(p => p.x + nodeWidth)) - minX, height: Math.max(0, ...Object.values(positions).map(p => p.y + nodeHeight)) - minY };
+}
+
+// Both directions: the dependency layout on the left, the influence layout on
+// the right, the target at the origin, and variables reachable both ways in a
+// row below. Running the one-direction layout on each SIDE (rather than on the
+// union) is what keeps the columns meaningful: on the union the target and
+// every feedback partner would collapse into one SCC and share a column.
+function layoutBothSides(graph, options) {
+  const nodeWidth = options.nodeWidth ?? 180;
+  const nodeHeight = options.nodeHeight ?? 64;
+  const columnGap = options.columnGap ?? 90;
+  const rowGap = options.rowGap ?? 28;
+  const ordering = focusOrdering(graph, options);
+  const targetId = graph.targetId;
+  const nodes = graph.nodes || [];
+  const sideOf = node => node.focusSide || (node.id === targetId ? 'target' : 'upstream');
+  const upstream = nodes.filter(node => sideOf(node) === 'upstream');
+  const downstream = nodes.filter(node => sideOf(node) === 'downstream');
+  const both = nodes.filter(node => sideOf(node) === 'both');
+  const upIds = new Set([targetId, ...upstream.map(node => node.id), ...both.map(node => node.id)]);
+  const downIds = new Set([targetId, ...downstream.map(node => node.id), ...both.map(node => node.id)]);
+  const sideLayout = (ids, direction) => layoutFocusedDependencies({
+    targetId,
+    direction,
+    nodes: nodes.filter(node => ids.has(node.id)),
+    edges: (graph.edges || []).filter(edge => ids.has(edge.source) && ids.has(edge.target)),
+  }, options);
+  const up = sideLayout(upIds, 'dependencies');
+  const down = sideLayout(downIds, 'influences');
+  const positions = { [targetId]: { x: 0, y: 0 } };
+  for (const node of upstream) positions[node.id] = up.positions[node.id] || { x: -(nodeWidth + columnGap), y: 0 };
+  for (const node of downstream) positions[node.id] = down.positions[node.id] || { x: nodeWidth + columnGap, y: 0 };
+  const feedbackIds = [];
+  if (both.length > 0) {
+    const bottom = Math.max(0, ...Object.values(positions).map(point => point.y + nodeHeight));
+    const ordered = [...both].sort((a, b) => ordering.compare(a.id, b.id));
+    const total = ordered.length * nodeWidth + (ordered.length - 1) * columnGap;
+    const startX = -total / 2 + nodeWidth / 2;
+    ordered.forEach((node, index) => {
+      positions[node.id] = { x: startX + index * (nodeWidth + columnGap), y: bottom + rowGap * 2 };
+      feedbackIds.push(node.id);
+    });
+  }
+  const xs = Object.values(positions).map(point => point.x);
+  const ys = Object.values(positions).map(point => point.y);
+  const minX = Math.min(0, ...xs);
+  const maxX = Math.max(0, ...xs);
+  const minY = Math.min(0, ...ys);
+  const maxY = Math.max(0, ...ys);
+  return {
+    positions,
+    nodeWidth,
+    nodeHeight,
+    width: maxX - minX + nodeWidth,
+    height: maxY - minY + nodeHeight,
+    feedbackIds,
+  };
 }
 
 // Layout for a sub-model boundary graph: upstream on the left, the sub-model

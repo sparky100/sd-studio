@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal } from '@xyflow/react';
-import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedBothGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
 import { layoutFocusedDependencies, layoutSubModelBoundary, layoutLoopRing } from './focusedDependencyLayout.js';
 import { buildFocusedLoopGraph, isLoopTargetId, stableIdOfTarget, loopTargetId, loopsThroughVariable, loopsSharingStep, loopChoiceLabel } from './focusedLoopGraph.js';
 import { useLoopRankingInfo } from './loopRankingContext.js';
@@ -48,14 +48,61 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
   const rankedLoops = useMemo(() => ranking?.status === 'ready' && !ranking.tooComplex
     ? [...(ranking.byStableId?.values() || [])].sort((a, b) => a.order - b.order) : [], [ranking]);
   const [restored, setRestored] = useState(null);
-  const [direction, setDirection] = useState('dependencies');
-  const influenceIndex = useMemo(() => direction === 'influences' ? buildFocusedInfluenceIndex(model) : null, [model, direction]);
+  // Elements open on both sides: left = what it depends on, right = what it
+  // influences. The sub-model boundary and loop views ignore this.
+  const [direction, setDirection] = useState('both');
+  const boundaryView = !!subModelId && targetId === subModelId;
+  const loopTarget = isLoopTargetId(targetId);
+  const needsInfluences = !boundaryView && !loopTarget && (direction === 'both' || direction === 'influences');
+  const [influenceIndex, setInfluenceIndex] = useState(null);
+  const indexCache = useRef(null);
   const subModelIndex = useMemo(() => subModelId ? buildFocusedInfluenceIndex(model) : null, [model, subModelId]);
+  const variableCount = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions]
+    .reduce((count, list) => count + (list?.length || 0), 0);
+  // Small models build the reverse index during render: the pass is cheap and
+  // there is no flash of a loading state. Large ones defer it (below).
+  const smallModel = variableCount <= 300;
+  const syncIndex = useMemo(
+    () => (needsInfluences && smallModel ? buildFocusedInfluenceIndex(model) : null),
+    [model, needsInfluences, smallModel],
+  );
+  const cachedIndex = indexCache.current?.model === model ? indexCache.current.index : null;
+  const index = influenceIndex || subModelIndex || cachedIndex || syncIndex;
+  // The reverse index is a pass over every variable, so on a large model build
+  // it after the first paint and show a brief state rather than blocking the
+  // focus view.
+  useEffect(() => {
+    if (!needsInfluences) return undefined;
+    const ready = subModelIndex || (indexCache.current?.model === model ? indexCache.current.index : null) || syncIndex;
+    if (ready) {
+      setInfluenceIndex(ready);
+      return undefined;
+    }
+    setInfluenceIndex(null);
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      if (cancelled) return;
+      const built = buildFocusedInfluenceIndex(model);
+      indexCache.current = { model, index: built };
+      setInfluenceIndex(built);
+    }, 0);
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [model, needsInfluences, subModelIndex, syncIndex]);
+  // Every new element target starts on Both, including Refocus and Back.
+  useEffect(() => {
+    if (!boundaryView && !loopTarget) setDirection('both');
+  }, [targetId, subModelId, boundaryView, loopTarget]);
   const buildGraph = useCallback((id, expandedIds = [], mode = direction, shown = {}) => isLoopTargetId(id)
     ? buildFocusedLoopGraph(model, resolveLoop(id)) : id === subModelId
-    ? buildSubModelBoundaryGraph(model, subModelId, subModelIndex) : mode === 'influences'
-    ? buildFocusedInfluenceGraph(influenceIndex || buildFocusedInfluenceIndex(model), id, expandedIds, { shown })
-    : buildFocusedDependencyGraph(model, id, expandedIds, { shown }), [model, direction, influenceIndex, subModelId, subModelIndex, resolveLoop]);
+    ? buildSubModelBoundaryGraph(model, subModelId, subModelIndex) : mode === 'both'
+    ? (index ? buildFocusedBothGraph(model, id, expandedIds, {
+      index,
+      shownIn: shownWithPrefix(shown, 'in:'),
+      shownOut: shownWithPrefix(shown, 'out:'),
+    }) : null)
+    : mode === 'influences'
+    ? (index ? buildFocusedInfluenceGraph(index, id, expandedIds, { shown }) : null)
+    : buildFocusedDependencyGraph(model, id, expandedIds, { shown }), [model, direction, index, subModelId, subModelIndex, resolveLoop]);
   // Resolve against the live model: a deleted variable is no longer a destination.
   const variables = [model.stocks, model.flows, model.auxiliaries, model.constants, model.tableFunctions, model.subModels].flatMap(items => items || []);
   const targetName = id => isLoopTargetId(id) ? buildFocusedLoopGraph(model, resolveLoop(id))?.label
@@ -63,6 +110,10 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
   const previousIndex = history.findLastIndex(entry => !!targetName(entry.targetId));
   const previous = history[previousIndex];
   const previousName = previous ? targetName(previous.targetId) : null;
+  if (needsInfluences && !index) {
+    return <FocusPreparing name={targetName(targetId)} onShowDependencies={() => setDirection('dependencies')}
+      onExit={onExit} palette={palette} />;
+  }
   return <DependencyDiagram key={`${targetId}:${direction}`} {...{ model, targetId, selectedId, onSelect, onExit, palette, direction, buildGraph, rememberLoop, rankedLoops, canOpenLinks, knownLoops: loops }}
     restored={restored} previousName={previousName}
     onDirectionChange={mode => {
@@ -80,7 +131,9 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
       const selection = graph.nodes.find(node => node.id === previous.selectedId) || graph.nodes.find(node => node.id === previous.targetId);
       setHistory(history.slice(0, previousIndex));
       setRestored(previous);
-      setDirection(previous.direction);
+      // Back restores the target, expansions and arrangement, but an element
+      // always returns to Both (the default for every new element view).
+      setDirection('both');
       onRefocus(previous.targetId);
       if (selection) onSelect(selection.id, selection.kind);
     }} />;
@@ -109,9 +162,14 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   // A depth-limited node is only potentially expandable. Check its immediate
   // inputs before offering a control (e.g. a flow with equation "1" is a leaf).
   const expandableIds = useMemo(() => new Set((graph?.nodes || [])
-    .filter(node => node.id !== targetId && node.expandable &&
-      buildGraph(node.id)?.edges.length > 0)
-    .map(node => node.id)), [graph, buildGraph, targetId]);
+    .filter(node => node.id !== targetId && node.expandable)
+    .filter(node => {
+      if (direction !== 'both') return buildGraph(node.id)?.edges.length > 0;
+      const side = node.focusSide;
+      if ((side === 'upstream' || side === 'both') && buildGraph(node.id, [], 'dependencies')?.edges?.length > 0) return true;
+      return (side === 'downstream' || side === 'both') && buildGraph(node.id, [], 'influences')?.edges?.length > 0;
+    })
+    .map(node => node.id)), [graph, buildGraph, targetId, direction]);
   // Forget branches removed by collapse or edits, including disconnected cycles.
   // Shared nodes remain expanded while any visible branch still reaches them.
   useEffect(() => {
@@ -161,6 +219,10 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     const feedback = layout.feedbackIds?.includes(node.id);
     // In a loop each node faces its neighbours round the ring.
     const turned = layout.handles?.[node.id];
+    const expandWord = direction === 'both'
+      ? node.focusSide === 'both' ? 'dependencies and influences'
+        : node.focusSide === 'downstream' ? 'influences' : 'dependencies'
+      : direction;
     return {
     id: node.id,
     position: layout.positions[node.id],
@@ -174,9 +236,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         <Icon size={13} />{label}
       </span>
       {expandableIds.has(node.id) && node.expandable !== false && <button type="button" className="nodrag nopan" data-html2canvas-ignore
-        aria-label={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
+        aria-label={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${expandWord} of ${node.name}`}
         aria-expanded={expandedIds.includes(node.id)}
-        title={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${direction} of ${node.name}`}
+        title={`${expandedIds.includes(node.id) ? 'Collapse' : 'Expand'} ${expandWord} of ${node.name}`}
         onClick={event => { event.stopPropagation(); toggleExpanded(node.id); }}
         style={{ position: 'absolute', right: 4, bottom: 4, width: 22, height: 22,
           padding: 0, borderRadius: t.radius.sm, border: `1px solid ${colors.border}`,
@@ -231,7 +293,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   }), [layout, model, shown, groupState]);
   function openGroupNode(node) {
     if (node.anchorId) {
-      setShownCounts(counts => ({ ...counts, [node.anchorId]: (counts[node.anchorId] ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP }));
+      const key = node.moreDirection ? `${node.moreDirection}:${node.anchorId}` : node.anchorId;
+      setShownCounts(counts => ({ ...counts, [key]: (counts[key] ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP }));
     } else if (node.kind === 'group') setGroup(node.groupKey, { expanded: true });
     else setGroup(node.groupKey, { expanded: true, shown: (groupState[node.groupKey]?.shown ?? EXPANDED_GROUP_CAP) + EXPANDED_GROUP_CAP });
   }
@@ -263,6 +326,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   const selected = graph?.nodes.find(node => node.id === selectedId);
   const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
     border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
+  const directionName = direction === 'both' ? 'Dependencies and influences'
+    : direction === 'influences' ? 'Influences' : 'Dependencies';
 
   return (
     <section aria-label="Dependency view" onKeyDown={event => event.stopPropagation()}
@@ -270,13 +335,14 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       <div style={{ padding: t.space.md, display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap' }}>
         {previousName && <button type="button" style={buttonStyle} onClick={onBack}
           title={`Back to ${previousName}`}>← Back</button>}
-        <strong>{graph?.label || `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${target?.name || 'variable'}`}</strong>
+        <strong>{graph?.label || `${directionName} of ${target?.name || 'variable'}`}</strong>
         {loopView && <LoopTypeChip loop={graph.loop} palette={palette} />}
         {!loopView && graph?.direction !== 'boundary' && (
           <select aria-label="Exploration direction" value={direction} style={buttonStyle} disabled={!!graph?.label}
             onChange={event => onDirectionChange(event.target.value)}>
-            <option value="dependencies">Dependencies</option>
-            <option value="influences">Influences</option>
+            <option value="both">Both</option>
+            <option value="dependencies">Dependencies only</option>
+            <option value="influences">Influences only</option>
           </select>
         )}
         {!loopView && <label style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
@@ -288,7 +354,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
             <option value="alphabetical">Alphabetical</option>
           </select>
         </label>}
-        {!loopView && <span>{graph?.label ? 'Members and boundary relationships' : direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>}
+        {!loopView && <span>{graph?.label ? 'Members and boundary relationships'
+          : direction === 'both' ? 'Left: what it depends on · Right: what it influences'
+          : direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>}
         {selected && selected.id !== targetId && <>
           {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
           <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, snapshot())}>Refocus on {selected.name}</button>
@@ -305,7 +373,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
           </select>
         )}
         <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={loopView ? graph.name : graph?.label || target?.name || 'variable'}
-          direction={loopView ? 'loop' : direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
+          direction={loopView ? 'loop' : graph?.direction === 'boundary' ? 'boundary' : direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
         <button ref={exitButton} type="button" onClick={onExit}
           style={buttonStyle}>Exit dependency view</button>
       </div>
@@ -351,6 +419,33 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       </div>
     </section>
   );
+}
+
+// The Both view keeps per-side "Show N more" counts: an upstream cap and a
+// downstream cap can belong to the same anchor.
+function shownWithPrefix(shown, prefix) {
+  const out = {};
+  for (const [key, value] of Object.entries(shown || {})) {
+    if (key.startsWith(prefix)) out[key.slice(prefix.length)] = value;
+  }
+  return out;
+}
+
+// The reverse index is a pass over every variable, so the first focus on a
+// large model paints this before building it. "Show dependencies only" is the
+// escape hatch: it needs no reverse index.
+function FocusPreparing({ name, onShowDependencies, onExit, palette }) {
+  const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
+    border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
+  return <section aria-label="Dependency view" onKeyDown={event => event.stopPropagation()}
+    style={{ position: 'absolute', inset: 0, background: palette.bg, color: palette.text, display: 'flex', flexDirection: 'column' }}>
+    <div style={{ padding: t.space.md, display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap' }}>
+      <strong>{`Dependencies and influences of ${name || 'variable'}`}</strong>
+      <span role="status">Building influences…</span>
+      <button type="button" style={buttonStyle} onClick={onShowDependencies}>Show dependencies only</button>
+      <button type="button" style={buttonStyle} onClick={onExit}>Exit dependency view</button>
+    </div>
+  </section>;
 }
 
 // The loop's type in the Loop Inspector's colours and words: "R3 · Reinforcing".

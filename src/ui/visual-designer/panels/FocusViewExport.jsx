@@ -33,7 +33,9 @@ export default function FocusViewExport({ canvasRoot, modelName, targetName, dir
       }
       if (printWindow.closed) throw new Error('Print window closed');
       const doc = printWindow.document;
-      const title = direction === 'loop' ? `Loop · ${targetName}` : `${direction === 'influences' ? 'Influences' : 'Dependencies'} of ${targetName}`;
+      const title = direction === 'loop' ? `Loop · ${targetName}`
+        : direction === 'boundary' ? `Sub-model boundary · ${targetName}`
+        : `${direction === 'both' ? 'Dependencies and influences' : direction === 'influences' ? 'Influences' : 'Dependencies'} of ${targetName}`;
       doc.title = title;
       doc.body.replaceChildren();
       const style = doc.createElement('style');

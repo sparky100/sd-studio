@@ -271,6 +271,71 @@ export function buildFocusedInfluenceGraph(index, targetId, expandedIds = [], { 
     edges: markFeedbackEdges([...edges.values()]), warnings: index.warnings };
 }
 
+// Both directions in one graph: what the target depends on and what it
+// influences. The two one-direction builders stay the source of truth; this
+// only unions their nodes and edges. A variable reachable both ways is one
+// node tagged `focusSide: 'both'`, so the layout can put it in a row below
+// rather than arbitrarily choosing a side.
+//
+// "Show N more" nodes are direction-specific (both sides can cap the same
+// anchor), so the influence-side ones are renamed `more-out:` and carry
+// `moreDirection` for the view's count map.
+export function buildFocusedBothGraph(model, targetId, expandedIds = [], { shownIn = {}, shownOut = {}, cap = EXPANSION_CAP, index = null } = {}) {
+  const up = buildFocusedDependencyGraph(model, targetId, expandedIds, { shown: shownIn, cap });
+  const infIndex = index || buildFocusedInfluenceIndex(model);
+  const down = buildFocusedInfluenceGraph(infIndex, targetId, expandedIds, { shown: shownOut, cap });
+  if (!up && !down) return null;
+  const remapDown = id => (typeof id === 'string' && id.startsWith('more:') ? `more-out:${id.slice(5)}` : id);
+  const upNodes = (up?.nodes || []).map(node => ({
+    ...node,
+    focusSide: node.id === targetId ? 'target' : 'upstream',
+    ...(node.kind === 'more' ? { moreDirection: 'in' } : {}),
+  }));
+  const downNodes = (down?.nodes || []).map(node => ({
+    ...node,
+    id: remapDown(node.id),
+    focusSide: node.id === targetId ? 'target' : 'downstream',
+    ...(node.kind === 'more' ? { moreDirection: 'out' } : {}),
+  }));
+  const nodes = new Map();
+  for (const node of upNodes) nodes.set(node.id, node);
+  for (const node of downNodes) {
+    const existing = nodes.get(node.id);
+    if (!existing) { nodes.set(node.id, node); continue; }
+    nodes.set(node.id, {
+      ...existing,
+      ...node,
+      focusSide: existing.id === targetId ? 'target' : 'both',
+      expandable: existing.expandable || node.expandable,
+      hidden: existing.hidden ?? node.hidden,
+      anchorId: existing.anchorId ?? node.anchorId,
+      moreDirection: existing.moreDirection ?? node.moreDirection,
+    });
+  }
+  const edges = new Map();
+  for (const edge of up?.edges || []) if (!edges.has(edge.id)) edges.set(edge.id, edge);
+  for (const edge of down?.edges || []) {
+    const source = remapDown(edge.source);
+    const target = remapDown(edge.target);
+    const id = JSON.stringify([source, target, edge.type]);
+    if (!edges.has(id)) edges.set(id, { ...edge, id, source, target });
+  }
+  const seen = new Set();
+  const warnings = [...(up?.warnings || []), ...(down?.warnings || [])].filter(warning => {
+    const key = `${warning.type}|${warning.variableId || ''}|${warning.message}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+  return {
+    targetId,
+    direction: 'both',
+    nodes: [...nodes.values()],
+    edges: markFeedbackEdges([...edges.values()]),
+    warnings,
+  };
+}
+
 function markFeedbackEdges(edges) {
   // Mark edges participating in directed feedback cycles, without recursively
   // expanding cycles or introducing duplicate visual instances.

@@ -197,6 +197,46 @@ describe('layoutFocusedDependencies', () => {
   });
 });
 
+describe('both-directions layout', () => {
+  const both = {
+    targetId: 'target', direction: 'both',
+    nodes: [
+      { id: 'target', name: 'Target', focusSide: 'target' },
+      { id: 'up-a', name: 'Up A', focusSide: 'upstream' },
+      { id: 'up-b', name: 'Up B', focusSide: 'upstream' },
+      { id: 'down', name: 'Down', focusSide: 'downstream' },
+      { id: 'loop', name: 'Loop', focusSide: 'both' },
+    ],
+    edges: [
+      { source: 'up-a', target: 'target', type: 'equation' },
+      { source: 'up-b', target: 'target', type: 'equation' },
+      { source: 'target', target: 'down', type: 'equation' },
+      { source: 'loop', target: 'target', type: 'equation' },
+      { source: 'target', target: 'loop', type: 'equation' },
+    ],
+  };
+
+  test('dependencies stay left, influences right, both-ways nodes below the target', () => {
+    const layout = layoutFocusedDependencies(both, { arrangeBy: 'alphabetical' });
+    expect(layout.positions.target).toEqual({ x: 0, y: 0 });
+    expect(layout.positions['up-a'].x).toBeLessThan(0);
+    expect(layout.positions['up-b'].x).toBeLessThan(0);
+    expect(layout.positions.down.x).toBeGreaterThan(0);
+    expect(layout.positions.loop.y).toBeGreaterThan(Math.max(layout.positions.target.y, layout.positions.down.y));
+    expect(layout.feedbackIds).toEqual(['loop']);
+    noOverlaps(layout);
+  });
+
+  test('no both-ways row when every node is on one side', () => {
+    const layout = layoutFocusedDependencies({ ...both,
+      nodes: both.nodes.filter(node => node.id !== 'loop'),
+      edges: both.edges.filter(edge => edge.source !== 'loop' && edge.target !== 'loop'),
+    });
+    expect(layout.feedbackIds).toEqual([]);
+    expect(layout.positions.down.x).toBeGreaterThan(0);
+  });
+});
+
 describe('sub-model boundary layout', () => {
   const boundary = (nodes, edges) => ({
     targetId: 'sm', direction: 'boundary',

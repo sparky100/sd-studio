@@ -1,5 +1,76 @@
 # SD Studio — Sprint Log and Decisions
 
+## Dependency view: Both directions by default for elements
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Focus opened one direction at a time. Seeing what a variable reads *and*
+what it drives meant switching Dependencies / Influences, and a feedback
+pair (A feeds B and B feeds A) could never be read as one picture. The
+one-direction views were also the only way in, so the default answer to
+"what is this variable doing?" was half the answer.
+
+### What shipped
+- **Both is the default for every element view** — stocks, flows,
+  auxiliaries, constants and table functions. The target sits at the
+  origin: dependencies grow left, influences grow right. The sub-model
+  boundary view and loop view are unchanged.
+- **A "Both ways" row** below the target holds variables reached in both
+  directions (a shared input and output, or a feedback partner). Those
+  nodes' handles are turned round and their edges drawn stepped, so the
+  two-way relationship reads as a loop rather than two crossing S-curves.
+- **Exploration direction** offers Both, Dependencies only and Influences
+  only. Both is reset on entry, on **Refocus** and after **Back**, rather
+  than remembered for the session. Back still restores the target,
+  expansions, arrangement and viewport.
+- **Expansion grows away from the target**: a left-hand node expands its
+  dependencies, a right-hand node its influences, and a Both-ways node
+  expands both. Each side keeps its own "Show N more" count, so opening
+  inputs does not silently open outputs.
+- **The reverse index is lazy on large models.** Up to 300 variables build
+  it during render (no flash, tests and ordinary models are unchanged);
+  larger models paint **"Building influences…"** with **Show dependencies
+  only** as an escape that needs no reverse index. The index is cached per
+  model, so a refocus or direction switch does not rebuild it.
+- **Export** names the view: "Dependencies and influences of …" (and a
+  sub-model boundary export says "Sub-model boundary · …").
+
+### Decisions
+1. Both is a real default, not a remembered preference; a modeller who
+   wants one side selects it each time. The boundary and loop views keep
+   their own layouts.
+2. A shared/feedback node belongs in the row below, not arbitrarily on
+   the left or right; that is the only place the two directions meet.
+3. Expansion follows the side it is on; a Both-ways node is the one case
+   that expands both.
+4. The reverse index is deferred by size, not switched off: Both stays
+   the default for every model. The dependencies-only escape is always
+   available while it builds.
+5. The two-sided layout runs the one-direction layout on each **side**,
+   not on the union. On the union the target and every feedback partner
+   collapse into one SCC and share a column; on the sides the columns
+   keep their meaning.
+
+### Not changed
+- The sub-model boundary view (its grouping, collapse and feedback row)
+  and the loop view are untouched.
+- Focus remains a temporary reading surface: no model edit, no undo
+  entry, no persisted view preference.
+- No engine or MCP code changed.
+
+### Verification
+`tests/ui/FocusedDependencyView.lazy.test.jsx` (new, 2: the building
+state then Both on a 301-variable model; the dependencies-only escape),
+`tests/ui/focusedDependencyGraph.test.js` (+3: side tagging, one target,
+per-side cap/more nodes), `tests/ui/focusedDependencyLayout.test.js` (+2:
+left/right/both-ways row, no row when one-sided),
+`tests/ui/VisualDesignerDependencies.test.jsx` (+3: Both default,
+right-side expansion, the Both-ways row; existing single-direction cases
+now select the direction explicitly), and updated `FocusViewExport`,
+`VisualDesignerSupplierDependencies`, `VisualDesignerLoopFocus` and
+`DefineCausalLinks`. Engine **152 files / 2,617 passing**; UI **272 files
+/ 3,468 passing**; production build succeeds.
+
 ## Dependency view: more ways into a loop, and between loops
 **Date:** December 2026 | **Status:** Complete (second of two PRs, on the loop view)
 

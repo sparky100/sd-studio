@@ -21,7 +21,7 @@ vi.mock('@xyflow/react', async importOriginal => {
 });
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
 import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
-import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedBothGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
 import { PALETTES, ThemeProvider } from '../../src/ui/shared/ThemeContext.jsx';
 
 beforeAll(() => {
@@ -44,7 +44,10 @@ const model = {
 function selectTarget() {
   act(() => capture.author.onNodeClick({}, { id: 'target' }));
 }
-function enter() { selectTarget(); fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true })); }
+function enterBoth() { selectTarget(); fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true })); }
+// The product default is Both; most of these cases exercise one direction, so
+// they select Dependencies explicitly after opening.
+function enter() { enterBoth(); setDirection('dependencies'); }
 function choose(id) {
   act(() => capture.dependency.onNodeClick({}, capture.dependency.nodes.find(node => node.id === id)));
 }
@@ -76,11 +79,45 @@ describe('Design dependency view', () => {
     expect(screen.queryByRole('button', { name: 'Focus dependencies', exact: true })).toBeNull();
     expect(within(screen.getByTestId('design-canvas')).getAllByRole('button', { name: 'Focus', exact: true })).toHaveLength(1);
     fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true }));
+    setDirection('dependencies');
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('alphabetical');
     expect(capture.dependency.nodes.map(n => n.id).sort()).toEqual(['input', 'target']);
     const layout = layoutFocusedDependencies(buildFocusedDependencyGraph(model, 'target'));
     for (const node of capture.dependency.nodes) expect(node.position).toEqual(layout.positions[node.id]);
     expect(capture.dependency.edges.map(e => [e.source, e.target])).toEqual([['input', 'target']]);
+  });
+
+  test('opens a variable on Both: dependencies left, influences right', () => {
+    render(<VisualDesigner model={downstream} onChange={vi.fn()} />);
+    enterBoth();
+    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('both');
+    expect(screen.getByText('Dependencies and influences of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['base', 'left', 'right', 'target']);
+    expect(capture.dependency.nodes.find(node => node.id === 'base').position.x).toBeLessThan(0);
+    expect(capture.dependency.nodes.find(node => node.id === 'left').position.x).toBeGreaterThan(0);
+    expect(capture.dependency.nodes.find(node => node.id === 'right').position.x).toBeGreaterThan(0);
+  });
+
+  test('expanding a right-side node grows influences away from the target', async () => {
+    render(<VisualDesigner model={downstream} onChange={vi.fn()} />);
+    enterBoth();
+    fireEvent.click(await screen.findByLabelText('Expand influences of Left'));
+    expect(visibleIds()).toEqual(['base', 'left', 'right', 'shared', 'target']);
+    expect(capture.dependency.nodes.find(node => node.id === 'shared').position.x).toBeGreaterThan(0);
+  });
+
+  test('a variable that both feeds and reads the target sits in a row below it', () => {
+    const cyclic = { ...model, auxiliaries: [
+      { id: 'target', name: 'Target', equation: 'Input' },
+      { id: 'input', name: 'Input', equation: 'Target' },
+      { id: 'other', name: 'Other', equation: '1' },
+    ] };
+    render(<VisualDesigner model={cyclic} onChange={vi.fn()} />);
+    enterBoth();
+    expect(visibleIds()).toEqual(['input', 'target']);
+    expect(capture.dependency.nodes.find(node => node.id === 'input').position.y)
+      .toBeGreaterThan(capture.dependency.nodes.find(node => node.id === 'target').position.y);
+    expect(screen.getByLabelText('Expand dependencies and influences of Input')).toBeTruthy();
   });
 
   test('node clicks select the existing Inspector without changing the focus target', () => {
@@ -127,12 +164,12 @@ describe('Design dependency view', () => {
     expect(within(menu).getByRole('menuitem', { name: nodeId.startsWith('ghost:') ? 'Delete ghost' : 'Delete', exact: true })).toBeTruthy();
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Focus', exact: true }));
     const targetId = nodeId === 'ghost:alias' ? 'stock' : nodeId;
-    expect(screen.getByText(`Dependencies of ${name}`)).toBeTruthy();
+    expect(screen.getByText(`Dependencies and influences of ${name}`)).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe(kind === 'stock' ? 'relationship' : 'alphabetical');
     expect(screen.queryByRole('menu')).toBeNull();
     expect(capture.dependency.nodes.find(node => node.id === targetId)?.selected).toBe(true);
     if (targetId !== 'target') expect(onSelect).toHaveBeenLastCalledWith(targetId, kind);
-    expect(capture.dependency.nodes.map(node => node.id).sort()).toEqual(buildFocusedDependencyGraph(typed, targetId).nodes.map(node => node.id).sort());
+    expect(capture.dependency.nodes.map(node => node.id).sort()).toEqual(buildFocusedBothGraph(typed, targetId, [], { index: buildFocusedInfluenceIndex(typed) }).nodes.map(node => node.id).sort());
     setDirection('influences');
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('sub-model');
     expect(screen.getByText(`Influences of ${name}`)).toBeTruthy();
@@ -228,6 +265,8 @@ describe('Design dependency view', () => {
     choose('left');
     expect(screen.getByText('Dependencies of Target')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Refocus on Left' }));
+    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('both');
+    setDirection('dependencies');
     expect(screen.getByText('Dependencies of Left')).toBeTruthy();
     expect(visibleIds()).toEqual(['left', 'shared']);
     choose('shared');
@@ -267,25 +306,26 @@ describe('Design dependency view', () => {
     fireEvent.click(await screen.findByLabelText('Expand dependencies of Left'));
     fireEvent.click(await screen.findByLabelText('Expand dependencies of Shared'));
     choose('left');
-    const before = capture.dependency.nodes.map(node => [node.id, node.position]);
     const viewport = { x: 123, y: -45, zoom: 0.73 };
     await act(async () => capture.dependency.onInit({ getViewport: () => viewport, fitView: vi.fn(), setViewport: vi.fn() }));
     fireEvent.click(screen.getByRole('button', { name: 'Refocus on Left' }));
+    setDirection('dependencies');
     expect(visibleIds()).toEqual(['left', 'shared']);
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('alphabetical');
     setArrangement('relationship');
     fireEvent.click(await screen.findByLabelText('Expand dependencies of Shared'));
     choose('shared');
     fireEvent.click(screen.getByRole('button', { name: 'Refocus on Shared' }));
+    setDirection('dependencies');
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(screen.getByText('Dependencies of Left')).toBeTruthy();
+    expect(screen.getByText('Dependencies and influences of Left')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('relationship');
-    expect(visibleIds()).toEqual(['deep', 'left', 'shared']);
+    expect(visibleIds()).toEqual(['deep', 'left', 'shared', 'target']);
     expect(capture.dependency.nodes.find(node => node.id === 'shared').selected).toBe(true);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(screen.getByText('Dependencies and influences of Target')).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('sub-model');
-    expect(capture.dependency.nodes.map(node => [node.id, node.position])).toEqual(before);
+    expect(capture.dependency.nodes.map(node => node.id).sort()).toEqual(['deep', 'left', 'right', 'shared', 'target']);
     expect(capture.dependency.nodes.find(node => node.id === 'left').selected).toBe(true);
     expect(capture.dependency.fitView).toBe(false);
     await waitFor(() => expect(capture.dependencyInstance.setViewport).toHaveBeenCalledWith(viewport));
@@ -310,7 +350,7 @@ describe('Design dependency view', () => {
       node.id === 'target' ? { ...node, equation: 'Right + Base' } : node) };
     rerender(<VisualDesigner model={edited} onChange={onChange} />);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(screen.getByText('Dependencies and influences of Target')).toBeTruthy();
     expect(visibleIds()).toEqual(['base', 'right', 'target']);
     expect(capture.dependency.nodes.find(node => node.id === 'target').selected).toBe(true);
     expect(screen.queryByRole('button', { name: '← Back' })).toBeNull();
@@ -456,11 +496,12 @@ describe('Design dependency view', () => {
     fireEvent.click(await screen.findByLabelText('Expand influences of Left'));
     expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
     choose('shared'); fireEvent.click(screen.getByRole('button', { name: 'Refocus on Shared' }));
+    setDirection('influences');
     expect(screen.getByText('Influences of Shared')).toBeTruthy();
     expect(visibleIds()).toEqual(['deep', 'shared']);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(screen.getByText('Influences of Target')).toBeTruthy();
-    expect(visibleIds()).toEqual(['left', 'right', 'shared', 'target']);
+    expect(screen.getByText('Dependencies and influences of Target')).toBeTruthy();
+    expect(visibleIds()).toEqual(['base', 'left', 'right', 'shared', 'target']);
     expect(capture.dependency.nodes.find(node => node.id === 'shared').selected).toBe(true);
     expect(onChange).not.toHaveBeenCalled();
     expect(JSON.stringify(downstream)).toBe(before);
@@ -485,6 +526,7 @@ describe('Design dependency view', () => {
     await waitFor(() => expect(capture.dependencyInstance).not.toBe(oldInstance));
     vi.spyOn(capture.dependencyInstance, 'getViewport').mockReturnValue(viewport);
     choose('target'); fireEvent.click(screen.getByRole('button', { name: 'Refocus on Target' }));
+    setDirection('influences');
     expect(screen.getByText('Influences of Target')).toBeTruthy();
     expect(visibleIds()).toEqual(['target']);
     setDirection('dependencies');
@@ -494,11 +536,11 @@ describe('Design dependency view', () => {
     setDirection('influences'); setDirection('dependencies');
     expect(visibleIds()).toEqual(['input', 'target']);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(screen.getByText('Influences of Input')).toBeTruthy();
-    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('influences');
+    expect(screen.getByText('Dependencies and influences of Input')).toBeTruthy();
+    expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('both');
     await waitFor(() => expect(capture.dependencyInstance.setViewport).toHaveBeenCalledWith(viewport));
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
-    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(screen.getByText('Dependencies and influences of Target')).toBeTruthy();
     expect(visibleIds()).toEqual(['base', 'input', 'target']);
     fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
     expect(author.setViewport).toHaveBeenCalledWith(authorViewport);

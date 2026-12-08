@@ -1,6 +1,6 @@
 import { describe, expect, test, vi } from 'vitest';
 import * as explanation from '../../src/engine/modelExplanation.js';
-import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildSubModelBoundaryGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
+import { buildFocusedDependencyGraph, buildFocusedBothGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildSubModelBoundaryGraph } from '../../src/ui/visual-designer/focusedDependencyGraph.js';
 import { layoutFocusedDependencies } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 
 const model = {
@@ -112,6 +112,53 @@ describe('buildFocusedDependencyGraph', () => {
     const before = JSON.stringify(model);
     expect(buildFocusedDependencyGraph(model, 's')).toEqual(buildFocusedDependencyGraph(model, 's'));
     expect(JSON.stringify(model)).toBe(before);
+  });
+});
+
+describe('buildFocusedBothGraph', () => {
+  const both = {
+    stocks: [], flows: [], constants: [],
+    auxiliaries: [
+      { id: 'target', name: 'Target', equation: 'Input + Feedback' },
+      { id: 'input', name: 'Input', equation: 'Base' },
+      { id: 'signal', name: 'Signal', equation: 'Target' },
+      { id: 'feedback', name: 'Feedback', equation: 'Target' },
+      { id: 'base', name: 'Base', equation: '1' },
+    ],
+  };
+
+  test('unions both directions and tags each node with its side', () => {
+    const result = buildFocusedBothGraph(both, 'target', ['input']);
+    expect(result.direction).toBe('both');
+    const side = Object.fromEntries(result.nodes.map(node => [node.id, node.focusSide]));
+    expect(side).toEqual({ target: 'target', input: 'upstream', base: 'upstream', signal: 'downstream', feedback: 'both' });
+    expect(result.edges.map(edge => [edge.source, edge.target]).sort()).toEqual([
+      ['base', 'input'], ['feedback', 'target'], ['input', 'target'], ['target', 'feedback'], ['target', 'signal'],
+    ].sort());
+  });
+
+  test('can build both from an existing influence index and keeps the target once', () => {
+    const index = buildFocusedInfluenceIndex(both);
+    const result = buildFocusedBothGraph(both, 'target', [], { index });
+    expect(result.nodes.filter(node => node.id === 'target')).toHaveLength(1);
+    expect(result.nodes.find(node => node.id === 'feedback')).toMatchObject({ focusSide: 'both' });
+  });
+
+  test('caps each side separately, with direction-specific "more" nodes', () => {
+    const wide = {
+      stocks: [], flows: [], constants: [],
+      auxiliaries: [
+        { id: 'target', name: 'Target', equation: Array.from({ length: 10 }, (_, i) => `In${i}`).join(' + ') },
+        ...Array.from({ length: 10 }, (_, i) => ({ id: `in${i}`, name: `In${i}`, equation: '1' })),
+        ...Array.from({ length: 10 }, (_, i) => ({ id: `out${i}`, name: `Out${i}`, equation: 'Target' })),
+      ],
+    };
+    const result = buildFocusedBothGraph(wide, 'target', [], { cap: 8 });
+    const more = result.nodes.filter(node => node.kind === 'more').sort((a, b) => a.id.localeCompare(b.id));
+    expect(more.map(node => [node.id, node.moreDirection, node.hidden])).toEqual([
+      ['more-out:target', 'out', 2],
+      ['more:target', 'in', 2],
+    ]);
   });
 });
 
