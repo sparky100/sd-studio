@@ -2,7 +2,7 @@ import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, fireEvent, cleanup, screen, waitFor, act } from '@testing-library/react';
 import { selectDiagram, closeViewMenu, currentDiagram } from './viewMenuHelpers.js';
 
-// The explorer's "Focus on canvas" 🔍 (and a readOnly row click) must PAN/
+// The explorer's "Locate on canvas" 🔍 (and a readOnly row click) must PAN/
 // ZOOM the canvas to the element — rfInstance.fitView — not merely select it.
 // rfInstance is the instance React Flow hands to onInit, so the ReactFlow
 // component is wrapped (real component rendered underneath, everything else
@@ -62,7 +62,7 @@ async function installFakeInstance() {
 
 const centeredOn = id => ({ padding: 0.25, nodes: [{ id }], duration: 300 });
 
-describe('explorer Focus on canvas actually pans/zooms, not just selects', () => {
+describe('explorer Locate on canvas actually pans/zooms, not just selects', () => {
   test('relationship navigation frames the actual ghost-routed endpoints', async () => {
     const linked = { ...model,
       auxiliaries: [{ id: 'a1', name: 'input', equation: '1' }, { id: 'a2', name: 'output', equation: 'input' }],
@@ -111,7 +111,7 @@ describe('explorer Focus on canvas actually pans/zooms, not just selects', () =>
     fireEvent.click(screen.getByText('Auxiliaries'));
     fireEvent.mouseEnter(screen.getByLabelText('Open rate details'));
     onChange.mockClear(); // Switching diagrams may initialise its saved layout.
-    const focus = screen.getByRole('button', { name: 'Focus rate on canvas' });
+    const focus = screen.getByRole('button', { name: 'Locate rate on canvas' });
     expect(focus.disabled).toBe(true);
     fireEvent.click(focus);
     expect(currentDiagram()).toBe('Stocks & flows');
@@ -132,7 +132,7 @@ describe('explorer Focus on canvas actually pans/zooms, not just selects', () =>
     const fake = await installFakeInstance();
 
     fireEvent.mouseEnter(explorerRow('basin'));
-    fireEvent.click(screen.getByTitle('Focus on canvas'));
+    fireEvent.click(screen.getByTitle('Locate basin on canvas'));
 
     // Regression: this used to never fire — the centering is deferred to a
     // pending-ref effect keyed on [nodes, rfInstance], and a selection
@@ -157,9 +157,9 @@ describe('explorer Focus on canvas actually pans/zooms, not just selects', () =>
 
     // Hide via the eye, then focus the (still hidden) element.
     fireEvent.mouseEnter(explorerRow('basin'));
-    fireEvent.click(screen.getByLabelText('Hide basin from canvas'));
+    fireEvent.click(screen.getByLabelText('Hide basin'));
     await waitFor(() => expect(node(container, 's2')).toBeNull());
-    fireEvent.click(screen.getByTitle('Focus on canvas'));
+    fireEvent.click(screen.getByTitle('Locate basin on canvas'));
 
     // Selection happens (the row highlights) …
     await waitFor(() => expect(explorerRow('basin').style.background).not.toBe('transparent'));
@@ -167,6 +167,6 @@ describe('explorer Focus on canvas actually pans/zooms, not just selects', () =>
     // find fits an empty box and would jump the viewport to the origin.
     expect(fake.fitView).not.toHaveBeenCalled();
     // And it stays hidden — focus must not unhide it (the eye is untouched).
-    expect(screen.getByLabelText('Show basin on canvas').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText('Show basin').getAttribute('aria-pressed')).toBe('true');
   });
 });

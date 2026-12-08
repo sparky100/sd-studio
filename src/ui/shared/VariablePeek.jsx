@@ -158,7 +158,7 @@ function PeekButton({ peek, color, onSelect, children, title }) {
         onFocus={open}
         onBlur={() => setPosition(null)}
         onClick={() => onSelect?.(peek.id, peek.kind)}
-        title={title || (peek.documented ? peek.description : `Go to ${peek.name} on the canvas`)}
+        title={title || (peek.documented ? peek.description : `Locate ${peek.name} on the canvas`)}
         style={{
           background: 'none', border: 'none', padding: 0, cursor: 'pointer',
           fontFamily: t.fontMono, fontSize: 'inherit', color: color || d.accent,

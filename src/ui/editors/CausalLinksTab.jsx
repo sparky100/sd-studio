@@ -106,7 +106,7 @@ export default function CausalLinksTab({ model, onChange, selectedId, onOpenDefi
               <p style={{ fontSize: t.fontSize.xs, color: d.textMuted }}>{row.statusDetail}</p>
               <button style={{ ...buttonStyle, marginBottom: t.space.sm }} disabled={!row.canShow} title={!row.canShow ? 'An endpoint is missing' : undefined}
                 onClick={event => setFocus({ id: row.link.id, trigger: event.currentTarget })}
-                aria-label={`Explore ${row.from} to ${row.to} in Focus`}>Explore in Focus</button>
+                aria-label={`Explore ${row.from} to ${row.to} relationships`}>Explore link</button>
               <InspectorPanel selectedId={row.link.id} selectedType="causalLink" model={model} onChange={onChange}
                 onSwitchToForms={onOpenDefine} onRequestDeleteLink={setPendingDeleteId} inDefine embedded isMobile={isMobile} />
             </div>}

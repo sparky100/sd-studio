@@ -4,6 +4,7 @@ import { summariseWarnings } from '../../../engine/warningDimensions.js';
 import { legacyGhosts } from '../ghosts.js';
 import { warningTarget } from './warningTarget.js';
 import PolarityUncertaintyRow from './PolarityUncertaintyRow.jsx';
+import { IconTarget } from '../../shared/Icon.jsx';
 
 // 3J (FN-18): the "Model health" scorecard — one glance covering what Vensim
 // users get from the "Check Model" ritual. No new computation: it aggregates
@@ -39,6 +40,11 @@ export default function ModelHealthPanel({ validation, model = {}, fixedConflict
     return <div key={index} style={{ ...msgStyle, ...(danger ? { color: d.danger } : {}) }}>
       {target ? <button type="button" onClick={() => onSelect(target.id, target.kind)}
         style={{ background: 'none', border: 'none', padding: 0, font: 'inherit', color: 'inherit', textAlign: 'left', textDecoration: 'underline', cursor: 'pointer' }}>{message}</button> : message}
+      {target && onLocate && ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].includes(target.kind) && <button type="button" onClick={() => onLocate(target.id, target.kind)}
+        aria-label="Locate on canvas" title="Locate on canvas"
+        style={{ background: 'none', border: 'none', padding: '0 0 0 4px', margin: 0, color: d.textMuted, cursor: 'pointer', verticalAlign: 'middle' }}>
+        <IconTarget size={12} />
+      </button>}
     </div>;
   };
   // Overlaps and legacy ghosts are layout problems: open them on the canvas

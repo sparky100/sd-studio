@@ -90,13 +90,13 @@ describe('VariableExplorer interaction', () => {
     const { rerender } = render(<VariableExplorer {...props} focusableKinds={['stock', 'flow']} />);
     if (section) fireEvent.click(screen.getByText(section));
     fireEvent.mouseEnter(screen.getByRole('button', { name: 'Open example details' }));
-    const button = screen.getByRole('button', { name: 'Focus example on canvas' });
+    const button = screen.getByRole('button', { name: 'Locate example on canvas' });
     expect(button.disabled).toBe(!enabled);
     fireEvent.click(button);
     if (enabled) expect(onFocusOnCanvas).toHaveBeenCalledWith(id, kind);
     else {
       expect(onFocusOnCanvas).not.toHaveBeenCalled();
-      expect(button.title).toBe('Only stocks and flows can be focused in the Stocks & flows diagram');
+      expect(button.title).toBe('Only stocks and flows can be located in the Stocks & flows diagram');
     }
     onFocusOnCanvas.mockClear();
     rerender(<VariableExplorer {...props} focusableKinds={null} />);
@@ -110,6 +110,14 @@ describe('VariableExplorer interaction', () => {
     render(<VariableExplorer {...baseProps} onSelect={onSelect} />);
     fireEvent.click(screen.getByRole('button', { name: /Open reservoir details/ }));
     expect(onSelect).toHaveBeenCalledWith('s1', 'stock');
+  });
+
+  test('the search box says it filters, not that it navigates', () => {
+    render(<VariableExplorer {...baseProps} />);
+    const input = screen.getByPlaceholderText('Filter this list…');
+    expect(input.getAttribute('aria-label')).toBe('Filter this list');
+    fireEvent.change(input, { target: { value: 'res' } });
+    expect(screen.getByText('reservoir')).toBeTruthy();
   });
 
   test('selected row is highlighted and auto-expands its section', () => {
@@ -165,11 +173,11 @@ describe('VariableExplorer interaction', () => {
     );
     const row = screen.getByRole('button', { name: /Open reservoir details/ });
     fireEvent.mouseEnter(row);
-    const focusBtn = screen.getByRole('button', { name: /Focus reservoir on canvas/ });
+    const focusBtn = screen.getByRole('button', { name: /Locate reservoir on canvas/ });
     fireEvent.click(focusBtn);
     expect(fitView).toHaveBeenCalledWith('s1', 'stock');
     // The focus icon should not steal clicks from the row itself.
-    expect(container.querySelector('[title="Focus on canvas"]')).toBeTruthy();
+    expect(container.querySelector('[title="Locate reservoir on canvas"]')).toBeTruthy();
   });
 
   // Showing/hiding a kind on the canvas moved to the canvas View menu
@@ -178,8 +186,8 @@ describe('VariableExplorer interaction', () => {
   // plain decoration, and rows of a kind not drawn on the canvas are dimmed.
   test('section icons are decoration only — no show/hide controls in the explorer', () => {
     const { container } = render(<VariableExplorer {...baseProps} />);
-    expect(container.querySelector('[title="Hide Auxiliaries on canvas"]')).toBeNull();
-    expect(container.querySelector('[title="Show Auxiliaries on canvas"]')).toBeNull();
+    expect(container.querySelector('[title="Hide Auxiliaries"]')).toBeNull();
+    expect(container.querySelector('[title="Show Auxiliaries"]')).toBeNull();
   });
 
   test('rows of a kind not drawn on the canvas are dimmed', () => {

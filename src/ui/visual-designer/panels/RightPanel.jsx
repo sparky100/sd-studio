@@ -35,7 +35,7 @@ export default function RightPanel({
   // LoopsPanel directly.
   showCausalLinks, allLoops, causalLinks, variables,
   onHoverLoop, onSelectLoop, selectedLoopId, selectedLoop, nameOf, onDeleteLink,
-  // The Loop Inspector's "Show this loop on its own" (the dependency view's loop mode).
+  // The Loop Inspector's "Explore loop" (the dependency view's loop mode).
   onFocusLoop,
   // Step 5: one-shot "open Health and scroll to it" signal from the
   // model-health banner's "review in Model panel" link — forwarded
@@ -44,7 +44,7 @@ export default function RightPanel({
   // Pass-through props for the Variable tab (InspectorPanel) — identical to
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
-  onFocus, onRequestRename, onOpenMenu, focusField, onClearFocusField,
+  onExplore, onRequestRename, onOpenMenu, focusField, onClearFocusField,
   // The canvas's "take me to it" (select + unhide + centre). Distinct from
   // onSelect, which only selects: the Inspector's name links use it so a name
   // whose node is off screen actually moves the view.
@@ -110,7 +110,7 @@ export default function RightPanel({
           <InspectorPanel
             selectedId={selectedId} selectedType={selectedType} selectedLoop={selectedLoop} model={model} onChange={onChange}
             isMobile={isMobile} onClose={isMobile ? null : onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
-            onFocus={onFocus} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
+            onExplore={onExplore} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
             onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal} onFocusLoop={onFocusLoop}
           />

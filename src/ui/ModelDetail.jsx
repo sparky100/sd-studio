@@ -191,7 +191,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   // below) needs this instead. Same one-shot "focus prop + onClear" shape.
   const [focusFormsTab, setFocusFormsTab] = useState(null);
   // Set when a simulation error names a variable (ExecutePanel's error
-  // banner "Go to <kind> ..." link) -- switches to Draw and tells
+  // banner "Locate ... on canvas" link) -- switches to Draw and tells
   // VisualDesigner which node to select/focus. Same one-shot "focus prop +
   // onClear" shape as focusDefineId above, just jumping to Draw instead of
   // Define.
@@ -450,8 +450,8 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
   }
 
   // Jump to Draw and tell VisualDesigner which node to select/focus/center.
-  // Callers: ExecutePanel's error-banner "Go to <kind> ..." link and
-  // TableTab's per-row "Show on canvas" (the model-health banner now has
+  // Callers: ExecutePanel's error-banner "Locate ... on canvas" link and
+  // TableTab's per-row "Locate on canvas" (the model-health banner now has
   // its own, more general handleReviewHealth below — it doesn't resolve
   // to any one variable, so it never called this one).
   function handleFocusVariable(variableId) {
@@ -1090,7 +1090,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           changeActiveView(tab);
         },
       }),
-      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariableInDefine: handleFocusVariableInDefine }),
+      activeView === 'model' && authoringMode === 'table'  && React.createElement(TableTab, { model, onChange: handleModelChange, onFocusVariableInDefine: handleFocusVariableInDefine, onLocateVariable: handleFocusVariable }),
       activeView === 'model' && authoringMode === 'forms'  && React.createElement(FormsEditor, {
         model, onChange: handleModelChange,
         focusVariableId: focusDefineId, onClearFocusVariable: () => setFocusDefineId(null),

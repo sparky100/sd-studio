@@ -1090,28 +1090,28 @@ describe('Units and Description columns', () => {
   });
 });
 
-// Per-row jump to the node on the Draw canvas — same handleFocusVariable
-// path ValidationPanel's "Go to" links use (ModelDetail.jsx wires the prop).
-describe('Show on canvas action', () => {
-  test('absent when the onFocusVariable prop is not provided', () => {
+// Per-row jump to the node on the Draw canvas — the same handleFocusVariable
+// path the Run error banner and Define's evidence chips use.
+describe('Locate on canvas action', () => {
+  test('absent when the onLocateVariable prop is not provided', () => {
     render(<TableTab model={baseModel()} onChange={() => {}} />);
-    expect(screen.queryByLabelText('Show rate on canvas')).toBeNull();
+    expect(screen.queryByLabelText('Locate rate on canvas')).toBeNull();
   });
 
-  test('Edit omits canvas navigation even when the parent supplies a handler', () => {
-    const onFocusVariable = vi.fn();
-    render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariable={onFocusVariable} />);
-    expect(screen.queryByLabelText('Show rate on canvas')).toBeNull();
-    expect(onFocusVariable).not.toHaveBeenCalled();
+  test('clicking a row\'s Locate button calls onLocateVariable with that variable\'s id', () => {
+    const onLocateVariable = vi.fn();
+    render(<TableTab model={baseModel()} onChange={() => {}} onLocateVariable={onLocateVariable} />);
+    fireEvent.click(screen.getByLabelText('Locate rate on canvas'));
+    expect(onLocateVariable).toHaveBeenCalledWith('a1');
   });
 
-  test('mobile Edit also omits canvas navigation', () => {
+  test('mobile card also offers Locate', () => {
     setMobile(true);
-    const onFocusVariable = vi.fn();
-    render(<TableTab model={baseModel()} onChange={() => {}} onFocusVariable={onFocusVariable} />);
+    const onLocateVariable = vi.fn();
+    render(<TableTab model={baseModel()} onChange={() => {}} onLocateVariable={onLocateVariable} />);
     fireEvent.click(screen.getByLabelText('Expand kappa'));
-    expect(screen.queryByLabelText('Show kappa on canvas')).toBeNull();
-    expect(onFocusVariable).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByLabelText('Locate kappa on canvas'));
+    expect(onLocateVariable).toHaveBeenCalledWith('c1');
   });
 });
 

@@ -93,7 +93,7 @@ describe('View → Sub-models → Only', () => {
     closeViewMenu();
     act(() => canvas.props.onNodeContextMenu({ preventDefault() {}, clientX: 50, clientY: 80 }, { id: 'subModel:a' }));
     expect(screen.getByRole('menuitem', { name: 'Tidy this sub-model' })).toBeTruthy();
-    expect(screen.queryByRole('menuitem', { name: 'Focus', exact: true })).toBeNull();
+    expect(screen.queryByRole('menuitem', { name: 'Explore connections', exact: true })).toBeNull();
     fireEvent.click(screen.getByRole('menuitem', { name: 'Show only this sub-model' }));
     await waitFor(() => expect(visible()).not.toContain('s2'));
     expect(screen.getByRole('status', { name: 'Sub-model filter' }).textContent).toContain('Showing only: Supply model');
@@ -231,7 +231,7 @@ test('Only leaves Focus Dependencies and Influences free to explore real cross-s
   only('Supply model');
   closeViewMenu();
   act(() => canvas.props.onNodeClick({}, { id: 'a1' }));
-  fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true }));
+  fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore connections', exact: true }));
   expect(screen.getByRole('region', { name: 'Dependency view' })).toBeTruthy();
   expect(canvas.dependency.nodes.map(n => n.id)).toContain('a2');
   fireEvent.change(screen.getByRole('combobox', { name: 'Exploration direction' }), { target: { value: 'influences' } });

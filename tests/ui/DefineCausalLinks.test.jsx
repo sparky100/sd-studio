@@ -149,7 +149,7 @@ test('Explore in Focus opens the relationship without navigating away, and missi
   const onFocusVariable = vi.fn();
   open(fixture(), { onFocusVariable });
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total relationships' });
   fireEvent.click(trigger);
   expect(screen.getByRole('dialog', { name: 'Relationship Focus' })).toBeTruthy();
   expect(screen.getByRole('region', { name: 'Dependency view' }).textContent).toContain('Dependencies and influences of Total');
@@ -158,7 +158,7 @@ test('Explore in Focus opens the relationship without navigating away, and missi
   fireEvent.click(screen.getByRole('button', { name: 'Close Focus' }));
   expect(document.activeElement).toBe(trigger);
   fireEvent.click(screen.getByRole('button', { name: 'Expand Missing source to Total' }));
-  expect(screen.getByRole('button', { name: 'Explore Missing source to Total in Focus' }).disabled).toBe(true);
+  expect(screen.getByRole('button', { name: 'Explore Missing source to Total relationships' }).disabled).toBe(true);
 });
 
 test('formula editing in Focus preserves the originating tab, filters, expanded entries, scroll and saved edits', async () => {
@@ -174,7 +174,7 @@ test('formula editing in Focus preserves the originating tab, filters, expanded 
   fireEvent.click(screen.getByRole('button', { name: 'Expand Tax to Total' }));
   const scroller = container.querySelector('[style*="overflow-y: auto"]');
   scroller.scrollTop = 420;
-  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total relationships' });
   fireEvent.click(trigger);
   const focus = within(screen.getByRole('dialog', { name: 'Relationship Focus' }));
   fireEvent.click(focus.getByRole('button', { name: 'Open Total: Main equation in Define' }));
@@ -197,7 +197,7 @@ test('formula editing in Focus preserves the originating tab, filters, expanded 
 test('the dialog cancel action closes Focus and restores its originating entry', () => {
   open();
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total relationships' });
   fireEvent.click(trigger);
   fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
   expect(screen.queryByRole('dialog')).toBeNull();
@@ -267,9 +267,9 @@ test('mobile uses the same collapsed forms and exposes secondary actions only wh
     open(fixture(), { onFocusVariable: vi.fn() });
     expect(screen.queryByRole('table', { name: 'Causal Links' })).toBeNull();
     expect(screen.getAllByRole('article')).toHaveLength(5);
-    expect(screen.queryByRole('button', { name: 'Explore Cost to Total in Focus' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explore Cost to Total relationships' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-    expect(screen.getByRole('button', { name: 'Explore Cost to Total in Focus' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Explore Cost to Total relationships' })).toBeTruthy();
     expect(screen.getByLabelText('Filter From')).toBeTruthy();
   } finally { window.matchMedia = original; }
 });

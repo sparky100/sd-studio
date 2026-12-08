@@ -68,7 +68,7 @@ test('closing Focus restores the authoring viewport, selection and keyboard trig
   act(() => canvas.authoring.onInit(instance));
   act(() => canvas.authoring.onNodeClick({}, { id: 'total' }));
   act(() => canvas.authoring.onNodesChange([{ id: 'total', type: 'select', selected: true }]));
-  const trigger = within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true });
+  const trigger = within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore connections', exact: true });
   trigger.focus();
   fireEvent.click(trigger);
   act(() => canvas.focus.onNodeClick({}, { id: 'cost', data: { kind: 'constant' } }));

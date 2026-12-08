@@ -14,7 +14,7 @@ import t from '../shared/tokens.js';
 import { Caption } from '../shared/Heading.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconX, IconAlertTriangle, IconLink } from '../shared/Icon.jsx';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconX, IconAlertTriangle, IconLink, IconTarget } from '../shared/Icon.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -230,7 +230,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onFocus, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false, onFocusLoop = null }) {
+export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onExplore, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false, onFocusLoop = null }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -464,7 +464,7 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
         {onFocusLoop && (
           <button type="button" onClick={() => onFocusLoop(loop.stableId)}
             style={{ marginBottom: t.space.md, padding: '6px 10px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm,
-              background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>Show this loop on its own</button>
+              background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>Explore loop</button>
         )}
         {Field({ label: 'Mechanism name' }, <input aria-label="Mechanism name" type="text" value={model.loopNames?.[selectedId] || ''}
           placeholder="Name this feedback mechanism" readOnly={!onChange} style={inStyle}
@@ -575,7 +575,8 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
               IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}
-          {onFocus && <ActionBtn icon={<IconSearch size={14} />} label="Focus" onClick={() => onFocus(selectedId)} />}
+          {onReveal && <ActionBtn icon={<IconTarget size={14} />} label="Locate" onClick={() => onReveal(selectedId, selectedType)} />}
+          {onExplore && <ActionBtn icon={<IconSearch size={14} />} label="Explore connections" onClick={() => onExplore(selectedId)} />}
           {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
               double-click already opens — see EditableLabel.jsx's
               startEditing prop — rather than duplicating a second name

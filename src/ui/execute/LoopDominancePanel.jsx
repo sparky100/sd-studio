@@ -317,7 +317,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
 
   const [selectedId, setSelectedId] = useState(null);
   const [showDiagram, setShowDiagram] = useState(true);
-  // "Show on its own": the dependency view's loop mode in place of the
+  // "Explore loop": the dependency view's loop mode in place of the
   // diagram. The diagram stays the default; this is one click away.
   const [onItsOwn, setOnItsOwn] = useState(false);
   const [soloTarget, setSoloTarget] = useState(null);
@@ -679,7 +679,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                   </button>
                   {showDiagram && <button type="button" onClick={() => setOnItsOwn(v => !v)} aria-pressed={onItsOwn}
                     style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>
-                    {onItsOwn ? 'Show on the diagram' : 'Show on its own'}
+                    {onItsOwn ? 'Show on the diagram' : 'Explore loop'}
                   </button>}
                   <button type="button" onClick={() => {
                     const trigger = [...(loopList.current?.parentElement?.querySelectorAll('[data-loop-id]') || [])]

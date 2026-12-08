@@ -2180,8 +2180,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   }
 
   // Jump-to-variable from outside this component -- ExecutePanel's
-  // error-banner "Go to <kind> ..." link, ValidationPanel's onGoTo, and
-  // TableTab's per-row "Show on canvas" button (all via ModelDetail.jsx's
+  // error-banner "Locate ... on canvas" link, ValidationPanel's onGoTo, and
+  // TableTab's per-row "Locate on canvas" button (all via ModelDetail.jsx's
   // handleFocusVariable), each passing a real variable id (never a ghost).
   // Selects it (opens the Inspector) and uses direct-neighbour highlighting
   // (focusNodeId, above) to dim everything
@@ -3794,7 +3794,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       onDuplicate={(id, kind) => duplicateNode(id, kind)}
       onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
       onSwitchToForms={onSwitchToForms}
-      onFocus={setFocusNodeId}
+      onExplore={openFocus}
       onReveal={focusOnCanvas}
       onSelect={selectAndNotify}
       onAskAboutModel={onAskAboutModel}
@@ -3802,7 +3802,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       fixedConflicts={fixedConflicts}
       subModelConflicts={subModelConflicts}
       onRequestRename={() => setRenameTriggerId(selectedId)}
-      onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType })}
+      onOpenMenu={(x, y) => setNodeMenu({ x, y, nodeId: selectedId, nodeType: selectedType, fromInspector: true })}
       focusField={focusInspectorField} onClearFocusField={() => setFocusInspectorField(null)}
     />
   );
@@ -3980,13 +3980,14 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 <button type="button" onClick={() => applyViewPreset('everything')} style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Show all</button>
               </div>
             )}
-            {!readOnly && selectedId && (VARIABLE_LIST_KEY[selectedType] || selectedType === 'feedbackLoop') && (
-              <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
+            {!readOnly && selectedId && (VARIABLE_LIST_KEY[selectedType] || selectedType === 'feedbackLoop') && (() => {
+              const exploreLabel = selectedType === 'feedbackLoop' ? 'Explore loop' : 'Explore connections';
+              return <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
                 border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
                 ...(isMobile ? { width: 44, minHeight: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' } : null) }}
-                aria-label="Focus" title={selectedType === 'feedbackLoop' ? 'Show this loop on its own' : 'Focus relationship explorer'} onClick={() => openFocus(selectedId)}>
-                {isMobile ? <IconTarget size={18} /> : 'Focus'}</button>
-            )}
+                aria-label={exploreLabel} title={exploreLabel} onClick={() => openFocus(selectedId)}>
+                {isMobile ? <IconTarget size={18} /> : exploreLabel}</button>;
+            })()}
             <ViewMenu
               compact={isMobile}
               structureView={structureView}
@@ -4214,7 +4215,17 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           const items = [
             ...filterItems,
             ...(filterItems.length ? ['divider'] : []),
-            ...(VARIABLE_LIST_KEY[nodeMenu.nodeType] ? [{ label: 'Focus', onClick: () => openFocus(nodeMenu.nodeId) }] : []),
+            ...(VARIABLE_LIST_KEY[nodeMenu.nodeType] || nodeMenu.nodeType === 'subModel'
+              ? (nodeMenu.fromInspector ? [] : [{ label: 'Locate on canvas', onClick: () => focusOnCanvas(nodeMenu.nodeId, nodeMenu.nodeType) }])
+              : []),
+            ...(VARIABLE_LIST_KEY[nodeMenu.nodeType]
+              ? [
+                // The Inspector header already offers Explore, so its More
+                // menu does not repeat it; the canvas menu still needs it.
+                ...(nodeMenu.fromInspector ? [] : [{ label: 'Explore connections', onClick: () => openFocus(nodeMenu.nodeId) }]),
+                { label: 'Highlight neighbours', onClick: () => setFocusNodeId(nodeMenu.nodeId) },
+              ]
+              : []),
             // Arms linkingFromId — the next node clicked completes the link
             // (onNodeClick above). The only other way to add a causal link
             // is an undiscoverable drag-from-node-edge gesture; this is the

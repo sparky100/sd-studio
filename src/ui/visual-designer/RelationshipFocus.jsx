@@ -14,7 +14,7 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
   const [targetId, setTargetId] = useState(subModelId || variableId || link?.toId);
   const [selection, setSelection] = useState({ id: subModelId || variableId || linkId, kind: subModelId ? 'subModel' : variableKind || 'causalLink' });
   const [formula, setFormula] = useState(null);
-  // What "Show on canvas" opens: whatever is selected in Focus, or for a
+  // What "Locate on canvas" opens: whatever is selected in Focus, or for a
   // selected link its target variable (links have no canvas node to centre).
   const selectedLink = selection.kind === 'causalLink' ? (model.causalLinks || []).find(item => item.id === selection.id) : null;
   const canvasTarget = selectedLink
@@ -87,7 +87,7 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
           <strong style={{ flex: 1 }}>{subModelId ? `Focus · ${(model.subModels || []).find(item => item.id === subModelId)?.name || 'Sub-model'}` : 'Focus'}</strong>
           {formula && <button type="button" style={buttonStyle} onClick={() => setFormula(null)}>Back to Focus</button>}
           {onShowOnCanvas && canvasTarget && (
-            <button type="button" style={buttonStyle} onClick={() => onShowOnCanvas(canvasTarget.id, canvasTarget.kind)}>Show on canvas</button>
+            <button type="button" style={buttonStyle} onClick={() => onShowOnCanvas(canvasTarget.id, canvasTarget.kind)}>Locate on canvas</button>
           )}
           <button type="button" style={buttonStyle} onClick={onClose}>{returnLabel || 'Close Focus'}</button>
         </div>
