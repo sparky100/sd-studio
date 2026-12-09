@@ -1,5 +1,80 @@
 # SD Studio — Sprint Log and Decisions
 
+## Action names: one verb per destination
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+“Focus” meant two different things, sometimes in the same Inspector: the
+header button dimmed the canvas to the selected element and its direct
+neighbours, while the More/context/toolbar “Focus” opened the dependency
+view. “Show on canvas” had three meanings — unhide only (the Explorer eye),
+switch to Design and centre (Define's evidence chips), and leave the
+dependency view and centre (the Focus dialog). “Find…” only filtered, and
+the Explorer row click selected in Design but centred in Run.
+
+### What shipped
+- **Inspector header** now has **Locate** (icon) and **Explore connections**
+  (primary). **More** holds **Highlight neighbours** plus the existing node
+  actions; it does not repeat Explore or Locate. The duplicate “Focus” is
+  gone from the panel.
+- **Canvas toolbar**: **Explore connections** for a variable,
+  **Explore loop** for a loop. The node context menu offers **Explore
+  connections**, **Locate on canvas** and **Highlight neighbours**.
+- **Variable Explorer**:
+  - The search box is **Filter this list…** (it filters, it does not
+    navigate).
+  - The hover magnifier is **Locate on canvas** and is also shown on the
+    selected row and on touch, so it is not hover-only.
+  - The eye is **Show {name} / Hide {name}** — visibility only.
+  - Read-only row clicks still locate, because there is no Inspector to
+    show instead; Design row clicks still select only.
+- **Define, Table and Run** use **Locate on canvas**: evidence chips,
+  a new per-row Locate action in the Table (desktop and mobile), and the
+  Run error banner. Table rows now carry the same action as Define.
+- **Model panel**:
+  - Health equation/unit/structure warnings, Coverage and Readability
+    rows open **Explore connections**; each also has a secondary
+    **Locate on canvas** icon for the map.
+  - Health layout/overlap/legacy findings continue to locate on the map.
+  - Sub-models say **Explore sub-model**; link endpoints still locate;
+    Define → Causal Links says **Explore link**.
+- **Loop Inspector** and **Run → Dominance** say **Explore loop**;
+  “Show on the diagram” is unchanged.
+- **VariablePeek** says **Locate … on the canvas** rather than “Go to”.
+
+### Decisions
+1. Use one verb per destination: **Locate on canvas** (select + centre),
+   **Show/Hide** (visibility), **Highlight neighbours** (dim the rest),
+   **Explore connections/loop/sub-model/link** (dependency view), and
+   **Filter this list** (narrow a list).
+2. “Focus” is now the view's name only (the Focus dialog, Focus inspector,
+   internal `FocusedDependencyView`), not a button label.
+3. The Inspector More menu does not repeat actions already in its header;
+   the canvas context menu still needs Explore/Locate because it has no
+   header.
+4. Editing surfaces (Define/Table) get Locate only. Explore stays on
+   reading surfaces — canvas, Model panel, Loop Inspector, Dominance and
+   Causal Links — so a form does not throw someone into a full-screen
+   structural view.
+5. The Explorer filter is “Filter this list…” rather than “Filter
+   variables…”, because Results → Diagram already owns that placeholder.
+
+### Not changed
+- The Focus view's own title, the Focus inspector, and the dependency
+  view's behaviour (Both default, loop boundary mode, Refocus/Back).
+- The View menu's “Show on canvas” section groups kinds; that is bulk
+  visibility, not element navigation.
+- No engine, model format or MCP-bundled code changed.
+
+### Verification
+`tests/ui/VisualDesignerDependencies.test.jsx` (+1: the Inspector separates
+Locate, Explore connections and Highlight neighbours; More has no
+duplicate), `tests/ui/TableTab.test.jsx` (Locate on desktop and mobile),
+`tests/ui/VariableExplorer.test.jsx` (+1: the filter label), and updated
+Inspector/Explorer/Model panel/Define/Loop/Dominance/Execute tests. Engine
+**152 files / 2,617 passing**; UI **272 files / 3,470 passing**;
+production build succeeds.
+
 ## Dependency view: Both directions by default for elements
 **Date:** December 2026 | **Status:** Complete
 

@@ -167,17 +167,17 @@ describe('LoopDominancePanel', () => {
     expect(screen.getByTestId('mock-canvas').textContent).not.toBe(first);
   });
 
-  test('"Show on its own" swaps the diagram for the loop on its own, and back', () => {
+  test('"Explore loop" swaps the diagram for the loop on its own, and back', () => {
     const timeSeries = { pop: [100, 105, 110], births: [10, 10.5, 11], deaths: [3, 3.5, 4] };
     render(<LoopDominancePanel model={model()} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
     expect(screen.getByTestId('mock-canvas')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show on its own' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Explore loop' }));
     expect(screen.queryByTestId('mock-canvas')).toBeNull();
     expect(screen.getByRole('region', { name: 'Dependency view' })).toBeTruthy();
     expect(screen.getByTestId('loop-summary').textContent).toMatch(/^(Reinforcing|Balancing)/);
     fireEvent.click(screen.getByRole('button', { name: 'Show on the diagram' }));
     expect(screen.getByTestId('mock-canvas')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Show on its own' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Explore loop' }));
     fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
     expect(screen.getByTestId('mock-canvas')).toBeTruthy();
   });

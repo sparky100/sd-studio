@@ -49,7 +49,7 @@ describe('mobile authoring controls', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: 'Open as web page' }));
     await waitFor(() => expect(openDocument).toHaveBeenCalledOnce());
     fireEvent.click(container.querySelector('.react-flow__node[data-id="s"]'));
-    const focus = toolbar.getByRole('button', { name: 'Focus', exact: true });
+    const focus = toolbar.getByRole('button', { name: 'Explore connections', exact: true });
     expect(focus.style.width).toBe('44px');
     expect(focus.textContent).toBe('');
     fireEvent.click(focus);

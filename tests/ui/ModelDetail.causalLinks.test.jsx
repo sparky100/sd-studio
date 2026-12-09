@@ -65,7 +65,7 @@ test('Explore in Focus returns to the same Define page and expanded relationship
   setup();
   await open();
   fireEvent.click(screen.getByRole('button', { name: 'Expand Cost to Total' }));
-  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total in Focus' });
+  const trigger = screen.getByRole('button', { name: 'Explore Cost to Total relationships' });
   fireEvent.click(trigger);
   expect(screen.getByRole('dialog', { name: 'Relationship Focus' })).toBeTruthy();
   expect(screen.queryByTestId('design-target')).toBeNull();

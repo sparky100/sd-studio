@@ -144,12 +144,12 @@ test('a sub-model overlap opens the sub-model on the canvas', () => {
   expect(screen.queryByRole('dialog')).toBeNull();
 });
 
-test('Focus offers Show on canvas, which closes Focus and reveals the variable', () => {
+test('Focus offers Locate on canvas, which closes Focus and reveals the variable', () => {
   const onReveal = vi.fn();
   render(<ModelTab model={fixture()} onChange={vi.fn()} onReveal={onReveal} validation={{ errors: [], warnings: [] }} />);
   fireEvent.click(screen.getByRole('button', { name: 'Expand Sub-models' }));
-  fireEvent.click(screen.getByRole('button', { name: 'Explore Billing in Focus' }));
-  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Show on canvas' }));
+  fireEvent.click(screen.getByRole('button', { name: 'Explore Billing sub-model' }));
+  fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Locate on canvas' }));
   expect(onReveal).toHaveBeenCalledWith('billing', 'subModel');
   expect(screen.queryByRole('dialog')).toBeNull();
 });
@@ -166,7 +166,7 @@ test('Sub-model summary is concise and Focus opens the requested members and bou
   expect(screen.queryByText('Takes in from outside')).toBeNull();
   expect(screen.queryByText('Feeds to the outside')).toBeNull();
   for (const name of ['Billing', 'Empty']) {
-    const trigger = screen.getByRole('button', { name: `Explore ${name} in Focus` });
+    const trigger = screen.getByRole('button', { name: `Explore ${name} sub-model` });
     trigger.focus();
     fireEvent.click(trigger);
     expect(within(screen.getByRole('dialog')).getByText(`Sub-model · ${name}`)).toBeTruthy();

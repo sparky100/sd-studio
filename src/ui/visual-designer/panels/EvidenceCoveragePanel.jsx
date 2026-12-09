@@ -3,6 +3,7 @@ import { detectLoops } from '../../../engine/loops.js';
 import { getSubscripts, elementsOfSubscripts, elementLabel } from '../../../engine/subscriptUtils.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { IconTarget } from '../../shared/Icon.jsx';
 import { NODE_LABELS } from '../../../shared/nodeLabels.js';
 
 // Exported so any UI attaching a backingLinks row (EvidenceCoveragePanel's
@@ -101,7 +102,7 @@ export function unbackedElementCount(model) {
   return buildCoverageItems(model).reduce((n, i) => n + (i.elementCoverage || []).filter(e => e.status === 'unbacked').length, 0);
 }
 
-export default function EvidenceCoveragePanel({ model, onSelect, includeLoops = true }) {
+export default function EvidenceCoveragePanel({ model, onSelect, onLocate, includeLoops = true }) {
   const { C: d } = useTheme();
   const [targetTypeFilter, setTargetTypeFilter] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -156,7 +157,17 @@ export default function EvidenceCoveragePanel({ model, onSelect, includeLoops = 
                 of colliding with an unrelated "Causal links"/etc. title
                 elsewhere on the page. */}
             <span style={{ fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={item.label}>{item.label}</span>
-            <span style={{ flexShrink: 0, fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
+            <span style={{ flexShrink: 0, display: 'flex', alignItems: 'center', gap: 4 }}>
+              <span style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: statusColor(item.status) }}>{STATUS_LABELS[item.status]}</span>
+              {onLocate && ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].includes(item.selectType) && (
+                <button type="button" onClick={event => { event.stopPropagation(); onLocate(item.id, item.selectType); }}
+                  onKeyDown={event => event.stopPropagation()}
+                  aria-label="Locate on canvas" title="Locate on canvas"
+                  style={{ background: 'none', border: 'none', padding: 0, margin: 0, display: 'flex', color: d.textMuted, cursor: 'pointer' }}>
+                  <IconTarget size={12} />
+                </button>
+              )}
+            </span>
           </div>
           {item.elementCoverage?.length > 1 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, padding: '0 6px 6px' }} aria-label={`${item.label} segments`}>

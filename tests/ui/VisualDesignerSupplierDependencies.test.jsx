@@ -38,7 +38,7 @@ test.each(['dependencies', 'influences'])('supplier model: %s entry, expansion, 
   const buildGraph = (id, expanded = []) => index ? buildFocusedInfluenceGraph(index, id, expanded) : buildFocusedDependencyGraph(model, id, expanded);
   act(() => cap.author.onNodeClick({}, { id: target.id }));
   onChange.mockClear();
-  fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true }));
+  fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore connections', exact: true }));
   // The supplier model is large: Both builds its influence index lazily.
   await waitFor(() => expect(cap.dependency).toBeTruthy(), { timeout: 30000 });
   fireEvent.change(screen.getByRole('combobox', { name: 'Exploration direction' }), { target: { value: direction } });

@@ -160,7 +160,7 @@ export default function ModelTab({
         badge={{ text: String(unbacked), tone: unbacked > 0 ? 'danger' : 'muted' }}
       >
         {hasCoverage
-          ? <EvidenceCoveragePanel model={model} includeLoops={false} onSelect={(id, kind) => explore(id, kind, 'Coverage')} />
+          ? <EvidenceCoveragePanel model={model} includeLoops={false} onSelect={(id, kind) => explore(id, kind, 'Coverage')} onLocate={onReveal} />
           : <div style={emptyStyle}>Nothing to back yet — add stocks, flows, or causal links first.</div>}
       </CollapsibleSection>
 
@@ -173,7 +173,7 @@ export default function ModelTab({
           tone: readability.findings.length > 0 ? 'warning' : 'muted',
         }}
       >
-        <ReadabilitySection report={readability} onSelect={(id, kind) => explore(id, kind, 'Readability')} />
+        <ReadabilitySection report={readability} onSelect={(id, kind) => explore(id, kind, 'Readability')} onLocate={onReveal} />
       </CollapsibleSection>
 
       {subModels.length > 0 && (
@@ -189,8 +189,8 @@ export default function ModelTab({
               <strong>{sm.name}</strong>
               <div>{members.length} {members.length === 1 ? 'member' : 'members'}</div>
               <div>{sm.interface === 'declared' ? `Declared interface · ${ports} ${ports === 1 ? 'port' : 'ports'}` : 'Open — grouping only'}</div>
-              <button type="button" aria-label={`Explore ${sm.name} in Focus`} onClick={() => explore(sm.id, 'subModel', 'Sub-models')}
-                style={{ marginTop: t.space.xs, padding: '6px 10px', cursor: 'pointer', color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm }}>Explore in Focus</button>
+              <button type="button" aria-label={`Explore ${sm.name} sub-model`} onClick={() => explore(sm.id, 'subModel', 'Sub-models')}
+                style={{ marginTop: t.space.xs, padding: '6px 10px', cursor: 'pointer', color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm }}>Explore sub-model</button>
             </div>
           ); })}
         </CollapsibleSection>

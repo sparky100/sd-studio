@@ -190,23 +190,24 @@ describe('opening a loop from Design', () => {
     fireEvent.click(row.querySelector('button'));
   }
 
-  test('the Loop Inspector offers "Show this loop on its own", and Exit returns to the canvas with the loop still selected', () => {
+  test('the Loop Inspector offers "Explore loop", and Exit returns to the canvas with the loop still selected', () => {
     render(<VisualDesigner model={model} onChange={vi.fn()} />);
     selectLoop();
-    fireEvent.click(screen.getByRole('button', { name: 'Show this loop on its own' }));
+    const inspector = screen.getByRole('tabpanel', { name: 'Variable inspector' });
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Explore loop' }));
     const region = screen.getByRole('region', { name: 'Dependency view' });
     expect(within(region).getByTestId('loop-type-chip')).toBeTruthy();
     expect(capture.dependency.nodes.map(node => node.id)).toEqual(['population', 'crowding', 'room', 'births']);
     fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
-    expect(screen.getByRole('button', { name: 'Show this loop on its own' })).toBeTruthy();
+    expect(within(inspector).getByRole('button', { name: 'Explore loop' })).toBeTruthy();
   });
 
   test('the canvas Focus button opens the selected loop', () => {
     render(<VisualDesigner model={model} onChange={vi.fn()} />);
     selectLoop();
-    const focus = within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true });
-    expect(focus.title).toBe('Show this loop on its own');
+    const focus = within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore loop', exact: true });
+    expect(focus.title).toBe('Explore loop');
     fireEvent.click(focus);
     expect(screen.getByTestId('loop-summary')).toBeTruthy();
   });

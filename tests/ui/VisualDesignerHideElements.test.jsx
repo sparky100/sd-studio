@@ -44,7 +44,7 @@ function explorerRow(name) {
 
 function hideFromExplorer(name) {
   fireEvent.mouseEnter(explorerRow(name));
-  fireEvent.click(screen.getByLabelText(`Hide ${name} from canvas`));
+  fireEvent.click(screen.getByLabelText(`Hide ${name}`));
 }
 
 describe('Hiding single elements from the canvas', () => {
@@ -56,7 +56,7 @@ describe('Hiding single elements from the canvas', () => {
     await waitFor(() => expect(node(container, 's2')).toBeNull());
     expect(node(container, 's1')).toBeTruthy();
     // The hidden row stays in the explorer, dimmed, with its eye showing.
-    expect(screen.getByLabelText('Show basin on canvas').getAttribute('aria-pressed')).toBe('true');
+    expect(screen.getByLabelText('Show basin').getAttribute('aria-pressed')).toBe('true');
 
     // (Queried directly: React Flow keeps unmeasured nodes visibility:hidden
     // in jsdom, which role queries skip.)
@@ -103,17 +103,17 @@ describe('Hiding single elements from the canvas', () => {
     await waitFor(() => expect(node(container, 's2')).toBeTruthy());
   });
 
-  test('Focus on canvas does NOT unhide a hidden element — only the eye (or a badge/Show all) brings it back', async () => {
+  test('Locate on canvas does NOT unhide a hidden element — only the eye (or a badge/Show all) brings it back', async () => {
     const { container } = render(<VisualDesigner model={model} onChange={() => {}} />);
     await waitFor(() => expect(node(container, 's2')).toBeTruthy());
     hideFromExplorer('basin');
     await waitFor(() => expect(node(container, 's2')).toBeNull());
 
     fireEvent.mouseEnter(explorerRow('basin'));
-    fireEvent.click(screen.getByTitle('Focus on canvas'));
+    fireEvent.click(screen.getByTitle('Locate basin on canvas'));
     // The row is selected (the Inspector's scope switches to it), but the
     // element stays hidden and the eye stays pressed:
-    await waitFor(() => expect(screen.getByLabelText('Show basin on canvas').getAttribute('aria-pressed')).toBe('true'));
+    await waitFor(() => expect(screen.getByLabelText('Show basin').getAttribute('aria-pressed')).toBe('true'));
     expect(node(container, 's2')).toBeNull();
   });
 

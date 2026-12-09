@@ -1276,7 +1276,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
                 React.createElement('span', { style: { flex: 1, fontSize: t.fontSize.xs, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' } },
                   item ? `${item.label}${bl.element ? `[${String(bl.element).split('|').join(', ')}]` : bl.aggregate ? ` (${bl.aggregate})` : ''}` : `${TARGET_TYPE_LABELS[bl.targetType] || bl.targetType} (deleted)`),
                 item && onFocusVariable && React.createElement('button', {
-                  onClick: () => onFocusVariable(item.id), title: 'Show on canvas', 'aria-label': `Show ${item.label} on canvas`,
+                  onClick: () => onFocusVariable(item.id), title: 'Locate on canvas', 'aria-label': `Locate ${item.label} on canvas`,
                   style: { flexShrink: 0, background: 'none', border: 'none', cursor: 'pointer', color: d.textMuted, padding: '2px 4px', display: 'flex' },
                 }, React.createElement(IconSearch, { size: 13 })),
                 item && hasDefineCard(item.selectType) && React.createElement('button', {

@@ -183,7 +183,8 @@ export default function VariableExplorer({
       {/* Header */}
       <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, padding: t.space.sm, borderBottom: `1px solid ${d.border}` }}>
         <input
-          type="text" value={search} placeholder="Find…"
+          type="text" value={search} placeholder="Filter this list…"
+          aria-label="Filter this list"
           onChange={e => setSearch(e.target.value)}
           style={{ flex: 1, boxSizing: 'border-box', padding: '5px 8px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.xs, color: d.text }}
         />
@@ -315,13 +316,13 @@ export default function VariableExplorer({
                         }}
                       >{val || '—'}</span>
                     )}
-                    {onFocusOnCanvas && hoveredId === `${sec.kind}:${item.id}` && !isMobile && (
+                    {onFocusOnCanvas && (isMobile || isSelected || hoveredId === `${sec.kind}:${item.id}`) && (
                       <button
                         disabled={!canFocus}
                         onClick={e => { e.stopPropagation(); onFocusOnCanvas(item.id, sec.kind); }}
                         title={!canFocus
-                          ? 'Only stocks and flows can be focused in the Stocks & flows diagram' : 'Focus on canvas'}
-                        aria-label={`Focus ${item.name} on canvas`}
+                          ? 'Only stocks and flows can be located in the Stocks & flows diagram' : `Locate ${item.name} on canvas`}
+                        aria-label={`Locate ${item.name} on canvas`}
                         style={{
                           flexShrink: 0, background: 'none', border: 'none', padding: 0, margin: 0,
                           display: 'flex', color: d.accent, lineHeight: 1,
@@ -336,8 +337,8 @@ export default function VariableExplorer({
                     {onToggleHidden && (isHidden || isHovered || isMobile) && (
                       <button
                         onClick={e => { e.stopPropagation(); onToggleHidden(item.id); }}
-                        title={isHidden ? 'Show on canvas' : 'Hide from canvas'}
-                        aria-label={isHidden ? `Show ${item.name} on canvas` : `Hide ${item.name} from canvas`}
+                        title={isHidden ? `Show ${item.name}` : `Hide ${item.name}`}
+                        aria-label={isHidden ? `Show ${item.name}` : `Hide ${item.name}`}
                         aria-pressed={isHidden}
                         style={{
                           flexShrink: 0, background: 'none', border: 'none', padding: isMobile ? '6px' : 0, margin: isMobile ? '-6px 0' : 0,

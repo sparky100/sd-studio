@@ -320,12 +320,12 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     render(<ControlledFormsEditor initialModel={model} onFocusVariable={() => {}} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
     expandRecords();
-    expect(screen.getByLabelText('Show reservoir on canvas')).toBeTruthy();
+    expect(screen.getByLabelText('Locate reservoir on canvas')).toBeTruthy();
     fireEvent.click(screen.getByLabelText('Detach'));
     // The chip (and its jump icons) is gone -- 'reservoir' still legitimately
     // appears as a re-attach option in the picker now that it's unlinked,
     // so assert on the chip-only affordance rather than the text itself.
-    expect(screen.queryByLabelText('Show reservoir on canvas')).toBeNull();
+    expect(screen.queryByLabelText('Locate reservoir on canvas')).toBeNull();
     expect(screen.getByDisplayValue('Census figure')).toBeTruthy();
     expect(screen.getByText('Not attached to anything yet.')).toBeTruthy();
   });
@@ -344,7 +344,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     expect(latest.backingLinks).toHaveLength(0);
   });
 
-  test('jump icons on a linked chip: "Show on canvas" fires onFocusVariable, "Edit in Define" switches tabs locally', () => {
+  test('jump icons on a linked chip: "Locate on canvas" fires onFocusVariable, "Edit in Define" switches tabs locally', () => {
     const model = {
       ...modelWithBackables(),
       evidence: [{ id: 'ev1', type: 'data', description: 'Census figure' }],
@@ -355,7 +355,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Evidence' }));
     expandRecords();
 
-    fireEvent.click(screen.getByLabelText('Show reservoir on canvas'));
+    fireEvent.click(screen.getByLabelText('Locate reservoir on canvas'));
     expect(onFocusVariable).toHaveBeenCalledWith('s1');
 
     fireEvent.click(screen.getByLabelText('Edit reservoir in Define'));
@@ -373,7 +373,7 @@ describe('FormsEditor — Evidence/Assumptions tabs', () => {
     render(<ControlledFormsEditor initialModel={model} onFocusVariable={() => {}} />);
     fireEvent.click(screen.getByRole('tab', { name: 'Assumptions' }));
     expandRecords();
-    expect(screen.getByLabelText(/^Show .* on canvas$/)).toBeTruthy();
+    expect(screen.getByLabelText(/^Locate .* on canvas$/)).toBeTruthy();
     fireEvent.click(screen.getByLabelText(/^Edit .* in Define$/));
     expect(screen.getByRole('tab', { name: 'Causal Links' }).getAttribute('aria-selected')).toBe('true');
     expect(screen.getByRole('region', { name: 'Details reservoir to outflow' })).toBeTruthy();

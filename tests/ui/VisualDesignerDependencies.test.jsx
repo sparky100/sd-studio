@@ -44,7 +44,7 @@ const model = {
 function selectTarget() {
   act(() => capture.author.onNodeClick({}, { id: 'target' }));
 }
-function enterBoth() { selectTarget(); fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true })); }
+function enterBoth() { selectTarget(); fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore connections', exact: true })); }
 // The product default is Both; most of these cases exercise one direction, so
 // they select Dependencies explicitly after opening.
 function enter() { enterBoth(); setDirection('dependencies'); }
@@ -73,12 +73,12 @@ describe('Design dependency view', () => {
   test('requires an explicit action and shows only immediate upstream nodes using compact layout', () => {
     render(<VisualDesigner model={model} onChange={vi.fn()} />);
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Focus', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explore connections', exact: true })).toBeNull();
     selectTarget();
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Focus dependencies', exact: true })).toBeNull();
-    expect(within(screen.getByTestId('design-canvas')).getAllByRole('button', { name: 'Focus', exact: true })).toHaveLength(1);
-    fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Focus', exact: true }));
+    expect(within(screen.getByTestId('design-canvas')).getAllByRole('button', { name: 'Explore connections', exact: true })).toHaveLength(1);
+    fireEvent.click(within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore connections', exact: true }));
     setDirection('dependencies');
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe('alphabetical');
     expect(capture.dependency.nodes.map(n => n.id).sort()).toEqual(['input', 'target']);
@@ -120,6 +120,25 @@ describe('Design dependency view', () => {
     expect(screen.getByLabelText('Expand dependencies and influences of Input')).toBeTruthy();
   });
 
+  test('Inspector separates Locate, Explore connections and Highlight neighbours', () => {
+    render(<VisualDesigner model={downstream} onChange={vi.fn()} />);
+    selectTarget();
+    const inspector = screen.getByRole('tabpanel', { name: 'Variable inspector' });
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Locate' }));
+    expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
+    fireEvent.click(within(inspector).getByRole('button', { name: 'Explore connections' }));
+    expect(screen.getByRole('region', { name: 'Dependency view' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
+    fireEvent.click(within(inspector).getByRole('button', { name: 'More' }));
+    const menu = screen.getByRole('menu');
+    expect(within(menu).getByRole('menuitem', { name: 'Highlight neighbours' })).toBeTruthy();
+    expect(within(menu).queryByRole('menuitem', { name: 'Locate on canvas' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Explore connections' })).toBeNull();
+    expect(within(menu).queryByRole('menuitem', { name: 'Focus' })).toBeNull();
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Highlight neighbours' }));
+    expect(screen.getByTitle('Clear focus')).toBeTruthy();
+  });
+
   test('node clicks select the existing Inspector without changing the focus target', () => {
     const onSelect = vi.fn();
     render(<VisualDesigner model={model} onChange={vi.fn()} onCanvasNodeSelect={onSelect} />);
@@ -158,11 +177,11 @@ describe('Design dependency view', () => {
     if (node) fireEvent.contextMenu(node);
     else act(() => capture.author.onNodeContextMenu({ preventDefault() {}, clientX: 20, clientY: 20 }, { id: nodeId }));
     const menu = screen.getByRole('menu');
-    expect(within(menu).getAllByRole('menuitem', { name: 'Focus', exact: true })).toHaveLength(1);
+    expect(within(menu).getAllByRole('menuitem', { name: 'Explore connections', exact: true })).toHaveLength(1);
     expect(within(menu).queryByRole('menuitem', { name: 'Focus full chain' })).toBeNull();
     expect(within(menu).getByRole('menuitem', { name: 'Add causal link…' })).toBeTruthy();
     expect(within(menu).getByRole('menuitem', { name: nodeId.startsWith('ghost:') ? 'Delete ghost' : 'Delete', exact: true })).toBeTruthy();
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Focus', exact: true }));
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Explore connections', exact: true }));
     const targetId = nodeId === 'ghost:alias' ? 'stock' : nodeId;
     expect(screen.getByText(`Dependencies and influences of ${name}`)).toBeTruthy();
     expect(screen.getByRole('combobox', { name: 'Arrange by' }).value).toBe(kind === 'stock' ? 'relationship' : 'alphabetical');
@@ -227,7 +246,7 @@ describe('Design dependency view', () => {
 
   test('read-only Run diagrams do not offer dependency entry', () => {
     render(<VisualDesigner model={model} readOnly focusVariableId="target" />);
-    expect(screen.queryByRole('button', { name: 'Focus', exact: true })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Explore connections', exact: true })).toBeNull();
     expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
   });
 

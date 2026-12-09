@@ -498,7 +498,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
                 <button
                   onClick={() => onFocusVariable(errorVariable.id)}
                   style={{ background: 'none', border: 'none', padding: 0, color: d.danger, textDecoration: 'underline', cursor: 'pointer', font: 'inherit' }}
-                >{`Go to ${labelFor(errorVariable.kind)} "${errorVariable.name}"`}</button>
+                >{`Locate ${labelFor(errorVariable.kind)} "${errorVariable.name}" on canvas`}</button>
               </>
             )}
           </div>

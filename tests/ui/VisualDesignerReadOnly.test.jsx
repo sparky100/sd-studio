@@ -54,7 +54,7 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   test('auxiliaries stay off the Run canvas by default; the View menu can show them', () => {
     setMobile(false);
     const { container } = render(<VisualDesigner model={model} readOnly />);
-    expect(container.querySelector('[title="Show Auxiliaries on canvas"]')).toBeNull();
+    expect(container.querySelector('[title="Show Auxiliaries"]')).toBeNull();
     expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeNull();
     toggleViewOption('Auxiliaries');
     expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeTruthy();
@@ -288,13 +288,13 @@ describe('readOnly Variable Explorer row click pans/zooms the canvas to center t
     expect(row.style.background).not.toBe('transparent');
   });
 
-  test('the hover-reveal "Focus on canvas" icon does the same thing', () => {
+  test('the hover-reveal "Locate on canvas" icon does the same thing', () => {
     setMobile(false);
     const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
     fireEvent.click(getByText('Auxiliaries'));
     const row = getByRole('button', { name: 'Open rate details' });
     fireEvent.mouseEnter(row);
-    fireEvent.click(getByRole('button', { name: 'Focus rate on canvas' }));
+    fireEvent.click(getByRole('button', { name: 'Locate rate on canvas' }));
     expect(row.style.background).not.toBe('transparent');
   });
 });
@@ -348,7 +348,7 @@ describe('explorer focus respects the Stocks & flows diagram', () => {
     fireEvent.click(getByText('Auxiliaries'));
     const row = getByRole('button', { name: 'Open rate details' });
     fireEvent.mouseEnter(row);
-    const focus = getByRole('button', { name: 'Focus rate on canvas' });
+    const focus = getByRole('button', { name: 'Locate rate on canvas' });
     expect(focus.disabled).toBe(true);
     fireEvent.click(focus);
     fireEvent.click(row);

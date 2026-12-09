@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { IconTarget } from '../../shared/Icon.jsx';
 
 // The Readable dimension, in the Model tab beside Coverage (ADR-044's "name
 // this part" work, October 2026).
@@ -26,7 +27,7 @@ import { useTheme } from '../../shared/ThemeContext.jsx';
 
 const SHOW_LIMIT = 5;
 
-export default function ReadabilitySection({ report, onSelect }) {
+export default function ReadabilitySection({ report, onSelect, onLocate }) {
   const { C: d } = useTheme();
   const [copiedId, setCopiedId] = useState(null);
 
@@ -103,9 +104,16 @@ export default function ReadabilitySection({ report, onSelect }) {
           </div>
           {shape.slice(0, SHOW_LIMIT).map(f => (
             <div key={f.id} style={rowStyle} data-testid="readability-shape-row">
-              <button type="button" style={nameStyle} onClick={() => select(f.scope.variableId, f.scope.kind)}>
-                {f.scope.variableName}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button type="button" style={nameStyle} onClick={() => select(f.scope.variableId, f.scope.kind)}>
+                  {f.scope.variableName}
+                </button>
+                {onLocate && <button type="button" onClick={() => onLocate(f.scope.variableId, f.scope.kind)}
+                  aria-label={`Locate ${f.scope.variableName} on canvas`} title="Locate on canvas"
+                  style={{ background: 'none', border: 'none', padding: 0, margin: 0, display: 'flex', color: d.textMuted, cursor: 'pointer' }}>
+                  <IconTarget size={12} />
+                </button>}
+              </div>
               <div style={mutedStyle}>{`nests ${f.detail.depth} levels deep`}</div>
               <div style={{ display: 'flex', alignItems: 'flex-start', gap: t.space.xs }}>
                 <span style={quoteStyle}>{`“${f.detail.blockText}”`}</span>
@@ -132,9 +140,16 @@ export default function ReadabilitySection({ report, onSelect }) {
           </div>
           {thin.slice(0, SHOW_LIMIT).map(f => (
             <div key={f.id} style={rowStyle} data-testid="readability-thin-row">
-              <button type="button" style={nameStyle} onClick={() => select(f.scope.variableId, f.scope.kind)}>
-                {f.scope.variableName}
-              </button>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                <button type="button" style={nameStyle} onClick={() => select(f.scope.variableId, f.scope.kind)}>
+                  {f.scope.variableName}
+                </button>
+                {onLocate && <button type="button" onClick={() => onLocate(f.scope.variableId, f.scope.kind)}
+                  aria-label={`Locate ${f.scope.variableName} on canvas`} title="Locate on canvas"
+                  style={{ background: 'none', border: 'none', padding: 0, margin: 0, display: 'flex', color: d.textMuted, cursor: 'pointer' }}>
+                  <IconTarget size={12} />
+                </button>}
+              </div>
               <div style={mutedStyle}>{f.detail.sentence}</div>
             </div>
           ))}
