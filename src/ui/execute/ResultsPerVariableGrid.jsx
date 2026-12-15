@@ -133,7 +133,13 @@ function ResultsPerVariableGrid({ model, seriesList, chartData, hiddenKeys, date
           // rows now sized by their own aspect-ratio-bound content,
           // alignContent:'start' stops the grid from stretching them back
           // out to fill any leftover space when there are few tiles.
-          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, alignContent: 'start', overflowY: 'auto' } : {}),
+          // gridAutoRows:'max-content' is required because the grid itself has
+          // a definite height (flex:1 inside the bounded side panel): with
+          // plain `auto` tracks and the tile's minHeight:0, CSS Grid divides
+          // the finite height between the rows instead of letting them take
+          // their aspect-ratio height, so each tile overflowed its row and
+          // the charts painted over the tiles below.
+          ...(fillHeight ? { flex: '1 1 0%', minHeight: 0, alignContent: 'start', gridAutoRows: 'max-content', overflowY: 'auto' } : {}),
         }}
       >
         {visible.map(s => (

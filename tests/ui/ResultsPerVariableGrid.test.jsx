@@ -181,8 +181,18 @@ describe('ResultsPerVariableGrid — fillHeight/xDomain/cursorX', () => {
     expect(grid.style.overflowY).toBe('auto');
     // Rows are sized by their own (aspect-ratio-bound) tile content, not
     // stretched to fill leftover column height — see the single-tile test
-    // below for why that matters.
+    // below for why that matters. max-content is what actually enforces it
+    // in the bounded-height side panel; plain `auto` tracks shared the finite
+    // height between rows and the full-height tiles overlapped the next one.
     expect(grid.style.alignContent).toBe('start');
+    expect(grid.style.gridAutoRows).toBe('max-content');
+  });
+
+  test('fillHeight rows are max-content so tiles cannot share the finite panel height and overlap', () => {
+    const { container } = render(<ResultsPerVariableGrid model={model} seriesList={seriesList} chartData={chartData} hiddenKeys={new Set()} fillHeight />);
+    const grid = container.firstChild.children[1];
+    expect(grid.style.gridAutoRows).toBe('max-content');
+    expect(grid.style.overflowY).toBe('auto');
   });
 
   // Regression: with fillHeight's rows previously sharing available height
