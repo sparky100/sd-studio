@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { detectLoops } from '../../src/engine/loops.js';
 import { buildFocusedLoopGraph, loopTargetId, isLoopTargetId, stableIdOfTarget, loopDisplayName, loopsThroughVariable, loopsSharingStep, loopChoiceLabel } from '../../src/ui/visual-designer/focusedLoopGraph.js';
-import { layoutLoopRing } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
+import { layoutLoopRing, loopArcPath } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 
 // Births reinforce Population, deaths balance it, and crowding shuts births
 // off through a switch whose sign the equations can't show.
@@ -137,6 +137,44 @@ describe('layoutLoopRing', () => {
     expect(layout.handles.v0.source).toBe('right');
   });
 
+  test('in a ring of 8 the top and bottom boxes are met from above and below; the rest face the way round', () => {
+    const layout = layoutLoopRing(ring(8));
+    expect(layout.handles).toEqual({
+      v0: { source: 'right', target: 'left' },
+      v1: { source: 'right', target: 'top' },
+      v2: { source: 'bottom', target: 'top' },
+      v3: { source: 'bottom', target: 'right' },
+      v4: { source: 'left', target: 'right' },
+      v5: { source: 'left', target: 'bottom' },
+      v6: { source: 'top', target: 'bottom' },
+      v7: { source: 'top', target: 'left' },
+    });
+  });
+
+  test('a two-variable loop sits side by side, its links arching over the top and back underneath', () => {
+    const layout = layoutLoopRing(ring(2));
+    const { v0, v1 } = layout.positions;
+    expect(v0.y).toBe(v1.y);
+    expect(v0.x).toBeLessThan(v1.x);
+    expect(v1.x - v0.x).toBeGreaterThan(layout.nodeWidth);
+    expect(layout.handles).toEqual({
+      v0: { source: 'top', target: 'bottom' },
+      v1: { source: 'bottom', target: 'top' },
+    });
+    expect(layout.arcs).toBe(true);
+    // The marker sits between the pair.
+    expect(layout.centre.x).toBeGreaterThan(v0.x + layout.nodeWidth);
+    expect(layout.centre.x).toBeLessThan(v1.x);
+    expect(layout.centre.y).toBeGreaterThan(v0.y);
+    expect(layout.centre.y).toBeLessThan(v0.y + layout.nodeHeight);
+  });
+
+  test('ring layouts draw arcs; the rectangle and the phone column do not', () => {
+    expect(layoutLoopRing(ring(5)).arcs).toBe(true);
+    expect(layoutLoopRing(ring(20)).arcs).toBeUndefined();
+    expect(layoutLoopRing(ring(5), { vertical: true }).arcs).toBeUndefined();
+  });
+
   test('on a narrow screen it is one column, closing back up the side', () => {
     const layout = layoutLoopRing(ring(5), { vertical: true });
     const xs = new Set(Object.values(layout.positions).map(p => p.x));
@@ -147,6 +185,31 @@ describe('layoutLoopRing', () => {
     expect(layout.handles.v2).toEqual({ source: 'bottom', target: 'top' });
     expect(layout.handles.v4).toEqual({ source: 'right', target: 'top' });
     expect(layout.handles.v0).toEqual({ source: 'bottom', target: 'right' });
+  });
+});
+
+describe('loopArcPath', () => {
+  const control = path => path.match(/C(-?[\d.]+),(-?[\d.]+) (-?[\d.]+),(-?[\d.]+)/).slice(1).map(Number);
+
+  test('two handles facing up at the same height arch over the top, not a straight line', () => {
+    const { path, labelX, labelY } = loopArcPath({ sourceX: 0, sourceY: 0, sourcePosition: 'top', targetX: 300, targetY: 0, targetPosition: 'top' });
+    const [, c1y, , c2y] = control(path);
+    expect(c1y).toBeLessThan(-100);
+    expect(c2y).toBeLessThan(-100);
+    expect(labelX).toBe(150);
+    expect(labelY).toBeLessThan(-80);
+  });
+
+  test('the return link underneath bows down', () => {
+    const { labelY } = loopArcPath({ sourceX: 300, sourceY: 64, sourcePosition: 'bottom', targetX: 0, targetY: 64, targetPosition: 'bottom' });
+    expect(labelY).toBeGreaterThan(64 + 80);
+  });
+
+  test('handles side by side still get a minimum pull', () => {
+    const { path } = loopArcPath({ sourceX: 0, sourceY: 0, sourcePosition: 'right', targetX: 10, targetY: 0, targetPosition: 'left' });
+    const [c1x, , c2x] = control(path);
+    expect(c1x).toBe(40);
+    expect(c2x).toBe(-30);
   });
 });
 

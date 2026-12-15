@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal } from '@xyflow/react';
+import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal, BaseEdge } from '@xyflow/react';
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedBothGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
-import { layoutFocusedDependencies, layoutSubModelBoundary, layoutLoopRing } from './focusedDependencyLayout.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary, layoutLoopRing, loopArcPath } from './focusedDependencyLayout.js';
 import { buildFocusedLoopGraph, isLoopTargetId, stableIdOfTarget, loopTargetId, loopsThroughVariable, loopsSharingStep, loopChoiceLabel } from './focusedLoopGraph.js';
 import { useLoopRankingInfo } from './loopRankingContext.js';
 import { loopTypeWords } from '../../engine/loopDominanceSummary.js';
@@ -14,6 +14,18 @@ import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendin
 
 // Match the Variable Explorer's SD glyphs, with text so type never depends on colour.
 const HANDLE_POSITIONS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
+
+// A step round a loop, drawn as an arc that bows away from the ring's centre
+// (see loopArcPath), so the links of a short loop read as one loop rather than
+// as straight lines between boxes.
+function LoopArcEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, label, labelStyle,
+  labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius, style, markerEnd, interactionWidth }) {
+  const { path, labelX, labelY } = loopArcPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition });
+  return <BaseEdge id={id} path={path} labelX={labelX} labelY={labelY} label={label} labelStyle={labelStyle}
+    labelShowBg={labelShowBg} labelBgStyle={labelBgStyle} labelBgPadding={labelBgPadding}
+    labelBgBorderRadius={labelBgBorderRadius} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />;
+}
+const EDGE_TYPES = { loopArc: LoopArcEdge };
 
 const NODE_TYPES = {
   stock: { label: 'Stock', Icon: IconKindStock, colorKey: 'sdStock' },
@@ -255,6 +267,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   // Keyed by content, so changing the arrangement keeps the same edge objects.
   const feedbackKey = layout?.feedbackIds?.join('\n') ?? '';
   const closingEdgeId = layout?.closingEdgeId ?? null;
+  const arcs = Boolean(layout?.arcs);
   const edges = useMemo(() => {
     const feedbackIds = new Set(feedbackKey ? feedbackKey.split('\n') : []);
     return (shown?.edges || []).map(edge => ({
@@ -266,7 +279,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     // out from the sub-model's side, runs down and comes back in.
     ...(feedbackIds.has(edge.source) || feedbackIds.has(edge.target)
       ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
-      : edge.id === closingEdgeId ? {} : { type: 'default' }),
+      : edge.id === closingEdgeId ? {} : { type: arcs ? 'loopArc' : 'default' }),
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
       edge.type === 'initial-condition' ? 'initial condition' :
       edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
@@ -277,7 +290,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     ...(edge.unchecked ? { style: { stroke: palette.warning ?? palette.accent, strokeDasharray: '2 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
     }));
-  }, [shown, palette, feedbackKey, closingEdgeId]);
+  }, [shown, palette, feedbackKey, closingEdgeId, arcs]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.
@@ -387,7 +400,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
         </div>
       )}
       <div ref={diagramRoot} style={{ flex: 1, minHeight: 0 }}>
-        <ReactFlow nodes={nodes} edges={edges} fitView={!restored?.viewport} fitViewOptions={{ padding: 0.2 }} onInit={setFlow}
+        <ReactFlow nodes={nodes} edges={edges} edgeTypes={EDGE_TYPES} fitView={!restored?.viewport} fitViewOptions={{ padding: 0.2 }} onInit={setFlow}
           // A long loop is wider than the default zoom-out allows to fit.
           minZoom={loopView ? 0.1 : undefined}
           nodesDraggable={false} nodesConnectable={false} edgesReconnectable={false}
@@ -398,6 +411,18 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
           }}>
           <Background />
           <Controls showInteractive={false} />
+          {/* The loop's type in its middle, as a causal loop diagram marks it:
+              the arrow turns the way the loop is read (clockwise). */}
+          {loopView && layout?.centre && graph?.loop && <ViewportPortal>
+            <div data-testid="loop-centre-marker" role="img" aria-label={`${loopTypeWords(graph.loop)} loop`}
+              title={loopTypeWords(graph.loop)}
+              style={{ position: 'absolute', left: 0, top: 0, transform: `translate(${layout.centre.x}px, ${layout.centre.y}px) translate(-50%, -50%)`,
+                display: 'flex', alignItems: 'center', gap: 2, pointerEvents: 'none', color: palette.textMuted,
+                fontSize: t.fontSize.lg, fontWeight: 600, whiteSpace: 'nowrap' }}>
+              <span aria-hidden="true" style={{ fontSize: '1.6em', lineHeight: 1 }}>↻</span>
+              <span aria-hidden="true">{graph.loop.type === 'R' ? 'R' : 'B'}{graph.loop.polarityUncertain ? '?' : ''}</span>
+            </div>
+          </ViewportPortal>}
           {groupBlocks.length > 0 && <ViewportPortal>
             {groupBlocks.map(group => (
               <div key={group.id} data-testid="boundary-group" role="group" aria-label={group.label}
