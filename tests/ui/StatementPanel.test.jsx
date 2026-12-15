@@ -8,7 +8,7 @@ import { downloadText } from '../../src/ui/shared/downloadText.js';
 
 afterEach(cleanup);
 
-// The financial table: sections as rows, periods as columns. The arithmetic is
+// The Data table: sections as rows, periods as columns. The arithmetic is
 // tested in engine/statementTable.test.js; these cases are about what a reader
 // sees — the rule on each row, the period columns, and the scope ticks that let
 // Customers stay in the charts while the table shows Finance only.
@@ -120,7 +120,7 @@ describe('StatementPanel', () => {
     const cells = revenue.split(',').slice(3).map(Number);
     expect(cells[0]).toBeCloseTo(365, 0);
     expect(cells[1]).toBeCloseTo(365, 0);
-    expect(filename).toBe('model_financial-table.csv');
+    expect(filename).toBe('model_data-table.csv');
     expect(mime).toBe('text/csv');
   });
 

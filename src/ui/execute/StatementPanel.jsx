@@ -7,7 +7,7 @@ import { downloadText } from '../shared/downloadText.js';
 import { IconDownload } from '../shared/Icon.jsx';
 import OutputLayoutEditor from './OutputLayoutEditor.jsx';
 
-// The financial table: the modeller's output sections as rows, reporting
+// The Data table: the modeller's output sections as rows, reporting
 // periods as columns. The arithmetic lives in engine/statementTable.js, which
 // carries the rule per row (sum over the period / value at period end / period
 // average) and marks a period that the run only partly covers.
@@ -113,7 +113,7 @@ export default function StatementPanel({ model, result, showScope = true, expose
     const csv = buildStatementCsv(scoped);
     if (!csv) return;
     const safe = String(model?.name || 'model').replace(/[^a-z0-9]+/gi, '_').toLowerCase();
-    downloadText(`\uFEFF${csv}`, `${safe}_financial-table.csv`, 'text/csv');
+    downloadText(`\uFEFF${csv}`, `${safe}_data-table.csv`, 'text/csv');
   }
 
   const cellStyle = { textAlign: 'right', padding: '5px 10px', borderBottom: `1px solid ${d.border}`, color: d.text, whiteSpace: 'nowrap' };

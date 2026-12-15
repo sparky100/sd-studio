@@ -115,7 +115,7 @@ describe('ResultsSummaryPanel', () => {
 
   test('switches between Overlay and Data (Table id, UX-11) views', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
-    fireEvent.click(screen.getByText('Data'));
+    fireEvent.click(screen.getByText('Raw data'));
     expect(screen.getByRole('table')).toBeTruthy();
     fireEvent.click(screen.getByText('Overlay'));
     expect(screen.getByText(/Series/)).toBeTruthy();

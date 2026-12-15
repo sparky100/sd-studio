@@ -162,12 +162,9 @@ describe('readable values on the published page', () => {
 });
 
 describe('tableViewLabel', () => {
-  it('calls it a financial table only when the numbers are money', () => {
-    expect(tableViewLabel({ stocks: [{ units: '£' }] })).toBe('Financial table');
-    expect(tableViewLabel({ auxiliaries: [{ units: 'dollars' }] })).toBe('Financial table');
-  });
-  it('calls it a plain table for a model with no money units', () => {
-    expect(tableViewLabel({ stocks: [{ units: 'people' }], flows: [{ units: 'MWh/years' }] })).toBe('Table');
-    expect(tableViewLabel(null)).toBe('Table');
+  it('calls it a Data table whatever the units', () => {
+    expect(tableViewLabel({ stocks: [{ units: '£' }] })).toBe('Data table');
+    expect(tableViewLabel({ stocks: [{ units: 'people' }], flows: [{ units: 'MWh/years' }] })).toBe('Data table');
+    expect(tableViewLabel(null)).toBe('Data table');
   });
 });

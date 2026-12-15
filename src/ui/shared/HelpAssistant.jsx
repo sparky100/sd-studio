@@ -53,7 +53,7 @@ const SUGGESTED_QUESTIONS = {
   run: [
     'I ran the model and the chart is empty — why?',
     'What\'s the difference between the Overlay and Per variable views?',
-    'What does the Financial table view show?',
+    'What does the Data table view show?',
   ],
   sensitivity: [
     'What\'s Sensitivity for, and when would I use it?',

@@ -6,8 +6,8 @@ import {
 } from '../../engine/outputGroups.js';
 import { groupBySubModel } from './sliderUtils.js';
 
-// The report layout: the order and headings of the financial table, the CSV,
-// the run report and the published page. Lives in the Financial table (Arrange
+// The report layout: the order and headings of the Data table, the CSV,
+// the run report and the published page. Lives in the Data table (Arrange
 // lines), where the effect is visible. Sections only arrange outputs; ticking
 // an output is done in Run settings → Outputs, and an output placed in a
 // section is ticked by the edit that places it.
@@ -32,14 +32,14 @@ export default function OutputLayoutEditor({ model, onChange }) {
         {!authored ? (
           <>
             <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
-              The financial table, CSV and report group outputs by sub-model. Arrange them by hand only if the reading order should differ.
+              The Data table, CSV and report group outputs by sub-model. Arrange them by hand only if the reading order should differ.
             </p>
             <button type="button" onClick={() => apply(materialiseSections(model))} style={{ padding: '4px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: 'none', cursor: 'pointer', fontSize: t.fontSize.xs, color: d.text }}>Arrange by hand</button>
           </>
         ) : (
           <>
             <p style={{ fontSize: '10px', color: d.textMuted, marginBottom: t.space.sm }}>
-              Sections set the order and headings of the financial table, CSV, report and published page. A variable that is not ticked under Outputs stays out, whatever its section.
+              Sections set the order and headings of the Data table, CSV, report and published page. A variable that is not ticked under Outputs stays out, whatever its section.
             </p>
             <button type="button" onClick={() => apply([])} style={{ ...miniButton, marginBottom: t.space.sm, padding: '2px 8px' }}>Reset to sub-models</button>
           </>

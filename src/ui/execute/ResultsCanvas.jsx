@@ -61,7 +61,7 @@ export default function ResultsCanvas({
   const { C: d } = useTheme();
   const [showSeriesPanel, setShowSeriesPanel] = useState(false);
   // Which segment the results below read. One scope for the headline figures, the
-  // charts, the Data table and the financial table, so they cannot disagree.
+  // charts, the Raw data table and the Data table, so they cannot disagree.
   const [segmentChoice, setSegmentChoice] = useState(null);
   // The results filter: a view narrowing (name / sub-model / kind), not the
   // Output Variables curation. It scopes the charts and the tables together;
@@ -133,7 +133,7 @@ export default function ResultsCanvas({
     for (const s of visibleSeries) if (!shown.has(s.key)) merged.add(s.key);
     return merged;
   }, [filterActive, hiddenKeys, filteredSeries, visibleSeries]);
-  // The financial table takes the underlying variable ids: one row per
+  // The Data table takes the underlying variable ids: one row per
   // variable, so an element/aggregate scope is already handled by its own
   // options.
   const statementOnlyIds = useMemo(

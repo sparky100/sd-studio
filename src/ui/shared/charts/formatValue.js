@@ -52,7 +52,7 @@ export function stepMsOf(values, toMs = v => v) {
 // The results' compact number ladder — 1.2k, 3.4M, 5.6B, 7.8T, one decimal
 // on the mantissa. The chart axis, the chart tooltip and the metric cards all
 // read a large number this way, so the same run says "202.3B" wherever it is
-// looked at. The exact value is not lost: the Data table and the CSV keep it
+// looked at. The exact value is not lost: the Raw data table and the CSV keep it
 // (user report: a tooltip read "£202,281,871,053/year" under an axis that
 // read "202.3B").
 export function formatCompactNumber(v) {

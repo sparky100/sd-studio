@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import { buildStatement, differenceStatement, ruleForUnits, aggregateRuleForUnits, periodChoices } from '../../src/engine/statementTable.js';
 
-// The financial table is the one place where the arithmetic is the feature:
+// The Data table is the one place where the arithmetic is the feature:
 // a rate summed as stored values would overstate a year by the number of steps
 // in it, and a ratio averaged with a sum would be meaningless. These tests pin
 // the rules, the periods and the scope.

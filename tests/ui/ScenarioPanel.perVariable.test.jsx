@@ -186,8 +186,8 @@ describe('ScenarioPanel — multi-variable comparison (A)', () => {
   });
 });
 
-describe('ScenarioPanel — financial table', () => {
-  test('offers the financial table, with each scenario selectable as the run shown', async () => {
+describe('ScenarioPanel — Data table', () => {
+  test('offers the Data table, with each scenario selectable as the run shown', async () => {
     getScenarios.mockResolvedValue({ data: fourScenarios() });
     render(<ScenarioPanel model={model()} modelId="m1" userId="u1" />);
     await waitFor(() => expect(screen.getByText('Scenario A')).toBeTruthy());
@@ -196,7 +196,7 @@ describe('ScenarioPanel — financial table', () => {
     act(() => { screen.getByText(/Run & Save Comparison/).click(); });
     await waitFor(() => expect(screen.getByText(/grid seriesList:/)).toBeTruthy());
 
-    fireEvent.click(screen.getByText('Financial table'));
+    fireEvent.click(screen.getByText('Data table'));
     expect(screen.queryByText(/grid seriesList:/)).toBeNull();
     const options = [...document.querySelectorAll('option')].map(o => o.textContent);
     expect(options).toEqual(expect.arrayContaining(['This run', 'Scenario A', 'Scenario B']));

@@ -4,7 +4,7 @@
 //  - WHICH variables are outputs: experimentDefaults.outputVariables, the flat
 //    list ticked in Run → Settings → Outputs. Nothing else decides this.
 //  - HOW they are arranged: model.outputGroups, named ordered sections that a
-//    modeller may author for the financial table, the CSV, the report and the
+//    modeller may author for the Data table, the CSV, the report and the
 //    published page. A section only arranges; a variable in a section that is
 //    not ticked is not shown.
 //

@@ -1,4 +1,4 @@
-// The financial table: the modeller's output sections as rows, reporting
+// The Data table: the modeller's output sections as rows, reporting
 // periods as columns.
 //
 // This is a different question from the results charts. A chart answers "how

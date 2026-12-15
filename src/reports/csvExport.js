@@ -206,7 +206,7 @@ export function buildDefinitionsCsv(rows) {
   return [header.map(csvField).join(','), ...lines].join('\n');
 }
 
-// The financial table as a spreadsheet: lines down, periods across.
+// The Data table as a spreadsheet: lines down, periods across.
 //
 // Deliberately RAW numbers (251000000, not "£251m"): a formatted string is a
 // picture of a number, and Excel cannot sum it. Units and the aggregation rule

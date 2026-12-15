@@ -1,6 +1,6 @@
 // The results views' filter: name, sub-model and kind.
 //
-// One rule for the chart grid, the Data table and the financial table, so a
+// One rule for the chart grid, the Raw data table and the Data table, so a
 // filtered screen cannot show a chart the table does not. Kept pure (no React)
 // so it can be tested without a browser; the filter bar owns the inputs.
 //

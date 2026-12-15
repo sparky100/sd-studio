@@ -1,5 +1,32 @@
 # SD Studio — Sprint Log and Decisions
 
+## "Financial table" renamed to "Data table"; the old Data view is "Raw data"
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+The periods-as-columns table was called the **Financial table**, but it is
+used for any outputs (people, energy, accounts), not only money. The
+published page already hedged by calling it "Table" when no units were money.
+
+### What shipped
+- The Run tab, Run History → Summary and Scenarios label the Statement view
+  **Data table**. The time-step view, previously **Data**, is now
+  **Raw data**, so the two tabs cannot be confused.
+- `tableViewLabel` returns "Data table" for every model (no unit sniffing).
+- The table's CSV downloads as `<model>_data-table.csv`.
+- User-facing text (Report layout help, Run settings), the Help suggestion,
+  `USER_GUIDE.md`, the capability register, the prompt pack (regenerated),
+  `loop_get_format`'s output-sections paragraph and `loop_statement`'s
+  description use the new name. MCP **0.8.84** repacked.
+
+### Not changed
+Internal ids (`'Statement'`/`'Table'` view keys, `statementTable.js`,
+`StatementPanel`, `loop_statement`) and the model format: saved models,
+saved view preferences and published pages are unaffected. Older log entries
+below keep the old name as a dated record.
+
+---
+
 ## Action names: one verb per destination
 **Date:** December 2026 | **Status:** Complete
 
