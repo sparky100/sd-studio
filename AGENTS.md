@@ -22,12 +22,13 @@ ring had one link with the same flat shape.
   grows with the gap between the handles. The view draws every ring step with
   it (`LoopArcEdge`, edge type `loopArc`), so the pair's links arch into an
   oval and longer rings curve round. The layout says so with `arcs`.
-- **Links run round the ring** (follow-up from review of an 8-variable
-  loop): only the boxes at the very top and bottom take their links on their
-  sides. Every other box, the diagonal ones included, takes them on its top
-  and bottom, so a link from a diagonal box leaves its top or bottom centre
-  and sweeps into the side of the top or bottom box, instead of running
-  across from side to side.
+- **The top and bottom boxes are met from above and below** (follow-up
+  from review of an 8-variable loop, where only those two looked odd): the
+  box before the top one sends from its top centre and the box after it
+  receives on its top centre, so the links sweep over into the top box's
+  sides instead of running across in an S. On an even ring the boxes either
+  side of the bottom one meet it from their bottom centres. Every other box
+  keeps its handles.
 - **The loop's type in its middle**, as a causal loop diagram marks it:
   ↻ with R or B (`?` when the polarity is uncertain), at the layout's
   `centre`, drawn in a `ViewportPortal` so it is in exports and cannot be
@@ -40,7 +41,7 @@ other dependency views and the MCP are untouched.
 
 ### Verification
 `tests/ui/focusedLoopGraph.test.js` (+6: the pair side by side with its
-handles; an 8-ring's diagonal boxes on top and bottom; arcs only on rings; an arc between two upward handles arches up,
+handles; an 8-ring's top and bottom boxes met from above and below; arcs only on rings; an arc between two upward handles arches up,
 the return bows down, a minimum pull), `tests/ui/VisualDesignerLoopFocus.test.jsx`
 (+2: a two-variable loop's arcs and marker; no arcs or marker on a phone).
 Focused-dependency, loop focus, export and dominance tests 181 passing;

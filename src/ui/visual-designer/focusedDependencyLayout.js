@@ -322,17 +322,26 @@ export function layoutLoopRing(graph, options = {}) {
     const cx = Math.cos(angle) * radius * stretch, cy = Math.sin(angle) * radius;
     positions[node.id] = { x: Math.round(cx - nodeWidth / 2), y: Math.round(cy - nodeHeight / 2) };
     // The direction of travel round the ring: out on the side it heads to,
-    // in on the side it comes from. Only the boxes at the very top and
-    // bottom travel sideways; every other box, the diagonal ones included,
-    // takes its links on its top and bottom, so a link from a diagonal box
-    // leaves its top (or bottom) centre and sweeps into the side of the box
-    // at the top (or bottom), following the curve of the ring rather than
-    // running across from side to side.
-    const out = Math.abs(Math.sin(angle)) >= 0.92
-      ? (Math.sin(angle) < 0 ? 'right' : 'left')
-      : (Math.cos(angle) > 0 ? 'bottom' : 'top');
+    // in on the side it comes from.
+    const out = side(-Math.sin(angle) * stretch, Math.cos(angle));
     handles[node.id] = { source: out, target: opposite[out] };
   });
+  // The box at the very top takes its links on its sides, so its neighbours
+  // meet it from above: the one before it sends from its top centre and the
+  // one after it receives on its top centre, and the links sweep over into
+  // the top box's sides rather than running across in an S. Likewise the
+  // boxes either side of the one at the very bottom (an even ring) meet it
+  // from their bottom centres.
+  if (count > 2) {
+    const at = i => nodes[(i + count) % count].id;
+    handles[at(-1)].source = 'top';
+    handles[at(1)].target = 'top';
+    if (count % 2 === 0) {
+      const bottom = count / 2;
+      handles[at(bottom - 1)].source = 'bottom';
+      handles[at(bottom + 1)].target = 'bottom';
+    }
+  }
   const xs = Object.values(positions).map(p => p.x), ys = Object.values(positions).map(p => p.y);
   // `arcs`: every step is drawn as an arc bowing away from the ring's centre
   // (loopArcPath), so the links read round as one loop; `centre` is where the
