@@ -14,6 +14,7 @@ import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendin
 
 // Match the Variable Explorer's SD glyphs, with text so type never depends on colour.
 const HANDLE_POSITIONS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
+const VARIABLE_NODE_KINDS = new Set(['stock', 'flow', 'auxiliary', 'constant', 'tableFunction']);
 
 // A step round a loop, drawn as an arc that bows away from the ring's centre
 // (see loopArcPath), so the links of a short loop read as one loop rather than
@@ -45,7 +46,7 @@ const NODE_TYPES = {
 // the view has already shown, so Back still finds it.
 // `canOpenLinks`: false where there is no inspector to set a sign in (Run →
 // Dominance), so the view doesn't invite it.
-export default function FocusedDependencyView({ model, targetId, subModelId, selectedId, onSelect, onRefocus, onExit, palette, loops = [], canOpenLinks = true }) {
+export default function FocusedDependencyView({ model, targetId, subModelId, selectedId, onSelect, onRefocus, onExit, palette, loops = [], canOpenLinks = true, onShowInExplorer = null }) {
   const [history, setHistory] = useState([]);
   const shownLoops = useRef(new Map());
   const resolveLoop = useCallback(id => {
@@ -126,7 +127,7 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
     return <FocusPreparing name={targetName(targetId)} onShowDependencies={() => setDirection('dependencies')}
       onExit={onExit} palette={palette} />;
   }
-  return <DependencyDiagram key={`${targetId}:${direction}`} {...{ model, targetId, selectedId, onSelect, onExit, palette, direction, buildGraph, rememberLoop, rankedLoops, canOpenLinks, knownLoops: loops }}
+  return <DependencyDiagram key={`${targetId}:${direction}`} {...{ model, targetId, selectedId, onSelect, onExit, palette, direction, buildGraph, rememberLoop, rankedLoops, canOpenLinks, knownLoops: loops, onShowInExplorer }}
     restored={restored} previousName={previousName}
     onDirectionChange={mode => {
       setRestored(null);
@@ -151,7 +152,7 @@ export default function FocusedDependencyView({ model, targetId, subModelId, sel
     }} />;
 }
 
-function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, onExit, palette, restored, previousName, onBack, direction, onDirectionChange, buildGraph, rememberLoop, rankedLoops, canOpenLinks, knownLoops }) {
+function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, onExit, palette, restored, previousName, onBack, direction, onDirectionChange, buildGraph, rememberLoop, rankedLoops, canOpenLinks, knownLoops, onShowInExplorer }) {
   const exitButton = useRef(null);
   const diagramRoot = useRef(null);
   useEffect(() => { exitButton.current?.focus(); }, []);
@@ -337,6 +338,8 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     }
   }
   const selected = graph?.nodes.find(node => node.id === selectedId);
+  const explorerTarget = (selected && VARIABLE_NODE_KINDS.has(selected.kind) ? selected : null)
+    || (target && VARIABLE_NODE_KINDS.has(target.kind) ? target : null);
   const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
     border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
   const directionName = direction === 'both' ? 'Dependencies and influences'
@@ -384,6 +387,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
             {throughLoops.loops.map(loop => <option key={loop.stableId} value={loop.stableId}>{loopChoiceLabel(model, loop)}</option>)}
             {throughLoops.more && <option value="more" disabled>More in Model → Loops</option>}
           </select>
+        )}
+        {onShowInExplorer && explorerTarget && (
+          <button type="button" style={buttonStyle} onClick={() => onShowInExplorer(explorerTarget.id, explorerTarget.kind)}>Show in Explorer</button>
         )}
         <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={loopView ? graph.name : graph?.label || target?.name || 'variable'}
           direction={loopView ? 'loop' : graph?.direction === 'boundary' ? 'boundary' : direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />

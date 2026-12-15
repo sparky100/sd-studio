@@ -214,7 +214,7 @@ function segmentsIntersect(p1, p2, p3, p4) {
   return false;
 }
 
-function rectsOverlap(a, b) {
+export function rectsOverlap(a, b) {
   return a.x < b.x + b.width && a.x + a.width > b.x && a.y < b.y + b.height && a.y + a.height > b.y;
 }
 
@@ -227,7 +227,7 @@ function rectsOverlap(a, b) {
 // overlap, the same quantity a SAT-style collision resolver would use.
 // This is what makes minNodeClearance below meaningfully negative for a
 // real overlap, not just "less positive."
-function rectGap(a, b) {
+export function rectGap(a, b) {
   const dxGap = Math.max(b.x - (a.x + a.width), a.x - (b.x + b.width));
   const dyGap = Math.max(b.y - (a.y + a.height), a.y - (b.y + b.height));
   return Math.max(dxGap, dyGap);

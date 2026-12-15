@@ -31,6 +31,8 @@ import ModelDocumentationButton from './panels/ModelDocumentationButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
 import LayoutMenu from './panels/LayoutMenu.jsx';
 import { TidyPreviewOverlay, TidyPreviewBar } from './panels/TidyPreview.jsx';
+import LayoutQualityHint from './panels/LayoutQualityHint.jsx';
+import { assessLayoutQuality } from './layoutQuality.js';
 import { computeGentleTidy } from './gentleTidy.js';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
@@ -1253,6 +1255,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const [dependencyTargetId, setDependencyTargetId] = useState(null);
   const dependencyViewport = useRef(null);
   const dependencySelection = useRef(null);
+  // One-shot request to the Variable Explorer to reveal a variable (clear a
+  // hiding search, open its section, scroll and briefly highlight it).
+  const [explorerReveal, setExplorerReveal] = useState(null);
+  const explorerRevealNonce = useRef(0);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
   // rendering all of them at once makes the canvas unreadable. Auxiliaries/
@@ -2265,6 +2271,27 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     dependencySelection.current = { selectedId, selectedType, rightPanelScope, inspectorOpen, selectedNodeIds, trigger: document.activeElement };
     if (selectedId !== variableId || selectedType !== kind) selectAndNotify(variableId, kind);
     setDependencyTargetId(variableId);
+  }
+
+  // Central "Show in Explorer" destination: leave any Focus view, drop
+  // transient focus-mode filtering, expand the Explorer, select the
+  // variable (without unhiding a manually hidden element) and ask the
+  // Explorer to clear a hiding search, open the section, scroll and flash
+  // the row. Used by Focus surfaces and the Inspector.
+  function revealInExplorer(id, kind) {
+    const variableId = resolveVariableId(id, model);
+    const resolvedKind = VARIABLE_LIST_KEY[kind] ? kind : getNodeType(variableId);
+    if (!VARIABLE_LIST_KEY[resolvedKind]) return;
+    setFocusNodeId(null);
+    setDependencyTargetId(null);
+    if (dependencyViewport.current) {
+      rfInstance?.setViewport(dependencyViewport.current);
+      dependencyViewport.current = null;
+    }
+    dependencySelection.current = null;
+    setExplorerCollapsed(false);
+    select(variableId, resolvedKind);
+    setExplorerReveal({ id: variableId, kind: resolvedKind, nonce: ++explorerRevealNonce.current });
   }
 
   const onNodeClick    = useCallback((_, node) => {
@@ -3767,6 +3794,34 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const subModelConflicts = useMemo(() => containerConflicts(containerRects(fittedNodes))
     .map(([a, b]) => [a.name || 'Unnamed sub-model', b.name || 'Unnamed sub-model']), [fittedNodes]);
 
+  // Layout-quality hint (Design, Full diagram only): assessed on the same
+  // stored positions and visible/node rules the canvas draws, so hidden
+  // elements, hidden or collapsed sub-models and unpositioned variables are
+  // ignored. Never writes: "Preview tidy" goes through handleSDAwareLayout's
+  // own preview path.
+  const layoutQuality = useMemo(() => {
+    if (readOnly || structureView) return null;
+    const hidden = new Set(hiddenElementIds);
+    const collapsed = new Set((displayModel.subModels || [])
+      .filter(sm => !flattenSubModels && displayModel.graph?.subModelLayout?.[sm.id]?.collapsed)
+      .map(sm => sm.id));
+    for (const listKey of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+      for (const variable of model[listKey] || []) {
+        const sm = variable.subModelId ?? variable.sectorId ?? null;
+        if (hiddenSubModelIds.has(sm) || (sm && collapsed.has(sm))) hidden.add(variable.id);
+      }
+    }
+    const chips = new Map();
+    for (const host of satelliteByConstantId.values()) chips.set(host, (chips.get(host) || 0) + 1);
+    return assessLayoutQuality(displayModel, {
+      hiddenIds: hidden,
+      visibleKinds: effectiveVisibleTypes,
+      pinnedIds: model.graph?.[PINS_KEY] || [],
+      satelliteByConstantId,
+      chipCountByConsumerId: chips,
+    });
+  }, [readOnly, structureView, displayModel, model, hiddenElementIds, hiddenSubModelIds, flattenSubModels, effectiveVisibleTypes, satelliteByConstantId]);
+
   function closeMobileInspector() {
     setMobileInspectorOpen(false);
     deselect();
@@ -3795,6 +3850,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
       onSwitchToForms={onSwitchToForms}
       onExplore={openFocus}
+      onShowInExplorer={revealInExplorer}
+      onAddGhost={!readOnly ? addGhostHere : undefined}
+      hiddenIds={hiddenElementIds}
+      onToggleHidden={!readOnly ? toggleElementHidden : undefined}
       onReveal={focusOnCanvas}
       onSelect={selectAndNotify}
       onAskAboutModel={onAskAboutModel}
@@ -3852,6 +3911,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           focusableKinds={structureView ? STRUCTURE_VIEW_KINDS : null}
           hiddenIds={hiddenElementIds}
           onToggleHidden={toggleElementHidden}
+          onExplore={readOnly ? null : openFocus}
+          revealRequest={explorerReveal}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
@@ -4367,6 +4428,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         )}
 
         {!readOnly && <TidyPreviewBar preview={tidyPreview} onCancel={cancelTidyPreview} />}
+        {!readOnly && !structureView && !tidyPreview && (
+          <LayoutQualityHint
+            assessment={layoutQuality}
+            onPreviewTidy={() => handleSDAwareLayout({ preview: true })}
+          />
+        )}
 
         {!readOnly && confirmingRelayoutAll && (
           <ConfirmDialog
@@ -4380,6 +4447,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         {!readOnly && dependencyTargetId && (
           <FocusedDependencyView model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d} loops={allLoops}
             onRefocus={setDependencyTargetId}
+            onShowInExplorer={revealInExplorer}
             onSelect={selectAndNotify} onExit={() => {
               setDependencyTargetId(null);
               if (dependencyViewport.current) rfInstance?.setViewport(dependencyViewport.current);
