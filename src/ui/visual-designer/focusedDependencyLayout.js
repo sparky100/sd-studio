@@ -311,9 +311,14 @@ export function layoutLoopRing(graph, options = {}) {
   const stretch = count >= 6 ? 1.4 : 1;
   const side = (x, y) => Math.abs(x) >= Math.abs(y) ? (x >= 0 ? 'right' : 'left') : (y >= 0 ? 'bottom' : 'top');
   const opposite = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' };
+  // A two-variable loop sits side by side, so it reads left to right and
+  // its two links arch over the top and back underneath: a landscape oval.
+  // Stacked, the pair left a tall empty middle and two parallel lines.
+  const start = count === 2 ? Math.PI : -Math.PI / 2;
   nodes.forEach((node, i) => {
-    // Clockwise on screen (y grows downwards), starting at the top.
-    const angle = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(count, 1);
+    // Clockwise on screen (y grows downwards), starting at the top (the left
+    // for a pair).
+    const angle = start + (2 * Math.PI * i) / Math.max(count, 1);
     const cx = Math.cos(angle) * radius * stretch, cy = Math.sin(angle) * radius;
     positions[node.id] = { x: Math.round(cx - nodeWidth / 2), y: Math.round(cy - nodeHeight / 2) };
     // The direction of travel round the ring: out on the side it heads to,
@@ -322,7 +327,10 @@ export function layoutLoopRing(graph, options = {}) {
     handles[node.id] = { source: out, target: opposite[out] };
   });
   const xs = Object.values(positions).map(p => p.x), ys = Object.values(positions).map(p => p.y);
-  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight,
+  // `arcs`: every step is drawn as an arc bowing away from the ring's centre
+  // (loopArcPath), so the links read round as one loop; `centre` is where the
+  // loop's R/B marker goes, in the same coordinates as `positions`.
+  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight, arcs: count > 1, centre: { x: 0, y: 0 },
     width: count ? Math.max(...xs) + nodeWidth - Math.min(...xs) : 0,
     height: count ? Math.max(...ys) + nodeHeight - Math.min(...ys) : 0 };
 }
@@ -354,4 +362,26 @@ function layoutLoopRectangle(nodes, { nodeWidth, nodeHeight, columnGap = 150, ro
   });
   return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight,
     width: cols * nodeWidth + (cols - 1) * columnGap, height: rows * nodeHeight + (rows - 1) * rowGap };
+}
+
+// A loop step drawn as a curve that leaves its source handle and enters its
+// target handle head on, pulled out at least `minPull` px. React Flow's own
+// bezier scales its pull with the distance along the handle's axis, so two
+// handles facing the same way at the same height (both tops of a side-by-side
+// pair) get no pull at all and the link draws as a straight line. Here the
+// pull grows with the gap between the handles, so such a pair arches outward
+// and the two links of a two-variable loop make an oval. Returns the SVG path
+// and the curve's midpoint for the label.
+export function loopArcPath({ sourceX, sourceY, sourcePosition, targetX, targetY, targetPosition, minPull = 40, pullRatio = 0.4 }) {
+  const facing = { top: [0, -1], bottom: [0, 1], left: [-1, 0], right: [1, 0] };
+  const [sdx, sdy] = facing[sourcePosition] ?? facing.right;
+  const [tdx, tdy] = facing[targetPosition] ?? facing.left;
+  const pull = Math.max(minPull, pullRatio * Math.hypot(targetX - sourceX, targetY - sourceY));
+  const c1x = sourceX + sdx * pull, c1y = sourceY + sdy * pull;
+  const c2x = targetX + tdx * pull, c2y = targetY + tdy * pull;
+  // A cubic bezier at t = 0.5.
+  const labelX = 0.125 * sourceX + 0.375 * c1x + 0.375 * c2x + 0.125 * targetX;
+  const labelY = 0.125 * sourceY + 0.375 * c1y + 0.375 * c2y + 0.125 * targetY;
+  const r = value => Math.round(value * 10) / 10;
+  return { path: `M${r(sourceX)},${r(sourceY)} C${r(c1x)},${r(c1y)} ${r(c2x)},${r(c2y)} ${r(targetX)},${r(targetY)}`, labelX, labelY };
 }

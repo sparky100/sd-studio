@@ -1,5 +1,48 @@
 # SD Studio — Sprint Log and Decisions
 
+## Explore loop: a short loop is drawn as a loop
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot: a two-variable loop (`elves` and
+`elves_quitting`) opened in Explore loop as one box above the other with two
+straight parallel lines between them. It read as two links, not a feedback
+loop. `layoutLoopRing` started every ring at the top, so a pair stacked
+vertically with both handles of each link on the same side at the same x;
+React Flow's bezier scales its pull with the distance along the handle's
+axis, which was zero, so each link drew as a straight line. A three-variable
+ring had one link with the same flat shape.
+
+### Fix
+- **A pair sits side by side** (`layoutLoopRing`): the ring starts on the
+  left for two variables, so the loop reads left to right, out over the top
+  and back underneath.
+- **`loopArcPath`** (pure, `focusedDependencyLayout.js`): a cubic curve that
+  leaves and enters each handle head on, with a pull of at least 40 px that
+  grows with the gap between the handles. The view draws every ring step with
+  it (`LoopArcEdge`, edge type `loopArc`), so the pair's links arch into an
+  oval and longer rings curve round. The layout says so with `arcs`.
+- **The loop's type in its middle**, as a causal loop diagram marks it:
+  ↻ with R or B (`?` when the polarity is uncertain), at the layout's
+  `centre`, drawn in a `ViewportPortal` so it is in exports and cannot be
+  selected.
+
+### Not changed
+Loops of more than 12 variables (the rectangle) and the phone column keep
+their layouts and edges, and get no centre marker. The Design canvas,
+other dependency views and the MCP are untouched.
+
+### Verification
+`tests/ui/focusedLoopGraph.test.js` (+5: the pair side by side with its
+handles; arcs only on rings; an arc between two upward handles arches up,
+the return bows down, a minimum pull), `tests/ui/VisualDesignerLoopFocus.test.jsx`
+(+2: a two-variable loop's arcs and marker; no arcs or marker on a phone).
+Focused-dependency, loop focus, export and dominance tests 181 passing;
+production build succeeds. Before/after:
+`docs/reviews/2026-12/loop-view-{two,four}-variable-{before,after}.png`.
+
+---
+
 ## "Financial table" renamed to "Data table"; the old Data view is "Raw data"
 **Date:** December 2026 | **Status:** Complete
 
