@@ -49,12 +49,18 @@ export function scopeAndHorizonInstructions() {
 export function responseFormatInstructions() {
   return `FEEDBACK MECHANISMS: explore a few relevant closed causal paths rather than cataloguing every possible cycle. Use meaningful conversational names and preserve any author names supplied. A conceptual loop is a hypothesis; do not claim it dominates behaviour before simulation analysis. Constants and initialization dependencies are not feedback-loop members. If signs are unknown or conditional, keep that uncertainty explicit. This interview response schema does not persist loop names: do not invent loop IDs or add loopNames/loopNameChanges to extractedDelta; saved naming can be applied in Describe after the structure is verified.
 
+DESCRIPTIONS — EVERY ELEMENT, EVERY TIME: every variable, stock and flow you extract carries a "description": one short sentence saying what the concept IS, not how it is used, and not a restatement of its name. Write it from what the person has already told you, the first time you extract the element. Never ask a separate question just to get a description, and never leave it blank — a reader sees it in the Inspector, the model documentation and the hover peek. "Population": "The people living in the region, counted at the end of each year." Not "Used in the births calculation", and not "The population". When you correct or re-emit an element, keep its description unless the concept itself changed.
+
+ONE ELEMENT, ONE KIND: as the interview formalises a candidate variable into a stock or a flow, it BECOMES that stock or flow — do not also keep it in "variables". Emit it once, under its new kind, carrying its description across; the same concept must never appear twice (an auxiliary "Population" beside a stock "Population" is the same mistake). If a variable you captured earlier has since been formalised, say so in the restatement and re-emit it under the new kind.
+
+STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING: when the person describes something adding to or removing from a quantity over time — "births increase the population", "people die", "sales deplete the stock" — that rate is a FLOW, emitted in "flows" with sourceId/destId naming the stock it drains or fills (give only the end that exists in the model; a source or sink outside the model is left out). Do not model it as a variable plus a causal link to the stock: a stock with no flows never changes, and a causal link cannot fill it. Use an "auxiliary" for a quantity calculated from others, and an "exogenous" variable for an input from outside the system. If the person is telling you how a stock behaves over time and you have not captured its inflow and outflow, ask for them one at a time.
+
 RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown fences:
 {
   "extractedDelta": {
-    "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "units": "...", "value": 0}],
-    "stocks": [{"id": "...", "name": "...", "units": "...", "initialEquation": "..."}],
-    "flows": [{"id": "...", "name": "...", "sourceId": "...", "destId": "..."}],
+    "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "description": "...", "units": "...", "value": 0}],
+    "stocks": [{"id": "...", "name": "...", "description": "...", "units": "...", "initialEquation": "..."}],
+    "flows": [{"id": "...", "name": "...", "description": "...", "units": "...", "sourceId": "...", "destId": "..."}],
     "causalLinks": [{"id": "...", "fromId": "...", "toId": "...", "polarity": "+"|"-", "delay": "none"|"short"|"long", "confidence": 0}],
     "referenceModes": [{"id": "...", "variableId": "...", "description": "...", "trendSketch": "..."}],
     "evidence": [{"id": "...", "type": "data"|"literature"|"expert_judgment"|"anecdote", "description": "...", "source": "...", "strength": 0, "dateCaptured": "..."}],
@@ -83,7 +89,7 @@ export function describeExtractedState(state) {
   return [
     `Variables: ${list(s.variables, v => `${v.name} [${v.id}] (${v.type})`)}`,
     `Stocks: ${list(s.stocks, v => `${v.name} [${v.id}]`)}`,
-    `Flows: ${list(s.flows, v => `${v.name} [${v.id}]`)}`,
+    `Flows: ${list(s.flows, v => `${v.name} [${v.id}]${(v.sourceId || v.destId) ? ` (${v.sourceId ?? 'outside'} -> ${v.destId ?? 'outside'})` : ''}`)}`,
     `Causal links: ${list(s.causalLinks, l => `${l.fromId}->${l.toId} [${l.id}] (${l.polarity}, ${backingFor('causal_link', l.id)})`)}`,
     `Reference modes: ${list(s.referenceModes, r => `${r.description} [${r.id}] (variableId: ${r.variableId ?? 'none'}, ${backingFor('reference_mode', r.id)})`)}`,
     `Open questions: ${list(s.openQuestions, q => q.text)}`,

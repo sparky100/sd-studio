@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   emptyExtractedState,
   mergeExtractedStateDelta,
+  collapseFormalisedVariables,
   defaultIsConverged,
   defaultExtractModel,
   remapDraftIds,
@@ -134,7 +135,97 @@ describe('mergeExtractedStateDelta', () => {
     expect(first.backingLinks).toHaveLength(1);
     expect(first.backingLinks[0].targetId).toBe('cl1');
   });
+
+  test('a stock that formalises an earlier candidate variable leaves one element, not two', () => {
+    const first = mergeExtractedStateDelta(emptyExtractedState(), {
+      variables: [{ id: 'v_pop', name: 'Population', type: 'auxiliary' }],
+      causalLinks: [{ id: 'cl1', fromId: 'v_pop', toId: 'v_births', polarity: '+' }],
+    });
+    const second = mergeExtractedStateDelta(first.state, {
+      stocks: [{ id: 's_pop', name: 'Population' }],
+    });
+    expect(second.state.stocks).toHaveLength(1);
+    expect(second.state.variables).toEqual([]);
+    expect(second.state.causalLinks[0].fromId).toBe('s_pop');
+    expect(second.deltaSize).toBe(1);
+  });
+
+  test('a turn that only re-adds a formalised variable is not progress', () => {
+    const state = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's_pop', name: 'Population' }],
+    }).state;
+    const repeat = mergeExtractedStateDelta(state, {
+      variables: [{ id: 'v_pop', name: 'population', type: 'auxiliary' }],
+    });
+    expect(repeat.state.variables).toEqual([]);
+    expect(repeat.deltaSize).toBe(0);
+  });
 });
+
+describe('collapseFormalisedVariables', () => {
+  const stateWith = extra => ({ ...emptyExtractedState(), ...extra });
+
+  test('a candidate variable formalised as a stock is dropped and its causal links follow the stock', () => {
+    const collapsed = collapseFormalisedVariables(stateWith({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      variables: [{ id: 'v_pop', name: 'population', type: 'auxiliary' }],
+      causalLinks: [{ id: 'cl1', fromId: 'v_pop', toId: 'v_births', polarity: '+' }],
+    }));
+    expect(collapsed.variables).toEqual([]);
+    expect(collapsed.stocks).toHaveLength(1);
+    expect(collapsed.causalLinks[0]).toMatchObject({ id: 'cl1', fromId: 's_pop', toId: 'v_births' });
+  });
+
+  test('the stock inherits the candidate description when it has none of its own', () => {
+    const collapsed = collapseFormalisedVariables(stateWith({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      variables: [{ id: 'v_pop', name: 'Population', type: 'auxiliary', description: '  The people living in the region.  ' }],
+    }));
+    expect(collapsed.stocks[0].description).toBe('The people living in the region.');
+  });
+
+  test('a description the stock already has wins over the candidate\'s', () => {
+    const collapsed = collapseFormalisedVariables(stateWith({
+      stocks: [{ id: 's_pop', name: 'Population', description: 'Residents counted each year.' }],
+      variables: [{ id: 'v_pop', name: 'Population', type: 'auxiliary', description: 'stale' }],
+    }));
+    expect(collapsed.stocks[0].description).toBe('Residents counted each year.');
+  });
+
+  test('a variable re-emitted under the same id as a stock is dropped too', () => {
+    const collapsed = collapseFormalisedVariables(stateWith({
+      stocks: [{ id: 'x1', name: 'Population' }],
+      variables: [{ id: 'x1', name: 'People', type: 'auxiliary' }],
+    }));
+    expect(collapsed.variables).toEqual([]);
+    expect(collapsed.stocks).toHaveLength(1);
+  });
+
+  test('reference modes and backing links follow the stock; a feedback-loop target is left alone', () => {
+    const collapsed = collapseFormalisedVariables(stateWith({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      variables: [{ id: 'v_pop', name: 'Population', type: 'auxiliary' }],
+      referenceModes: [{ id: 'rm1', variableId: 'v_pop', trendSketch: 'up' }],
+      backingLinks: [
+        { id: 'bl1', recordType: 'evidence', recordId: 'ev1', targetType: 'variable', targetId: 'v_pop' },
+        { id: 'bl2', recordType: 'evidence', recordId: 'ev1', targetType: 'feedback_loop', targetId: 'loop-1' },
+      ],
+    }));
+    expect(collapsed.referenceModes[0].variableId).toBe('s_pop');
+    expect(collapsed.backingLinks[0].targetId).toBe('s_pop');
+    expect(collapsed.backingLinks[1].targetId).toBe('loop-1');
+  });
+
+  test('unrelated variables are untouched, and nothing is renamed when there is no duplicate', () => {
+    const before = stateWith({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      variables: [{ id: 'v_dr', name: 'death rate', type: 'auxiliary', description: 'Deaths per person per year.' }],
+      causalLinks: [{ id: 'cl1', fromId: 'v_dr', toId: 's_pop', polarity: '-' }],
+    });
+    expect(collapseFormalisedVariables(before)).toEqual(before);
+  });
+});
+
 
 describe('defaultIsConverged', () => {
   test('false with fewer than 3 recorded turns', () => {
@@ -192,6 +283,38 @@ describe('defaultExtractModel', () => {
     expect(model.assumptions).toEqual(sessionState.extractedState.assumptions);
     expect(model.backingLinks).toEqual(sessionState.extractedState.backingLinks);
     expect(model.openQuestions).toEqual(sessionState.extractedState.openQuestions);
+  });
+
+  test('carries each element\'s description into the promoted model, flows included', () => {
+    const model = defaultExtractModel({
+      extractedState: {
+        ...emptyExtractedState(),
+        stocks: [{ id: 's1', name: 'Population', description: ' The people living in the region. ' }],
+        flows: [{ id: 'f1', name: 'Births', units: 'people/year', description: 'People born each year.' }],
+      },
+    });
+    expect(model.stocks[0].description).toBe('The people living in the region.');
+    expect(model.flows[0].description).toBe('People born each year.');
+    expect(model.flows[0].units).toBe('people/year');
+  });
+
+  test('an older saved session holding both a candidate variable and the stock it became promotes one element', () => {
+    const model = defaultExtractModel({
+      extractedState: {
+        ...emptyExtractedState(),
+        stocks: [{ id: 's_pop', name: 'Population' }],
+        variables: [
+          { id: 'v_pop', name: 'Population', type: 'auxiliary', description: 'The people living in the region.' },
+          { id: 'v_births', name: 'Births', type: 'auxiliary', description: 'People born each year.' },
+        ],
+        causalLinks: [{ id: 'cl1', fromId: 'v_pop', toId: 'v_births', polarity: '+' }],
+      },
+    });
+    expect(model.stocks).toHaveLength(1);
+    expect(model.auxiliaries).toHaveLength(1);
+    expect(model.auxiliaries[0].name).toBe('Births');
+    expect(model.stocks[0].description).toBe('The people living in the region.');
+    expect(model.causalLinks[0].fromId).toBe('s_pop');
   });
 });
 
@@ -358,6 +481,20 @@ describe('describeExtractedState', () => {
     expect(() => describeExtractedState(undefined)).not.toThrow();
     expect(() => describeExtractedState({})).not.toThrow();
   });
+
+  // A flow without its endpoints is a rate attached to nothing, so the AI has
+  // to see which stock each one fills or drains in order to keep it that way.
+  test('shows which stock each flow fills or drains', () => {
+    const summary = describeExtractedState({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      flows: [
+        { id: 'f_births', name: 'Births', destId: 's_pop' },
+        { id: 'f_deaths', name: 'Deaths', sourceId: 's_pop' },
+      ],
+    });
+    expect(summary).toContain('Births [f_births] (outside -> s_pop)');
+    expect(summary).toContain('Deaths [f_deaths] (s_pop -> outside)');
+  });
 });
 
 describe('strategy modules', () => {
@@ -393,6 +530,18 @@ describe('strategy modules', () => {
     for (const s of strategies) {
       const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');
       expect(prompt).toContain('LEVERAGE, NOT JUST NUMBERS');
+    }
+  });
+
+  test('buildTurnPrompt requires a description on every extracted element, and one kind per element', () => {
+    for (const s of strategies) {
+      const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');
+      expect(prompt).toContain('DESCRIPTIONS — EVERY ELEMENT, EVERY TIME');
+      expect(prompt).toContain('ONE ELEMENT, ONE KIND');
+      expect(prompt).toContain('STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING');
+      expect(prompt).toContain('"variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "description"');
+      expect(prompt).toContain('"stocks": [{"id": "...", "name": "...", "description"');
+      expect(prompt).toContain('"flows": [{"id": "...", "name": "...", "description": "...", "units"');
     }
   });
 
