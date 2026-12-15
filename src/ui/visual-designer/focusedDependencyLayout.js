@@ -322,8 +322,15 @@ export function layoutLoopRing(graph, options = {}) {
     const cx = Math.cos(angle) * radius * stretch, cy = Math.sin(angle) * radius;
     positions[node.id] = { x: Math.round(cx - nodeWidth / 2), y: Math.round(cy - nodeHeight / 2) };
     // The direction of travel round the ring: out on the side it heads to,
-    // in on the side it comes from.
-    const out = side(-Math.sin(angle) * stretch, Math.cos(angle));
+    // in on the side it comes from. Only the boxes at the very top and
+    // bottom travel sideways; every other box, the diagonal ones included,
+    // takes its links on its top and bottom, so a link from a diagonal box
+    // leaves its top (or bottom) centre and sweeps into the side of the box
+    // at the top (or bottom), following the curve of the ring rather than
+    // running across from side to side.
+    const out = Math.abs(Math.sin(angle)) >= 0.92
+      ? (Math.sin(angle) < 0 ? 'right' : 'left')
+      : (Math.cos(angle) > 0 ? 'bottom' : 'top');
     handles[node.id] = { source: out, target: opposite[out] };
   });
   const xs = Object.values(positions).map(p => p.x), ys = Object.values(positions).map(p => p.y);

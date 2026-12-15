@@ -137,6 +137,20 @@ describe('layoutLoopRing', () => {
     expect(layout.handles.v0.source).toBe('right');
   });
 
+  test('in a ring of 8 only the top and bottom boxes take links on their sides; the diagonals use top and bottom', () => {
+    const layout = layoutLoopRing(ring(8));
+    expect(layout.handles).toEqual({
+      v0: { source: 'right', target: 'left' },
+      v1: { source: 'bottom', target: 'top' },
+      v2: { source: 'bottom', target: 'top' },
+      v3: { source: 'bottom', target: 'top' },
+      v4: { source: 'left', target: 'right' },
+      v5: { source: 'top', target: 'bottom' },
+      v6: { source: 'top', target: 'bottom' },
+      v7: { source: 'top', target: 'bottom' },
+    });
+  });
+
   test('a two-variable loop sits side by side, its links arching over the top and back underneath', () => {
     const layout = layoutLoopRing(ring(2));
     const { v0, v1 } = layout.positions;
