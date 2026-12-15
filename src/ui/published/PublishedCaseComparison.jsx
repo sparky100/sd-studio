@@ -151,7 +151,7 @@ export function ShowAllCharts({ hidden, onShow }) {
 
 // The charts grouped the way the author arranged the outputs: by the
 // author's output sections when the model has them (the same sections the
-// financial table and the PDF use), otherwise by sub-model. Null renders
+// Data table and the PDF use), otherwise by sub-model. Null renders
 // flat. Each group is shaped like a sub-model so ResultsSubGroup can draw it.
 export function publishedOutputGroups(items, model) {
   if (!model) return null;
@@ -243,7 +243,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const batch = useBatchSimulation();
   // A finished batch the page kept from an earlier visit to this view. The
-  // view unmounts when the visitor opens the financial table or "Try it", so
+  // view unmounts when the visitor opens the Data table or "Try it", so
   // without this, coming back ran every case again.
   const kept = Array.isArray(initialResults) && initialResults.length > 0 ? initialResults : null;
   const [started, setStarted] = useState(!!kept);
@@ -299,7 +299,7 @@ export default function PublishedCaseComparison({ model, cases, exposedOutputIds
     // is a state setter; the result is the only dependency.
   }, [baseResult]);
 
-  // The whole batch is handed up too, so the financial table can offer the
+  // The whole batch is handed up too, so the Data table can offer the
   // cases without running the model a second time when the visitor switches
   // to it (the comparison view unmounts, so its state alone would not do).
   // Guarded by a signature: the batch hook returns a fresh array on every

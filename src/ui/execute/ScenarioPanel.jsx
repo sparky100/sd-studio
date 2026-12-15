@@ -26,11 +26,11 @@ const SCENARIO_PAGE = 10;
 // Per variable first, matching the Run tab / Run History's own default —
 // Scenarios never offered Diagram (a scenario has no single "the" model
 // snapshot the way a saved run does — each variant has its own).
-// The financial table is offered here as on the Run tab and the published
+// The Data table is offered here as on the Run tab and the published
 // simulator: each scenario carries its own model and result, so the table's
 // run picker can show any scenario, or its difference from the baseline.
 const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement'];
-const VIEW_LABELS = { Table: 'Data', Statement: 'Financial table' };
+const VIEW_LABELS = { Table: 'Raw data', Statement: 'Data table' };
 
 // listOverridableVariables() returns lowercase semantic kinds ('constant' /
 // 'stock-initial') — format them for display here rather than in the engine.

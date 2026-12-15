@@ -762,10 +762,10 @@ describe('SimulatorPage — outputs grouped by sub-model', () => {
   });
 });
 
-// The financial table on the public page: the owner's sections as rows, the
+// The Data table on the public page: the owner's sections as rows, the
 // periods across, and only the outputs the owner exposed. The CSV follows the
 // page's download switch, like the documentation and case-comparison PDFs.
-describe('SimulatorPage — financial table', () => {
+describe('SimulatorPage — Data table', () => {
   const sectionedModel = () => ({
     ...modelJson,
     stocks: [

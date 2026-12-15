@@ -186,12 +186,11 @@ export function exposedOutputsFor(exposedOutputs, model) {
   return new Set(Array.isArray(ticked) ? ticked : []);
 }
 
-// The tab name. "Financial table" only when the model's numbers are money;
-// otherwise a plain "Table", which is what a population or energy model is.
-export function tableViewLabel(model) {
-  const isMoney = (model?.stocks || []).concat(model?.auxiliaries || [], model?.flows || [])
-    .some(v => /^(£|\$|€|¥|gbp|usd|eur|dollar|pound|euro|yen)/i.test(String(v?.units || '').trim()));
-  return isMoney ? 'Financial table' : 'Table';
+// The tab name. "Data table" for every model: the table reads money, people
+// and energy alike, so the name no longer depends on the units. Kept as a
+// function so the page and its tests share one source for the label.
+export function tableViewLabel() {
+  return 'Data table';
 }
 
 // What a visitor reads when there is nothing to chart. Not app wording.
@@ -841,7 +840,7 @@ export default function SimulatorPage({ modelId }) {
           {/* The three views. The cases are the deliverable — a client wants
               the cases the consultant ran for them — so the comparison is
               what a visitor sees first. "Try it" is the interactive model;
-              "Financial table" is the same run read as a statement. */}
+              "Data table" is the same run read as a statement. */}
           {(!cannotRun || hasCases) && (
             <div role="group" aria-label="View" style={{ display: 'inline-flex', gap: '2px', marginBottom: t.space.md }}>
               {hasCases && (

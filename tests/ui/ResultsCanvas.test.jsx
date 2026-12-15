@@ -57,7 +57,7 @@ describe('ResultsCanvas', () => {
     rerender(<ResultsCanvas model={model()} result={result()} view="Table" hiddenKeys={new Set()} />);
     expect(screen.getByRole('table')).toBeTruthy();
 
-    // The financial table: sections as rows, periods as columns.
+    // The Data table: sections as rows, periods as columns.
     rerender(<ResultsCanvas model={model()} result={result()} view="Statement" hiddenKeys={new Set()} />);
     expect(screen.getByText('Periods')).toBeTruthy();
     expect(screen.getByRole('columnheader', { name: 'Line' })).toBeTruthy();
@@ -168,7 +168,7 @@ describe('ResultsCanvas — comparisons', () => {
 });
 
 // The Run/Results segment scope: one picker above the charts, and the Data
-// and financial tables read the same choice.
+// and Data tables read the same choice.
 describe('ResultsCanvas — segment scope', () => {
   const segmentedModel = () => model({
     stocks: [{ id: 's_pop', name: 'Population', units: 'people', subscript: 'seg', initialEquation: '0' }],
@@ -209,7 +209,7 @@ describe('ResultsCanvas — segment scope', () => {
     expect(screen.queryByLabelText('Segment')).toBeNull();
   });
 
-  test('the financial table follows the same choice', () => {
+  test('the Data table follows the same choice', () => {
     render(<ResultsCanvas model={segmentedModel()} result={segmentedResult()} view="Statement" hiddenKeys={new Set()} />);
     fireEvent.change(screen.getByLabelText('Segment'), { target: { value: '__all_segments__' } });
     expect(screen.getAllByText('Population (all segments)').length).toBeGreaterThan(0);

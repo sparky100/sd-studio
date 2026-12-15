@@ -45,7 +45,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.83';
+export const VERSION = '0.8.84';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -201,7 +201,7 @@ export function formatGuide(example = 'basic') {
     '',
     'MCP SCENARIO CONVENIENCE: the file schema above uses variable IDs. loop_save_model additionally accepts names in scenario overrides and resolves them to IDs before writing the file. loop_compare_scenarios can run saved scenarios (saved: "all"). To try values without saving them, use set on loop_run_model instead.',
     '',
-    'OUTPUT SECTIONS (optional): "outputGroups": [{ "id", "name", "variableIds": [ids] }]. Which variables are outputs is the experimentDefaults.outputVariables list; sections only arrange those outputs, as a named, ordered layout for the financial table, the CSV and the run report. Without sections the layout follows the sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. for a financial model "Profit & loss", "Cash & funding", "Customers". Each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections, which also ticks any variable it names as an output.',
+    'OUTPUT SECTIONS (optional): "outputGroups": [{ "id", "name", "variableIds": [ids] }]. Which variables are outputs is the experimentDefaults.outputVariables list; sections only arrange those outputs, as a named, ordered layout for the Data table, the CSV and the run report. Without sections the layout follows the sub-models, which is usually enough. Add sections only when the reading order should differ from the sub-models, e.g. for a financial model "Profit & loss", "Cash & funding", "Customers". Each variableId is a stock, flow or auxiliary id, and a variable belongs to one section. loop_edit_model can set them afterwards with set_output_sections, which also ticks any variable it names as an output.',
   ];
   const exampleModel = example === 'with-data'
     ? referenceModels.find(m => m.id === 'ref-fit-to-data-walkthrough')
@@ -1249,7 +1249,7 @@ async function assertSubModel(args, original) {
 }
 
 // ── The numbers by period ────────────────────────────────────────────────────
-// The same table Loop's Financial view builds: output sections as rows,
+// The same table Loop's Data table builds: output sections as rows,
 // periods as columns, each row carrying its aggregation rule. Pure data, so an
 // assistant answers "what was revenue in 2027" from the model's own arithmetic
 // rather than re-deriving it.

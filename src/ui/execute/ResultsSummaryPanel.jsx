@@ -21,7 +21,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // (since renamed "Edit") and the Flow variable kind respectively. Display labels only — `view`
 // state and every `view === 'Table'|'Flow'` comparison below keep the
 // original values as their stable id.
-const VIEW_LABELS = { Table: 'Data', Flow: 'Diagram', Statement: 'Financial table' };
+const VIEW_LABELS = { Table: 'Raw data', Flow: 'Diagram', Statement: 'Data table' };
 
 // 4A (FN-25, widened): `comparisons` — [{id,label,series,chartData}], built
 // by ResultsShell from its own comparisonRunIds/cache — the saved-run

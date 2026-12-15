@@ -18,7 +18,7 @@
 // about.
 //
 // Units use "£" rather than a spelled-out currency symbol on purpose: it is
-// the spelling Loop's own financial table and model documentation display, and
+// the spelling Loop's own Data table and model documentation display, and
 // an unregistered symbol degrades to the symbolic units check rather than
 // producing a false dimension error.
 

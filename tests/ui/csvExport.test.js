@@ -276,7 +276,7 @@ describe('buildResultsCsv — output sections', () => {
   });
 });
 
-// The financial table's spreadsheet export: lines down, periods across, raw
+// The Data table's spreadsheet export: lines down, periods across, raw
 // numbers (a formatted "£251m" cannot be summed in Excel), units and the
 // aggregation rule in their own columns so the file explains itself.
 describe('buildStatementCsv', () => {

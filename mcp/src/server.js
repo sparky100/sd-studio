@@ -192,7 +192,7 @@ server.registerTool('loop_assert_model', {
 
 server.registerTool('loop_statement', {
   title: 'The numbers by period',
-  description: 'Run the model and report its output sections as a statement: the sections and their lines as rows, reporting periods as columns. Periods are years, quarters or months from the model\'s Start Date, or equal slices of the run when it has no dates. Each line says how it is aggregated — a rate summed over the period, a level read at period end, a per-unit figure averaged — and a period the run only partly covers is marked. Use format:"json" for the table as data.',
+  description: 'Run the model and report its output sections as the app\'s Data table: the sections and their lines as rows, reporting periods as columns. Periods are years, quarters or months from the model\'s Start Date, or equal slices of the run when it has no dates. Each line says how it is aggregated — a rate summed over the period, a level read at period end, a per-unit figure averaged — and a period the run only partly covers is marked. Use format:"json" for the table as data.',
   inputSchema: {
     model: modelArg,
     file: fileArg,

@@ -425,7 +425,7 @@ export default function RunSettingsPanel({ model, isMobile, onChange, lastRunMet
       >
       <div>
         <p style={{ fontSize: '10px', color: d.textMuted }}>
-          Sections set the order and headings of the financial table, CSV, report and published page. Arrange them in the Financial table, where you can see the effect.
+          Sections set the order and headings of the Data table, CSV, report and published page. Arrange them in the Data table view, where you can see the effect.
         </p>
       </div>
       </SettingsGroup>

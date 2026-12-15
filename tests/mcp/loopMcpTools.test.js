@@ -851,7 +851,7 @@ describe('hard-coded numbers', () => {
   });
 });
 
-// The numbers by period: the same table the app's Financial view builds, so an
+// The numbers by period: the same table the app's Data table builds, so an
 // assistant's answer and the screen cannot disagree.
 describe('loop_statement', () => {
   const model = () => ({

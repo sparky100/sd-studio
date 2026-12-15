@@ -29,7 +29,7 @@ describe('OutputLayoutEditor', () => {
   test('a model not yet arranged says headings follow the sub-models, and "Arrange by hand" copies them into sections', () => {
     const onChange = vi.fn();
     render(<Editor onChange={onChange} />);
-    expect(screen.getByText(/financial table, CSV and report group outputs by sub-model/)).toBeTruthy();
+    expect(screen.getByText(/Data table, CSV and report group outputs by sub-model/)).toBeTruthy();
     fireEvent.click(screen.getByText('Arrange by hand'));
     const written = onChange.mock.calls.at(-1)[0];
     expect(written.outputGroups.map(g => g.name)).toEqual(['Bills', 'Emissions']);
