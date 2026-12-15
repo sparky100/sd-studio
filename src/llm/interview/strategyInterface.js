@@ -83,6 +83,7 @@ function sameExtractedItem(a, b) {
 export function mergeExtractedStateDelta(current, delta) {
   const merged = { ...emptyExtractedState(), ...(current || {}) };
   let deltaSize = 0;
+  const touchedVariables = new Set();
   for (const key of EXTRACTED_STATE_LIST_KEYS) {
     const items = delta?.[key];
     if (!Array.isArray(items) || items.length === 0) continue;
@@ -97,10 +98,20 @@ export function mergeExtractedStateDelta(current, delta) {
       if (previous && sameExtractedItem(previous, next)) continue;
       byId.set(item.id, next);
       deltaSize++;
+      if (key === 'variables') touchedVariables.add(item.id);
     }
     merged[key] = [...byId.values()];
   }
-  return { state: merged, deltaSize };
+  // A concept the interview first captured as a variable and then
+  // formalised as a stock is one element, not two (see
+  // collapseFormalisedVariables). A candidate the delta itself proposed and
+  // then loses to its stock is not progress, so it does not defer the
+  // convergence suggestion; a candidate already held from an earlier turn
+  // was counted then and is left alone here.
+  const collapsed = collapseFormalisedVariables(merged);
+  const keptVariableIds = new Set((collapsed.variables || []).map(v => v.id));
+  const droppedThisTurn = [...touchedVariables].filter(id => !keptVariableIds.has(id)).length;
+  return { state: collapsed, deltaSize: Math.max(0, deltaSize - droppedThisTurn) };
 }
 
 // Convergence = the last 3 turns each contributed zero new/changed elements
@@ -114,6 +125,70 @@ export function defaultIsConverged(sessionState) {
   return recent.slice(-CONVERGED_STREAK).every(n => n === 0);
 }
 
+// One concept is one element. The interview first captures a candidate
+// "variable" from what the person says, then may formalise the same concept
+// as a stock (or a flow). Both used to be promoted, so an interview about
+// population produced an auxiliary "Population" beside a stock "Population"
+// — a duplicate name, a placeholder 0 equation, and the causal links left
+// pointing at the auxiliary instead of the stock.
+//
+// Formalisation supersedes the candidate: the stock/flow wins, its
+// description is taken from the candidate when it has none of its own, and
+// every reference to the dropped variable's id (causal links, reference
+// modes, backing links) is pointed at the stock/flow. A variable re-emitted
+// under the same id as a stock/flow is collapsed the same way.
+export function collapseFormalisedVariables(state) {
+  const s = { ...emptyExtractedState(), ...(state || {}) };
+  const variables = s.variables || [];
+  if (variables.length === 0) return s;
+
+  const formalByName = new Map();
+  const formalIds = new Set();
+  for (const key of ['stocks', 'flows']) {
+    for (const item of s[key] || []) {
+      if (!item) continue;
+      if (item.id != null) formalIds.add(item.id);
+      if (!item.name) continue;
+      const name = normalizeElementName(item.name);
+      if (!formalByName.has(name)) formalByName.set(name, item.id);
+    }
+  }
+
+  const dropped = new Map();          // variable id -> formal element id
+  const carriedDescriptions = new Map(); // formal element id -> description
+  const kept = [];
+  for (const variable of variables) {
+    if (!variable) continue;
+    const byName = variable.name ? formalByName.get(normalizeElementName(variable.name)) : undefined;
+    const sameId = variable.id != null && formalIds.has(variable.id);
+    if (byName == null && !sameId) { kept.push(variable); continue; }
+    const target = byName ?? variable.id;
+    if (variable.id != null) dropped.set(variable.id, target);
+    const description = typeof variable.description === 'string' ? variable.description.trim() : '';
+    if (target != null && description) carriedDescriptions.set(target, description);
+  }
+  if (dropped.size === 0) return s;
+
+  const remap = id => (id != null && dropped.has(id) ? dropped.get(id) : id);
+  const withCarriedDescription = item => {
+    const carried = carriedDescriptions.get(item?.id);
+    if (!carried || String(item?.description || '').trim() !== '') return item;
+    return { ...item, description: carried };
+  };
+
+  return {
+    ...s,
+    variables: kept,
+    stocks: (s.stocks || []).map(withCarriedDescription),
+    flows: (s.flows || []).map(withCarriedDescription),
+    causalLinks: (s.causalLinks || []).map(l => ({ ...l, fromId: remap(l.fromId), toId: remap(l.toId) })),
+    referenceModes: (s.referenceModes || []).map(r => ({ ...r, variableId: remap(r.variableId) })),
+    backingLinks: (s.backingLinks || []).map(a => (
+      a.targetType === 'feedback_loop' ? a : { ...a, targetId: remap(a.targetId) }
+    )),
+  };
+}
+
 // Maps accumulated ExtractedState onto the promotable subset of the live
 // Loop model schema. This produces a structural skeleton — stocks/flows
 // without equations, causal links with delay/confidence but no equations —
@@ -122,23 +197,27 @@ export function defaultIsConverged(sessionState) {
 // (their ids get remapped alongside everything else on promotion, see
 // remapDraftIds below).
 export function defaultExtractModel(sessionState) {
-  const s = sessionState?.extractedState || emptyExtractedState();
+  // Also collapses an older saved session, whose state may still hold the
+  // auxiliary a stock was later formalised from.
+  const s = collapseFormalisedVariables(sessionState?.extractedState || emptyExtractedState());
+  const text = value => (typeof value === 'string' ? value.trim() : '');
 
   const stocks = (s.stocks || []).map(v => ({
     id: v.id, name: v.name, units: v.units || '',
     initialEquation: v.initialEquation || '0', nonNegative: false,
-    description: v.description || '',
+    description: text(v.description),
   }));
   const flows = (s.flows || []).map(v => ({
     id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0',
     sourceStockId: v.sourceId || null, destStockId: v.destId || null, biflow: false,
+    description: text(v.description),
   }));
   const auxiliaries = (s.variables || [])
     .filter(v => v.type === 'auxiliary')
-    .map(v => ({ id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0', description: v.description || '' }));
+    .map(v => ({ id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0', description: text(v.description) }));
   const constants = (s.variables || [])
     .filter(v => v.type === 'exogenous')
-    .map(v => ({ id: v.id, name: v.name, units: v.units || '', value: v.value ?? 0, description: v.description || '' }));
+    .map(v => ({ id: v.id, name: v.name, units: v.units || '', value: v.value ?? 0, description: text(v.description) }));
 
   return {
     stocks, flows, auxiliaries, constants,

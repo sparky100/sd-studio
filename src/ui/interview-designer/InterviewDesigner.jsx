@@ -1,7 +1,7 @@
 import { useState, useEffect, useMemo } from 'react';
 import { callLLM } from '../../llm/apiClient.js';
 import { getStrategy, STRATEGY_LIST, suggestSwitch } from '../../llm/interview/controller.js';
-import { emptyExtractedState, mergeExtractedStateDelta, remapDraftIds, matchDraftToExisting, dropDuplicateLinks } from '../../llm/interview/strategyInterface.js';
+import { emptyExtractedState, mergeExtractedStateDelta, remapDraftIds, matchDraftToExisting, dropDuplicateLinks, collapseFormalisedVariables } from '../../llm/interview/strategyInterface.js';
 import { getInterviewSessions, getInterviewSession, createInterviewSession, updateInterviewSession } from '../../db/models.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
@@ -84,7 +84,10 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
           setActiveStrategy(full.active_strategy);
           setTranscript(full.transcript || []);
           const stored = full.extracted_state || {};
-          setExtractedState({ ...emptyExtractedState(), ...stored });
+          // An older saved session may still hold the candidate variable a
+          // stock was later formalised from; collapse it so the draft shows
+          // one element and promoting cannot add two.
+          setExtractedState(collapseFormalisedVariables({ ...emptyExtractedState(), ...stored }));
           setPromotedIds(new Set(stored.__promotedIds || []));
           setPromotedIdMap(stored.__promotedIdMap || {});
         }
@@ -243,6 +246,17 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
     if (dropped.causalLinks) notes.push(`${dropped.causalLinks} causal link${dropped.causalLinks === 1 ? '' : 's'} skipped — couldn't resolve both ends`);
     if (dropped.backingLinks) notes.push(`${dropped.backingLinks} evidence/assumption link${dropped.backingLinks === 1 ? '' : 's'} skipped — couldn't resolve ${dropped.backingLinks === 1 ? 'its' : 'their'} target`);
 
+    // Every element should arrive described. The AI is told to write one for
+    // each element; when it hasn't, say so at the moment of promotion rather
+    // than leaving the gap inside the documentation.
+    const undescribed = ['stocks', 'flows', 'auxiliaries', 'constants']
+      .flatMap(key => remapped[key] || [])
+      .filter(item => typeof item.description !== 'string' || item.description.trim() === '')
+      .map(item => item.name);
+    if (undescribed.length) {
+      notes.push(`${undescribed.length} promoted element${undescribed.length === 1 ? '' : 's'} came without a description (${undescribed.slice(0, 4).join(', ')}${undescribed.length > 4 ? ', …' : ''}) — add ${undescribed.length === 1 ? 'it' : 'them'} from Draw's Inspector`);
+    }
+
     const message = `✓ Promoted ${summary}${notes.length ? ' — ' + notes.join('; ') : ''}.`;
     setTranscript(m => [...m, { role: 'assistant', content: message, system: true }]);
     finishPromoteStatus({ phase: 'done', tone: notes.length ? 'info' : 'success', message });
@@ -267,15 +281,31 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
 
   const causalLinks = extractedState.causalLinks || [];
   const backedCount = causalLinks.filter(l => linkBacking(l, extractedState.backingLinks) !== 'unbacked').length;
+  // Descriptions are required of every extracted element (see
+  // sharedInstructions). Counting them here makes a gap visible while the
+  // interview is still running, which is when it can be closed.
+  const draftElements = [...(extractedState.stocks || []), ...(extractedState.flows || []), ...(extractedState.variables || [])];
+  const describedCount = draftElements.filter(e => typeof e.description === 'string' && e.description.trim() !== '').length;
+  const missingDescriptions = draftElements.length - describedCount;
   const busy = turnLoading || sessionLoading;
   const smallBtn = { padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.sm, border: `1px solid ${d.border}`, background: 'none', color: d.textMuted, cursor: 'pointer' };
   const linkBtn = { background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: 'inherit', textDecoration: 'underline' };
 
-  const section = (title, items, fmt) => items.length > 0 && (
+  const section = (title, items, fmt, withDescription = false) => items.length > 0 && (
     <div style={{ marginBottom: t.space.md }}>
       <strong style={{ fontSize: t.fontSize.sm, color: d.text }}>{`${title} (${items.length})`}</strong>
       <ul style={{ margin: '4px 0', paddingLeft: '20px', fontSize: t.fontSize.sm, color: d.text }}>
-        {items.map((item, i) => <li key={i}>{fmt(item)}</li>)}
+        {items.map((item, i) => {
+          const description = typeof item?.description === 'string' ? item.description.trim() : '';
+          return (
+            <li key={i}>
+              {fmt(item)}
+              {withDescription && description && (
+                <div style={{ color: d.textMuted, fontSize: t.fontSize.xs, marginTop: 2 }}>{description}</div>
+              )}
+            </li>
+          );
+        })}
       </ul>
     </div>
   );
@@ -376,14 +406,21 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
 
       {/* Draft */}
       <div style={{ flex: 1, minWidth: 0, overflowY: 'auto', padding: t.space.lg }}>
+        {draftElements.length > 0 && (
+          <div style={{ marginBottom: t.space.md, padding: t.space.sm, borderRadius: t.radius.md, background: d.surfaceAlt, fontSize: t.fontSize.sm, color: missingDescriptions ? d.warning : d.textMuted }}>
+            {missingDescriptions === 0
+              ? `Descriptions: all ${draftElements.length} element${draftElements.length === 1 ? ' has' : 's have'} one.`
+              : `Descriptions: ${describedCount} of ${draftElements.length} elements — ${missingDescriptions} still to write.`}
+          </div>
+        )}
         {causalLinks.length > 0 && (
           <div style={{ marginBottom: t.space.md, padding: t.space.sm, borderRadius: t.radius.md, background: d.surfaceAlt, fontSize: t.fontSize.sm, color: d.textMuted }}>
             {`Evidence coverage: ${backedCount}/${causalLinks.length} causal links backed by evidence or an assumption.`}
           </div>
         )}
-        {section(NODE_LABELS.stock.plural, extractedState.stocks || [], s => [s.name, s.initialEquation && `= ${s.initialEquation}`, s.units && `(${s.units})`].filter(Boolean).join(' '))}
-        {section(NODE_LABELS.flow.plural, extractedState.flows || [], f => f.name)}
-        {section('Variables', extractedState.variables || [], v => [v.name, `(${v.type})`, v.value != null && `= ${v.value}`, v.units && v.units].filter(Boolean).join(' '))}
+        {section(NODE_LABELS.stock.plural, extractedState.stocks || [], s => [s.name, s.initialEquation && `= ${s.initialEquation}`, s.units && `(${s.units})`].filter(Boolean).join(' '), true)}
+        {section(NODE_LABELS.flow.plural, extractedState.flows || [], f => f.name, true)}
+        {section('Variables', extractedState.variables || [], v => [v.name, `(${v.type})`, v.value != null && `= ${v.value}`, v.units && v.units].filter(Boolean).join(' '), true)}
         {section('Causal links', causalLinks, l => `${nameOf(l.fromId)} → ${nameOf(l.toId)} (${l.polarity}, ${linkBacking(l, extractedState.backingLinks)})`)}
         {section('Reference modes', extractedState.referenceModes || [], r => r.description)}
         {section('Open questions', extractedState.openQuestions || [], q => q.text)}

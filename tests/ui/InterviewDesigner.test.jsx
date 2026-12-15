@@ -73,6 +73,41 @@ describe('InterviewDesigner', () => {
     expect(onHandoffToDescribe.mock.calls[0][0].prompt).toContain('Person: food feeds people');
   });
 
+  test('the draft shows each element\'s description, counts coverage, and keeps one element when a variable is formalised as a stock', async () => {
+    callLLM
+      .mockResolvedValueOnce(turn())
+      .mockResolvedValueOnce(turn({
+        question: 'Who is born?',
+        extractedDelta: {
+          variables: [{ id: 'd_pop', name: 'Population', type: 'auxiliary', description: 'The people living in the region.' }],
+        },
+      }))
+      .mockResolvedValueOnce(turn({
+        question: 'And deaths?',
+        extractedDelta: {
+          stocks: [{ id: 'd_stock', name: 'Population', description: 'The people living in the region.' }],
+        },
+      }));
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Start with “Causal mapping”/ }));
+    await screen.findByTestId('interview-turn');
+
+    // A candidate variable, described, with the coverage line saying so.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'people' } });
+    fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Enter' });
+    expect(await screen.findByText('The people living in the region.')).toBeTruthy();
+    expect(screen.getByText('Descriptions: all 1 element has one.')).toBeTruthy();
+    expect(screen.getByText('Variables (1)')).toBeTruthy();
+
+    // The same concept formalised as a stock: one element, not two, and its
+    // description is still on screen.
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'it is a stock' } });
+    fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Enter' });
+    await waitFor(() => expect(screen.getByText('Stocks (1)')).toBeTruthy());
+    expect(screen.queryByText('Variables (1)')).toBeNull();
+    expect(screen.getByText('The people living in the region.')).toBeTruthy();
+  });
+
   test('says it looks complete after three answers add nothing new, and offers to promote', async () => {
     callLLM
       .mockResolvedValueOnce(turn())
