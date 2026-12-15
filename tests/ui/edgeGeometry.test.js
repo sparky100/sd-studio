@@ -472,15 +472,19 @@ describe('avoidChipRow', () => {
 });
 
 // New feedback: an edge's arrowhead (always the target end) landed exactly
-// ON the node's rendered boundary with zero visual buffer. pullBackFromCenter
-// pulls the FINAL target-end point back toward the node's center by a small
-// fixed gap so the marker's tip stops just short of the boundary.
+// ON the node's rendered boundary with zero visual buffer. The marker's tip
+// is at the path's endpoint and its body trails back along the line, so the
+// endpoint must sit OUTSIDE the boundary — pullBackFromCenter moves the
+// FINAL target-end point away from the node's center by a small fixed gap,
+// leaving the whole arrowhead visible just short of the boundary. (Moving
+// it toward the center put the tip inside the node and buried the arrowhead
+// under the node's fill — the reported missing-arrowhead bug.)
 describe('pullBackFromCenter', () => {
-  test('moves a point ARROW_GAP (4px) closer to the center along the same direction', () => {
+  test('moves a point ARROW_GAP (4px) farther from the center along the same direction', () => {
     const cx = 0, cy = 0;
     const point = { x: 100, y: 0 };
     const pulled = pullBackFromCenter(point, cx, cy);
-    expect(pulled.x).toBeCloseTo(96, 6);
+    expect(pulled.x).toBeCloseTo(104, 6);
     expect(pulled.y).toBeCloseTo(0, 6);
   });
 
@@ -488,15 +492,15 @@ describe('pullBackFromCenter', () => {
     const cx = 10, cy = 10;
     const point = { x: 10 + 30, y: 10 + 40 }; // dist 50, unit (0.6, 0.8)
     const pulled = pullBackFromCenter(point, cx, cy, 5);
-    expect(pulled.x).toBeCloseTo(10 + 45 * 0.6, 6);
-    expect(pulled.y).toBeCloseTo(10 + 45 * 0.8, 6);
+    expect(pulled.x).toBeCloseTo(10 + 55 * 0.6, 6);
+    expect(pulled.y).toBeCloseTo(10 + 55 * 0.8, 6);
   });
 
-  test('a point already at/inside the gap distance clamps to the center, never overshoots past it', () => {
+  test('a point inside the gap distance still moves outward by the gap, never inward', () => {
     const cx = 0, cy = 0;
     const point = { x: 2, y: 0 }; // dist 2, gap 4
     const pulled = pullBackFromCenter(point, cx, cy);
-    expect(pulled.x).toBeCloseTo(0, 6);
+    expect(pulled.x).toBeCloseTo(6, 6);
     expect(pulled.y).toBeCloseTo(0, 6);
   });
 
