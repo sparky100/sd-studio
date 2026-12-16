@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal, BaseEdge } from '@xyflow/react';
+import { ReactFlow, Background, Controls, MarkerType, Position, ViewportPortal, BaseEdge, useInternalNode } from '@xyflow/react';
 import { buildFocusedDependencyGraph, buildFocusedInfluenceIndex, buildFocusedInfluenceGraph, buildFocusedBothGraph, buildFocusedSubModelGraph, buildSubModelBoundaryGraph } from './focusedDependencyGraph.js';
-import { layoutFocusedDependencies, layoutSubModelBoundary, layoutLoopRing, loopArcPath } from './focusedDependencyLayout.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary, layoutLoopRing, loopArcPath, feedbackLensPath } from './focusedDependencyLayout.js';
 import { buildFocusedLoopGraph, isLoopTargetId, stableIdOfTarget, loopTargetId, loopsThroughVariable, loopsSharingStep, loopChoiceLabel } from './focusedLoopGraph.js';
 import { useLoopRankingInfo } from './loopRankingContext.js';
 import { loopTypeWords } from '../../engine/loopDominanceSummary.js';
@@ -26,7 +26,26 @@ function LoopArcEdge({ id, sourceX, sourceY, sourcePosition, targetX, targetY, t
     labelShowBg={labelShowBg} labelBgStyle={labelBgStyle} labelBgPadding={labelBgPadding}
     labelBgBorderRadius={labelBgBorderRadius} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />;
 }
-const EDGE_TYPES = { loopArc: LoopArcEdge };
+// A link between the focused variable and a partner in the both-ways row,
+// drawn from box to box rather than handle to handle (see feedbackLensPath).
+function FeedbackLensEdge({ id, source, target, label, labelStyle, labelShowBg, labelBgStyle, labelBgPadding, labelBgBorderRadius,
+  style, markerEnd, interactionWidth }) {
+  const sourceNode = useInternalNode(source);
+  const targetNode = useInternalNode(target);
+  if (!sourceNode || !targetNode) return null;
+  const { path, labelX, labelY } = feedbackLensPath(nodeBox(sourceNode), nodeBox(targetNode));
+  return <BaseEdge id={id} path={path} labelX={labelX} labelY={labelY} label={label} labelStyle={labelStyle}
+    labelShowBg={labelShowBg} labelBgStyle={labelBgStyle} labelBgPadding={labelBgPadding}
+    labelBgBorderRadius={labelBgBorderRadius} style={style} markerEnd={markerEnd} interactionWidth={interactionWidth} />;
+}
+function nodeBox(node) {
+  return {
+    ...node.internals.positionAbsolute,
+    width: node.measured?.width ?? node.width ?? node.style?.width ?? 0,
+    height: node.measured?.height ?? node.height ?? node.style?.height ?? 0,
+  };
+}
+const EDGE_TYPES = { loopArc: LoopArcEdge, feedbackLens: FeedbackLensEdge };
 
 const NODE_TYPES = {
   stock: { label: 'Stock', Icon: IconKindStock, colorKey: 'sdStock' },
@@ -190,6 +209,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     setExpandedIds(ids => ids.every(id => valid.has(id)) ? ids : ids.filter(id => valid.has(id)));
   }, [graph]);
   const loopView = graph?.direction === 'loop';
+  const bothView = graph?.direction === 'both';
   const layout = useMemo(() => shown?.direction === 'loop' ? layoutLoopRing(shown, { vertical: isMobile })
     : shown?.direction === 'boundary'
     ? layoutSubModelBoundary(shown, { arrangeBy, model })
@@ -229,7 +249,9 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     // the two edges leave sideways and cross in an X through the diagram.
     // Turned round (in on the right, out on the left), the edges form one loop:
     // down the right side into the partner, back up the left into the sub-model.
-    const feedback = layout.feedbackIds?.includes(node.id);
+    // In the element Both view the partner's links with the target are lenses
+    // (below), which need no turned handles; its other links read left to right.
+    const feedback = !bothView && layout.feedbackIds?.includes(node.id);
     // In a loop each node faces its neighbours round the ring.
     const turned = layout.handles?.[node.id];
     const expandWord = direction === 'both'
@@ -264,23 +286,32 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       // Match Design's selection ring without replacing the variable's colours.
       '--xy-node-boxshadow-selected': `0 0 0 2px ${colors.border}, 0 0 12px ${colors.border}44` },
     };
-  }), [shown, layout, selectedId, palette, expandedIds, expandableIds, direction]);
+  }), [shown, layout, selectedId, palette, expandedIds, expandableIds, direction, bothView]);
   // Keyed by content, so changing the arrangement keeps the same edge objects.
   const feedbackKey = layout?.feedbackIds?.join('\n') ?? '';
   const closingEdgeId = layout?.closingEdgeId ?? null;
   const arcs = Boolean(layout?.arcs);
   const edges = useMemo(() => {
     const feedbackIds = new Set(feedbackKey ? feedbackKey.split('\n') : []);
+    // A link between the target and a partner below it in the Both view.
+    const lens = edge => bothView && (
+      (edge.source === targetId && feedbackIds.has(edge.target)) || (edge.target === targetId && feedbackIds.has(edge.source)));
+    // Both view: the target's links with a partner below are lenses, and the
+    // rest read left to right as plain curves.
+    const shape = edge => lens(edge)
+      ? { type: 'feedbackLens' }
+      : bothView ? { type: 'default' }
+      // The column layout's last step runs back up beside the column.
+      : edge.id === closingEdgeId ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
+      // A curve between handles stacked one above the other has no sideways pull
+      // and draws as a straight line over the side columns; a stepped edge steps
+      // out from the sub-model's side, runs down and comes back in.
+      : feedbackIds.has(edge.source) || feedbackIds.has(edge.target)
+      ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
+      : { type: arcs ? 'loopArc' : 'default' };
     return (shown?.edges || []).map(edge => ({
     ...edge,
-    // The column layout's last step runs back up beside the column.
-    ...(edge.id === closingEdgeId ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } } : {}),
-    // A curve between handles stacked one above the other has no sideways pull
-    // and draws as a straight line over the side columns; a stepped edge steps
-    // out from the sub-model's side, runs down and comes back in.
-    ...(feedbackIds.has(edge.source) || feedbackIds.has(edge.target)
-      ? { type: 'smoothstep', pathOptions: { offset: 36, borderRadius: 18 } }
-      : edge.id === closingEdgeId ? {} : { type: arcs ? 'loopArc' : 'default' }),
+    ...shape(edge),
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
       edge.type === 'initial-condition' ? 'initial condition' :
       edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
@@ -291,7 +322,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     ...(edge.unchecked ? { style: { stroke: palette.warning ?? palette.accent, strokeDasharray: '2 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
     }));
-  }, [shown, palette, feedbackKey, closingEdgeId, arcs]);
+  }, [shown, palette, feedbackKey, closingEdgeId, arcs, bothView, targetId]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.

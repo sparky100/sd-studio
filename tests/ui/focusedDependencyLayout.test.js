@@ -1,5 +1,5 @@
 import { describe, expect, test } from 'vitest';
-import { layoutFocusedDependencies, layoutSubModelBoundary, BOUNDARY_MAX_ROWS } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
+import { layoutFocusedDependencies, layoutSubModelBoundary, BOUNDARY_MAX_ROWS, FEEDBACK_ROW_GAP, feedbackLensPath } from '../../src/ui/visual-designer/focusedDependencyLayout.js';
 import { defaultFocusArrangement } from '../../src/ui/visual-designer/focusedDependencyOrdering.js';
 
 const graph = (ids, edges, targetId = ids[ids.length - 1]) => ({
@@ -234,6 +234,62 @@ describe('both-directions layout', () => {
     });
     expect(layout.feedbackIds).toEqual([]);
     expect(layout.positions.down.x).toBeGreaterThan(0);
+  });
+});
+
+describe('both-ways row with two partners (the runner model\'s injury)', () => {
+  // injury is filled by getting_injured and drained by healing, and both
+  // flows read injury: two partners in the row, running_capacity on the right.
+  const injury = {
+    targetId: 'injury', direction: 'both',
+    nodes: [
+      { id: 'injury', name: 'injury', focusSide: 'target' },
+      { id: 'getting_injured', name: 'getting_injured', focusSide: 'both' },
+      { id: 'healing', name: 'healing', focusSide: 'both' },
+      { id: 'running_capacity', name: 'running_capacity', focusSide: 'downstream' },
+    ],
+    edges: [
+      { source: 'getting_injured', target: 'injury', type: 'inflow' },
+      { source: 'healing', target: 'injury', type: 'outflow' },
+      { source: 'injury', target: 'getting_injured', type: 'equation' },
+      { source: 'injury', target: 'healing', type: 'equation' },
+      { source: 'injury', target: 'running_capacity', type: 'equation' },
+    ],
+  };
+  const box = (layout, id) => ({ ...layout.positions[id], width: layout.nodeWidth, height: layout.nodeHeight });
+
+  test('the row leaves room under the target for a lens to each partner', () => {
+    const layout = layoutFocusedDependencies(injury, { arrangeBy: 'alphabetical' });
+    expect(layout.feedbackIds).toEqual(['getting_injured', 'healing']);
+    for (const id of layout.feedbackIds) {
+      expect(layout.positions[id].y).toBe(layout.nodeHeight + FEEDBACK_ROW_GAP);
+    }
+    noOverlaps(layout);
+  });
+
+  test('the two links of a pair bow apart and their labels are staggered', () => {
+    const layout = layoutFocusedDependencies(injury, { arrangeBy: 'alphabetical' });
+    const down = feedbackLensPath(box(layout, 'injury'), box(layout, 'getting_injured'));
+    const up = feedbackLensPath(box(layout, 'getting_injured'), box(layout, 'injury'));
+    // Both run from the target's bottom to the partner's top.
+    const start = path => path.match(/^M([-\d.]+),([-\d.]+)/).slice(1).map(Number);
+    expect(start(down.path)[1]).toBe(layout.nodeHeight);
+    expect(start(up.path)[1]).toBe(layout.positions.getting_injured.y);
+    // Not on one line: the curves are on opposite sides of the pair.
+    expect(Math.abs(down.labelX - up.labelX)).toBeGreaterThan(20);
+    // A label is a third of the way along its own link, so they don't sit side by side.
+    expect(up.labelY - down.labelY).toBeGreaterThan(30);
+  });
+
+  test('each partner\'s lens stays on its own side of the target', () => {
+    const layout = layoutFocusedDependencies(injury, { arrangeBy: 'alphabetical' });
+    const centre = layout.nodeWidth / 2;
+    for (const id of layout.feedbackIds) {
+      const side = Math.sign(layout.positions[id].x + layout.nodeWidth / 2 - centre);
+      for (const lens of [feedbackLensPath(box(layout, 'injury'), box(layout, id)), feedbackLensPath(box(layout, id), box(layout, 'injury'))]) {
+        expect(Math.sign(lens.labelX - centre)).toBe(side);
+      }
+    }
   });
 });
 
