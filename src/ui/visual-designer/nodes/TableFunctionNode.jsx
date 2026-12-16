@@ -17,8 +17,9 @@ export default function TableFunctionNode({ data, selected }) {
       style={{
         position: 'relative',
         // minHeight, not a fixed height -- see FlowNode.jsx's matching
-        // comment.
-        width: '76px', minHeight: '76px', borderRadius: '50%',
+        // comment. Fixed 38px radius: circle at 76x76, capsule (not egg) when
+        // a long name wraps and growth makes it taller than wide.
+        width: '76px', minHeight: '76px', borderRadius: '38px',
         border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdTable.border : d.sdTable.border + '60'}`,
         background: d.sdTable.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',

@@ -57,8 +57,9 @@ export default function ConstantNode({ data, selected }) {
       style={{
         position: 'relative',
         // minHeight, not a fixed height -- see FlowNode.jsx's matching
-        // comment.
-        width: '76px', minHeight: '76px', borderRadius: '50%',
+        // comment. Fixed 38px radius: circle at 76x76, capsule (not egg) when
+        // a long name wraps and growth makes it taller than wide.
+        width: '76px', minHeight: '76px', borderRadius: '38px',
       // Already dashed by default (the constant-kind convention) — a ghost
       // instance gets the corner badge below plus a dimmer fill to
       // distinguish it, rather than a second dash style layered on top.

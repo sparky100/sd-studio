@@ -34,8 +34,8 @@ function showAllKinds(container) {
 }
 
 function circleWrapper(container, nodeId) {
-  // The outer, borderRadius:'50%' div is the node's own top-level element
-  // (the first/only child React Flow itself wraps around it inside
+  // The outer, rounded div is the node's own top-level element (the
+  // first/only child React Flow itself wraps around it inside
   // .react-flow__node) -- data-id is React Flow's own attribute on that
   // wrapper, so the circle div is its first element child.
   return container.querySelector(`.react-flow__node[data-id="${nodeId}"] > div`);
@@ -74,6 +74,21 @@ describe('Circle-shaped nodes grow to fit a long name instead of overflowing', (
     expect(el.style.width).toBe('88px'); // fixed -- NODE_SHAPES.flow.width
     expect(el.style.minHeight).toBe('64px'); // NODE_SHAPES.flow.height, not a fixed height
     expect(el.style.height).toBe(''); // not a fixed height -- would prevent growth
+  });
+
+  test('circle kinds use a fixed pixel radius, so a long-name grow becomes a capsule rather than an egg-shaped ellipse', () => {
+    const { container } = render(<VisualDesigner model={model} />);
+    showAllKinds(container);
+    const expectations = [
+      { id: 'a1', radius: '42px' },  // auxiliary: 84px diameter
+      { id: 'c1', radius: '38px' },  // constant: 76px diameter
+      { id: 'tf1', radius: '38px' }, // tableFunction: 76px diameter
+    ];
+    for (const { id, radius } of expectations) {
+      const el = circleWrapper(container, id);
+      expect(el.style.borderRadius).toBe(radius);
+      expect(el.style.borderRadius).not.toBe('50%');
+    }
   });
 
   test('each kind still renders its full (long) name in the DOM, not silently dropped', () => {
