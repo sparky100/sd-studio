@@ -32,6 +32,7 @@ import { formatSavedRunTime } from './lastSavedRun.js';
 import { sliderParameters } from './sliderUtils.js';
 import { labelParameters, overriddenParameterIds } from './parameterOverrides.js';
 import { useComments } from '../shared/CommentsContext.jsx';
+import { scenarioModel, combinedOverrides, scenarioRunName } from './runScenario.js';
 
 // View options — include Flow when a result exists. Per variable first:
 // small-multiple, one-scale-per-variable charts are the more generally
@@ -46,7 +47,7 @@ const VIEW_OPTIONS = ['Per variable', 'Overlay', 'Table', 'Statement', 'Flow'];
 // data (displayResult, seriesList, chartData, goalsEval, …) that these pieces
 // need, since most of it depends on `result` from useSimulation() plus
 // `simulationResult` from the parent.
-export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onProposeValues }) {
+export default function ExecutePanel({ model, validationErrors = [], userId, onResult, simulationResult, resultContext = null, onChange, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, viewOnly = false, onProposeValues, scenarios = [], scenarioId = null, onScenarioChange }) {
   const { C: d } = useTheme();
   const { run, cancel, status, result, error, progress } = useSimulation();
   const [resolvedSeed, setResolvedSeed] = useState(null);
@@ -75,6 +76,13 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   const comments = useComments();
   const canPropose = !!comments?.role && comments.role !== 'owner';
   const isSliderRun = useRef(false);
+  // The scenario chosen beside Run & Save (null = the base model), and the
+  // one the run on screen actually used. They differ once the choice changes
+  // after a run, so labels and saves read the run's own scenario.
+  const scenario = useMemo(() => scenarios.find(s => s.id === scenarioId) || null, [scenarios, scenarioId]);
+  const runModel = useMemo(() => scenarioModel(model, scenario), [model, scenario]);
+  const [ranScenario, setRanScenario] = useState(null);
+  const ranScenarioRef = useRef(null);
   const sliderOverridesRef = useRef(null); // stores current slider overrides for scenario save
   // C: "Save this preview" now opens SaveSliderRunDialog to ask for a name
   // instead of calling saveSliderRun directly — see the dialog's own render
@@ -159,7 +167,9 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       : Math.floor(Math.random() * 2147483647);
     setResolvedSeed(seed);
 
-    let snapshot = JSON.parse(JSON.stringify(model));
+    // A chosen scenario's values go in first; a slider preview's values go on
+    // top, so a preview of a scenario starts from the scenario.
+    let snapshot = JSON.parse(JSON.stringify(runModel));
     if (overrides) {
       snapshot = applyOverrides(snapshot, overrides).model;
     }
@@ -180,6 +190,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
 
     isSliderRun.current = !!overrides;
     if (overrides) sliderOverridesRef.current = overrides;
+    ranScenarioRef.current = scenario;
+    setRanScenario(scenario);
     run(snapshot, config);
   }
 
@@ -187,7 +199,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   useEffect(() => {
     // The context says whether this was a slider preview — a run with
     // values the model itself does not have (see ModelTestsPanel).
-    if (status === 'complete' && result) onResult?.(result, { sliderRun: isSliderRun.current });
+    if (status === 'complete' && result) onResult?.(result, { sliderRun: isSliderRun.current, scenarioName: ranScenarioRef.current?.name || null });
   }, [status]);
 
   // Save a slider-run result as a permanent run record and scenario
@@ -202,9 +214,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     if (!displayResult || !snapshotRef || !userId || viewOnly) return;
     const ed = snapshotRef.experimentDefaults || {};
     const runLabel = `${name} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
-    // Save as scenario for comparison
+    // Save as scenario for comparison. A preview of a scenario keeps that
+    // scenario's own values under the sliders' (combinedOverrides).
     if (snapshotRef.id && sliderOverridesRef.current) {
-      createScenario(snapshotRef.id, userId, name, sliderOverridesRef.current);
+      createScenario(snapshotRef.id, userId, name, combinedOverrides(ranScenarioRef.current, sliderOverridesRef.current));
     }
     createRun({
       model_id: snapshotRef.id, user_id: userId,
@@ -242,7 +255,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     // the visitor can't write runs to it.
     if (status === 'complete' && result && snapshotRef && userId && !viewOnly && !isSliderRun.current) {
       const ed = snapshotRef.experimentDefaults || {};
-      const runLabel = `${snapshotRef.name || 'Model'} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
+      const ranWith = ranScenarioRef.current;
+      const runLabel = `${scenarioRunName(snapshotRef.name, ranWith)} — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })} — ${resolvedSeed}`;
       const runRecord = {
         model_id: snapshotRef.id,
         user_id: userId,
@@ -259,6 +273,10 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           timeUnit: ed.timeUnit,
           startDate: ed.startDate,
           stopWhen: ed.stopWhen,
+          // A run of one saved scenario: badged "Scenario" in Run History
+          // (the same marker a Scenarios-tab comparison writes), named, and
+          // left out of "open on the last saved run", which is the base model.
+          ...(ranWith ? { sourceType: 'scenario', scenarioId: ranWith.id, scenarioName: ranWith.name } : {}),
         },
         results: result,
         run_label: runLabel,
@@ -426,11 +444,22 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
   // actually changed. LiveParameterSliders passes every value on every drag,
   // so only a value different from the model's own is marked.
   const sliderIds = useMemo(() => new Set(sliderParameters(model).map(p => p.id)), [model]);
+  // A scenario run marks the values its scenario set; a slider preview marks
+  // what the sliders changed on top (against the scenario's values, so a
+  // seeded scenario value is not claimed by the slider).
   const sliderOverrideLabels = useMemo(() => {
-    if (!displayResult || !isSliderRun.current) return null;
-    const ids = overriddenParameterIds(model, sliderOverridesRef.current || {});
-    return labelParameters(ids, 'Set by the Parameters slider');
-  }, [model, displayResult, status]);
+    if (!displayResult || !result) return null;
+    const marks = new Map();
+    if (ranScenario) {
+      const ids = overriddenParameterIds(model, ranScenario.overrides || {});
+      for (const [id, label] of labelParameters(ids, `Set by scenario "${ranScenario.name}"`) || []) marks.set(id, label);
+    }
+    if (isSliderRun.current) {
+      const ids = overriddenParameterIds(scenarioModel(model, ranScenario), sliderOverridesRef.current || {});
+      for (const [id, label] of labelParameters(ids, 'Set by the Parameters slider') || []) marks.set(id, label);
+    }
+    return marks.size > 0 ? marks : null;
+  }, [model, displayResult, result, status, ranScenario]);
 
   function goToSlider(parameterId) {
     setShowSliders(true);
@@ -465,6 +494,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       {!zenMode && (
         <RunControls
           status={status} onRun={() => handleRun()} onCancel={cancel} validationErrors={validationErrors}
+          scenarios={scenarios} scenarioId={scenario ? scenario.id : null} onScenarioChange={onScenarioChange}
           progress={progress} costNote={costNote}
           isMobile={isMobile}
           showSettings={showSettings} onToggleSettings={() => setShowSettings(s => !s)}
@@ -473,7 +503,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           canSaveRun={isSliderRun.current && status === 'complete' && !!displayResult} onSaveRun={() => setSavingSliderRun(true)}
           runSaved={runSaved}
           canProposeValues={!!onProposeValues && canPropose && isSliderRun.current && status === 'complete' && !!displayResult}
-          onProposeValues={() => onProposeValues({ kind: 'scenario', proposal: true, name: '', overridesById: sliderOverridesRef.current || {}, description: '' })}
+          onProposeValues={() => onProposeValues({ kind: 'scenario', proposal: true, name: '', overridesById: combinedOverrides(ranScenarioRef.current, sliderOverridesRef.current), description: '' })}
           resolvedSeed={resolvedSeed}
           hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
           modelId={model.id} comparisonIds={comparisonRunIds} onToggleComparison={toggleComparisonRun}
@@ -520,7 +550,8 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           on the far side of a scroll from it. */}
       {!zenMode && (
         <LiveParameterSliders
-          model={model}
+          model={runModel}
+          resetKey={`scenario:${scenario ? scenario.id : 'base'}`}
           onRunWithOverrides={overrides => handleRun(overrides)}
           expanded={showSliders}
           reveal={sliderReveal}
@@ -563,6 +594,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
               {savedRun
                 ? <>Showing your last saved run{savedRunTime ? ` from ${savedRunTime}` : ''}.{savedRunOutdated ? ' The model has changed since then.' : ''} Click ▶ Run &amp; Save above to run again with the current settings.</>
                 : <>Showing your last run this session — click ▶ Run &amp; Save above to run again with the current settings.</>}
+            </p>
+          )}
+
+          {!zenMode && result && ranScenario && (
+            <p data-testid="scenario-run-note" style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.sm }}>
+              {`Showing scenario "${ranScenario.name}": the base model with ${scenarioChangeText(model, ranScenario)}. The values it changed are marked under Parameters.`}
             </p>
           )}
 
@@ -674,4 +711,12 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
       )}
     </div>
   );
+}
+
+// "2 values changed", counted as the Parameters list counts them (a value the
+// scenario sets to the model's own value is not a change).
+function scenarioChangeText(model, scenario) {
+  const n = overriddenParameterIds(model, scenario?.overrides || {}).size;
+  if (n === 0) return 'no values changed';
+  return n === 1 ? '1 value changed' : `${n} values changed`;
 }

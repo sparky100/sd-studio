@@ -1,5 +1,53 @@
 # SD Studio — Sprint Log and Decisions
 
+## Run tab: run a saved scenario instead of the base model
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+A model's saved scenarios could only be run from Run → Scenarios, and only as
+a comparison with the base model. The Run tab always ran the base model (or a
+slider preview of it), so Dominance, AI Insights, Tests, the diagram replay
+and the run report, which all read the Run tab's result, could never look at
+a scenario on its own.
+
+### What shipped
+- **A "Run [Base model ▾]" picker beside Run & Save** (`RunControls`), shown
+  when the model has saved scenarios. Base model is the default; the Run
+  button's tooltip names the scenario it will run. Proposals (ADR-046) are
+  not offered: they are suggestions awaiting review, still compared from the
+  Scenarios tab.
+- **`runScenario.js`** (new, pure): `runnableScenarios`, `scenarioModel` (the
+  base model with the scenario's overrides), `combinedOverrides` and
+  `scenarioRunName`.
+- **The run is a real run**: auto-saved to Run History as "Model · Scenario",
+  with `sourceType: 'scenario'`, `scenarioId` and `scenarioName` (so it gets
+  the existing Scenario badge and is not the run the Run screen reopens on).
+  It rolls the "Previous run" baseline like any run, so a scenario can be
+  compared with the base run before it.
+- **The page says what it shows**: "Showing scenario "X": the base model with
+  N values changed", and the Parameters cards mark each value with
+  `Set by scenario "X"`.
+- **Sliders start from the scenario.** A slider preview applies the scenario
+  first and the sliders on top; saving that preview as a scenario keeps the
+  scenario's values for parameters without a slider.
+- **Tests**: a scenario run is not the model as it is, so recording is off
+  and the panel says so (as for a slider preview).
+- The choice and the scenario list live in `ExecuteShell` (reloaded each time
+  the Run tab is shown), so a scenario made in Scenarios is offered at once
+  and the choice survives a visit to another sub-tab. It is session-only.
+
+### Not changed
+The Scenarios tab's comparison, the scenario format, the MCP and the engine.
+
+### Verification
+`tests/ui/ExecutePanel.scenario.test.jsx` (6), `tests/ui/runScenario.test.js`
+(4), `tests/ui/ModelTestsPanel.test.jsx` (+1). ExecutePanel, ExecuteShell,
+RunControls, ModelDetail, LiveParameterSliders, ScenarioPanel, AIInsights and
+ModelTests suites 23 files / 216 passing; production build succeeds.
+Screenshots: `docs/reviews/2026-12/run-scenario-{picker,result,parameters}.png`.
+
+---
+
 ## Loops: the name first, the code beside it, the same code everywhere
 **Date:** December 2026 | **Status:** Complete
 
