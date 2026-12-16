@@ -8,6 +8,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import ResultsChart from '../shared/charts/ResultsChart.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
 import { buildRow } from './chartRow.js';
+import { isBooleanConstant } from './resultsSeries.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
@@ -202,13 +203,21 @@ export function mcRowValid(row) {
 
 const labelStyle = { display: 'block', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, marginBottom: t.space.xs };
 
+// On/off switches (constants with isBoolean) are left out of every sweep:
+// a min/max range or a sampling distribution means nothing for a value that
+// is only ever 0 or 1, and a sweep would just run fractional settings the
+// model was never written for.
+export function sweepableVariables(model) {
+  return listOverridableVariables(model).filter(v => !isBooleanConstant(v, model));
+}
+
 export default function SensitivityPanel({ model, onResults, initialExperiment = null, onExperimentApplied }) {
   const { C: d } = useTheme();
   const selectStyle = { width: '100%', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text, boxSizing: 'border-box' };
   const sensTh = { textAlign: 'left', padding: '5px 12px', borderBottom: `1px solid ${d.border}`, fontWeight: t.fontWeight.semibold, color: d.text };
   const sensTd = { padding: '4px 12px', borderBottom: `1px solid ${d.border}`, color: d.textMuted };
 
-  const overridables = listOverridableVariables(model);
+  const overridables = sweepableVariables(model);
   const outputs = outputCandidates(model);
   const canSweep2D = overridables.length >= 2;
   const [paramId, setParamId] = useState(overridables[0]?.id || '');
@@ -470,7 +479,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   if (overridables.length === 0) {
     return (
       <p style={{ color: d.textMuted, fontSize: t.fontSize.sm, padding: t.page.gutter }}>
-        {`No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to sweep. Add a constant to the model first.`}
+        {listOverridableVariables(model).length > 0
+          ? 'Only on/off switches here, and a switch has no range to sweep. Add a numeric constant to run a sensitivity analysis.'
+          : `No ${NODE_LABELS.constant.plural.toLowerCase()} or ${NODE_LABELS.stock.plural.toLowerCase()} to sweep. Add a constant to the model first.`}
       </p>
     );
   }

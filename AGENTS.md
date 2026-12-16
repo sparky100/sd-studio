@@ -211,6 +211,20 @@ Before/after: `docs/reviews/2026-12/loop-codes-{before,after}.png`.
 
 ---
 
+## Sensitivity: on/off switches are not offered as sweep parameters
+**Date:** December 2026 | **Status:** Complete
+
+Redone from the stale PR #53. Main already showed boolean constants as
+switches in the Scenario panel, Live sliders and Inspector, but the
+Sensitivity panel still listed them for 1-parameter, 2-parameter and Monte
+Carlo sweeps, where a min/max range or a distribution means nothing for a
+0/1 value. `sweepableVariables()` in `SensitivityPanel.jsx` drops them (via
+the shared `isBooleanConstant`), and a model whose only overridables are
+switches gets its own empty-state sentence. Tests:
+`tests/ui/SensitivityPanel.boolean.test.jsx`.
+
+---
+
 ## AI builders: element kinds defined across Interview and Describe
 **Date:** December 2026 | **Status:** Complete
 
