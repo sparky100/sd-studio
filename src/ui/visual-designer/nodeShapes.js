@@ -6,8 +6,15 @@
 // circle) right — except for autoLayout, which derives its whole layout
 // grid from these numbers and must match the rendered node sizes (a flow
 // renders 84x84, not the old 64x64).
+//
+// Stock and flow heights were measured in Chrome (December 2026) after
+// every stock and flow began reserving its Run value/sparkline footer even
+// in Design: a one-line stock with no units draws 140x65 and a one-line
+// flow 88x76. A stock that shows units draws taller still (see
+// STOCK_WITH_UNITS_HEIGHT and estimatedNodeSizes below). Longer names wrap
+// taller again; only a live measurement knows that.
 export const NODE_SHAPES = {
-  stock:         { shape: 'rect',   width: 140, height: 60 },
+  stock:         { shape: 'rect',   width: 140, height: 65 },
   // 2G3 (ADR-031/UX-01): valve-on-pipe rendering, was { shape: 'circle',
   // diameter: 84 } -- a flow used to be visually almost identical to an
   // auxiliary (also an 84px circle), differing only by border color.
@@ -16,7 +23,7 @@ export const NODE_SHAPES = {
   // PipeFlowEdge.jsx's attachAxis: 'horizontal' hint (edgeGeometry.js),
   // causal links to the ordinary box border, same as every other rect
   // node.
-  flow:          { shape: 'rect', width: 88, height: 64 },
+  flow:          { shape: 'rect', width: 88, height: 76 },
   auxiliary:     { shape: 'circle', diameter: 84 },
   constant:      { shape: 'circle', diameter: 76 },
   tableFunction: { shape: 'circle', diameter: 76 },
@@ -40,6 +47,26 @@ export const NODE_SHAPES = {
 };
 
 export const DEFAULT_SHAPE = { shape: 'rect', width: 140, height: 60 };
+
+// A stock that shows units draws an extra line (measured 140x78).
+export const STOCK_WITH_UNITS_HEIGHT = 78;
+
+// Best-known size per node id before anything has been drawn: a stock that
+// shows units is taller than NODE_SHAPES.stock. Live measured sizes, when a
+// caller has them, always win. Used by the layouts an imported, AI-built or
+// template model gets before it renders (laneLayout.js, autoLayout.js's
+// backfill, initialSubModelLayout.js), so they space stocks at the height
+// they will actually draw.
+export function estimatedNodeSizes(model, measuredSizeByNodeId = null) {
+  const sizes = new Map();
+  for (const s of model?.stocks || []) {
+    if (s.units) sizes.set(s.id, { width: NODE_SHAPES.stock.width, height: STOCK_WITH_UNITS_HEIGHT });
+  }
+  if (measuredSizeByNodeId) {
+    for (const [id, size] of measuredSizeByNodeId) if (size?.width && size?.height) sizes.set(id, size);
+  }
+  return sizes;
+}
 
 // Visual padding/header allowance around a sub-model container's auto-fit
 // bounding box. Shared by VisualDesigner.jsx's subModelContainerGeometry

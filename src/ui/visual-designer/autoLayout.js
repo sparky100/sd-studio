@@ -6,7 +6,7 @@
 // see its own comment.
 
 import dagre from 'dagre';
-import { NODE_SHAPES, DEFAULT_SHAPE } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, estimatedNodeSizes } from './nodeShapes.js';
 import { isGhostNodeId } from './ghosts.js';
 
 // Per-kind layout dimensions — circles route their diameter, rects their
@@ -113,7 +113,8 @@ export function backfillGraphPositions(model) {
   const missing = allVars.filter(v => !existing[v.id]);
   if (missing.length === 0) return model;
 
-  const nodes = allVars.map(v => ({ id: v.id, kind: v.kind }));
+  const sizes = estimatedNodeSizes(model);
+  const nodes = allVars.map(v => ({ id: v.id, kind: v.kind, size: sizes.get(v.id) }));
   const edges = [];
   for (const f of model.flows || []) {
     if (f.sourceStockId) edges.push({ source: f.sourceStockId, target: f.id, weight: 3 });

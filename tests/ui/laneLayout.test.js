@@ -403,7 +403,7 @@ describe('spacing amendments (ADR-030)', () => {
       subModels: [{ id: 'top', name: 'Top' }, { id: 'bottom', name: 'Bottom' }],
     };
     const positions = computeSDAwareLayout(model);
-    const topBottom = Math.max(positions.s1.y + 60, positions.f1.y + 64); // stock 60, flow 64 (2G3 -- was 84)
+    const topBottom = Math.max(positions.s1.y + 65, positions.f1.y + 76); // stock 65, flow 76 (measured Dec 2026)
     const bottomTop = Math.min(positions.s2.y, positions.f2.y);
     const memberGap = bottomTop - topBottom;
     // A container's own border sits SUBMODEL_PADDING outside its members'

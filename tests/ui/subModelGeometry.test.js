@@ -27,7 +27,7 @@ test('expanded bounds exclude disabled kinds, individually hidden rows and hidde
   const fitted = refitSubModelContainers(applySatelliteDocking(nodes, new Map([['chip', 'consumer']])), {
     boundingKinds: ['stock', 'flow', 'constant'], anchorKinds: null, hiddenElementIds: new Set(['hidden']),
   });
-  expect(fitted[0]).toMatchObject({ position: { x: 1976, y: 2948 }, style: { width: 188, height: 136 } });
+  expect(fitted[0]).toMatchObject({ position: { x: 1976, y: 2948 }, style: { width: 188, height: NODE_SHAPES.stock.height + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT } });
   expect(fitted[0].data).toBe(nodes[0].data);
 });
 
@@ -44,7 +44,7 @@ test('cross-owned chips fit the consumer box without enlarging or freezing the l
   const docked = applySatelliteDocking(nodes, new Map([['chip', 'consumer']]));
   expect(fixedSubModels(docked, new Set())).toEqual(new Set());
   const fitted = refitSubModelContainers(docked);
-  expect(fitted[0].style).toEqual({ width: 188, height: 136 });
+  expect(fitted[0].style).toEqual({ width: 188, height: NODE_SHAPES.stock.height + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT });
   const consumerSize = NODE_SHAPES.auxiliary.diameter;
   expect(fitted[1].style).toEqual({
     width: Math.max(consumerSize, SATELLITE_CHIP_WIDTH) + SUBMODEL_PADDING * 2,
@@ -74,7 +74,7 @@ test('unassigned consumers keep their chips outside the logical owner and ghosts
   expect(visualHostId(drawn[3], byId)).toBeNull();
   expect(visualHostId(drawn[4], byId)).toBe('a');
   expect(drawn[4]).toBe(nodes[4]);
-  expect(refitSubModelContainers(drawn)[0].style).toEqual({ width: 188, height: 136 });
+  expect(refitSubModelContainers(drawn)[0].style).toEqual({ width: 188, height: NODE_SHAPES.stock.height + SUBMODEL_PADDING * 2 + SUBMODEL_HEADER_HEIGHT });
 });
 
 test('real pins still fix a group when the pinned member is filtered out', () => {
