@@ -2,6 +2,7 @@ import { describe, test, expect } from 'vitest';
 import {
   emptyExtractedState,
   mergeExtractedStateDelta,
+  normaliseExtractedKinds,
   collapseFormalisedVariables,
   defaultIsConverged,
   defaultExtractModel,
@@ -224,6 +225,75 @@ describe('collapseFormalisedVariables', () => {
     });
     expect(collapseFormalisedVariables(before)).toEqual(before);
   });
+
+  test('a flow endpoint naming a dropped variable follows the surviving stock', () => {
+    const collapsed = collapseFormalisedVariables(stateWith({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      flows: [{ id: 'f_births', name: 'Births', destId: 'v_pop' }],
+      variables: [{ id: 'v_pop', name: 'Population', type: 'auxiliary' }],
+    }));
+    expect(collapsed.variables).toEqual([]);
+    expect(collapsed.flows[0].destId).toBe('s_pop');
+  });
+});
+
+describe('normaliseExtractedKinds', () => {
+  const stateWith = extra => ({ ...emptyExtractedState(), ...extra });
+
+  test('a variable with a missing or unexpected type stays an auxiliary instead of disappearing', () => {
+    const normalised = normaliseExtractedKinds(stateWith({
+      variables: [
+        { id: 'v1', name: 'birth rate' },
+        { id: 'v2', name: 'dependency ratio', type: 'computed' },
+      ],
+    }));
+    expect(normalised.variables).toHaveLength(2);
+    expect(normalised.variables.every(v => v.type === 'auxiliary')).toBe(true);
+  });
+
+  test('a variable typed stock or flow moves into its list, and parameter aliases become constants', () => {
+    const normalised = normaliseExtractedKinds(stateWith({
+      variables: [
+        { id: 'v_pop', name: 'Population', type: 'stock', description: 'People in the region.', units: 'people', value: 100 },
+        { id: 'v_births', name: 'Births', type: 'flow', description: 'People born each year.', units: 'people/year', destId: 'v_pop' },
+        { id: 'v_policy', name: 'tax rate', type: 'parameter', value: 0.2, units: 'fraction' },
+      ],
+    }));
+    expect(normalised.variables).toEqual([{ id: 'v_policy', name: 'tax rate', type: 'exogenous', value: 0.2, units: 'fraction' }]);
+    expect(normalised.stocks).toHaveLength(1);
+    expect(normalised.stocks[0]).toMatchObject({ id: 'v_pop', name: 'Population', units: 'people', initialEquation: '0', description: 'People in the region.' });
+    expect(normalised.flows).toHaveLength(1);
+    expect(normalised.flows[0]).toMatchObject({ id: 'v_births', name: 'Births', destId: 'v_pop', equation: '0' });
+  });
+
+  test('a flow pointing at a candidate variable makes that quantity a stock rather than a dangling endpoint', () => {
+    const normalised = normaliseExtractedKinds(stateWith({
+      variables: [
+        { id: 'v_pop', name: 'Population', type: 'auxiliary', description: 'People in the region.' },
+        { id: 'v_rate', name: 'birth rate', type: 'auxiliary' },
+      ],
+      flows: [
+        { id: 'f_births', name: 'Births', destId: 'v_pop' },
+        { id: 'f_deaths', name: 'Deaths', sourceId: 'v_pop' },
+      ],
+    }));
+    expect(normalised.variables.map(v => v.id)).toEqual(['v_rate']);
+    expect(normalised.stocks).toHaveLength(1);
+    expect(normalised.stocks[0]).toMatchObject({ id: 'v_pop', name: 'Population', description: 'People in the region.' });
+    expect(normalised.flows).toHaveLength(2);
+  });
+
+  test('an endpoint whose variable shares a name with an existing stock waits for the collapse guard', () => {
+    const normalised = normaliseExtractedKinds(stateWith({
+      stocks: [{ id: 's_pop', name: 'Population' }],
+      variables: [{ id: 'v_pop', name: 'Population', type: 'auxiliary' }],
+      flows: [{ id: 'f_births', name: 'Births', destId: 'v_pop' }],
+    }));
+    const collapsed = collapseFormalisedVariables(normalised);
+    expect(collapsed.stocks).toHaveLength(1);
+    expect(collapsed.variables).toEqual([]);
+    expect(collapsed.flows[0].destId).toBe('s_pop');
+  });
 });
 
 
@@ -315,6 +385,23 @@ describe('defaultExtractModel', () => {
     expect(model.auxiliaries[0].name).toBe('Births');
     expect(model.stocks[0].description).toBe('The people living in the region.');
     expect(model.causalLinks[0].fromId).toBe('s_pop');
+  });
+
+  test('unknown variable types promote as auxiliaries, and stock/flow-typed variables promote under their kind', () => {
+    const model = defaultExtractModel({
+      extractedState: {
+        ...emptyExtractedState(),
+        variables: [
+          { id: 'v_rate', name: 'birth rate', description: 'Births per person per year.' },
+          { id: 'v_pop', name: 'Population', type: 'stock', description: 'People living in the region.' },
+          { id: 'v_births', name: 'Births', type: 'flow', description: 'People born each year.', destId: 'v_pop' },
+        ],
+      },
+    });
+    expect(model.auxiliaries.map(a => a.name)).toEqual(['birth rate']);
+    expect(model.stocks.map(s => s.name)).toEqual(['Population']);
+    expect(model.flows.map(f => f.name)).toEqual(['Births']);
+    expect(model.flows[0].destStockId).toBe('v_pop');
   });
 });
 
@@ -539,10 +626,38 @@ describe('strategy modules', () => {
       expect(prompt).toContain('DESCRIPTIONS — EVERY ELEMENT, EVERY TIME');
       expect(prompt).toContain('ONE ELEMENT, ONE KIND');
       expect(prompt).toContain('STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING');
+      expect(prompt).toContain('DECIDE THE KIND BY HOW THE QUANTITY IS MEASURED');
+      expect(prompt).toContain('A STOCK is an amount measured at one moment');
+      expect(prompt).toContain('A FLOW is an amount per unit of time');
+      expect(prompt).toContain('An AUXILIARY ("variables" with type "auxiliary") is calculated from other quantities');
+      expect(prompt).toContain('An EXOGENOUS variable ("variables" with type "exogenous") is an input or starting condition');
+      expect(prompt).toContain('omit the key or use null for a source or sink outside the model');
+      expect(prompt).toContain('put them in the same extractedDelta with matching ids');
       expect(prompt).toContain('"variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "description"');
       expect(prompt).toContain('"stocks": [{"id": "...", "name": "...", "description"');
       expect(prompt).toContain('"flows": [{"id": "...", "name": "...", "description": "...", "units"');
+      expect(prompt).toContain('"sourceId": "<stock id or null>", "destId": "<stock id or null>"');
     }
+  });
+
+  test('causal mapping formalises stocks and flows instead of parking every quantity as a variable', () => {
+    const prompt = causalMapping.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'Births add to the population and people die.');
+    expect(prompt).not.toContain('Do not force them into stock/flow roles yet');
+    expect(prompt).not.toContain('candidate stocks. Emit these as "stocks" entries; this formalization step comes last');
+    expect(prompt).toContain('record it in "stocks" as soon as its nature is clear');
+    expect(prompt).toContain('rates that add to or remove from it (births per year, sales per month) in "flows"');
+    expect(prompt).toContain('rates that fill or drain them — flows');
+    expect(prompt).toContain('Emit stocks in "stocks" and flows in "flows" with sourceId/destId');
+  });
+
+  test('reference mode first and structural iceberg say to emit stocks and flows under their kinds', () => {
+    const refPrompt = referenceModeFirst.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');
+    expect(refPrompt).toContain('Emit it in "stocks" with its starting amount in "initialEquation"');
+    expect(refPrompt).toContain('Emit each rate in "flows" with sourceId/destId attached to that stock\'s id');
+    expect(refPrompt).toContain('do not keep the stock or its flows as candidate variables');
+    const icebergPrompt = structuralIceberg.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');
+    expect(icebergPrompt).toContain('the rates per unit of time that fill or drain it are "flows" with sourceId/destId attached to that stock');
+    expect(icebergPrompt).toContain('Do not leave a quantity that clearly accumulates, or a rate that fills or drains a stock, as a candidate variable');
   });
 
   test('buildTurnPrompt includes prior conversation history when present', () => {

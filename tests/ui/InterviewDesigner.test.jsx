@@ -70,7 +70,12 @@ describe('InterviewDesigner', () => {
     expect(promoted.causalLinks.some(l => l.toId === 'S_POP')).toBe(true);
 
     fireEvent.click(await screen.findByRole('button', { name: /Fill in equations with Describe/ }));
-    expect(onHandoffToDescribe.mock.calls[0][0].prompt).toContain('Person: food feeds people');
+    const handoffPrompt = onHandoffToDescribe.mock.calls[0][0].prompt;
+    expect(handoffPrompt).toContain('Person: food feeds people');
+    expect(handoffPrompt).toContain('First check the element kinds against what the person said');
+    expect(handoffPrompt).toContain('If the draft has no stock at all, or a stock with no flows');
+    expect(handoffPrompt).toContain('correct the kinds before writing equations');
+    expect(handoffPrompt).toContain('Keep every existing element\'s identity, name, sub-model and causal link');
   });
 
   test('the draft shows each element\'s description, counts coverage, and keeps one element when a variable is formalised as a stock', async () => {

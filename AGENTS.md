@@ -1,5 +1,102 @@
 # SD Studio — Sprint Log and Decisions
 
+## AI builders: element kinds defined across Interview and Describe
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Follow-up to the interview duplicate fix. A population interview still showed
+**Variables (4)** — Population, Births, Deaths and Migration all as
+`auxiliary` — with no stock or flows:
+
+- **Causal mapping postponed formalisation.** Its strategy steps said "Do
+  not force them into stock/flow roles yet; that formalization comes later"
+  and then only mentioned candidate **stocks**, never flows. Those
+  instructions are earlier in the prompt than the shared
+  `STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING` rule, so the AI kept
+  quantities as candidate variables.
+- **No builder defined the kinds.** The Describe prompt had four typed arrays
+  (`stocks`, `flows`, `auxiliaries`, `constants`) but never said what belongs
+  in each, and had no "one concept, one element" rule. The incremental edit
+  planner offered typed operations without saying when to use which. The
+  interview→Describe handoff told Describe to keep every existing element, so
+  a mis-typed promoted draft could never be corrected.
+- **Unknown variable types vanished.** `defaultExtractModel` filtered
+  variables by `type === 'auxiliary'` / `'exogenous'`; anything else (a
+  missing type or an alias such as `constant`) was silently dropped on Promote.
+
+### What shipped
+- **Kind test in the interview contract** (`sharedInstructions.js`): a stock
+  is measured at one moment (population, inventory, cash); a flow is per unit
+  of time and only flows change stocks (births/year, deaths/year); an
+  auxiliary is calculated from others (births per person, shares, ratios); an
+  exogenous variable is an outside input or starting condition. Stock and its
+  flows go in the same delta with matching ids; an outside end is omitted or
+  `null`, never an id like `"outside"`; an ambiguous direction such as
+  "migration" is asked, not defaulted to net inflow. Flow schema fields read
+  `"<stock id or null>"`.
+- **Strategy instructions aligned.** Causal mapping now records a clearly
+  accumulating quantity as a stock as soon as its nature is clear and the
+  rates as flows with endpoints, and its formalisation pass covers both stocks
+  and flows (not stocks only). Reference-mode-first says to emit the stock and
+  its flows under their kinds; structural/iceberg classifies as it surfaces
+  structure.
+- **`normaliseExtractedKinds`** (`strategyInterface.js`, pure and exported,
+  applied inside `collapseFormalisedVariables` so every entry path gets it):
+  missing/unknown variable types stay auxiliaries instead of disappearing;
+  `constant`/`parameter` aliases become constants; `stock`/`flow`-typed
+  variables move to their lists; a flow endpoint naming a candidate variable
+  promotes that quantity to a stock. The collapse now also remaps flow
+  `sourceId`/`destId` when a same-named candidate variable is retired.
+- **Interview→Describe handoff** (`buildFillEquationsPrompt`): first check the
+  element kinds against what the person said and correct a draft with no
+  stock, a stock with no flows, or a rate still typed auxiliary; keep ids (and
+  so causal links) where possible and don't invent structure beyond the
+  transcript. Then fill equations.
+- **Describe prompt** (`buildAIDesignerPrompt`): new CRITICAL RULES
+  `Element kinds — put each quantity in the array matching what it IS` for
+  stocks, flows, auxiliaries, constants and table functions, including "a
+  rate that adds to or removes from a quantity over time is a FLOW into or out
+  of its STOCK, never an auxiliary plus a causal link", one concept one
+  element, and preserving existing kinds on edit.
+- **Describe incremental edits**: the planner is told to use `add_flow` for a
+  rate that fills or drains an existing stock, `add_stock` only for a new
+  accumulating quantity, `add_auxiliary` only for a calculated quantity, and
+  `full_model` when a required stock does not exist yet.
+- **Prompt Pack and MCP**: `PROMPT_PACK.md` regenerated from the Describe
+  prompt; `mcp/skills/loop-modelling/SKILL.md`'s causal-mapping interview
+  bullets aligned; MCP **0.8.85** repacked (`check` current, e2e 26/26).
+
+### Decisions
+1. **No name/unit classifier.** The guards use only what the AI itself said
+   (an explicit kind, or a flow pointing at an element's id); guessing from
+   words like "births" or units like `people/year` would misfile auxiliaries.
+2. **A flow endpoint is evidence of a stock.** A flow can only fill or drain
+   a stock in Loop, so a flow naming a candidate variable promotes it.
+3. **Unknown variable types become auxiliaries.** Keeping the element visible
+   and fixable is better than silently dropping it at Promote.
+4. **Describe may correct kinds only in the interview handoff**, where the
+   transcript is present; ordinary Describe edits preserve existing kinds.
+
+### Not changed
+- The Describe self-correction loop still runs only on validation **errors**,
+  not warnings such as "stock has no flows"; adding an extra correction call
+  for warnings is a deliberate follow-up.
+- `stock` units, the model format and the engine are untouched.
+
+### Verification
+`tests/llm/interview.test.js` (59 passing: kind guards, type normalisation,
+flow-endpoint stock promotion, collapse remap of flow endpoints, Describe-style
+strategies' emission wording, causal mapping no longer postponing, schema
+endpoint fields). `tests/llm/promptPack.test.js` (56 passing: both Describe
+prompt and exported pack carry the element-kind rules; committed pack fresh).
+`tests/llm` 15 files / 283 passing; `tests/mcp` 9 files / 168 passing.
+`tests/ui/InterviewDesigner.test.jsx` + `tests/ui/incrementalEdits.test.js` 14
+passing; `tests/ui/AIDesigner.test.jsx` 10 passing. MCP **0.8.85** packed,
+`node mcp/check.mjs` current, `npm test` in `mcp` 26/26; production build
+succeeds.
+
+---
+
 ## Interview: one element per concept, a description on each, and rates that are flows
 **Date:** December 2026 | **Status:** Complete
 

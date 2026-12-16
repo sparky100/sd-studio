@@ -27,6 +27,9 @@ describe('Describe incremental editing', () => {
     expect(prompt).not.toContain('Starting value assumed');
     expect(prompt).not.toContain('"nodes"');
     expect(prompt).toContain('full_model');
+    expect(prompt).toContain('use add_flow when adding a rate that fills or drains an existing stock');
+    expect(prompt).toContain('add_stock only for a new quantity that accumulates over time');
+    expect(prompt).toContain('Never add an auxiliary for a rate that changes a stock');
   });
 
   test('supports only a bounded, safe operation list', () => {
