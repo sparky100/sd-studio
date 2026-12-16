@@ -3,6 +3,7 @@ import { getModelImageDataUrl } from '../canvasExport.js';
 import t from '../../shared/tokens.js';
 import { useTheme } from '../../shared/ThemeContext.jsx';
 import { IconDownload } from '../../shared/Icon.jsx';
+import { isStaleAppError } from '../../shared/loadHtml2canvas.js';
 
 // "Download diagram" — saves the model canvas as a PNG.
 //
@@ -21,9 +22,13 @@ import { IconDownload } from '../../shared/Icon.jsx';
 
 export default function DownloadDiagramButton({ modelName, canvasRoot = null, compact = false }) {
   const { C: d } = useTheme();
-  const [status, setStatus] = useState(null); // null | 'working' | 'error'
+  const [status, setStatus] = useState(null); // null | 'working' | 'error' | 'stale'
 
   async function handleClick() {
+    // Loop was updated while this page was open, so the capture code can no
+    // longer be fetched. Only a reload fixes that; autosave (and the
+    // in-flight-save guard in ModelDetail) keeps the model safe.
+    if (status === 'stale') { window.location.reload(); return; }
     setStatus('working');
     try {
       const dataUrl = await getModelImageDataUrl({ root: canvasRoot });
@@ -41,27 +46,33 @@ export default function DownloadDiagramButton({ modelName, canvasRoot = null, co
       a.download = `${stem}-diagram.png`;
       a.click();
       setStatus(null);
-    } catch (_) {
-      setStatus('error');
+    } catch (err) {
+      setStatus(isStaleAppError(err) ? 'stale' : 'error');
     }
   }
+
+  const failed = status === 'error' || status === 'stale';
+  const label = status === 'working' ? 'Capturing…' : status === 'stale' ? 'Reload to download' : status === 'error' ? 'Diagram unavailable' : 'Diagram';
+  const title = status === 'stale'
+    ? 'Loop has been updated since this page was opened. Click to reload the page, then download the diagram.'
+    : compact && status === 'error' ? 'Diagram unavailable — tap to retry' : 'Save the model diagram as a PNG image';
 
   return (
     <button
       onClick={handleClick}
       disabled={status === 'working'}
-      aria-label={compact ? status === 'working' ? 'Capturing diagram' : status === 'error' ? 'Diagram unavailable' : 'Download diagram' : undefined}
-      title={compact && status === 'error' ? 'Diagram unavailable — tap to retry' : 'Save the model diagram as a PNG image'}
+      aria-label={compact ? status === 'working' ? 'Capturing diagram' : status === 'stale' ? 'Reload to download diagram' : status === 'error' ? 'Diagram unavailable' : 'Download diagram' : undefined}
+      title={title}
       style={{
         display: 'flex', alignItems: 'center', gap: '6px', padding: '0 12px', minHeight: '36px', flexShrink: 0,
-        background: status === 'error' ? d.danger + '14' : d.surfaceAlt, border: `1px solid ${status === 'error' ? d.danger : d.border}`,
-        borderRadius: t.radius.md, color: status === 'error' ? d.danger : d.text, cursor: status === 'working' ? 'default' : 'pointer',
+        background: failed ? d.danger + '14' : d.surfaceAlt, border: `1px solid ${failed ? d.danger : d.border}`,
+        borderRadius: t.radius.md, color: failed ? d.danger : d.text, cursor: status === 'working' ? 'default' : 'pointer',
         boxShadow: t.shadow.sm, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.semibold, whiteSpace: 'nowrap',
         ...(compact ? { width: 44, minHeight: 44, padding: 0, justifyContent: 'center', gap: 0 } : null),
       }}
     >
       <IconDownload size={compact ? 18 : 13} />
-      {!compact && <span>{status === 'working' ? 'Capturing…' : status === 'error' ? 'Diagram unavailable' : 'Diagram'}</span>}
+      {!compact && <span>{label}</span>}
     </button>
   );
 }
