@@ -125,7 +125,7 @@ describe('loop mode of the dependency view', () => {
     expect(onRefocus).toHaveBeenLastCalledWith('room');
     const props = { model, loops, palette: PALETTES.light, onSelect: vi.fn(), onRefocus, onExit: vi.fn() };
     rerender(<FocusedDependencyView {...props} targetId="room" selectedId="room" />);
-    expect(screen.getByText('Dependencies and influences of Room')).toBeTruthy();
+    expect(screen.getByTitle('Dependencies and influences of Room')).toBeTruthy();
     expect(screen.getByRole('button', { name: '← Back' }).title).toBe(`Back to Loop · ${crowdingLoop.label}`);
     fireEvent.click(screen.getByRole('button', { name: '← Back' }));
     expect(onRefocus).toHaveBeenLastCalledWith(loopTargetId(crowdingLoop));
@@ -152,7 +152,7 @@ describe('moving between loops', () => {
     const { rerender, onRefocus } = renderView({ targetId: 'population' });
     const picker = screen.getByRole('combobox', { name: 'Loops through Population' });
     const options = within(picker).getAllByRole('option').map(option => option.textContent);
-    expect(options[0]).toBe('Loops through Population (3)');
+    expect(options[0]).toBe('Loops (3)');
     expect(options).toContain(`Population → Deaths · ${deathsLoop.label}`);
     fireEvent.change(picker, { target: { value: deathsLoop.stableId } });
     expect(onRefocus).toHaveBeenLastCalledWith(loopTargetId(deathsLoop));

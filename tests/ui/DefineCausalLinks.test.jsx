@@ -152,7 +152,7 @@ test('Explore in Focus opens the relationship without navigating away, and missi
   const trigger = screen.getByRole('button', { name: 'Explore Cost to Total relationships' });
   fireEvent.click(trigger);
   expect(screen.getByRole('dialog', { name: 'Relationship Focus' })).toBeTruthy();
-  expect(screen.getByRole('region', { name: 'Dependency view' }).textContent).toContain('Dependencies and influences of Total');
+  expect(within(screen.getByRole('region', { name: 'Dependency view' })).getByTitle('Dependencies and influences of Total')).toBeTruthy();
   expect(screen.getByText('Equation dependency')).toBeTruthy();
   expect(onFocusVariable).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button', { name: 'Close Focus' }));

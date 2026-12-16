@@ -1,6 +1,8 @@
 import { useState } from 'react';
 import { getModelImageDataUrl } from '../canvasExport.js';
 import { safeFileStem } from '../../../reports/reportDownload.js';
+import { IconDownload, IconPrinter } from '../../shared/Icon.jsx';
+import { isStaleAppError } from '../../shared/loadHtml2canvas.js';
 
 // Both outputs use the same clipped viewport, never fitting or moving the graph.
 export default function FocusViewExport({ canvasRoot, modelName, targetName, direction, arrangeBy, palette, buttonStyle }) {
@@ -63,21 +65,25 @@ export default function FocusViewExport({ canvasRoot, modelName, targetName, dir
       };
       img.src = image;
       doc.body.append(heading, context, img);
-    } catch (_) {
+    } catch (err) {
       printWindow?.close();
       setWorking(null);
-      setError('Could not capture this view. Try again.');
+      setError(isStaleAppError(err)
+        ? 'Loop has been updated since this page was opened. Reload the page, then try again.'
+        : 'Could not capture this view. Try again.');
     }
   }
 
   return <>
     <button type="button" style={buttonStyle} disabled={!!working} onClick={() => capture('download')}
-      title="Save the currently visible Focus diagram as a PNG image">
-      {working === 'download' ? 'Capturing…' : 'Download image'}
+      aria-label="Download image" aria-busy={working === 'download'}
+      title={working === 'download' ? 'Capturing…' : 'Download image: save the visible diagram as a PNG'}>
+      <IconDownload size={16} />
     </button>
     <button type="button" style={buttonStyle} disabled={!!working} onClick={() => capture('print')}
-      title="Print the currently visible Focus diagram, or save it as a PDF">
-      {working === 'print' ? 'Preparing…' : 'Print'}
+      aria-label="Print" aria-busy={working === 'print'}
+      title={working === 'print' ? 'Preparing…' : 'Print the visible diagram, or save it as a PDF'}>
+      <IconPrinter size={16} />
     </button>
     {error && <span role="alert" style={{ color: palette.danger }}>{error}</span>}
   </>;

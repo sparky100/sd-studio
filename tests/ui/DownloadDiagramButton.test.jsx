@@ -9,6 +9,7 @@ vi.mock('../../src/ui/visual-designer/canvasExport.js', () => ({
 
 import DownloadDiagramButton from '../../src/ui/visual-designer/panels/DownloadDiagramButton.jsx';
 import { ThemeProvider } from '../../src/ui/shared/ThemeContext.jsx';
+import { StaleAppError } from '../../src/ui/shared/loadHtml2canvas.js';
 
 function renderButton(props) {
   return render(
@@ -78,5 +79,23 @@ describe('DownloadDiagramButton', () => {
     renderButton({ modelName: 'X' });
     fireEvent.click(screen.getByRole('button', { name: /diagram/i }));
     expect(await screen.findByText('Diagram unavailable')).toBeTruthy();
+  });
+
+  it('asks for a reload when Loop was updated since the page opened, and reloads on the next click', async () => {
+    getModelImageDataUrl.mockRejectedValue(new StaleAppError(new TypeError('Failed to fetch dynamically imported module')));
+    const reload = vi.fn();
+    const original = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, value: { ...original, reload } });
+    try {
+      renderButton({ modelName: 'X' });
+      fireEvent.click(screen.getByRole('button', { name: /diagram/i }));
+      expect(await screen.findByText('Reload to download')).toBeTruthy();
+      expect(screen.queryByText('Diagram unavailable')).toBeNull();
+      fireEvent.click(screen.getByRole('button'));
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(getModelImageDataUrl).toHaveBeenCalledTimes(1);
+    } finally {
+      Object.defineProperty(window, 'location', { configurable: true, value: original });
+    }
   });
 });

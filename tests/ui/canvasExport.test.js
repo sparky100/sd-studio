@@ -237,4 +237,17 @@ describe('getModelImageDataUrl', () => {
     html2canvas.mockRejectedValue(new Error('unsupported color'));
     expect(await getModelImageDataUrl()).toBe(null);
   });
+
+  it('throws a StaleAppError when the capture code cannot be loaded, so the caller can ask for a reload', async () => {
+    canvasMarkup();
+    vi.resetModules();
+    vi.doMock('html2canvas', () => { throw new TypeError('Failed to load module script: text/html'); });
+    try {
+      const fresh = await import('../../src/ui/visual-designer/canvasExport.js');
+      await expect(fresh.getModelImageDataUrl()).rejects.toMatchObject({ name: 'StaleAppError' });
+    } finally {
+      vi.doUnmock('html2canvas');
+      vi.resetModules();
+    }
+  });
 });
