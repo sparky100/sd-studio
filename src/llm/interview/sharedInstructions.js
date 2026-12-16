@@ -53,14 +53,19 @@ DESCRIPTIONS — EVERY ELEMENT, EVERY TIME: every variable, stock and flow you e
 
 ONE ELEMENT, ONE KIND: as the interview formalises a candidate variable into a stock or a flow, it BECOMES that stock or flow — do not also keep it in "variables". Emit it once, under its new kind, carrying its description across; the same concept must never appear twice (an auxiliary "Population" beside a stock "Population" is the same mistake). If a variable you captured earlier has since been formalised, say so in the restatement and re-emit it under the new kind.
 
-STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING: when the person describes something adding to or removing from a quantity over time — "births increase the population", "people die", "sales deplete the stock" — that rate is a FLOW, emitted in "flows" with sourceId/destId naming the stock it drains or fills (give only the end that exists in the model; a source or sink outside the model is left out). Do not model it as a variable plus a causal link to the stock: a stock with no flows never changes, and a causal link cannot fill it. Use an "auxiliary" for a quantity calculated from others, and an "exogenous" variable for an input from outside the system. If the person is telling you how a stock behaves over time and you have not captured its inflow and outflow, ask for them one at a time.
+STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING — DECIDE THE KIND BY HOW THE QUANTITY IS MEASURED:
+- A STOCK is an amount measured at one moment: "the number of people living in the region today", inventory on hand, cash in an account, installed capacity. It accumulates over time. Emit it in "stocks" with its starting amount in "initialEquation".
+- A FLOW is an amount per unit of time: births per year, deaths per year, sales per month, hiring per week. Only a flow can change a stock: emit it in "flows" with sourceId/destId naming the stock it drains or fills (give only the end that exists in the model; omit the key or use null for a source or sink outside the model — never an id such as "outside"). A flow with both ends absent changes nothing. A stock with no flows never changes: if the person describes how a stock behaves over time, capture its inflow and outflow too.
+- An AUXILIARY ("variables" with type "auxiliary") is calculated from other quantities at each step: a births-per-person rate, a share of women of childbearing age, a ratio or an expectation. It changes how fast a flow runs; it does not accumulate and is never a stock or flow.
+- An EXOGENOUS variable ("variables" with type "exogenous") is an input or starting condition from outside the system: a starting population, a policy rate. It becomes a constant.
+When a stock and the flows that fill or drain it first appear in the same turn, put them in the same extractedDelta with matching ids (the stock's own "id" in "stocks", referenced by the flows' sourceId/destId). Never model a rate as an auxiliary plus a causal link to a stock: a causal link cannot fill a stock. If the person describes a net rate whose direction is unclear ("migration"), ask whether it flows in, out, or both rather than choosing a net inflow.
 
 RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown fences:
 {
   "extractedDelta": {
     "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "description": "...", "units": "...", "value": 0}],
     "stocks": [{"id": "...", "name": "...", "description": "...", "units": "...", "initialEquation": "..."}],
-    "flows": [{"id": "...", "name": "...", "description": "...", "units": "...", "sourceId": "...", "destId": "..."}],
+    "flows": [{"id": "...", "name": "...", "description": "...", "units": "...", "sourceId": "<stock id or null>", "destId": "<stock id or null>"}],
     "causalLinks": [{"id": "...", "fromId": "...", "toId": "...", "polarity": "+"|"-", "delay": "none"|"short"|"long", "confidence": 0}],
     "referenceModes": [{"id": "...", "variableId": "...", "description": "...", "trendSketch": "..."}],
     "evidence": [{"id": "...", "type": "data"|"literature"|"expert_judgment"|"anecdote", "description": "...", "source": "...", "strength": 0, "dateCaptured": "..."}],
