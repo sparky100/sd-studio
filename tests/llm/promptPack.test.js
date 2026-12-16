@@ -29,6 +29,21 @@ describe('buildAIDesignerPrompt (in-app Describe tab, no options)', () => {
   });
 });
 
+describe('Element kinds', () => {
+  test('both the in-app prompt and the exported pack say what belongs in each array and that rates are flows', () => {
+    for (const p of [buildAIDesignerPrompt('Model a population', {}, []), buildPromptPackText()]) {
+      expect(p).toContain('Element kinds — put each quantity in the array matching what it IS');
+      expect(p).toContain('"stocks": amounts that accumulate over time and are measured at a moment');
+      expect(p).toContain('"flows": rates per unit of time');
+      expect(p).toContain('"auxiliaries": quantities calculated at each step');
+      expect(p).toContain('"constants": fixed parameters and assumptions with units');
+      expect(p).toContain('A rate that adds to or removes from a quantity over time is a FLOW into or out of its STOCK');
+      expect(p).toContain('One concept, one element');
+      expect(p).toContain('preserve each existing element\'s kind unless the request changes it');
+    }
+  });
+});
+
 describe('Element descriptions', () => {
   test('schema describes flows, subscript ranges and sub-models', () => {
     const p = buildAIDesignerPrompt('Model a bathtub', {}, []);
