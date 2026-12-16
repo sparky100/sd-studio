@@ -48,7 +48,7 @@ test('an Explorer row offers Explore connections without hover, and Focus offers
   // No mouseEnter: the action must be reachable by keyboard and touch.
   fireEvent.click(screen.getByRole('button', { name: 'Explore connections for reservoir' }));
   const region = screen.getByRole('region', { name: 'Dependency view' });
-  expect(within(region).getByText('Dependencies and influences of reservoir')).toBeTruthy();
+  expect(within(region).getByTitle('Dependencies and influences of reservoir')).toBeTruthy();
   fireEvent.click(within(region).getByRole('button', { name: 'Show in Explorer' }));
   expect(screen.queryByRole('region', { name: 'Dependency view' })).toBeNull();
   expect(row('reservoir').getAttribute('data-reveal-highlight')).toBe('true');
