@@ -59,23 +59,33 @@ export default function AuxiliaryNode({ data, selected }) {
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
+      {/* Always-reserved footer slots - see StockNode/FlowNode: Design and
+          Run nodes must keep identical bounds when run values appear. */}
+      <div
+        data-testid="node-value-slot"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', marginTop: '2px', height: '14px', lineHeight: 1, flexShrink: 0 }}
+      >
+        {(typeof data.scrubValue === 'number' || data.scrubRange) && (
           <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
-        </div>
-      )}
-      {data.scrubHistory && data.scrubHistory.length >= 5 && (
-        <svg width={40} height={14} viewBox="0 0 40 14" style={{ marginTop: '1px', display: 'block' }}>
-          {(() => {
-            const vals = data.scrubHistory;
-            const mn = Math.min(...vals);
-            const mx = Math.max(...vals);
-            const range = mx - mn || 1;
-            const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 12 + 1}`).join(' ');
-            return <polyline points={points} fill="none" stroke={d.sdAux.border} strokeWidth={1.5} />;
-          })()}
-        </svg>
-      )}
+        )}
+      </div>
+      <div
+        data-testid="node-sparkline-slot"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', marginTop: '1px', height: '14px', flexShrink: 0 }}
+      >
+        {data.scrubHistory && data.scrubHistory.length >= 5 && (
+          <svg width={40} height={14} viewBox="0 0 40 14" style={{ display: 'block' }}>
+            {(() => {
+              const vals = data.scrubHistory;
+              const mn = Math.min(...vals);
+              const mx = Math.max(...vals);
+              const range = mx - mn || 1;
+              const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 12 + 1}`).join(' ');
+              return <polyline points={points} fill="none" stroke={d.sdAux.border} strokeWidth={1.5} />;
+            })()}
+          </svg>
+        )}
+      </div>
       <Handle type="source" position={Position.Right} id="right" style={hs} />
       <Handle type="source" position={Position.Bottom} id="bottom" style={hs} />
     </div>

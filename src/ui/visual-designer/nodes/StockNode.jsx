@@ -87,29 +87,38 @@ export default function StockNode({ data, selected }) {
         style={{ fontWeight: 600, fontSize: '13px', textAlign: 'center', color: d.text, lineHeight: 1.2, cursor: 'text' }}
       />
       {data.units && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>{data.units}</div>}
-      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '4px', marginTop: '3px' }}>
-          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: tankFill !== null ? d.sdStock.fill : d.sdStock.border + '25', border: tankFill !== null ? `1px solid ${d.sdStock.border}55` : 'none', borderRadius: t.radius.full, padding: '1px 8px', position: 'relative' }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
-          {data.scrubTrend && (
-            <span
-              data-testid="stock-trend" aria-label={data.scrubTrend === 'up' ? 'Rising' : 'Falling'} title={data.scrubTrend === 'up' ? 'Rising' : 'Falling'}
-              style={{ fontSize: '10px', lineHeight: 1, color: data.scrubTrend === 'up' ? d.accent : d.heatHigh }}
-            >{data.scrubTrend === 'up' ? '▲' : '▼'}</span>
-          )}
-        </div>
-      )}
-      {data.scrubHistory && data.scrubHistory.length >= 5 && (
-        <svg width={40} height={16} viewBox="0 0 40 16" style={{ marginTop: '2px', display: 'block' }}>
-          {(() => {
-            const vals = data.scrubHistory;
-            const mn = Math.min(...vals);
-            const mx = Math.max(...vals);
-            const range = mx - mn || 1;
-            const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 14 + 1}`).join(' ');
-            return <polyline points={points} fill="none" stroke={d.sdStock.border} strokeWidth={1.5} />;
-          })()}
-        </svg>
-      )}
+      {/* Replay footer is always laid out, even in Design with no run data,
+          so adding values and sparklines in Run never changes this node's
+          measured height/centre (and thus never tilts the pipes or shifts
+          the row alignment the author arranged). */}
+      <div
+        data-testid="node-value-slot"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '4px', marginTop: '3px', height: '18px', flexShrink: 0 }}
+      >
+        {(typeof data.scrubValue === 'number' || data.scrubRange) && (
+          <>
+            <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdStock.text, background: tankFill !== null ? d.sdStock.fill : d.sdStock.border + '25', border: tankFill !== null ? `1px solid ${d.sdStock.border}55` : 'none', borderRadius: t.radius.full, padding: '1px 8px', position: 'relative' }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
+            {data.scrubTrend && (
+              <span
+                data-testid="stock-trend" aria-label={data.scrubTrend === 'up' ? 'Rising' : 'Falling'} title={data.scrubTrend === 'up' ? 'Rising' : 'Falling'}
+                style={{ fontSize: '10px', lineHeight: 1, color: data.scrubTrend === 'up' ? d.accent : d.heatHigh }}
+              >{data.scrubTrend === 'up' ? '▲' : '▼'}</span>
+            )}
+          </>
+        )}
+        {data.scrubHistory && data.scrubHistory.length >= 5 && (
+          <svg width={40} height={16} viewBox="0 0 40 16" style={{ display: 'block', flexShrink: 0 }}>
+            {(() => {
+              const vals = data.scrubHistory;
+              const mn = Math.min(...vals);
+              const mx = Math.max(...vals);
+              const range = mx - mn || 1;
+              const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 14 + 1}`).join(' ');
+              return <polyline points={points} fill="none" stroke={d.sdStock.border} strokeWidth={1.5} />;
+            })()}
+          </svg>
+        )}
+      </div>
       <Handle type="source" position={Position.Right} id="right" style={hs} isConnectable={!isAlias} />
       <Handle type="source" position={Position.Bottom} id="bottom" style={hs} isConnectable={!isAlias} />
     </div>

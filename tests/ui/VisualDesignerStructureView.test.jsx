@@ -150,39 +150,41 @@ describe('Design canvas Stocks & flows diagram (View menu)', () => {
   test('the View menu IS present and functional in readOnly Run', () => {
     setMobile(false);
     render(<VisualDesigner model={seededModel} readOnly />);
+    expect(currentDiagram()).toBe('Stocks & flows'); // mirrors Design's default diagram
+    selectDiagram('Full');
     expect(currentDiagram()).toBe('Full');
     selectDiagram('Stocks & flows');
     expect(currentDiagram()).toBe('Stocks & flows');
   });
 
-  describe('readOnly Run has its own, independent view prefs', () => {
+  describe('readOnly Run shares Design\'s diagram/layout choice; other view prefs stay independent', () => {
     const idModel = { ...seededModel, id: 'm1' };
 
-    test("switching it in readOnly does not change Design's own saved choice for the same model", () => {
+    test("switching the diagram in readOnly updates the shared choice so Design sees it too", () => {
       setMobile(false);
       const { unmount } = render(<VisualDesigner model={idModel} readOnly />);
-      selectDiagram('Stocks & flows');
+      selectDiagram('Full');
       unmount();
       render(<VisualDesigner model={idModel} />);
       expect(currentDiagram()).toBe('Full');
     });
 
-    test("switching Design's own choice does not change readOnly's independent pref for the same model", () => {
+    test("switching Design's choice updates readOnly Run to the same diagram", () => {
       setMobile(false);
       const { unmount } = render(<VisualDesigner model={idModel} onChange={vi.fn()} />);
       selectDiagram('Stocks & flows');
       unmount();
       render(<VisualDesigner model={idModel} readOnly />);
-      expect(currentDiagram()).toBe('Full');
+      expect(currentDiagram()).toBe('Stocks & flows');
     });
 
-    test('readOnly remembers its own choice across remounts, per model', () => {
+    test('readOnly remembers its choice across remounts, per model (shared pref)', () => {
       setMobile(false);
       const { unmount } = render(<VisualDesigner model={idModel} readOnly />);
-      selectDiagram('Stocks & flows');
+      selectDiagram('Full');
       unmount();
       render(<VisualDesigner model={idModel} readOnly />);
-      expect(currentDiagram()).toBe('Stocks & flows');
+      expect(currentDiagram()).toBe('Full');
     });
 
     test('causal links and loop labels are independent between Design and Run too', () => {

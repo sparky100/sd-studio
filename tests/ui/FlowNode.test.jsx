@@ -71,6 +71,21 @@ describe('FlowNode — valve-on-pipe rendering (2G3)', () => {
     expect(long.container.querySelector('polyline')).toBeTruthy();
   });
 
+  test('always reserves the same fixed-height value/sparkline slot, empty in Design and filled in Run', () => {
+    const design = renderFlowNode({ name: 'Inflow' });
+    const designSlot = design.container.querySelector('[data-testid="node-value-slot"]');
+    expect(designSlot).toBeTruthy();
+    expect(designSlot.style.height).toBe('12px');
+    expect(designSlot.querySelector('[data-testid="node-value"]')).toBeNull();
+    expect(designSlot.querySelector('polyline')).toBeNull();
+    cleanup();
+    const run = renderFlowNode({ name: 'Inflow', scrubValue: 42.7, scrubHistory: [1, 2, 3, 4, 5] });
+    const runSlot = run.container.querySelector('[data-testid="node-value-slot"]');
+    expect(runSlot.style.height).toBe(designSlot.style.height);
+    expect(runSlot.querySelector('[data-testid="node-value"]')).toBeTruthy();
+    expect(runSlot.querySelector('polyline')).toBeTruthy();
+  });
+
   test('exposes both target handles (left/top) and both source handles (right/bottom), unchanged from before', () => {
     const { container } = renderFlowNode({ name: 'Inflow' });
     const handles = [...container.querySelectorAll('.react-flow__handle')];

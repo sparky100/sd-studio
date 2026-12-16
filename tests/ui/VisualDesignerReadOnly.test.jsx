@@ -1,7 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach, vi } from 'vitest';
 import { render, screen, fireEvent, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
-import { viewCheckbox, toggleViewOption, currentDiagram } from './viewMenuHelpers.js';
+import { viewCheckbox, toggleViewOption, currentDiagram, selectDiagram } from './viewMenuHelpers.js';
 
 beforeAll(() => {
   // @xyflow/react measures nodes via ResizeObserver, which jsdom doesn't
@@ -51,11 +51,14 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   // The explorer's section icons are decoration only; showing other kinds on
   // the Run canvas is an explicit choice in Run's own View menu, which
   // defaults to the stock/flow backbone.
-  test('auxiliaries stay off the Run canvas by default; the View menu can show them', () => {
+  test('auxiliaries stay off the Run canvas by default; the View menu can show them in Full', () => {
     setMobile(false);
     const { container } = render(<VisualDesigner model={model} readOnly />);
     expect(container.querySelector('[title="Show Auxiliaries"]')).toBeNull();
     expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeNull();
+    // Run starts on Design's Stocks & flows diagram, where other kinds are
+    // disabled; switching to Full (the shared diagram choice) enables them.
+    selectDiagram('Full');
     toggleViewOption('Auxiliaries');
     expect(container.querySelector('.react-flow__node[data-id="a1"]')).toBeTruthy();
   });
@@ -122,13 +125,11 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
   // ephemeral relayout as Design's own first Amounts+Flows switch (never
   // persisted, never calling onChange), same as when graph.nodes itself
   // used to be scattered under the old always-relayout behavior.
-  test('readOnly falls back to ephemeral relayout when structureNodes is absent under the structureView pref, never calling onChange', () => {
+  test('readOnly falls back to ephemeral relayout when structureNodes is absent, never calling onChange', () => {
     setMobile(false);
-    // readOnly's structureView pref lives in its own key, separate from
-    // Design's sd.viewPrefs.<id> — see VisualDesigner.jsx's
-    // runStructureViewKey (Run/Diagram no longer mirrors whatever Design
-    // was last left on).
-    localStorage.setItem('sd.runStructureView.readOnlyFallback', 'true');
+    // readOnly mirrors Design's default Stocks & flows diagram (which reads
+    // structureNodes); a model never opened in that view seeds an ephemeral
+    // relayout rather than using its old Full positions.
     const scatteredModel = {
       ...model,
       id: 'readOnlyFallback',
@@ -137,18 +138,13 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     const onChange = vi.fn();
     render(<VisualDesigner model={scatteredModel} readOnly onChange={onChange} />);
     expect(onChange).not.toHaveBeenCalled();
-    localStorage.removeItem('sd.runStructureView.readOnlyFallback');
   });
 
-  // Once Amounts+Flows view HAS been seeded (via Design mode, on some prior
-  // visit) and the structureView pref is on, readOnly renders those exact
-  // persisted positions rather than recomputing a fresh relayout -- proves
-  // the two canvases genuinely share one layout, not just the same
-  // ephemeral fallback by coincidence. (Without the pref, readOnly mirrors
-  // Design view instead and reads graph.nodes, never structureNodes.)
-  test('readOnly renders the persisted graph.structureNodes positions exactly under the structureView pref, not a fresh relayout', () => {
+  // Design and readOnly Run share one diagram/layout map. Design defaults to
+  // Stocks & flows (structureNodes), so Run renders those exact persisted
+  // positions rather than a fresh relayout or its old Full map.
+  test('readOnly renders the persisted graph.structureNodes positions exactly, not a fresh relayout', () => {
     setMobile(false);
-    localStorage.setItem('sd.runStructureView.readOnlySeeded', 'true');
     const seededModel = {
       ...model,
       id: 'readOnlySeeded',
@@ -159,25 +155,46 @@ describe('Flow/Replay (readOnly) diagram defaults', () => {
     const flowNode = container.querySelector('.react-flow__node[data-id="f1"]');
     expect(stockNode.style.transform).toContain('translate(50px,60px)');
     expect(flowNode.style.transform).toContain('translate(300px,60px)');
-    localStorage.removeItem('sd.runStructureView.readOnlySeeded');
   });
 
-  // The counterpart to the two above: without the structureView pref,
-  // readOnly mirrors Design view -- stocks/flows render from graph.nodes,
-  // never the structureNodes map that Design would only use in Amounts +
-  // Flows mode.
-  test('readOnly without the structureView pref renders the Design layout from graph.nodes, not structureNodes', () => {
+  // When the user has switched Design (and therefore the shared choice) to
+  // Full, readOnly Run renders graph.nodes too -- the same coordinates as
+  // Design, not the structureNodes map.
+  test('readOnly follows a saved Design Full choice and renders graph.nodes', () => {
     setMobile(false);
     const designModel = {
       ...model,
       id: 'readOnlyDesignLayout',
       graph: { nodes: { s1: { x: 12, y: 34 }, f1: { x: 212, y: 34 } }, structureNodes: { s1: { x: 900, y: 900 }, f1: { x: 1100, y: 900 } } },
     };
+    localStorage.setItem('sd.viewPrefs.readOnlyDesignLayout', JSON.stringify({ structureView: false }));
     const { container } = render(<VisualDesigner model={designModel} readOnly />);
     const stockNode = container.querySelector('.react-flow__node[data-id="s1"]');
     const flowNode = container.querySelector('.react-flow__node[data-id="f1"]');
     expect(stockNode.style.transform).toContain('translate(12px,34px)');
     expect(flowNode.style.transform).toContain('translate(212px,34px)');
+    localStorage.removeItem('sd.viewPrefs.readOnlyDesignLayout');
+  });
+
+  // The layout parity regression: Design opened on its default Stocks &
+  // flows view and readOnly Run render the exact same node coordinates from
+  // one model, even though the two maps disagree.
+  test('Design and readOnly Run place nodes identically when both use the shared layout map', () => {
+    setMobile(false);
+    const parityModel = {
+      ...model,
+      id: 'layoutParity',
+      graph: { nodes: { s1: { x: 10, y: 20 }, f1: { x: 400, y: 500 } }, structureNodes: { s1: { x: 50, y: 60 }, f1: { x: 300, y: 60 } } },
+    };
+    const design = render(<VisualDesigner model={parityModel} onChange={() => {}} openOnStocksAndFlows />);
+    const designPos = id => design.container.querySelector(`.react-flow__node[data-id="${id}"]`).style.transform;
+    const designStock = designPos('s1');
+    const designFlow = designPos('f1');
+    design.unmount();
+    const run = render(<VisualDesigner model={parityModel} readOnly />);
+    expect(run.container.querySelector('.react-flow__node[data-id="s1"]').style.transform).toBe(designStock);
+    expect(run.container.querySelector('.react-flow__node[data-id="f1"]').style.transform).toBe(designFlow);
+    localStorage.removeItem('sd.viewPrefs.layoutParity');
   });
 });
 
@@ -281,7 +298,8 @@ describe('readOnly Variable Explorer row click pans/zooms the canvas to center t
   test('clicking a row highlights it (was previously inert in readOnly)', () => {
     setMobile(false);
     const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
-    fireEvent.click(getByText('Auxiliaries')); // sections start collapsed — expand to reach the row
+    selectDiagram('Full'); // auxiliaries are hidden in the default Stocks & flows diagram
+    fireEvent.click(screen.getAllByText('Auxiliaries')[0]); // sections start collapsed - expand to reach the row
     const row = getByRole('button', { name: 'Open rate details' });
     expect(row.style.background).toBe('transparent');
     fireEvent.click(row);
@@ -291,7 +309,8 @@ describe('readOnly Variable Explorer row click pans/zooms the canvas to center t
   test('the hover-reveal "Locate on canvas" icon does the same thing', () => {
     setMobile(false);
     const { getByText, getByRole } = render(<VisualDesigner model={model} readOnly />);
-    fireEvent.click(getByText('Auxiliaries'));
+    selectDiagram('Full');
+    fireEvent.click(screen.getAllByText('Auxiliaries')[0]);
     const row = getByRole('button', { name: 'Open rate details' });
     fireEvent.mouseEnter(row);
     fireEvent.click(getByRole('button', { name: 'Locate rate on canvas' }));
@@ -326,14 +345,13 @@ describe('readOnly Variable Explorer also lists stocks and flows', () => {
 describe('explorer focus respects the Stocks & flows diagram', () => {
   const modelId = 'structureViewAuxFocusTest';
 
-  // Run starts in Stocks & flows via the LEGACY per-model run key (also
-  // exercising the upgrade fallback), with Run's own kinds at the default
-  // stocks + flows — so the auxiliary is hidden twice over: by the diagram
-  // AND by its kind being unticked. Explorer navigation must preserve both.
-  beforeAll(() => { localStorage.setItem(`sd.runStructureView.${modelId}`, 'true'); });
+  // Run starts in the shared default Stocks & flows diagram, with Run's own
+  // kinds at the default stocks + flows - so the auxiliary is hidden twice
+  // over: by the diagram AND by its kind being unticked. Explorer navigation
+  // must preserve both.
   afterEach(() => {
     localStorage.removeItem(`sd.runViewPrefs.${modelId}`);
-    localStorage.setItem(`sd.runStructureView.${modelId}`, 'true');
+    localStorage.removeItem(`sd.viewPrefs.${modelId}`);
   });
 
   test('auxiliary focus is disabled and a readOnly row click cannot switch to Full', () => {
