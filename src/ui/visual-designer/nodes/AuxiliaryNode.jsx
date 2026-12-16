@@ -20,8 +20,11 @@ export default function AuxiliaryNode({ data, selected }) {
         position: 'relative',
         // minHeight, not a fixed height -- see FlowNode.jsx's matching
         // comment for why (grows to fit a long wrapped name instead of
-        // overflowing past a fixed-size circle).
-        width: '84px', minHeight: '84px', borderRadius: '50%',
+        // overflowing past a fixed-size circle). A fixed 42px radius stays a
+        // perfect circle at 84x84; when a long name makes it taller it
+        // becomes a capsule with straight sides instead of an egg-shaped
+        // ellipse (which `50%` produced once width != height).
+        width: '84px', minHeight: '84px', borderRadius: '42px',
         border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdAux.border : d.sdAux.border + '60'}`,
         background: d.sdAux.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
