@@ -230,7 +230,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
 // below (see FIELD_REFS) a cloud click wants focused, on the NEXT render
 // after selecting the flow — see the useEffect below and
 // VisualDesigner.jsx's onNodeClick/select for how it's set/cleared.
-export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onExplore, onSelect, onSelectNode, onReveal, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false, onFocusLoop = null }) {
+export default function InspectorPanel({ selectedId, selectedType, selectedLoop = null, model, onChange, onClose, onDuplicate, onDelete, onSwitchToForms, onExplore, onSelect, onSelectNode, onReveal, onShowInExplorer = null, onRequestRename, onOpenMenu, focusField, onClearFocusField, onAskAboutModel, validation = null, isMobile = false, onRequestDeleteLink, inDefine = false, embedded = false, onFocusLoop = null }) {
   const { C: d } = useTheme();
   const [selectedPattern, setSelectedPattern] = useState(null);
   const sourceStockRef = useRef(null);
@@ -576,6 +576,7 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
               IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}
           {onReveal && <ActionBtn icon={<IconTarget size={14} />} label="Locate" onClick={() => onReveal(selectedId, selectedType)} />}
+          {onShowInExplorer && <ActionBtn icon={<IconSearch size={14} />} label="Show in Explorer" onClick={() => onShowInExplorer(selectedId, selectedType)} />}
           {onExplore && <ActionBtn icon={<IconSearch size={14} />} label="Explore connections" onClick={() => onExplore(selectedId)} />}
           {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
               double-click already opens — see EditableLabel.jsx's

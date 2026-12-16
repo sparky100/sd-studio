@@ -2,7 +2,7 @@ import { useState, useMemo, useRef, useEffect } from 'react';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrendingUp, IconSearch, IconEye, IconEyeOff, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
+import { IconTrendingUp, IconSearch, IconTarget, IconEye, IconEyeOff, IconChevronsRight, IconChevronsLeft, IconKindStock, IconKindFlow, IconKindAux, IconKindConstant } from '../shared/Icon.jsx';
 import { formatDisplayNumber } from '../shared/charts/formatValue.js';
 import DismissibleHint from '../shared/DismissibleHint.jsx';
 
@@ -74,6 +74,7 @@ export default function VariableExplorer({
   selectedId = null, selectedType = null,
   onFocusOnCanvas, focusableKinds = null,
   hiddenIds = null, onToggleHidden = null,
+  onExplore = null, revealRequest = null,
 }) {
   const { C: d } = useTheme();
   const [search, setSearch] = useState('');
@@ -83,6 +84,7 @@ export default function VariableExplorer({
   // constants, listing every one by default makes this panel unusable.
   const [expandedKinds, setExpandedKinds] = useState(() => new Set(['stock', 'flow']));
   const [hoveredId, setHoveredId] = useState(null);
+  const [revealHighlightKey, setRevealHighlightKey] = useState(null);
   const itemRefs = useRef(new Map());
 
   function toggleExpand(kind) {
@@ -101,7 +103,7 @@ export default function VariableExplorer({
     if (!kind) return;
     setExpandedKinds(prev => new Set(prev).add(kind));
     const el = itemRefs.current.get(`${kind}:${selectedId}`);
-    if (el) el.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    if (el) el.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
   }, [selectedId, selectedType]);
 
   const sections = readOnly ? READONLY_SECTIONS : SECTIONS;
@@ -116,6 +118,27 @@ export default function VariableExplorer({
     }
     return result;
   }, [model, search, sections]);
+
+  // A reciprocal "Show in Explorer" request: clear any hiding text search,
+  // expand the item's section, scroll to its row even when it was already
+  // selected, and briefly highlight it so it is easy to spot on a long list.
+  const revealKey = revealRequest?.id ? `${revealRequest.kind}:${revealRequest.id}` : null;
+  useEffect(() => {
+    if (!revealRequest?.id) return undefined;
+    setSearch('');
+    if (revealRequest.kind) {
+      setExpandedKinds(prev => (prev.has(revealRequest.kind) ? prev : new Set(prev).add(revealRequest.kind)));
+    }
+    const key = `${revealRequest.kind}:${revealRequest.id}`;
+    setRevealHighlightKey(key);
+    const timer = setTimeout(() => setRevealHighlightKey(current => (current === key ? null : current)), 1500);
+    return () => clearTimeout(timer);
+  }, [revealRequest]);
+  useEffect(() => {
+    if (!revealKey) return;
+    const el = itemRefs.current.get(revealKey);
+    if (el) el.scrollIntoView?.({ behavior: 'smooth', block: 'nearest' });
+  }, [revealRequest, revealKey, expandedKinds, search, filtered, filterIds]);
 
   if (collapsed) {
     return (
@@ -259,6 +282,7 @@ export default function VariableExplorer({
                 const isSelected = selectedId === item.id && selectedType === sec.kind;
                 const isHidden = !!hiddenIds?.has(item.id);
                 const isHovered = hoveredId === `${sec.kind}:${item.id}`;
+                const isRevealHighlighted = revealHighlightKey === `${sec.kind}:${item.id}`;
                 const canFocus = !focusableKinds || focusableKinds.includes(sec.kind);
                 return (
                   <div
@@ -283,12 +307,14 @@ export default function VariableExplorer({
                     role={onSelect ? 'button' : undefined}
                     aria-label={onSelect ? `Open ${item.name} details` : undefined}
                     title={onSelect ? val || item.name : undefined}
+                    data-reveal-highlight={isRevealHighlighted ? 'true' : undefined}
                     style={{
                       position: 'relative', display: 'flex', alignItems: 'center', gap: t.space.xs,
                       padding: '4px 10px 4px 28px', borderBottom: `1px solid ${d.border}11`,
                       cursor: onSelect ? 'pointer' : 'default', opacity: isVisible && !isHidden ? 1 : 0.4,
-                      background: isSelected ? d.accent + '22' : 'transparent',
-                      outline: isSelected ? `1px solid ${d.accent}66` : 'none',
+                      background: isRevealHighlighted ? d.accent + '33' : isSelected ? d.accent + '22' : 'transparent',
+                      outline: isRevealHighlighted ? `2px solid ${d.accent}` : isSelected ? `1px solid ${d.accent}66` : 'none',
+                      transition: 'background 0.2s ease, outline-color 0.2s ease',
                     }}
                   >
                     <span style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{item.name}</span>
@@ -315,6 +341,21 @@ export default function VariableExplorer({
                           whiteSpace: 'nowrap', textAlign: 'right',
                         }}
                       >{val || '—'}</span>
+                    )}
+                    {/* Relationship Focus from the Explorer. Always rendered
+                        in Design (not hover-only) so it is reachable by
+                        touch and keyboard. */}
+                    {onExplore && !readOnly && (
+                      <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); onExplore(item.id, sec.kind); }}
+                        title={`Explore connections for ${item.name}`}
+                        aria-label={`Explore connections for ${item.name}`}
+                        style={{
+                          flexShrink: 0, background: 'none', border: 'none', padding: isMobile ? '6px' : 0, margin: isMobile ? '-6px 0' : 0,
+                          display: 'flex', color: d.accent, lineHeight: 1, cursor: 'pointer',
+                        }}
+                      ><IconTarget size={12} /></button>
                     )}
                     {onFocusOnCanvas && (isMobile || isSelected || hoveredId === `${sec.kind}:${item.id}`) && (
                       <button

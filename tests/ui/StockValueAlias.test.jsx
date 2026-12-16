@@ -1,6 +1,7 @@
 import { describe, test, expect, beforeAll, afterEach } from 'vitest';
 import { render, cleanup } from '@testing-library/react';
 import VisualDesigner from '../../src/ui/visual-designer/VisualDesigner.jsx';
+import { selectDiagram } from './viewMenuHelpers.js';
 
 // ADR-043: a ghost of a stock renders as a value-only alias — dashed, with
 // a badge, showing the stock's value, and with handles that take no new
@@ -51,6 +52,9 @@ describe('stock value alias (ADR-043)', () => {
   test('shows the stock\'s scrubbed value in replay, same as the primary', () => {
     const simulationResult = { timeAxis: [0, 1], timeSeries: { s1: [10, 42], f1: [1, 1], a1: [10, 42] } };
     const { container } = render(<VisualDesigner model={model()} onChange={() => {}} readOnly simulationResult={simulationResult} scrubIndex={1} />);
+    // Stock value aliases are a Full-diagram feature (Stocks & flows leaves
+    // them out), and Run now opens on Design's default Stocks & flows view.
+    selectDiagram('Full');
     expect(aliasNode(container).querySelector('[data-testid="node-value"]').textContent).toBe('42');
     expect(primaryNode(container).querySelector('[data-testid="node-value"]').textContent).toBe('42');
   });

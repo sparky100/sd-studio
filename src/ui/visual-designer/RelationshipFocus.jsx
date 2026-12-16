@@ -6,7 +6,7 @@ import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
 import t from '../shared/tokens.js';
 
-export default function RelationshipFocus({ model, onChange, linkId, variableId, variableKind, subModelId, onClose, returnFocus, renderFormulaEditor, returnLabel, onShowOnCanvas }) {
+export default function RelationshipFocus({ model, onChange, linkId, variableId, variableKind, subModelId, onClose, returnFocus, renderFormulaEditor, returnLabel, onShowOnCanvas, onShowInExplorer }) {
   const { C: palette } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const dialog = useRef(null);
@@ -21,6 +21,8 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
     ? { id: selectedLink.toId, kind: [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'auxiliary'], ['constants', 'constant'], ['tableFunctions', 'tableFunction']]
         .find(([key]) => (model[key] || []).some(item => item.id === selectedLink.toId))?.[1] }
     : selection.kind === 'referenceMode' ? null : selection.id ? selection : null;
+  const explorerTarget = canvasTarget && ['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].includes(canvasTarget.kind)
+    ? canvasTarget : null;
   const [ready, setReady] = useState(false);
   const mainRef = useRef(null);
 
@@ -88,6 +90,9 @@ export default function RelationshipFocus({ model, onChange, linkId, variableId,
           {formula && <button type="button" style={buttonStyle} onClick={() => setFormula(null)}>Back to Focus</button>}
           {onShowOnCanvas && canvasTarget && (
             <button type="button" style={buttonStyle} onClick={() => onShowOnCanvas(canvasTarget.id, canvasTarget.kind)}>Locate on canvas</button>
+          )}
+          {onShowInExplorer && explorerTarget && (
+            <button type="button" style={buttonStyle} onClick={() => onShowInExplorer(explorerTarget.id, explorerTarget.kind)}>Show in Explorer</button>
           )}
           <button type="button" style={buttonStyle} onClick={onClose}>{returnLabel || 'Close Focus'}</button>
         </div>

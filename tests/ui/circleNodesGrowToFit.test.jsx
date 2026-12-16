@@ -11,10 +11,11 @@ beforeAll(() => {
 afterEach(cleanup);
 
 // One of each circle-shaped kind, each carrying a long enough name that,
-// before this fix, would overflow past its fixed-diameter circle. Flow is
-// visible by default (visibleTypes starts as {stock, flow}); auxiliary,
-// constant, and tableFunction need widening via VariableExplorer's kind
-// icons first (see showAllKinds below), same as any other test exercising
+// without bounds it would either overflow the circle or stretch it into an
+// egg/capsule. Circle kinds stay fixed circles with the label clamped inside;
+// flow is visible by default (visibleTypes starts as {stock, flow});
+// auxiliary, constant, and tableFunction need widening via VariableExplorer's
+// kind icons first (see showAllKinds below), same as any other test exercising
 // their canvas rendering.
 const LONG_NAME = 'Adequacy of the Ecosystem to Support Continued Growth';
 const model = {
@@ -34,15 +35,15 @@ function showAllKinds(container) {
 }
 
 function circleWrapper(container, nodeId) {
-  // The outer, borderRadius:'50%' div is the node's own top-level element
-  // (the first/only child React Flow itself wraps around it inside
+  // The outer, rounded div is the node's own top-level element (the
+  // first/only child React Flow itself wraps around it inside
   // .react-flow__node) -- data-id is React Flow's own attribute on that
   // wrapper, so the circle div is its first element child.
   return container.querySelector(`.react-flow__node[data-id="${nodeId}"] > div`);
 }
 
-describe('Circle-shaped nodes grow to fit a long name instead of overflowing', () => {
-  test('each circle kind sets minHeight (not a fixed height) on its circle, so a long wrapped name grows the box instead of overflowing it', () => {
+describe('Circle-shaped nodes stay circular with a long name', () => {
+  test('each circle kind keeps equal fixed width and height, so a long name cannot stretch it into an egg or capsule', () => {
     const { container } = render(<VisualDesigner model={model} />);
     showAllKinds(container);
     // flow is deliberately excluded here (2G3 -- it's a rect now, not a
@@ -55,8 +56,9 @@ describe('Circle-shaped nodes grow to fit a long name instead of overflowing', (
     for (const { id, diameter } of expectations) {
       const el = circleWrapper(container, id);
       expect(el).toBeTruthy();
-      expect(el.style.minHeight).toBe(diameter);
-      expect(el.style.height).toBe(''); // not a fixed height -- would prevent growth
+      expect(el.style.width).toBe(diameter);
+      expect(el.style.height).toBe(diameter);
+      expect(el.style.borderRadius).toBe('50%');
     }
   });
 
@@ -74,6 +76,18 @@ describe('Circle-shaped nodes grow to fit a long name instead of overflowing', (
     expect(el.style.width).toBe('88px'); // fixed -- NODE_SHAPES.flow.width
     expect(el.style.minHeight).toBe('64px'); // NODE_SHAPES.flow.height, not a fixed height
     expect(el.style.height).toBe(''); // not a fixed height -- would prevent growth
+  });
+
+  test('circle kinds clamp long labels to three lines with ellipsis while keeping the full name in the DOM', () => {
+    const { container } = render(<VisualDesigner model={model} />);
+    showAllKinds(container);
+    for (const id of ['a1', 'c1', 'tf1']) {
+      const label = circleWrapper(container, id).querySelector('[style*="-webkit-line-clamp"], [style*="WebkitLineClamp"]');
+      // The label is the element carrying the 3-line clamp; its text stays
+      // complete in the DOM for tooltips/screen readers.
+      expect(label).toBeTruthy();
+      expect(label.textContent).toBe(LONG_NAME);
+    }
   });
 
   test('each kind still renders its full (long) name in the DOM, not silently dropped', () => {

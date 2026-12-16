@@ -32,6 +32,8 @@ import ModelDocumentationButton from './panels/ModelDocumentationButton.jsx';
 import ViewMenu from './panels/ViewMenu.jsx';
 import LayoutMenu from './panels/LayoutMenu.jsx';
 import { TidyPreviewOverlay, TidyPreviewBar } from './panels/TidyPreview.jsx';
+import LayoutQualityHint from './panels/LayoutQualityHint.jsx';
+import { assessLayoutQuality } from './layoutQuality.js';
 import { computeGentleTidy } from './gentleTidy.js';
 import SelectionToolbar from './panels/SelectionToolbar.jsx';
 import AlignmentGuidesOverlay from './panels/AlignmentGuidesOverlay.jsx';
@@ -765,12 +767,12 @@ function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 // remember different preferences. A model with no id yet (never saved)
 // can't be meaningfully keyed -- reads/writes are both no-ops in that
 // case, falling back to today's plain defaults.
-// Design and the readOnly Run diagram each keep their OWN complete set of
-// view prefs (user decision: "Run separate from Design for every setting"),
-// under sibling per-model keys. Run used to share most of Design's prefs
-// (and remember only its own Design-vs-Stocks&flows choice), which meant a
-// filter set in Design silently changed the Run diagram with no control
-// there to undo it.
+// Design and the readOnly Run diagram each keep their own per-model prefs
+// under sibling keys for kinds, overlays, hidden elements and folds - a
+// filter set in Design should not silently change the Run diagram. The
+// diagram/layout choice is the deliberate exception: both read Design's
+// shared `structureView` pref (see loadStructureViewPref) so they always
+// render the same position map (structureNodes vs nodes) and coordinates.
 function viewPrefsKey(modelId, readOnly = false) {
   if (!modelId) return null;
   return readOnly ? `sd.runViewPrefs.${modelId}` : `sd.viewPrefs.${modelId}`;
@@ -829,28 +831,41 @@ export function withFoldOverride(model, override) {
   return { ...model, graph: { ...(model.graph || {}), subModelLayout: layout } };
 }
 
-// Legacy fallbacks, read only when a surface has no saved bundle yet, so
-// nobody loses a setting on upgrade: Run's old standalone Design-vs-S&F
-// memory, and the old single global loop-labels switch.
-function loadLegacyRunStructureView(modelId) {
-  if (!modelId) return null;
-  try {
-    const raw = localStorage.getItem(`sd.runStructureView.${modelId}`);
-    return raw === null ? null : raw === 'true';
-  } catch { return null; }
-}
+// Legacy fallback, read only when a surface has no saved bundle yet, so
+// nobody loses a setting on upgrade: the old single global loop-labels switch.
 function loadLegacyLoopLabels() {
   try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; } catch { return false; }
 }
 
-// ModelDetail's Design tab passes openOnStocksAndFlows so Draw always
-// opens on the Stocks & flows diagram (product decision, October 2026);
-// Full stays a View-menu click away. Other callers, including the Run
-// diagram, restore the last-used view from here.
+// Design and the read-only Run diagram share ONE diagram/layout choice:
+// Stocks & flows renders graph.structureNodes, Full renders graph.nodes.
+// Other view prefs (kinds, overlays, hidden elements, folds) stay per-surface,
+// but the diagram must not be independent -- otherwise Design opens its
+// arranged Stocks & flows layout while Run silently defaults to Full and
+// reads the other position map, so the same model looks misaligned.
+// Read from Design's view prefs for both surfaces (ignoring any older Run
+// bundle's own structureView). Design's tab passes openOnStocksAndFlows and
+// therefore opens on Stocks & flows; a read-only canvas with no saved Design
+// choice mirrors that default rather than falling back to Full.
 function loadStructureViewPref(modelId, readOnly) {
-  const saved = loadViewPrefs(modelId, readOnly);
-  if (saved) return saved.structureView;
-  return readOnly ? (loadLegacyRunStructureView(modelId) ?? false) : false;
+  if (!modelId) return readOnly ? true : false;
+  const designPrefs = loadViewPrefs(modelId, false);
+  if (designPrefs) return designPrefs.structureView;
+  return readOnly ? true : false;
+}
+
+// Run's View menu can still switch diagrams for the session; save that
+// choice onto Design's shared pref (preserving every other Design setting)
+// so returning to Run remembers the same diagram instead of snapping back.
+function saveSharedStructureViewPref(modelId, structureView) {
+  if (!modelId) return;
+  const key = viewPrefsKey(modelId, false);
+  if (!key) return;
+  try {
+    const existing = JSON.parse(localStorage.getItem(key) || '{}');
+    const base = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : {};
+    localStorage.setItem(key, JSON.stringify({ ...base, structureView: !!structureView }));
+  } catch { /* ignore */ }
 }
 // Design always opens with loop labels off (product decision, October 2026:
 // on a model with many loops they crowd the canvas); they can be switched on
@@ -1254,6 +1269,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const [dependencyTargetId, setDependencyTargetId] = useState(null);
   const dependencyViewport = useRef(null);
   const dependencySelection = useRef(null);
+  // One-shot request to the Variable Explorer to reveal a variable (clear a
+  // hiding search, open its section, scroll and briefly highlight it).
+  const [explorerReveal, setExplorerReveal] = useState(null);
+  const explorerRevealNonce = useRef(0);
   // Both Design and Flow/Replay default to just the stock-flow backbone --
   // on a model with dozens of auxiliaries/constants/table functions,
   // rendering all of them at once makes the canvas unreadable. Auxiliaries/
@@ -1366,10 +1385,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Persists the view prefs above to this browser's localStorage, keyed
   // per model.id AND per surface (see viewPrefsKey) -- every change in the
   // View menu re-fires this, so it's saved the moment it's made; no
-  // explicit "remember this" action needed. Design and the readOnly Run
-  // diagram write separate bundles, so neither ever changes the other. A
-  // model with no id yet (never saved) skips this silently, same as
-  // loadViewPrefs does on read.
+  // explicit "remember this" action needed. The diagram choice is the one
+  // exception: loadStructureViewPref always reads Design's shared pref for
+  // both surfaces, and an explicit diagram switch in readOnly Run is saved
+  // there through saveSharedStructureViewPref (the structureView field in a
+  // Run bundle is ignored on read). A model with no id yet (never saved)
+  // skips this silently, same as loadViewPrefs does on read.
   useEffect(() => {
     const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
@@ -2289,6 +2310,27 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     setDependencyTargetId(variableId);
   }
 
+  // Central "Show in Explorer" destination: leave any Focus view, drop
+  // transient focus-mode filtering, expand the Explorer, select the
+  // variable (without unhiding a manually hidden element) and ask the
+  // Explorer to clear a hiding search, open the section, scroll and flash
+  // the row. Used by Focus surfaces and the Inspector.
+  function revealInExplorer(id, kind) {
+    const variableId = resolveVariableId(id, model);
+    const resolvedKind = VARIABLE_LIST_KEY[kind] ? kind : getNodeType(variableId);
+    if (!VARIABLE_LIST_KEY[resolvedKind]) return;
+    setFocusNodeId(null);
+    setDependencyTargetId(null);
+    if (dependencyViewport.current) {
+      rfInstance?.setViewport(dependencyViewport.current);
+      dependencyViewport.current = null;
+    }
+    dependencySelection.current = null;
+    setExplorerCollapsed(false);
+    select(variableId, resolvedKind);
+    setExplorerReveal({ id: variableId, kind: resolvedKind, nonce: ++explorerRevealNonce.current });
+  }
+
   const onNodeClick    = useCallback((_, node) => {
     // While "Add causal link…" is armed, a node click completes (or, on the
     // source node itself, cancels) the link instead of the ordinary select
@@ -3114,7 +3156,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     if (seeded && onChange) {
       onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: seeded } });
     }
+    if (readOnly) saveSharedStructureViewPref(model.id, true);
     setStructureView(true);
+  }
+
+  // Explicit "Full" choice from the View menu. In readOnly Run this updates
+  // the shared diagram pref so the two surfaces stay on the same layout map.
+  function handleSelectFullView() {
+    if (readOnly) saveSharedStructureViewPref(model.id, false);
+    setStructureView(false);
   }
 
   // onlyKinds: optional array of node types (e.g. ['stock', 'flow']) to
@@ -3789,6 +3839,34 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   const subModelConflicts = useMemo(() => containerConflicts(containerRects(fittedNodes))
     .map(([a, b]) => [a.name || 'Unnamed sub-model', b.name || 'Unnamed sub-model']), [fittedNodes]);
 
+  // Layout-quality hint (Design, Full diagram only): assessed on the same
+  // stored positions and visible/node rules the canvas draws, so hidden
+  // elements, hidden or collapsed sub-models and unpositioned variables are
+  // ignored. Never writes: "Preview tidy" goes through handleSDAwareLayout's
+  // own preview path.
+  const layoutQuality = useMemo(() => {
+    if (readOnly || structureView) return null;
+    const hidden = new Set(hiddenElementIds);
+    const collapsed = new Set((displayModel.subModels || [])
+      .filter(sm => !flattenSubModels && displayModel.graph?.subModelLayout?.[sm.id]?.collapsed)
+      .map(sm => sm.id));
+    for (const listKey of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
+      for (const variable of model[listKey] || []) {
+        const sm = variable.subModelId ?? variable.sectorId ?? null;
+        if (hiddenSubModelIds.has(sm) || (sm && collapsed.has(sm))) hidden.add(variable.id);
+      }
+    }
+    const chips = new Map();
+    for (const host of satelliteByConstantId.values()) chips.set(host, (chips.get(host) || 0) + 1);
+    return assessLayoutQuality(displayModel, {
+      hiddenIds: hidden,
+      visibleKinds: effectiveVisibleTypes,
+      pinnedIds: model.graph?.[PINS_KEY] || [],
+      satelliteByConstantId,
+      chipCountByConsumerId: chips,
+    });
+  }, [readOnly, structureView, displayModel, model, hiddenElementIds, hiddenSubModelIds, flattenSubModels, effectiveVisibleTypes, satelliteByConstantId]);
+
   function closeMobileInspector() {
     setMobileInspectorOpen(false);
     deselect();
@@ -3817,6 +3895,10 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
       onDelete={(id) => { onNodesDelete([{ id }]); deselect(); }}
       onSwitchToForms={onSwitchToForms}
       onExplore={openFocus}
+      onShowInExplorer={revealInExplorer}
+      onAddGhost={!readOnly ? addGhostHere : undefined}
+      hiddenIds={hiddenElementIds}
+      onToggleHidden={!readOnly ? toggleElementHidden : undefined}
       onReveal={focusOnCanvas}
       onSelect={selectAndNotify}
       onAskAboutModel={onAskAboutModel}
@@ -3874,6 +3956,8 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           focusableKinds={structureView ? STRUCTURE_VIEW_KINDS : null}
           hiddenIds={hiddenElementIds}
           onToggleHidden={toggleElementHidden}
+          onExplore={readOnly ? null : openFocus}
+          revealRequest={explorerReveal}
         />
 
         {/* Floating node-add palette — hidden in read-only mode / on phones
@@ -4013,7 +4097,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             <ViewMenu
               compact={isMobile}
               structureView={structureView}
-              onSelectFull={() => setStructureView(false)}
+              onSelectFull={handleSelectFullView}
               onSelectStocksFlows={handleSwitchToAmountsFlowsView}
               visibleTypes={visibleTypes}
               onToggleType={toggleType}
@@ -4389,6 +4473,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         )}
 
         {!readOnly && <TidyPreviewBar preview={tidyPreview} onCancel={cancelTidyPreview} />}
+        {!readOnly && !structureView && !tidyPreview && (
+          <LayoutQualityHint
+            assessment={layoutQuality}
+            onPreviewTidy={() => handleSDAwareLayout({ preview: true })}
+          />
+        )}
 
         {!readOnly && confirmingRelayoutAll && (
           <ConfirmDialog
@@ -4402,6 +4492,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         {!readOnly && dependencyTargetId && (
           <FocusedDependencyView model={model} targetId={dependencyTargetId} selectedId={selectedId} palette={d} loops={allLoops}
             onRefocus={setDependencyTargetId}
+            onShowInExplorer={revealInExplorer}
             onSelect={selectAndNotify} onExit={() => {
               setDependencyTargetId(null);
               if (dependencyViewport.current) rfInstance?.setViewport(dependencyViewport.current);

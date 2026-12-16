@@ -186,14 +186,14 @@ describe('getBundledEdgeParams', () => {
     expect(far.labelY).toBeGreaterThan(near.labelY); // still pulled further, just not proportionally
   });
 
-  test('attachment points land on each node\'s own border, not floating in space (source) — target is pulled back by the arrowhead gap', () => {
+  test('attachment points land on each node\'s own border, not floating in space (source) — target is pulled back outside the boundary by the arrowhead gap', () => {
     const source = rectNode(0, 0), target = rectNode(200, 0);
     const result = getBundledEdgeParams(source, target, { x: 100, y: 5000 });
     expect(Math.hypot(result.sourceX - 0, result.sourceY - 0)).toBeCloseTo(42, 1); // radius of an 84px circle
     // Target end always gets pullBackFromCenter (ARROW_GAP=4) so its
-    // arrowhead doesn't touch the node's own boundary — see
-    // edgeGeometry.js's own comment on pullBackFromCenter.
-    expect(Math.hypot(result.targetX - 200, result.targetY - 0)).toBeCloseTo(38, 1);
+    // arrowhead tip stops short of the node's own boundary, outside it —
+    // see edgeGeometry.js's own comment on pullBackFromCenter.
+    expect(Math.hypot(result.targetX - 200, result.targetY - 0)).toBeCloseTo(46, 1);
   });
 
   test('the built path starts and ends exactly at the returned source/target attachment points', () => {

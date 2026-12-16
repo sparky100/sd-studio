@@ -46,6 +46,22 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
   const [traceRootId, setTraceRootId] = useState(null); // 4C (FN-14)
 
   const snapshot = run?.model_snapshot || model;
+  // The Diagram renders the run's snapshot (variables/equations as they were
+  // when the run was recorded) but takes its layout maps from the live model,
+  // so arranging the model in Design also updates a saved run's diagram.
+  // Without this a saved run keeps whatever graph.nodes/structureNodes it
+  // happened to carry at run time and silently disagrees with Design.
+  const diagramModel = useMemo(() => {
+    if (!run?.model_snapshot) return model;
+    const snap = run.model_snapshot;
+    const snapGraph = snap.graph || {};
+    const liveGraph = model?.graph || {};
+    const graph = { ...snapGraph };
+    for (const key of ['nodes', 'structureNodes', 'ghosts', 'subModelLayout', 'pinnedIds', 'structurePinnedIds']) {
+      if (liveGraph[key] !== undefined) graph[key] = liveGraph[key];
+    }
+    return { ...snap, id: snap.id || model?.id, graph };
+  }, [run?.model_snapshot, model]);
   const cfg = run?.experiment_config || {};
   const result = run?.results;
   const outputIds = result ? Object.keys(result.timeSeries || {}) : [];
@@ -242,7 +258,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
 
         {view === 'Flow' ? (
           <ResultsFlowReplay
-            model={run.model_snapshot}
+            model={diagramModel}
             displayResult={result}
             seriesList={seriesForChart}
             chartData={chartData}

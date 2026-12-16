@@ -18,19 +18,20 @@ export default function AuxiliaryNode({ data, selected }) {
       className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
-        // minHeight, not a fixed height -- see FlowNode.jsx's matching
-        // comment for why (grows to fit a long wrapped name instead of
-        // overflowing past a fixed-size circle).
-        width: '84px', minHeight: '84px', borderRadius: '50%',
+        // Fixed square bounds: auxiliary nodes are circles, and a long name
+        // must not turn the box into an egg or capsule. The label clamps to
+        // 3 lines (ellipsis + full tooltip) and the reserved replay footer
+        // fits within the 84px diameter.
+        width: '84px', height: '84px', borderRadius: '50%',
         border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdAux.border : d.sdAux.border + '60'}`,
         background: d.sdAux.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
-        textAlign: 'center', padding: '6px', boxSizing: 'border-box',
+        textAlign: 'center', padding: '5px', boxSizing: 'border-box',
         boxShadow: selected ? `0 0 0 2px ${d.sdAux.border}, 0 0 12px ${d.sdAux.border}44` : 'none',
         opacity: data.isGhost ? 0.85 : 1,
         transition: 'border-color 0.15s, box-shadow 0.15s',
       }}
-      title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined)}
+      title={data.description || (data.equation && data.equation !== '0' ? `= ${data.equation}` : undefined) || data.name || undefined}
     >
       <ReferenceModeBadge referenceMode={data.referenceMode} evidenceById={data.evidenceById} onSelect={data.onSelectReferenceMode} />
       <PinnedBadge isPinned={data.isPinned} />
@@ -55,27 +56,33 @@ export default function AuxiliaryNode({ data, selected }) {
         // matching comment.
         style={{
           fontSize: '11px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text',
-          maxWidth: '64px', wordBreak: 'break-word', overflowWrap: 'break-word',
+          maxWidth: '68px', wordBreak: 'break-word', overflowWrap: 'break-word',
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', marginTop: '2px' }}>
-          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
-        </div>
-      )}
-      {data.scrubHistory && data.scrubHistory.length >= 5 && (
-        <svg width={40} height={14} viewBox="0 0 40 14" style={{ marginTop: '1px', display: 'block' }}>
-          {(() => {
-            const vals = data.scrubHistory;
-            const mn = Math.min(...vals);
-            const mx = Math.max(...vals);
-            const range = mx - mn || 1;
-            const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 12 + 1}`).join(' ');
-            return <polyline points={points} fill="none" stroke={d.sdAux.border} strokeWidth={1.5} />;
-          })()}
-        </svg>
-      )}
+      {/* Always-reserved footer slot - see StockNode/FlowNode: Design and Run
+          nodes must keep identical bounds when run values appear. Sparkline
+          shares this row so it cannot push the fixed circle taller. */}
+      <div
+        data-testid="node-value-slot"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', marginTop: '2px', height: '14px', maxWidth: '100%', lineHeight: 1, flexShrink: 0 }}
+      >
+        {(typeof data.scrubValue === 'number' || data.scrubRange) && (
+          <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '10px', fontWeight: 700, color: d.sdAux.text, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}</span>
+        )}
+        {data.scrubHistory && data.scrubHistory.length >= 5 && (
+          <svg width={26} height={10} viewBox="0 0 40 14" preserveAspectRatio="none" style={{ display: 'block', flexShrink: 1, minWidth: 12 }}>
+            {(() => {
+              const vals = data.scrubHistory;
+              const mn = Math.min(...vals);
+              const mx = Math.max(...vals);
+              const range = mx - mn || 1;
+              const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 40},${((mx - v) / range) * 12 + 1}`).join(' ');
+              return <polyline points={points} fill="none" stroke={d.sdAux.border} strokeWidth={1.5} />;
+            })()}
+          </svg>
+        )}
+      </div>
       <Handle type="source" position={Position.Right} id="right" style={hs} />
       <Handle type="source" position={Position.Bottom} id="bottom" style={hs} />
     </div>

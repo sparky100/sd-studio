@@ -4,6 +4,7 @@ import { validateModel } from '../../../engine/validator.js';
 import ModelHealthPanel, { summariseHealth } from './ModelHealthPanel.jsx';
 import EvidenceCoveragePanel, { hasCoverageItems, unbackedCount } from './EvidenceCoveragePanel.jsx';
 import ReadabilitySection from './ReadabilitySection.jsx';
+import LayoutHubsSection from './LayoutHubsSection.jsx';
 import { readabilityFindings } from '../../../engine/formulaShape.js';
 import CollapsibleSection from './CollapsibleSection.jsx';
 import LinksSection from './LinksSection.jsx';
@@ -46,6 +47,10 @@ export default function ModelTab({
   fixedConflicts = [],
   subModelConflicts = [],
   onSwitchToForms,
+  onShowInExplorer = null,
+  onAddGhost = null,
+  hiddenIds = null,
+  onToggleHidden = null,
 }) {
   const { C: d } = useTheme();
   const [focus, setFocus] = useState(null);
@@ -176,6 +181,14 @@ export default function ModelTab({
         <ReadabilitySection report={readability} onSelect={(id, kind) => explore(id, kind, 'Readability')} onLocate={onReveal} />
       </CollapsibleSection>
 
+      <LayoutHubsSection
+        model={model}
+        onExplore={(id, kind) => explore(id, kind, 'Layout hubs')}
+        onAddGhost={onAddGhost}
+        onToggleHidden={onToggleHidden}
+        hiddenIds={hiddenIds}
+      />
+
       {subModels.length > 0 && (
         <CollapsibleSection title="Sub-models" defaultOpen={false} badge={{ text: String(subModels.length), tone: 'muted' }}>
           <div style={emptyStyle}>
@@ -202,6 +215,7 @@ export default function ModelTab({
         variableKind={focus.kind} returnFocus={focus.trigger} onClose={returnToPanel}
         returnLabel={`Return to ${focus.section}`}
         onShowOnCanvas={onReveal ? (id, kind) => { setFocus(null); onReveal(id, kind); } : undefined}
+        onShowInExplorer={onShowInExplorer ? (id, kind) => { setFocus(null); onShowInExplorer(id, kind); } : undefined}
         renderFormulaEditor={(id, formula) => <FormsEditor model={model} onChange={onChange} focusVariableId={id} focusFormula={formula} />} />}
     </div>
   );

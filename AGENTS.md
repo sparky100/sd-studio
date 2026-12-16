@@ -50,6 +50,265 @@ Before/after: `docs/reviews/2026-12/loop-codes-{before,after}.png`.
 
 ---
 
+## AI builders: element kinds defined across Interview and Describe
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Follow-up to the interview duplicate fix. A population interview still showed
+**Variables (4)** — Population, Births, Deaths and Migration all as
+`auxiliary` — with no stock or flows:
+
+- **Causal mapping postponed formalisation.** Its strategy steps said "Do
+  not force them into stock/flow roles yet; that formalization comes later"
+  and then only mentioned candidate **stocks**, never flows. Those
+  instructions are earlier in the prompt than the shared
+  `STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING` rule, so the AI kept
+  quantities as candidate variables.
+- **No builder defined the kinds.** The Describe prompt had four typed arrays
+  (`stocks`, `flows`, `auxiliaries`, `constants`) but never said what belongs
+  in each, and had no "one concept, one element" rule. The incremental edit
+  planner offered typed operations without saying when to use which. The
+  interview→Describe handoff told Describe to keep every existing element, so
+  a mis-typed promoted draft could never be corrected.
+- **Unknown variable types vanished.** `defaultExtractModel` filtered
+  variables by `type === 'auxiliary'` / `'exogenous'`; anything else (a
+  missing type or an alias such as `constant`) was silently dropped on Promote.
+
+### What shipped
+- **Kind test in the interview contract** (`sharedInstructions.js`): a stock
+  is measured at one moment (population, inventory, cash); a flow is per unit
+  of time and only flows change stocks (births/year, deaths/year); an
+  auxiliary is calculated from others (births per person, shares, ratios); an
+  exogenous variable is an outside input or starting condition. Stock and its
+  flows go in the same delta with matching ids; an outside end is omitted or
+  `null`, never an id like `"outside"`; an ambiguous direction such as
+  "migration" is asked, not defaulted to net inflow. Flow schema fields read
+  `"<stock id or null>"`.
+- **Strategy instructions aligned.** Causal mapping now records a clearly
+  accumulating quantity as a stock as soon as its nature is clear and the
+  rates as flows with endpoints, and its formalisation pass covers both stocks
+  and flows (not stocks only). Reference-mode-first says to emit the stock and
+  its flows under their kinds; structural/iceberg classifies as it surfaces
+  structure.
+- **`normaliseExtractedKinds`** (`strategyInterface.js`, pure and exported,
+  applied inside `collapseFormalisedVariables` so every entry path gets it):
+  missing/unknown variable types stay auxiliaries instead of disappearing;
+  `constant`/`parameter` aliases become constants; `stock`/`flow`-typed
+  variables move to their lists; a flow endpoint naming a candidate variable
+  promotes that quantity to a stock. The collapse now also remaps flow
+  `sourceId`/`destId` when a same-named candidate variable is retired.
+- **Interview→Describe handoff** (`buildFillEquationsPrompt`): first check the
+  element kinds against what the person said and correct a draft with no
+  stock, a stock with no flows, or a rate still typed auxiliary; keep ids (and
+  so causal links) where possible and don't invent structure beyond the
+  transcript. Then fill equations.
+- **Describe prompt** (`buildAIDesignerPrompt`): new CRITICAL RULES
+  `Element kinds — put each quantity in the array matching what it IS` for
+  stocks, flows, auxiliaries, constants and table functions, including "a
+  rate that adds to or removes from a quantity over time is a FLOW into or out
+  of its STOCK, never an auxiliary plus a causal link", one concept one
+  element, and preserving existing kinds on edit.
+- **Describe incremental edits**: the planner is told to use `add_flow` for a
+  rate that fills or drains an existing stock, `add_stock` only for a new
+  accumulating quantity, `add_auxiliary` only for a calculated quantity, and
+  `full_model` when a required stock does not exist yet.
+- **Prompt Pack and MCP**: `PROMPT_PACK.md` regenerated from the Describe
+  prompt; `mcp/skills/loop-modelling/SKILL.md`'s causal-mapping interview
+  bullets aligned; MCP **0.8.85** repacked (`check` current, e2e 26/26).
+
+### Decisions
+1. **No name/unit classifier.** The guards use only what the AI itself said
+   (an explicit kind, or a flow pointing at an element's id); guessing from
+   words like "births" or units like `people/year` would misfile auxiliaries.
+2. **A flow endpoint is evidence of a stock.** A flow can only fill or drain
+   a stock in Loop, so a flow naming a candidate variable promotes it.
+3. **Unknown variable types become auxiliaries.** Keeping the element visible
+   and fixable is better than silently dropping it at Promote.
+4. **Describe may correct kinds only in the interview handoff**, where the
+   transcript is present; ordinary Describe edits preserve existing kinds.
+
+### Not changed
+- The Describe self-correction loop still runs only on validation **errors**,
+  not warnings such as "stock has no flows"; adding an extra correction call
+  for warnings is a deliberate follow-up.
+- `stock` units, the model format and the engine are untouched.
+
+### Verification
+`tests/llm/interview.test.js` (59 passing: kind guards, type normalisation,
+flow-endpoint stock promotion, collapse remap of flow endpoints, Describe-style
+strategies' emission wording, causal mapping no longer postponing, schema
+endpoint fields). `tests/llm/promptPack.test.js` (56 passing: both Describe
+prompt and exported pack carry the element-kind rules; committed pack fresh).
+`tests/llm` 15 files / 283 passing; `tests/mcp` 9 files / 168 passing.
+`tests/ui/InterviewDesigner.test.jsx` + `tests/ui/incrementalEdits.test.js` 14
+passing; `tests/ui/AIDesigner.test.jsx` 10 passing. MCP **0.8.85** packed,
+`node mcp/check.mjs` current, `npm test` in `mcp` 26/26; production build
+succeeds.
+
+---
+
+## Interview: one element per concept, a description on each, and rates that are flows
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+A population interview (the transcript that produced the reported model) came
+out with an **auxiliary "Population" beside a stock "Population"**, causal
+links attached to the auxiliary, and a stock that could never move: **births
+and deaths arrived as variables, not as flows**. Three separate faults in the
+same place:
+
+- **The candidate was never retired.** The interview captures "Population" as
+  a candidate variable early, then formalises the same concept as a stock
+  later. Nothing removed the candidate, so merge kept both and Promote added
+  both — a duplicate name, and an auxiliary whose placeholder equation `0`
+  shadowed the real element.
+- **A rate filling a stock had no kind.** The response schema listed `flows`
+  without units and without any statement of what a flow *is*, and every
+  strategy's guidance stopped at "suggest which variables accumulate". So
+  "births increase the population" was recorded as an auxiliary plus a causal
+  link — and in Loop a causal link cannot fill a stock.
+- **Descriptions were optional.** `description` was not in the schema at all
+  for stocks or flows, so promoted elements reached the Inspector and the
+  model documentation blank, and `descriptionCoverage` counted the gap.
+
+### What shipped
+- **`collapseFormalisedVariables`** (`src/llm/interview/strategyInterface.js`,
+  pure and exported). Formalisation supersedes the candidate: a `variables`
+  entry whose name (case/space-insensitive) matches a stock or flow — or whose
+  id is already used by one — is dropped. The stock/flow inherits the
+  candidate's description when it has none of its own, and every reference
+  follows the survivor: `causalLinks.fromId/toId`, `referenceModes.variableId`
+  and `backingLinks.targetId` (a `feedback_loop` target is left alone; it is
+  not a draft id).
+- **Applied in three places, so no path can keep the duplicate.** In
+  `mergeExtractedStateDelta` after each turn (the live draft is never
+  duplicated), in `defaultExtractModel` (an older saved session promotes
+  cleanly) and on session load in `InterviewDesigner` (a resumed session shows
+  one element). A candidate the delta itself proposes and then loses to its
+  stock does not count as progress, so it cannot defer the "Looks complete"
+  suggestion; a candidate already held from an earlier turn was counted then
+  and is not re-counted.
+- **`STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING`** in the shared response
+  instructions: a rate that adds to or removes from a quantity is a flow with
+  `sourceId`/`destId` naming the stock it drains or fills. It says plainly why
+  the alternative is wrong (a stock with no flows never changes; a link cannot
+  fill it) and asks for the missing inflow/outflow when someone describes a
+  stock's behaviour over time.
+- **`DESCRIPTIONS — EVERY ELEMENT, EVERY TIME`**, with `description` added to
+  the schema for variables, stocks and flows, and a worked contrast ("The
+  people living in the region…" rather than "Used in the births calculation").
+  It is written from what the person has already said — never a question of
+  its own — and kept when an element is corrected.
+- **`ONE ELEMENT, ONE KIND`**: a formalised concept is emitted once, under its
+  new kind. The collapse is the guard; this is the instruction that stops the
+  guard having to fire.
+- **Visible coverage**: the draft panel shows each element's description under
+  its name, and a line counting them ("all 4 elements have one" / "2 of 4 —
+  2 still to write"), so a gap is closed while the interview is still running.
+- **Honest promote summary**: elements promoted without a description are
+  named in the Promote message, pointing at Draw's Inspector.
+- Flows now carry `units` both in the schema and in `defaultExtractModel`
+  (they were already accepted, just never asked for), and "Extracted so far"
+  shows each flow's endpoints (`Births [f_births] (outside -> s_pop)`) so the
+  AI keeps a flow attached to its stock rather than re-inventing the link.
+
+### Decisions
+1. **The stock/flow wins, not the candidate.** A candidate variable is a
+   hypothesis about a concept; the stock is the person's answer about how it
+   accumulates. Collapsing toward the formal element keeps the structure they
+   agreed to.
+2. **The description travels with the concept.** Dropping the candidate would
+   otherwise discard the one thing the interview had already learned about it.
+   An explicit description on the stock/flow outranks the candidate's.
+3. **No guess-work on older sessions.** A saved draft whose `births` is still
+   an auxiliary is not silently converted to a flow — only the duplicate is
+   collapsed. The new rule asks the AI to re-emit it as a flow with endpoints,
+   and the collapse then retires the auxiliary on that turn.
+4. **Descriptions come from the AI, not from a local template.** A synthesised
+   "The births of the population" is the restatement-of-the-name failure the
+   prompt warns against; the coverage line and the promote note make a real
+   gap visible instead of papering over it.
+
+### Not changed
+- `describeExtractedState` still lists names and ids (plus flow endpoints), not
+  every description, so the per-turn prompt does not grow with the draft and a
+  truncated description cannot be merged back over a full one.
+- Causal links are still captured as drawn; the interview does not synthesise a
+  flow↔stock link, because only the person knows whether a rate feeds the
+  stock or merely influences something else.
+- Polarity: the schema still offers `"+"|"-"` only, while the app supports
+  `unknown`. The transcript that prompted this work shows the AI keeping a
+  negative sign at low confidence when the person said the sign depends on the
+  regime — a separate change.
+
+### Verification
+`tests/llm/interview.test.js` (+10, 51 passing): the collapse by name and by
+id, the description carried and the stock's own description winning, reference
+modes and backing links remapped with a `feedback_loop` target left alone, an
+unrelated draft untouched, the merge leaving one element with `deltaSize` 1, a
+re-emitted formalised candidate counting zero, descriptions landing on
+promoted stocks and flows (units included), an older session promoting one
+element, flow endpoints in "Extracted so far", and every strategy's prompt
+carrying the three rules and the schema fields. `tests/ui/InterviewDesigner.test.jsx`
+(+1, 6 passing): the draft shows a description and its coverage line, and a
+candidate formalised as a stock leaves one element and no Variables section.
+`tests/llm` 15 files / 274 passing; production build succeeds. The MCP bundle
+is unaffected — the interview is not part of it (`mcp/src` references it only
+in a comment) and `mcp/check` could not run in this checkout (its `esbuild`
+dependency is not installed).
+
+---
+
+## Explore loop: a short loop is drawn as a loop
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot: a two-variable loop (`elves` and
+`elves_quitting`) opened in Explore loop as one box above the other with two
+straight parallel lines between them. It read as two links, not a feedback
+loop. `layoutLoopRing` started every ring at the top, so a pair stacked
+vertically with both handles of each link on the same side at the same x;
+React Flow's bezier scales its pull with the distance along the handle's
+axis, which was zero, so each link drew as a straight line. A three-variable
+ring had one link with the same flat shape.
+
+### Fix
+- **A pair sits side by side** (`layoutLoopRing`): the ring starts on the
+  left for two variables, so the loop reads left to right, out over the top
+  and back underneath.
+- **`loopArcPath`** (pure, `focusedDependencyLayout.js`): a cubic curve that
+  leaves and enters each handle head on, with a pull of at least 40 px that
+  grows with the gap between the handles. The view draws every ring step with
+  it (`LoopArcEdge`, edge type `loopArc`), so the pair's links arch into an
+  oval and longer rings curve round. The layout says so with `arcs`.
+- **The top and bottom boxes are met from above and below** (follow-up
+  from review of an 8-variable loop, where only those two looked odd): the
+  box before the top one sends from its top centre and the box after it
+  receives on its top centre, so the links sweep over into the top box's
+  sides instead of running across in an S. On an even ring the boxes either
+  side of the bottom one meet it from their bottom centres. Every other box
+  keeps its handles.
+- **The loop's type in its middle**, as a causal loop diagram marks it:
+  ↻ with R or B (`?` when the polarity is uncertain), at the layout's
+  `centre`, drawn in a `ViewportPortal` so it is in exports and cannot be
+  selected.
+
+### Not changed
+Loops of more than 12 variables (the rectangle) and the phone column keep
+their layouts and edges, and get no centre marker. The Design canvas,
+other dependency views and the MCP are untouched.
+
+### Verification
+`tests/ui/focusedLoopGraph.test.js` (+6: the pair side by side with its
+handles; an 8-ring's top and bottom boxes met from above and below; arcs only on rings; an arc between two upward handles arches up,
+the return bows down, a minimum pull), `tests/ui/VisualDesignerLoopFocus.test.jsx`
+(+2: a two-variable loop's arcs and marker; no arcs or marker on a phone).
+Focused-dependency, loop focus, export and dominance tests 181 passing;
+production build succeeds. Before/after:
+`docs/reviews/2026-12/loop-view-{two,four,eight}-variable-{before,after}.png`.
+
+---
+
 ## "Financial table" renamed to "Data table"; the old Data view is "Raw data"
 **Date:** December 2026 | **Status:** Complete
 

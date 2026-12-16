@@ -44,7 +44,8 @@ export default function RightPanel({
   // Pass-through props for the Variable tab (InspectorPanel) — identical to
   // what VisualDesigner used to hand InspectorPanel directly.
   selectedId, selectedType, onClose, onDuplicate, onDelete, onSwitchToForms,
-  onExplore, onRequestRename, onOpenMenu, focusField, onClearFocusField,
+  onExplore, onShowInExplorer, onAddGhost, hiddenIds, onToggleHidden,
+  onRequestRename, onOpenMenu, focusField, onClearFocusField,
   // The canvas's "take me to it" (select + unhide + centre). Distinct from
   // onSelect, which only selects: the Inspector's name links use it so a name
   // whose node is off screen actually moves the view.
@@ -101,6 +102,10 @@ export default function RightPanel({
             fixedConflicts={fixedConflicts}
             subModelConflicts={subModelConflicts}
             onSwitchToForms={onSwitchToForms}
+            onShowInExplorer={onShowInExplorer}
+            onAddGhost={onAddGhost}
+            hiddenIds={hiddenIds}
+            onToggleHidden={onToggleHidden}
           />
         )}
       </div>
@@ -112,7 +117,7 @@ export default function RightPanel({
             isMobile={isMobile} onClose={isMobile ? null : onClose} onDuplicate={onDuplicate} onDelete={onDelete} onSwitchToForms={onSwitchToForms}
             onExplore={onExplore} onRequestRename={onRequestRename} onOpenMenu={onOpenMenu}
             focusField={focusField} onClearFocusField={onClearFocusField}
-            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal} onFocusLoop={onFocusLoop}
+            onAskAboutModel={onAskAboutModel} onSelectNode={onSelect} onReveal={onReveal} onShowInExplorer={onShowInExplorer} onFocusLoop={onFocusLoop}
           />
         )}
       </div>

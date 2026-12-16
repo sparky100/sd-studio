@@ -112,6 +112,25 @@ describe('CausalLinkEdge — delay marks (UX-04)', () => {
   });
 });
 
+// Reported bug: causal-link arrowheads looked missing in Design. React
+// Flow's marker has its tip at the path's endpoint and its body trailing
+// back from it, so an endpoint pulled INSIDE the target node's boundary
+// (pullBackFromCenter's old direction) buried the arrowhead under the
+// node's own fill, which is painted above the edges. The endpoint must sit
+// outside the target's boundary so the whole arrowhead is visible.
+describe('CausalLinkEdge — arrowhead clears the target node', () => {
+  test('the path ends outside the target node boundary, not inside it', () => {
+    const { container } = renderEdge();
+    const d = container.querySelector('.react-flow__edge-path').getAttribute('d');
+    const end = d.match(/\s(-?[\d.]+),(-?[\d.]+)$/);
+    const tx = parseFloat(end[1]), ty = parseFloat(end[2]);
+    // Mocked target n2: auxiliary, measured 80x50 at x=200,y=0 → circle/ellipse
+    // centre (240, 25), radii (40, 25).
+    const ellipseValue = ((tx - 240) / 40) ** 2 + ((ty - 25) / 25) ** 2;
+    expect(ellipseValue).toBeGreaterThan(1);
+  });
+});
+
 describe('CausalLinkEdge — replay loop-in-charge dots', () => {
   test('no dots normally', () => {
     const { container } = renderEdge();

@@ -16,9 +16,9 @@ export default function TableFunctionNode({ data, selected }) {
       title={data.description || ((data.xyData || []).length > 0 ? `${(data.xyData || []).length} lookup points` : undefined)}
       style={{
         position: 'relative',
-        // minHeight, not a fixed height -- see FlowNode.jsx's matching
-        // comment.
-        width: '76px', minHeight: '76px', borderRadius: '50%',
+        // Fixed square bounds: table-function nodes are circles, never eggs
+        // or capsules. A long name clamps to 3 lines inside the 76px diameter.
+        width: '76px', height: '76px', borderRadius: '50%',
         border: `2px ${data.isGhost ? 'dashed' : 'solid'} ${selected ? d.sdTable.border : d.sdTable.border + '60'}`,
         background: d.sdTable.fill,
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
@@ -54,7 +54,7 @@ export default function TableFunctionNode({ data, selected }) {
         // 84px circles). WebkitLineClamp caps growth at 3 lines, same as
         // the other three (see FlowNode.jsx's matching comment).
         style={{
-          fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.2, cursor: 'text',
+          fontSize: '10px', fontWeight: 600, color: d.text, lineHeight: 1.15, cursor: 'text',
           maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word',
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}

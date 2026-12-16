@@ -83,6 +83,7 @@ function sameExtractedItem(a, b) {
 export function mergeExtractedStateDelta(current, delta) {
   const merged = { ...emptyExtractedState(), ...(current || {}) };
   let deltaSize = 0;
+  const touchedVariables = new Set();
   for (const key of EXTRACTED_STATE_LIST_KEYS) {
     const items = delta?.[key];
     if (!Array.isArray(items) || items.length === 0) continue;
@@ -97,10 +98,20 @@ export function mergeExtractedStateDelta(current, delta) {
       if (previous && sameExtractedItem(previous, next)) continue;
       byId.set(item.id, next);
       deltaSize++;
+      if (key === 'variables') touchedVariables.add(item.id);
     }
     merged[key] = [...byId.values()];
   }
-  return { state: merged, deltaSize };
+  // A concept the interview first captured as a variable and then
+  // formalised as a stock is one element, not two (see
+  // collapseFormalisedVariables). A candidate the delta itself proposed and
+  // then loses to its stock is not progress, so it does not defer the
+  // convergence suggestion; a candidate already held from an earlier turn
+  // was counted then and is left alone here.
+  const collapsed = collapseFormalisedVariables(merged);
+  const keptVariableIds = new Set((collapsed.variables || []).map(v => v.id));
+  const droppedThisTurn = [...touchedVariables].filter(id => !keptVariableIds.has(id)).length;
+  return { state: collapsed, deltaSize: Math.max(0, deltaSize - droppedThisTurn) };
 }
 
 // Convergence = the last 3 turns each contributed zero new/changed elements
@@ -114,6 +125,141 @@ export function defaultIsConverged(sessionState) {
   return recent.slice(-CONVERGED_STREAK).every(n => n === 0);
 }
 
+// AI builders choose an element's kind in the response JSON. These guards
+// keep an unexpected or mislabeled kind from losing an element or leaving a
+// stock/flow in the wrong list. They never guess from a name or units — only
+// from what the AI itself said (an explicit kind, or a flow pointing at the
+// id of a candidate variable).
+export function normaliseExtractedKinds(state) {
+  const s = { ...emptyExtractedState(), ...(state || {}) };
+  const stocks = [...(s.stocks || [])];
+  const flows = [...(s.flows || [])];
+  const variables = [];
+  const kindOf = variable => {
+    const type = String(variable?.type || '').trim().toLowerCase();
+    if (type === 'stock') return 'stock';
+    if (type === 'flow') return 'flow';
+    if (type === 'exogenous' || type === 'constant' || type === 'parameter') return 'exogenous';
+    return 'auxiliary';
+  };
+  for (const variable of s.variables || []) {
+    if (!variable) continue;
+    const kind = kindOf(variable);
+    const { type: _type, ...rest } = variable;
+    if (kind === 'stock') {
+      if (!stocks.some(stock => stock?.id === variable.id)) {
+        stocks.push({ ...rest, initialEquation: variable.initialEquation || '0' });
+      }
+    } else if (kind === 'flow') {
+      if (!flows.some(flow => flow?.id === variable.id)) {
+        flows.push({ ...rest, equation: variable.equation || '0' });
+      }
+    } else {
+      variables.push({ ...variable, type: kind });
+    }
+  }
+
+  // A flow can only fill or drain a stock. If a flow names the id of a
+  // candidate variable as an endpoint, the AI has already told us that
+  // quantity is a stock — promote it rather than leaving the flow dangling.
+  const variableById = new Map(variables.map(v => [v.id, v]));
+  const stockById = new Set(stocks.map(stock => stock?.id));
+  const stockByName = new Map();
+  for (const stock of stocks) {
+    if (stock?.name) stockByName.set(normalizeElementName(stock.name), stock.id);
+  }
+  const promoted = new Set();
+  for (const flow of flows) {
+    if (!flow) continue;
+    for (const end of ['sourceId', 'destId']) {
+      const id = flow[end];
+      if (id == null || stockById.has(id) || promoted.has(id)) continue;
+      const variable = variableById.get(id);
+      if (!variable) continue;
+      // A same-named stock already exists: leave the variable for
+      // collapseFormalisedVariables, which also remaps the flow endpoint.
+      if (variable.name && stockByName.has(normalizeElementName(variable.name))) continue;
+      const { type: _type, ...rest } = variable;
+      stocks.push({ ...rest, initialEquation: variable.initialEquation || '0' });
+      stockById.add(variable.id);
+      if (variable.name) stockByName.set(normalizeElementName(variable.name), variable.id);
+      promoted.add(variable.id);
+    }
+  }
+  const kept = promoted.size > 0 ? variables.filter(v => !promoted.has(v.id)) : variables;
+  return { ...s, stocks, flows, variables: kept };
+}
+
+// One concept is one element. The interview first captures a candidate
+// "variable" from what the person says, then may formalise the same concept
+// as a stock (or a flow). Both used to be promoted, so an interview about
+// population produced an auxiliary "Population" beside a stock "Population"
+// — a duplicate name, a placeholder 0 equation, and the causal links left
+// pointing at the auxiliary instead of the stock.
+//
+// Formalisation supersedes the candidate: the stock/flow wins, its
+// description is taken from the candidate when it has none of its own, and
+// every reference to the dropped variable's id (causal links, flow endpoints,
+// reference modes, backing links) is pointed at the stock/flow. A variable
+// re-emitted under the same id as a stock/flow is collapsed the same way.
+export function collapseFormalisedVariables(state) {
+  const s = normaliseExtractedKinds(state);
+  const variables = s.variables || [];
+  if (variables.length === 0) return s;
+
+  const formalByName = new Map();
+  const formalIds = new Set();
+  for (const key of ['stocks', 'flows']) {
+    for (const item of s[key] || []) {
+      if (!item) continue;
+      if (item.id != null) formalIds.add(item.id);
+      if (!item.name) continue;
+      const name = normalizeElementName(item.name);
+      if (!formalByName.has(name)) formalByName.set(name, item.id);
+    }
+  }
+
+  const dropped = new Map();          // variable id -> formal element id
+  const carriedDescriptions = new Map(); // formal element id -> description
+  const kept = [];
+  for (const variable of variables) {
+    if (!variable) continue;
+    const byName = variable.name ? formalByName.get(normalizeElementName(variable.name)) : undefined;
+    const sameId = variable.id != null && formalIds.has(variable.id);
+    if (byName == null && !sameId) { kept.push(variable); continue; }
+    const target = byName ?? variable.id;
+    if (variable.id != null) dropped.set(variable.id, target);
+    const description = typeof variable.description === 'string' ? variable.description.trim() : '';
+    if (target != null && description) carriedDescriptions.set(target, description);
+  }
+  if (dropped.size === 0) return s;
+
+  const remap = id => (id != null && dropped.has(id) ? dropped.get(id) : id);
+  const withCarriedDescription = item => {
+    const carried = carriedDescriptions.get(item?.id);
+    if (!carried || String(item?.description || '').trim() !== '') return item;
+    return { ...item, description: carried };
+  };
+
+  return {
+    ...s,
+    variables: kept,
+    stocks: (s.stocks || []).map(withCarriedDescription),
+    flows: (s.flows || []).map(f => {
+      const carried = withCarriedDescription(f);
+      let next = carried;
+      if (carried.sourceId != null && dropped.has(carried.sourceId)) next = { ...next, sourceId: dropped.get(carried.sourceId) };
+      if (carried.destId != null && dropped.has(carried.destId)) next = { ...next, destId: dropped.get(carried.destId) };
+      return next;
+    }),
+    causalLinks: (s.causalLinks || []).map(l => ({ ...l, fromId: remap(l.fromId), toId: remap(l.toId) })),
+    referenceModes: (s.referenceModes || []).map(r => ({ ...r, variableId: remap(r.variableId) })),
+    backingLinks: (s.backingLinks || []).map(a => (
+      a.targetType === 'feedback_loop' ? a : { ...a, targetId: remap(a.targetId) }
+    )),
+  };
+}
+
 // Maps accumulated ExtractedState onto the promotable subset of the live
 // Loop model schema. This produces a structural skeleton — stocks/flows
 // without equations, causal links with delay/confidence but no equations —
@@ -122,23 +268,27 @@ export function defaultIsConverged(sessionState) {
 // (their ids get remapped alongside everything else on promotion, see
 // remapDraftIds below).
 export function defaultExtractModel(sessionState) {
-  const s = sessionState?.extractedState || emptyExtractedState();
+  // Also collapses an older saved session, whose state may still hold the
+  // auxiliary a stock was later formalised from.
+  const s = collapseFormalisedVariables(sessionState?.extractedState || emptyExtractedState());
+  const text = value => (typeof value === 'string' ? value.trim() : '');
 
   const stocks = (s.stocks || []).map(v => ({
     id: v.id, name: v.name, units: v.units || '',
     initialEquation: v.initialEquation || '0', nonNegative: false,
-    description: v.description || '',
+    description: text(v.description),
   }));
   const flows = (s.flows || []).map(v => ({
     id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0',
     sourceStockId: v.sourceId || null, destStockId: v.destId || null, biflow: false,
+    description: text(v.description),
   }));
   const auxiliaries = (s.variables || [])
     .filter(v => v.type === 'auxiliary')
-    .map(v => ({ id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0', description: v.description || '' }));
+    .map(v => ({ id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0', description: text(v.description) }));
   const constants = (s.variables || [])
     .filter(v => v.type === 'exogenous')
-    .map(v => ({ id: v.id, name: v.name, units: v.units || '', value: v.value ?? 0, description: v.description || '' }));
+    .map(v => ({ id: v.id, name: v.name, units: v.units || '', value: v.value ?? 0, description: text(v.description) }));
 
   return {
     stocks, flows, auxiliaries, constants,

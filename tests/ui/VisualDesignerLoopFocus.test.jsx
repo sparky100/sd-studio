@@ -74,6 +74,25 @@ describe('loop mode of the dependency view', () => {
     expect(screen.getByRole('button', { name: 'Exit dependency view' })).toBeTruthy();
   });
 
+  test('a two-variable loop sits side by side with arcing links and its type in the middle', () => {
+    renderView({ targetId: loopTargetId(deathsLoop) });
+    const [left, right] = capture.dependency.nodes;
+    expect(left.position.y).toBe(right.position.y);
+    expect(left.position.x).toBeLessThan(right.position.x);
+    expect(capture.dependency.edges.map(edge => edge.type)).toEqual(['loopArc', 'loopArc']);
+    expect(capture.dependency.edgeTypes.loopArc).toBeTypeOf('function');
+    const marker = screen.getByTestId('loop-centre-marker');
+    expect(marker.getAttribute('aria-label')).toBe('balancing loop');
+    expect(marker.textContent).toBe('↻B');
+  });
+
+  test('on a phone the loop is a column with no arcs or centre marker', () => {
+    mobile = true;
+    renderView();
+    expect(capture.dependency.edges.some(edge => edge.type === 'loopArc')).toBe(false);
+    expect(screen.queryByTestId('loop-centre-marker')).toBeNull();
+  });
+
   test('labels each link with its sign, and says which signs are not checked', () => {
     renderView();
     const labels = capture.dependency.edges.map(edge => edge.label);

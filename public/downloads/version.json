@@ -1,5 +1,5 @@
 {
-  "version": "0.8.84",
-  "notes": "The financial table is now called the Data table, because it reads any units, not only money. loop_statement's description and the format guide use the new name; the table itself is unchanged.",
-  "serverSha256": "b0f49722d2be8f3a83c2fc7d2be569539ebaef248ad5168dfb2252321f37be70"
+  "version": "0.8.85",
+  "notes": "Interview and Describe guidance now define what belongs in stocks, flows, auxiliaries and constants, require rates that fill or drain stocks to be flows, and have causal mapping formalise stocks and flows rather than leaving every quantity as a candidate variable.",
+  "serverSha256": "b20649e66dbee3266f20b8669da427ca173b70184d35c949ac49ccb6ca50e979"
 }

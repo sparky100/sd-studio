@@ -71,12 +71,21 @@ export function avoidChipRow(point, node, chipCount) {
 // marker) are deliberately left untouched — pulling those back too would
 // leave a gap with no marker shape to visually bridge it, reading as a
 // disconnected line rather than a clean connection.
+//
+// The direction matters. React Flow's marker has refX/refY at the tip of
+// its arrowhead (the polyline's 0,0 point) and the body trails BEFORE the
+// path's endpoint, so the endpoint is the arrow's TIP. Moving the endpoint
+// toward the centre puts the tip inside the node and buries the arrowhead
+// under the node's own fill (nodes are painted above the edges): the
+// reported "arrowhead is not displayed" bug. The endpoint must move AWAY
+// from the centre, off the boundary, so the whole arrowhead sits outside
+// the node with `gap` px between its tip and the border.
 const ARROW_GAP = 4;
 
 export function pullBackFromCenter(point, cx, cy, gap = ARROW_GAP) {
   const dx = point.x - cx, dy = point.y - cy;
   const dist = Math.hypot(dx, dy) || 1;
-  const scale = Math.max(0, (dist - gap) / dist);
+  const scale = (dist + gap) / dist;
   return { x: cx + dx * scale, y: cy + dy * scale };
 }
 
