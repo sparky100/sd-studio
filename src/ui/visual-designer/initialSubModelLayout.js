@@ -1,5 +1,5 @@
 import { nodeDim } from './autoLayout.js';
-import { NODE_SHAPES, autoPosition } from './nodeShapes.js';
+import { NODE_SHAPES, autoPosition, estimatedNodeSizes } from './nodeShapes.js';
 import { classifySatelliteConstants, applySatelliteDocking, visualHostId, SATELLITE_CHIP_WIDTH, SATELLITE_CHIP_HEIGHT } from './satellites.js';
 import { buildGhostNodes, isGhostNodeId } from './ghosts.js';
 import { buildCrossLaneWeights, computeLaneOrder, computeStructureLaneLayout } from './laneLayout.js';
@@ -40,6 +40,8 @@ function collapsedSize(sm, measured) {
 // This is the same member-bound geometry and docking used by the canvas.
 // Ghosts are never container bounds, but remain available as fixed obstacles.
 export function initialSubModelGeometry(model, { measuredSizeByNodeId, visibleTypes = null, hiddenElementIds = new Set() } = {}) {
+  // Before anything draws, a stock with units is boxed at its taller height.
+  measuredSizeByNodeId = estimatedNodeSizes(model, measuredSizeByNodeId);
   const collapsedSubModelIds = new Set((model.subModels || []).filter(sm => model.graph?.subModelLayout?.[sm.id]?.collapsed).map(sm => sm.id));
   const nodes = Object.entries(KINDS).flatMap(([key, type]) => (model[key] || []).map((v, i) => ({
     id: v.id, type, data: v, position: model.graph?.nodes?.[v.id] || autoPosition(type, i), measured: measuredSizeByNodeId?.get(v.id),

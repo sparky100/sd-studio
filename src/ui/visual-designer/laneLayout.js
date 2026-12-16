@@ -40,7 +40,7 @@
 // and reserves pinned footprints before returning unpinned placements.
 
 import { computeAutoLayout } from './autoLayout.js';
-import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition } from './nodeShapes.js';
+import { NODE_SHAPES, DEFAULT_SHAPE, SUBMODEL_PADDING, SUBMODEL_HEADER_HEIGHT, autoPosition, estimatedNodeSizes } from './nodeShapes.js';
 import { chipRowExtent, dockedPosition } from './satellites.js';
 import { modelLayoutNodes, avoidPinnedObstacles } from './fixedObstacles.js';
 
@@ -882,8 +882,11 @@ function computeUnconstrainedLaneLayout(model, {
 // Keep lanes with pinned primaries anchored in place rather than translating
 // them with the whole stack. Internal tidy still operates on unpinned members.
 export function computeSDAwareLayout(model, options = {}) {
-  const { pinnedIds = new Set(model.graph?.pinnedIds || []), existingPositions = pinnedIds.size ? (model.graph?.nodes || {}) : {}, measuredSizeByNodeId, satelliteByConstantId = new Map(), onlySubModelId } = options;
-  const layoutOptions = { ...options, pinnedIds, existingPositions };
+  const { pinnedIds = new Set(model.graph?.pinnedIds || []), existingPositions = pinnedIds.size ? (model.graph?.nodes || {}) : {}, satelliteByConstantId = new Map(), onlySubModelId } = options;
+  // Measured sizes win; before a node has drawn, a stock with units is
+  // spaced at its taller drawn height rather than NODE_SHAPES' default.
+  const measuredSizeByNodeId = estimatedNodeSizes(model, options.measuredSizeByNodeId);
+  const layoutOptions = { ...options, pinnedIds, existingPositions, measuredSizeByNodeId };
   const positions = computeUnconstrainedLaneLayout(model, layoutOptions);
   if (!pinnedIds.size) return positions;
   if (onlySubModelId === undefined) {

@@ -1,5 +1,42 @@
 # SD Studio — Sprint Log and Decisions
 
+## First layout: stock and flow sizes as drawn
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Asked whether auto layout takes account of the recent Design/Run layout
+work. Tidy does (it lays out at live measured sizes), but the first layout
+an imported, AI-built or template model gets runs before anything has
+drawn, so it used `NODE_SHAPES`. Since #455 every stock and flow reserves
+its Run value/sparkline footer even in Design, so stocks and flows draw
+taller than that table said (stock 60, flow 64). Rows were packed too
+tightly and flows sat a few pixels off their stock's centre line, so the
+pipes tilted until the user ran Tidy (seen on the runner training model).
+
+### What shipped (`nodeShapes.js`)
+- Measured in Chrome: a one-line stock draws 140x65, 140x78 with units; a
+  one-line flow 88x76. `NODE_SHAPES.stock` is now 140x65 and
+  `NODE_SHAPES.flow` 88x76 (`FlowNode`'s `minHeight` follows, so the
+  guardrail that ties the two still holds).
+- `STOCK_WITH_UNITS_HEIGHT` (78) and `estimatedNodeSizes(model, measured)`:
+  stocks with units get the taller size; measured sizes always win.
+  Used by `computeSDAwareLayout` (so both diagrams' lane layouts, the
+  import pipeline and the Stocks & flows seed), `backfillGraphPositions`
+  and `initialSubModelGeometry`.
+
+### Not changed
+Tidy on an open canvas (already measured), circle sizes (fixed 84/76 since
+#457), names that wrap to more lines (only a measurement knows).
+
+### Verification
+`tests/ui/estimatedNodeSizes.test.js` (new, 4); size expectations in the
+autoLayout, laneLayout, layoutMetrics, subModelGeometry and
+circleNodesGrowToFit tests moved to the measured numbers. Full suite 434
+files / 6,173 passing. MCP bundle check unchanged. Before/after on the
+runner model: `docs/reviews/2026-12/first-layout-sizes-{full,stocks-flows}.png`.
+
+---
+
 ## Run summary on a phone: tidy details card, scrolling view tabs
 **Date:** December 2026 | **Status:** Complete
 

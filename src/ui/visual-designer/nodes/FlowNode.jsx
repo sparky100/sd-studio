@@ -91,9 +91,9 @@ export default function FlowNode({ data, selected }) {
         // instead of overflowing" pattern every other node kind uses; a
         // long name wraps under the valve and pushes the box taller
         // rather than spilling past its 88px width. NODE_SHAPES.flow
-        // (nodeShapes.js) must match this base 88x64 exactly — see
+        // (nodeShapes.js) must match this base 88x76 exactly — see
         // FlowNode.measuredBounds.test.jsx's guardrail.
-        width: '88px', minHeight: '64px', borderRadius: '6px',
+        width: '88px', minHeight: '76px', borderRadius: '6px',
         display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
         padding: '4px', gap: '2px', boxSizing: 'border-box',
         // No permanent border/fill — the valve glyph below IS the node's

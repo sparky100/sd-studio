@@ -74,7 +74,7 @@ describe('Circle-shaped nodes stay circular with a long name', () => {
     const el = circleWrapper(container, 'f1');
     expect(el).toBeTruthy();
     expect(el.style.width).toBe('88px'); // fixed -- NODE_SHAPES.flow.width
-    expect(el.style.minHeight).toBe('64px'); // NODE_SHAPES.flow.height, not a fixed height
+    expect(el.style.minHeight).toBe('76px'); // NODE_SHAPES.flow.height, not a fixed height
     expect(el.style.height).toBe(''); // not a fixed height -- would prevent growth
   });
 
