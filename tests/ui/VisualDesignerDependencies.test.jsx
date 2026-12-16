@@ -118,6 +118,13 @@ describe('Design dependency view', () => {
     expect(capture.dependency.nodes.find(node => node.id === 'input').position.y)
       .toBeGreaterThan(capture.dependency.nodes.find(node => node.id === 'target').position.y);
     expect(screen.getByLabelText('Expand dependencies and influences of Input')).toBeTruthy();
+    // Its two links with the target are a lens between the boxes, not loops
+    // round the target's sides (which crossed when there were two partners).
+    const links = capture.dependency.edges.filter(edge => [edge.source, edge.target].includes('input'));
+    expect(links).toHaveLength(2);
+    expect(links.every(edge => edge.type === 'feedbackLens')).toBe(true);
+    const input = capture.dependency.nodes.find(node => node.id === 'input');
+    expect([input.sourcePosition, input.targetPosition]).toEqual(['right', 'left']);
   });
 
   test('Inspector separates Locate, Explore connections and Highlight neighbours', () => {

@@ -20,6 +20,58 @@ Before/after: `docs/reviews/2026-12/run-summary-phone-{before,after}.png`.
 
 ---
 
+## Dependency view: two feedback partners no longer tangle
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a phone screenshot (Running Injuries, `injury`, Both): the
+two flows that fill and drain the stock sat side by side under it, and their
+dashed links looped round the stock's sides. One ran down through
+`running_capacity`'s column, one crossed between the two flows, and the
+labels ("feedback", "− lowers", "+ raises") sat on top of each other and on
+the box edges. Most views look fine because they have no both-ways partner
+or only one.
+
+### Cause
+The Both view reused the sub-model boundary fix for a feedback partner:
+turn the partner's handles round (in on the right, out on the left) and draw
+its links stepped, so the pair makes one loop down the target's right side
+and back up its left. That works for one partner directly underneath. With
+two or more in a row, every partner's loop leaves the target's right side
+and enters its left, so the loops of neighbouring partners cross, run through
+the side columns, and their labels meet in the 90 px gap between partners.
+
+### Fix
+- **`feedbackLensPath`** (pure, `focusedDependencyLayout.js`): a link
+  between the target and a partner runs from the upper box's bottom to the
+  lower box's top, shifted and bowed to one side of its own direction, so
+  the two links of a pair make a lens. Each label sits a third of the way
+  along its own link, so a pair's labels are staggered.
+- **`FeedbackLensEdge`** (`feedbackLens` edge type) draws it from the two
+  nodes' measured boxes (`useInternalNode`), so the edge list stays stable
+  when the arrangement changes.
+- In the element Both view the partners keep ordinary handles (in left, out
+  right) and their other links are plain curves.
+- **`FEEDBACK_ROW_GAP`** (120 px, was 56): room for a lens and its labels
+  above the both-ways row.
+
+### Not changed
+The sub-model boundary view keeps its turned handles and stepped links for a
+partner below the sub-model; the one-direction views and the loop view are
+untouched. A wide, short diagram still leaves empty space above and below it
+on a tall phone screen (fit to width). No MCP-bundled code changed.
+
+### Verification
+`tests/ui/focusedDependencyLayout.test.js` (+3: the row gap with two
+partners, a pair bowing apart with staggered labels, each lens on its
+partner's side), `tests/ui/VisualDesignerDependencies.test.jsx` (the
+partner's links are lenses and its handles are not turned). Full UI suite 281
+files / 3,534 passing; production build succeeds. Before/after:
+`docs/reviews/2026-12/dependency-feedback-{before,after}-{desktop,phone}.png`
+and `dependency-feedback-after-expand.png`.
+
+---
+
 ## Dependency view: a one-row header
 **Date:** December 2026 | **Status:** Complete
 
