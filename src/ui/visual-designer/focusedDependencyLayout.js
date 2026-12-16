@@ -102,6 +102,11 @@ export function layoutFocusedDependencies(graph, options = {}) {
   return { positions, nodeWidth, nodeHeight, width: Math.max(0, ...Object.values(positions).map(p => p.x + nodeWidth)) - minX, height: Math.max(0, ...Object.values(positions).map(p => p.y + nodeHeight)) - minY };
 }
 
+// The gap above the both-ways row. The two links between the target and each
+// partner are drawn as a lens across it (feedbackLensPath), with a label on
+// each side, so it has to be tall enough for both labels.
+export const FEEDBACK_ROW_GAP = 120;
+
 // Both directions: the dependency layout on the left, the influence layout on
 // the right, the target at the origin, and variables reachable both ways in a
 // row below. Running the one-direction layout on each SIDE (rather than on the
@@ -139,7 +144,7 @@ function layoutBothSides(graph, options) {
     const total = ordered.length * nodeWidth + (ordered.length - 1) * columnGap;
     const startX = -total / 2 + nodeWidth / 2;
     ordered.forEach((node, index) => {
-      positions[node.id] = { x: startX + index * (nodeWidth + columnGap), y: bottom + rowGap * 2 };
+      positions[node.id] = { x: startX + index * (nodeWidth + columnGap), y: bottom + (options.feedbackGap ?? FEEDBACK_ROW_GAP) };
       feedbackIds.push(node.id);
     });
   }
@@ -400,4 +405,45 @@ export function loopArcPath({ sourceX, sourceY, sourcePosition, targetX, targetY
   const labelY = 0.125 * sourceY + 0.375 * c1y + 0.375 * c2y + 0.125 * targetY;
   const r = value => Math.round(value * 10) / 10;
   return { path: `M${r(sourceX)},${r(sourceY)} C${r(c1x)},${r(c1y)} ${r(c2x)},${r(c2y)} ${r(targetX)},${r(targetY)}`, labelX, labelY };
+}
+
+// A link between the focused variable and a partner in the both-ways row
+// below it. The pair usually has a link each way, so each link is a curve from
+// the upper box's bottom to the lower box's top, shifted and bowed to one
+// side of its own direction of travel: the two links of a pair make a lens
+// rather than lying on one line, and every partner gets its own lens instead
+// of running round the target's sides (where the links of two partners
+// crossed). The label sits a third of the way along from the link's own
+// source, so the labels of the two links are staggered, not side by side.
+// `source` and `target` are boxes: { x, y, width, height } with x, y the
+// top-left corner. Returns the SVG path and the label point.
+export function feedbackLensPath(source, target, { spread = 12, bow = 26, labelAt = 0.33 } = {}) {
+  const down = source.y + source.height / 2 <= target.y + target.height / 2;
+  const upper = down ? source : target;
+  const lower = down ? target : source;
+  const upperCx = upper.x + upper.width / 2;
+  const lowerCx = lower.x + lower.width / 2;
+  const clamp = (value, limit) => Math.max(-limit, Math.min(limit, value));
+  // Lean each anchor towards the other box, staying clear of the corners.
+  const upperPoint = { x: upperCx + clamp((lowerCx - upperCx) / 2, upper.width / 2 - 28), y: upper.y + upper.height };
+  const lowerPoint = { x: lowerCx + clamp((upperCx - lowerCx) / 4, lower.width / 2 - 28), y: lower.y };
+  const from = down ? upperPoint : lowerPoint;
+  const to = down ? lowerPoint : upperPoint;
+  const length = Math.hypot(to.x - from.x, to.y - from.y) || 1;
+  const ux = (to.x - from.x) / length, uy = (to.y - from.y) / length;
+  // One side of the direction of travel; a link back the other way gets the other side.
+  const nx = -uy, ny = ux;
+  const face = down ? 1 : -1;
+  const pull = Math.max(30, 0.35 * Math.abs(to.y - from.y));
+  const sx = from.x + nx * spread, sy = from.y;
+  const tx = to.x + nx * spread, ty = to.y;
+  const c1x = sx + nx * bow, c1y = sy + face * pull + ny * bow;
+  const c2x = tx + nx * bow, c2y = ty - face * pull + ny * bow;
+  const at = (a, b, c, d, t) => (1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * d;
+  const r = value => Math.round(value * 10) / 10;
+  return {
+    path: `M${r(sx)},${r(sy)} C${r(c1x)},${r(c1y)} ${r(c2x)},${r(c2y)} ${r(tx)},${r(ty)}`,
+    labelX: at(sx, c1x, c2x, tx, labelAt),
+    labelY: at(sy, c1y, c2y, ty, labelAt),
+  };
 }
