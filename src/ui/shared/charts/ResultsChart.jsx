@@ -6,6 +6,7 @@ import { colorForId } from './seriesColor.js';
 import { formatAxisTick, formatDateTick, formatDateAtStep, stepMsOf } from './formatValue.js';
 import { dateAxisProps } from './dateAxis.js';
 import { exportChartAsPng } from './chartExport.js';
+import { isStaleAppError } from '../loadHtml2canvas.js';
 import { IconDownload } from '../Icon.jsx';
 import ChartTooltip from './ChartTooltip.jsx';
 
@@ -173,6 +174,7 @@ export default function ResultsChart({
   const { C: d, resolvedThemeId } = useTheme();
   const containerRef = useRef(null);
   const [exporting, setExporting] = useState(false);
+  const [exportStale, setExportStale] = useState(false);
   const chartPalette = resolvedThemeId === 'light' ? t.chartColorsLight : t.chartColors;
 
   const resolvedHeight = height ?? (mode === 'overlay' ? 320 : 120);
@@ -286,10 +288,14 @@ export default function ResultsChart({
   }
 
   async function handleExport() {
+    if (exportStale) { window.location.reload(); return; }
     if (!containerRef.current || exporting) return;
     setExporting(true);
     try {
       await exportChartAsPng(containerRef.current, exportFilename, d.surface);
+    } catch (err) {
+      // Loop was updated while this page was open; only a reload fixes it.
+      if (isStaleAppError(err)) setExportStale(true);
     } finally {
       setExporting(false);
     }
@@ -334,7 +340,7 @@ export default function ResultsChart({
             onKeyDown={e => e.stopPropagation()}
             disabled={exporting}
             style={{ padding: '5px 12px', display: 'flex', alignItems: 'center', gap: '5px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, background: 'none', cursor: exporting ? 'default' : 'pointer', fontSize: t.fontSize.xs, color: d.text, opacity: exporting ? 0.6 : 1 }}
-          >{exporting ? 'Exporting…' : <><IconDownload size={12} />PNG</>}</button>
+          >{exporting ? 'Exporting…' : exportStale ? 'Reload to export' : <><IconDownload size={12} />PNG</>}</button>
         </div>
       )}
       <div ref={containerRef} style={{ flex: 1, minHeight: 0 }}>

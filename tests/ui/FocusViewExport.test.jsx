@@ -4,6 +4,7 @@ const capture = vi.hoisted(() => vi.fn());
 vi.mock('../../src/ui/visual-designer/canvasExport.js', () => ({ getModelImageDataUrl: capture }));
 import FocusViewExport from '../../src/ui/visual-designer/panels/FocusViewExport.jsx';
 import { PALETTES } from '../../src/ui/shared/ThemeContext.jsx';
+import { StaleAppError } from '../../src/ui/shared/loadHtml2canvas.js';
 
 const image = 'data:image/png;base64,AAA';
 function setup(overrides = {}) {
@@ -115,5 +116,12 @@ describe('current Focus view outputs', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Download image' }));
     await waitFor(() => expect(click).toHaveBeenCalledOnce());
     expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  test('tells the user to reload when Loop was updated since the page opened', async () => {
+    capture.mockRejectedValue(new StaleAppError(new TypeError('Failed to fetch dynamically imported module')));
+    setup();
+    fireEvent.click(screen.getByRole('button', { name: 'Download image' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/updated since this page was opened\. Reload the page/);
   });
 });
