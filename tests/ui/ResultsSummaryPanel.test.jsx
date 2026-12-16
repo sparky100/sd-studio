@@ -169,6 +169,36 @@ describe('ResultsSummaryPanel', () => {
     }
   });
 
+  test('Diagram uses the live model layout (same coordinates as Design), not the snapshot graph', () => {
+    const id = 'diagram-live-layout-test';
+    const snapshotWithLayout = {
+      ...modelSnapshot,
+      id,
+      graph: {
+        nodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } },
+        structureNodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } },
+        edges: [],
+      },
+    };
+    const liveModel = {
+      ...snapshotWithLayout,
+      graph: {
+        nodes: { s1: { x: 10, y: 20 }, f1: { x: 210, y: 20 } },
+        structureNodes: { s1: { x: 50, y: 60 }, f1: { x: 300, y: 60 } },
+        edges: [],
+      },
+    };
+    localStorage.removeItem(`sd.viewPrefs.${id}`);
+    const { container } = render(
+      <ResultsSummaryPanel model={liveModel} run={{ ...run, model_snapshot: snapshotWithLayout }} />,
+    );
+    fireEvent.click(screen.getByText('Diagram'));
+    expect(container.querySelector('.react-flow__node[data-id="s1"]').style.transform).toContain('translate(50px,60px)');
+    expect(container.querySelector('.react-flow__node[data-id="f1"]').style.transform).toContain('translate(300px,60px)');
+    localStorage.removeItem(`sd.viewPrefs.${id}`);
+    localStorage.removeItem(`sd.runViewPrefs.${id}`);
+  });
+
   test('Per variable (the default) has the "Results" collapsible header; Flow has neither it nor Model changes', () => {
     render(<ResultsSummaryPanel model={modelSnapshot} run={run} />);
     // Per variable is already the default view.

@@ -766,12 +766,12 @@ function uid(prefix) { return `${prefix}_${Date.now()}_${_idCounter++}`; }
 // remember different preferences. A model with no id yet (never saved)
 // can't be meaningfully keyed -- reads/writes are both no-ops in that
 // case, falling back to today's plain defaults.
-// Design and the readOnly Run diagram each keep their OWN complete set of
-// view prefs (user decision: "Run separate from Design for every setting"),
-// under sibling per-model keys. Run used to share most of Design's prefs
-// (and remember only its own Design-vs-Stocks&flows choice), which meant a
-// filter set in Design silently changed the Run diagram with no control
-// there to undo it.
+// Design and the readOnly Run diagram each keep their own per-model prefs
+// under sibling keys for kinds, overlays, hidden elements and folds - a
+// filter set in Design should not silently change the Run diagram. The
+// diagram/layout choice is the deliberate exception: both read Design's
+// shared `structureView` pref (see loadStructureViewPref) so they always
+// render the same position map (structureNodes vs nodes) and coordinates.
 function viewPrefsKey(modelId, readOnly = false) {
   if (!modelId) return null;
   return readOnly ? `sd.runViewPrefs.${modelId}` : `sd.viewPrefs.${modelId}`;
@@ -830,28 +830,41 @@ export function withFoldOverride(model, override) {
   return { ...model, graph: { ...(model.graph || {}), subModelLayout: layout } };
 }
 
-// Legacy fallbacks, read only when a surface has no saved bundle yet, so
-// nobody loses a setting on upgrade: Run's old standalone Design-vs-S&F
-// memory, and the old single global loop-labels switch.
-function loadLegacyRunStructureView(modelId) {
-  if (!modelId) return null;
-  try {
-    const raw = localStorage.getItem(`sd.runStructureView.${modelId}`);
-    return raw === null ? null : raw === 'true';
-  } catch { return null; }
-}
+// Legacy fallback, read only when a surface has no saved bundle yet, so
+// nobody loses a setting on upgrade: the old single global loop-labels switch.
 function loadLegacyLoopLabels() {
   try { return localStorage.getItem(LOOP_LABELS_KEY) === 'true'; } catch { return false; }
 }
 
-// ModelDetail's Design tab passes openOnStocksAndFlows so Draw always
-// opens on the Stocks & flows diagram (product decision, October 2026);
-// Full stays a View-menu click away. Other callers, including the Run
-// diagram, restore the last-used view from here.
+// Design and the read-only Run diagram share ONE diagram/layout choice:
+// Stocks & flows renders graph.structureNodes, Full renders graph.nodes.
+// Other view prefs (kinds, overlays, hidden elements, folds) stay per-surface,
+// but the diagram must not be independent -- otherwise Design opens its
+// arranged Stocks & flows layout while Run silently defaults to Full and
+// reads the other position map, so the same model looks misaligned.
+// Read from Design's view prefs for both surfaces (ignoring any older Run
+// bundle's own structureView). Design's tab passes openOnStocksAndFlows and
+// therefore opens on Stocks & flows; a read-only canvas with no saved Design
+// choice mirrors that default rather than falling back to Full.
 function loadStructureViewPref(modelId, readOnly) {
-  const saved = loadViewPrefs(modelId, readOnly);
-  if (saved) return saved.structureView;
-  return readOnly ? (loadLegacyRunStructureView(modelId) ?? false) : false;
+  if (!modelId) return readOnly ? true : false;
+  const designPrefs = loadViewPrefs(modelId, false);
+  if (designPrefs) return designPrefs.structureView;
+  return readOnly ? true : false;
+}
+
+// Run's View menu can still switch diagrams for the session; save that
+// choice onto Design's shared pref (preserving every other Design setting)
+// so returning to Run remembers the same diagram instead of snapping back.
+function saveSharedStructureViewPref(modelId, structureView) {
+  if (!modelId) return;
+  const key = viewPrefsKey(modelId, false);
+  if (!key) return;
+  try {
+    const existing = JSON.parse(localStorage.getItem(key) || '{}');
+    const base = existing && typeof existing === 'object' && !Array.isArray(existing) ? existing : {};
+    localStorage.setItem(key, JSON.stringify({ ...base, structureView: !!structureView }));
+  } catch { /* ignore */ }
 }
 // Design always opens with loop labels off (product decision, October 2026:
 // on a model with many loops they crowd the canvas); they can be switched on
@@ -1371,10 +1384,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // Persists the view prefs above to this browser's localStorage, keyed
   // per model.id AND per surface (see viewPrefsKey) -- every change in the
   // View menu re-fires this, so it's saved the moment it's made; no
-  // explicit "remember this" action needed. Design and the readOnly Run
-  // diagram write separate bundles, so neither ever changes the other. A
-  // model with no id yet (never saved) skips this silently, same as
-  // loadViewPrefs does on read.
+  // explicit "remember this" action needed. The diagram choice is the one
+  // exception: loadStructureViewPref always reads Design's shared pref for
+  // both surfaces, and an explicit diagram switch in readOnly Run is saved
+  // there through saveSharedStructureViewPref (the structureView field in a
+  // Run bundle is ignored on read). A model with no id yet (never saved)
+  // skips this silently, same as loadViewPrefs does on read.
   useEffect(() => {
     const key = viewPrefsKey(model.id, readOnly);
     if (!key) return;
@@ -3119,7 +3134,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     if (seeded && onChange) {
       onChange({ ...model, graph: { ...(model.graph || {}), structureNodes: seeded } });
     }
+    if (readOnly) saveSharedStructureViewPref(model.id, true);
     setStructureView(true);
+  }
+
+  // Explicit "Full" choice from the View menu. In readOnly Run this updates
+  // the shared diagram pref so the two surfaces stay on the same layout map.
+  function handleSelectFullView() {
+    if (readOnly) saveSharedStructureViewPref(model.id, false);
+    setStructureView(false);
   }
 
   // onlyKinds: optional array of node types (e.g. ['stock', 'flow']) to
@@ -4052,7 +4075,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
             <ViewMenu
               compact={isMobile}
               structureView={structureView}
-              onSelectFull={() => setStructureView(false)}
+              onSelectFull={handleSelectFullView}
               onSelectStocksFlows={handleSwitchToAmountsFlowsView}
               visibleTypes={visibleTypes}
               onToggleType={toggleType}

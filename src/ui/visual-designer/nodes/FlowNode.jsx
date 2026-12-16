@@ -145,25 +145,31 @@ export default function FlowNode({ data, selected }) {
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
       />
-      {(typeof data.scrubValue === 'number' || data.scrubRange) && (
-        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', lineHeight: 1 }}>
+      {/* Replay footer is always laid out, even in Design with no run data,
+          so adding values/sparklines in Run never changes this node's
+          measured height (keeps pipes horizontal and rows aligned). */}
+      <div
+        data-testid="node-value-slot"
+        style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '3px', height: '12px', lineHeight: 1, flexShrink: 0 }}
+      >
+        {(typeof data.scrubValue === 'number' || data.scrubRange) && (
           <span data-testid="node-value" title={data.scrubRange?.title ?? (typeof data.scrubValue === 'number' ? data.scrubValue.toLocaleString() : undefined)} style={{ fontSize: '8px', fontWeight: 700, color: d.sdFlow.text }}>
             {typeof data.scrubValue === 'number' ? formatNodeValue(data.scrubValue) : data.scrubRange.text}
           </span>
-        </div>
-      )}
-      {data.scrubHistory && data.scrubHistory.length >= 5 && (
-        <svg width={36} height={12} viewBox="0 0 36 12" style={{ marginTop: '1px', display: 'block' }}>
-          {(() => {
-            const vals = data.scrubHistory;
-            const mn = Math.min(...vals);
-            const mx = Math.max(...vals);
-            const range = mx - mn || 1;
-            const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 36},${((mx - v) / range) * 10 + 1}`).join(' ');
-            return <polyline points={points} fill="none" stroke={d.sdFlow.border} strokeWidth={1.5} />;
-          })()}
-        </svg>
-      )}
+        )}
+        {data.scrubHistory && data.scrubHistory.length >= 5 && (
+          <svg width={36} height={12} viewBox="0 0 36 12" style={{ display: 'block', flexShrink: 0 }}>
+            {(() => {
+              const vals = data.scrubHistory;
+              const mn = Math.min(...vals);
+              const mx = Math.max(...vals);
+              const range = mx - mn || 1;
+              const points = vals.map((v, i) => `${(i / (vals.length - 1)) * 36},${((mx - v) / range) * 10 + 1}`).join(' ');
+              return <polyline points={points} fill="none" stroke={d.sdFlow.border} strokeWidth={1.5} />;
+            })()}
+          </svg>
+        )}
+      </div>
       <Handle type="source" position={Position.Right} id="right" style={hs} />
       <Handle type="source" position={Position.Bottom} id="bottom" style={hs} />
     </div>
