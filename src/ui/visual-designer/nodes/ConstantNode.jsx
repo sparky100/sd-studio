@@ -56,10 +56,10 @@ export default function ConstantNode({ data, selected }) {
       className={data.pulse ? 'sd-node-pulse' : undefined}
       style={{
         position: 'relative',
-        // minHeight, not a fixed height -- see FlowNode.jsx's matching
-        // comment. Fixed 38px radius: circle at 76x76, capsule (not egg) when
-        // a long name wraps and growth makes it taller than wide.
-        width: '76px', minHeight: '76px', borderRadius: '38px',
+        // Fixed square bounds: constant nodes are circles, never eggs or
+        // capsules. A long name clamps to 3 lines and the compact value line
+        // fits inside the 76px diameter.
+        width: '76px', height: '76px', borderRadius: '50%',
       // Already dashed by default (the constant-kind convention) — a ghost
       // instance gets the corner badge below plus a dimmer fill to
       // distinguish it, rather than a second dash style layered on top.
@@ -94,7 +94,7 @@ export default function ConstantNode({ data, selected }) {
         // matching comment. The value line below is unaffected -- it
         // simply sits below however many lines the name wraps to.
         style={{
-          fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.2, cursor: 'text',
+          fontSize: '10px', color: d.sdConstant.text, fontWeight: 600, lineHeight: 1.15, cursor: 'text',
           maxWidth: '58px', wordBreak: 'break-word', overflowWrap: 'break-word',
           display: '-webkit-box', WebkitLineClamp: 3, WebkitBoxOrient: 'vertical', overflow: 'hidden', textOverflow: 'ellipsis',
         }}
@@ -112,7 +112,7 @@ export default function ConstantNode({ data, selected }) {
         <div
           title={`= ${data.value}${data.units ? ` ${data.units}` : ''}`}
           style={{
-            fontSize: '12px', fontWeight: 'bold', color: d.text, marginTop: '2px',
+            fontSize: '11px', fontWeight: 'bold', color: d.text, marginTop: '1px', lineHeight: 1,
             maxWidth: '100%', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
           }}
         >{badgeValue}</div>
