@@ -136,3 +136,91 @@ describe('InterviewDesigner', () => {
     expect(onSwitchMode).toHaveBeenCalledWith('ai');
   });
 });
+
+describe('InterviewDesigner — mobile layout', () => {
+  const originalMatchMedia = window.matchMedia;
+  beforeEach(() => {
+    window.matchMedia = query => ({
+      matches: query.includes('max-width'), media: query,
+      addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
+    });
+  });
+  afterEach(() => {
+    if (originalMatchMedia === undefined) delete window.matchMedia;
+    else window.matchMedia = originalMatchMedia;
+  });
+
+  test('empty state shows tappable style cards, hides the composer and draft, and has no permanent split', async () => {
+    await ready();
+    expect(screen.getByTestId('interview-start')).toBeTruthy();
+    expect(screen.queryByLabelText('Your answer')).toBeNull();
+    expect(screen.queryByRole('button', { name: /Draft/ })).toBeNull();
+    expect(screen.queryByText('The structure you describe will build up here as the interview goes.')).toBeNull();
+    // The full-height chat surface replaces the old fixed 50/50 stacked split.
+    const chat = screen.getByTestId('interview-start').parentElement.parentElement;
+    const root = chat.parentElement;
+    expect(root.style.flexDirection).toBe('column');
+    expect(chat.style.flex).toBe('1 1 0%');
+    expect(screen.getByRole('button', { name: /Causal mapping/ }).textContent).toContain('Start with an open conversation');
+  });
+
+  test('after a style is picked the header collapses to one row with a style selector, Draft and New, and the composer is pinned', async () => {
+    callLLM.mockResolvedValueOnce(turn());
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Causal mapping/ }));
+    await screen.findByTestId('interview-turn');
+
+    expect(screen.getByTestId('mobile-interview-header')).toBeTruthy();
+    expect(screen.getByLabelText('Interview style').value).toBe('causal_mapping');
+    expect(screen.getByRole('button', { name: /^Draft$/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'New interview' })).toBeTruthy();
+    // The long premise and wrapped pill toolbar no longer appear above the transcript.
+    expect(screen.queryByText(/Start with an open conversation/)).toBeNull();
+    const composer = screen.getByLabelText('Your answer');
+    expect(composer.getAttribute('placeholder')).toBe('Your answer…');
+    expect(composer.getAttribute('rows')).toBe('1');
+  });
+
+  test('Draft opens as a bottom-sheet dialog with Promote, closes with Close and Escape, and leaves the conversation mounted', async () => {
+    callLLM.mockResolvedValueOnce(turn()).mockResolvedValueOnce(turn({
+      question: 'Anything else?',
+      extractedDelta: {
+        stocks: [{ id: 'd_pop', name: 'Population', description: 'The people living in the region.' }],
+      },
+    }));
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Causal mapping/ }));
+    await screen.findByTestId('interview-turn');
+    fireEvent.change(screen.getByLabelText('Your answer'), { target: { value: 'people' } });
+    fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Enter' });
+    await screen.findByRole('button', { name: /^Draft \(1\)$/ });
+
+    // While the sheet is closed the draft content is not sitting under the chat.
+    expect(screen.queryByTestId('mobile-draft-overlay')).toBeNull();
+    expect(screen.queryByText('Stocks (1)')).toBeNull();
+    const draftBtn = screen.getByRole('button', { name: /^Draft \(1\)$/ });
+    fireEvent.click(draftBtn);
+    expect(screen.getByTestId('mobile-draft-overlay')).toBeTruthy();
+    expect(screen.getByRole('dialog', { name: 'Interview draft' })).toBeTruthy();
+    expect(screen.getByText('Stocks (1)')).toBeTruthy();
+    expect(screen.getByText('The people living in the region.')).toBeTruthy();
+    expect(screen.getByRole('button', { name: /Promote to model/ })).toBeTruthy();
+    // The conversation and composer stay mounted behind the sheet.
+    expect(screen.getByLabelText('Your answer')).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close draft' }));
+    expect(screen.queryByTestId('mobile-draft-overlay')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: /^Draft \(1\)$/ }));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByTestId('mobile-draft-overlay')).toBeNull();
+  });
+
+  test('changing style from the mobile header uses the shared switch-strategy path', async () => {
+    callLLM.mockResolvedValueOnce(turn());
+    await ready();
+    fireEvent.click(screen.getByRole('button', { name: /Reference mode first/ }));
+    await screen.findByTestId('interview-turn');
+    fireEvent.change(screen.getByLabelText('Interview style'), { target: { value: 'structural_iceberg' } });
+    expect(await screen.findByText('Switched to Structural / iceberg.')).toBeTruthy();
+  });
+});
