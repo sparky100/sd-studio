@@ -1,5 +1,25 @@
 # SD Studio — Sprint Log and Decisions
 
+## Run summary on a phone: tidy details card, scrolling view tabs
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a phone screenshot: in Run → Summary the Run details card wrapped
+its Method/DT/Stop time/Seed/Warmup/Stochastic/Engine line raggedly, and the
+view tabs (Per variable … Diagram) plus Compare saved runs wrapped and clipped
+off the right edge.
+
+### Fix (`ResultsSummaryPanel.jsx`, phone width only; desktop unchanged)
+- Label on its own line, Run at and Duration side by side; the configuration
+  items in an aligned two-column grid.
+- View tabs stay on one line, never wrap, and scroll sideways; Compare saved
+  runs and the time-axis toggle sit on their own row beneath.
+- Tighter outer padding and gap.
+
+Before/after: `docs/reviews/2026-12/run-summary-phone-{before,after}.png`.
+
+---
+
 ## Dependency view: two feedback partners no longer tangle
 **Date:** December 2026 | **Status:** Complete
 
@@ -95,7 +115,6 @@ suite 280 files / 3,525 passing. Before/after:
 `docs/reviews/2026-12/dependency-header-{before,after}.png`.
 
 ---
-
 ## Loops: the name first, the code beside it, the same code everywhere
 **Date:** December 2026 | **Status:** Complete
 
