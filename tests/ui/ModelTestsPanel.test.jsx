@@ -147,6 +147,13 @@ describe('ModelTestsPanel — which run this is', () => {
     expect(screen.getByText(/Record this run/).disabled).toBe(true);
   });
 
+  test('a run of a saved scenario is said to be one, and recording is off', () => {
+    render(<ModelTestsPanel model={{ ...model, tests: [] }} onChange={() => {}} result={result} resultContext={{ sliderRun: false, scenarioName: 'Fast growth', signature: current }} />);
+    expect(screen.getByText(/the scenario "Fast growth", not the model as it is/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Variable to record a test for'), { target: { value: 's1' } });
+    expect(screen.getByText(/Record this run/).disabled).toBe(true);
+  });
+
   test('a run of an older version of the model is said to be one, and recording is off', () => {
     render(<ModelTestsPanel model={{ ...model, tests: [] }} onChange={() => {}} result={result} resultContext={{ sliderRun: false, signature: 'older' }} />);
     expect(screen.getByText(/model has changed since this run/)).toBeTruthy();

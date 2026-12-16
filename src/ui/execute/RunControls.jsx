@@ -38,6 +38,9 @@ function IconSliders({ size = 12 }) {
 const VIEW_LABELS = { Table: 'Raw data', Flow: 'Diagram', Statement: 'Data table' };
 export default function RunControls({
   status, onRun, onCancel, validationErrors,
+  // Saved scenarios the run can use instead of the base model, the chosen
+  // one's id (null = the base model) and the setter. No scenarios, no picker.
+  scenarios = [], scenarioId = null, onScenarioChange,
   // progress: the running run's { done, total, elapsedMs } (useSimulation);
   // costNote: runCostNote() for the current settings, for the long-run hint.
   progress, costNote,
@@ -58,6 +61,7 @@ export default function RunControls({
 }) {
   const { C: d } = useTheme();
   const [showMenu, setShowMenu] = useState(false);
+  const chosenScenario = scenarios.find(s => s.id === scenarioId) || null;
 
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.lg, marginBottom: t.space.md }}>
@@ -67,6 +71,7 @@ export default function RunControls({
         title={
           validationErrors.length > 0 ? 'Fix validation errors before running.'
           : status === 'running' ? undefined
+          : chosenScenario ? `Runs the scenario "${chosenScenario.name}" (the model with its values) and automatically saves the result to Run History.`
           : 'Runs the model with its saved settings and automatically saves the result to Run History.'
         }
         style={{
@@ -76,6 +81,25 @@ export default function RunControls({
           opacity: validationErrors.length > 0 && status !== 'running' ? 0.5 : 1,
         }}
       >{status === 'running' ? '⏹ Running…' : '▶ Run & Save'}</button>
+      {scenarios.length > 0 && onScenarioChange && (
+        <label style={{ display: 'flex', alignItems: 'center', gap: t.space.xs, fontSize: t.fontSize.xs, color: d.textMuted }}>
+          Run
+          <select
+            aria-label="Scenario to run"
+            value={chosenScenario ? String(chosenScenario.id) : ''}
+            disabled={status === 'running'}
+            onChange={e => {
+              const picked = scenarios.find(s => String(s.id) === e.target.value);
+              onScenarioChange(picked ? picked.id : null);
+            }}
+            title={chosenScenario?.description || 'Run the base model, or one of its saved scenarios.'}
+            style={{ padding: '6px 8px', minHeight: '32px', maxWidth: '16rem', border: `1px solid ${chosenScenario ? d.accent : d.border}`, borderRadius: t.radius.md, background: d.inputBg, color: d.text, fontSize: t.fontSize.xs }}
+          >
+            <option value="">Base model</option>
+            {scenarios.map(s => <option key={s.id} value={String(s.id)}>{s.name}</option>)}
+          </select>
+        </label>
+      )}
       {status === 'running' && progressText(progress) && (
         <span role="status" style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, fontSize: t.fontSize.xs, color: d.textMuted }}>
           <span aria-hidden="true" style={{ width: 80, height: 4, borderRadius: 2, background: d.border, overflow: 'hidden', flexShrink: 0 }}>

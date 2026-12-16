@@ -273,7 +273,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
     // `model` is kept too: Design ranks the run's loops against the model
     // that produced it, so a run from before an edit is still read correctly
     // (and labelled as older).
-    setResultContext(result ? { sliderRun: !!ctx?.sliderRun, signature: simulationSignature(model), model } : null);
+    setResultContext(result ? { sliderRun: !!ctx?.sliderRun, scenarioName: ctx?.scenarioName || null, signature: simulationSignature(model), model } : null);
   }
 
   // The saved-run comparison selection, hoisted here (same reasoning as

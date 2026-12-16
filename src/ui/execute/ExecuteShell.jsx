@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import ExecutePanel from './ExecutePanel.jsx';
 import SensitivityPanel from './SensitivityPanel.jsx';
 import ScenarioPanel from './ScenarioPanel.jsx';
@@ -8,6 +8,8 @@ import ModelTestsPanel from './ModelTestsPanel.jsx';
 import LoopDominancePanel from './LoopDominancePanel.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { getScenarios } from '../../db/models.js';
+import { runnableScenarios } from './runScenario.js';
 
 const TABS = [
   { key: 'run', label: 'Run' },
@@ -68,6 +70,22 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
   // clears it (so a later manual visit starts clean).
   const [pendingSensitivity, setPendingSensitivity] = useState(null);
   const [pendingScenario, setPendingScenario] = useState(null);
+  // The saved scenarios the Run tab can run on their own instead of the base
+  // model. Loaded whenever the Run tab is shown, so a scenario just made in
+  // the Scenarios tab is offered straight away. The choice lives here, not in
+  // ExecutePanel, so it survives a visit to another sub-tab. A failed lookup
+  // leaves the list empty: the Run tab still runs the base model.
+  const [runScenarios, setRunScenarios] = useState([]);
+  const [runScenarioId, setRunScenarioId] = useState(null);
+  useEffect(() => {
+    if (!modelId || tab !== 'run') return undefined;
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => getScenarios(modelId))
+      .then(res => { if (!cancelled && !res?.error) setRunScenarios(runnableScenarios(res?.data)); })
+      .catch(() => {});
+    return () => { cancelled = true; };
+  }, [modelId, tab]);
   function handleRunExperiment(p) {
     if (!p) return;
     if (p.kind === 'sensitivity') { setPendingSensitivity(p); setTab('sensitivity'); }
@@ -93,7 +111,7 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
           sub-tabs are untouched -- they still rely on this wrapper for
           their own scrolling, exactly as before. */}
       <div style={{ flex: 1, overflowY: tab === 'run' ? 'hidden' : 'auto', overflowX: 'hidden', WebkitOverflowScrolling: 'touch', minHeight: 0, background: d.bg }}>
-        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} resultContext={resultContext} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} runComparison={runComparison} viewOnly={viewOnly} onProposeValues={handleRunExperiment} />}
+        {tab === 'run' && <ExecutePanel model={model} validationErrors={validationErrors} userId={userId} onResult={onResult} simulationResult={simulationResult} resultContext={resultContext} onChange={onChange} onFocusVariable={onFocusVariable} zenMode={zenMode} onZenModeChange={onZenModeChange} onBeforeRun={onBeforeRun} runComparison={runComparison} viewOnly={viewOnly} onProposeValues={handleRunExperiment} scenarios={runScenarios} scenarioId={runScenarioId} onScenarioChange={setRunScenarioId} />}
         {tab === 'sensitivity' && <SensitivityPanel model={model} onResults={setSensitivityResults} initialExperiment={pendingSensitivity} onExperimentApplied={() => setPendingSensitivity(null)} />}
         {tab === 'scenarios' && <ScenarioPanel model={model} modelId={modelId} userId={userId} onResults={setAllRunResults} onOpenRunHistory={onOpenRunHistory} viewOnly={viewOnly} onAdoptProposal={onAdoptProposal} initialScenario={pendingScenario} onScenarioApplied={() => setPendingScenario(null)} />}
         {tab === 'fit' && <FitToDataPanel model={model} result={simulationResult} onChange={onChange} onResult={onResult} />}

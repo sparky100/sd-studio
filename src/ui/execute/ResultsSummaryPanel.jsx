@@ -179,7 +179,7 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
     // stacked canvas/time-series/table below can exceed a phone's viewport,
     // and clipping instead of scrolling made whatever didn't fit
     // permanently unreachable.
-    <div style={{ padding: `${t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: t.space.lg, height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
+    <div style={{ padding: `${isMobile ? t.space.md : t.space.lg} clamp(16px, 4vw, 48px)`, display: 'flex', flexDirection: 'column', gap: isMobile ? t.space.md : t.space.lg, height: '100%', minHeight: 0, boxSizing: 'border-box', overflowY: (view === 'Flow' && !isTablet) ? 'hidden' : 'auto' }}>
 
       {/* The deliverable actions for this run: the run report (print to
           PDF) and the model documentation. They sit above the sections
@@ -201,15 +201,24 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
               type) as these three, which is what made the section read as
               "primary data" and eat a full grid's worth of screen
               regardless of how little of it mattered (user report). */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xl, marginBottom: t.space.md }}>
-            <PromotedMetadataItem label="Label" value={run.run_label || 'Untitled run'} />
-            <PromotedMetadataItem label="Run at" value={new Date(run.run_at).toLocaleString()} />
-            <PromotedMetadataItem label="Duration" value={formatDuration(result?.meta?.wallClockMs)} />
+          {/* On a phone: the label takes its own full-width line, Run at and
+              Duration share the next one (a 2-column grid), so the card
+              reads as an aligned block instead of a ragged wrap. */}
+          <div style={isMobile
+            ? { display: 'grid', gridTemplateColumns: '1fr auto', gap: `${t.space.sm} ${t.space.lg}`, marginBottom: t.space.sm }
+            : { display: 'flex', flexWrap: 'wrap', gap: t.space.xl, marginBottom: t.space.md }}>
+            <div style={isMobile ? { gridColumn: '1 / -1', minWidth: 0, overflowWrap: 'anywhere' } : undefined}>
+              <PromotedMetadataItem label="Label" value={run.run_label || 'Untitled run'} compact={isMobile} />
+            </div>
+            <PromotedMetadataItem label="Run at" value={new Date(run.run_at).toLocaleString()} compact={isMobile} />
+            <PromotedMetadataItem label="Duration" value={formatDuration(result?.meta?.wallClockMs)} compact={isMobile} />
           </div>
           {/* Secondary: run-configuration detail that matters far less
               often once a run is being browsed in history — compact,
               unboxed, muted, wrapped inline rather than one-per-grid-cell. */}
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: `${t.space.xs} ${t.space.lg}`, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }}>
+          <div style={isMobile
+            ? { display: 'grid', gridTemplateColumns: 'repeat(2, minmax(0, 1fr))', gap: `${t.space.xs} ${t.space.lg}`, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }
+            : { display: 'flex', flexWrap: 'wrap', gap: `${t.space.xs} ${t.space.lg}`, paddingTop: t.space.sm, borderTop: `1px solid ${d.border}` }}>
             <SecondaryMetadataItem label="Method" value={(cfg.integrationMethod || 'rk4').toUpperCase()} />
             <SecondaryMetadataItem label="DT" value={String(cfg.dt ?? '—')} />
             <SecondaryMetadataItem label="Stop time" value={String(cfg.stopTime ?? '—')} />
@@ -228,7 +237,15 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
           "RESULTS" header with no collapse affordance was just adding dead
           chrome above, same fix as ExecutePanel.jsx's Run tab). */}
       <div style={{ display: 'flex', flexDirection: 'column', gap: t.space.md, ...(view === 'Flow' ? { flex: 1, minHeight: 0 } : {}) }}>
-        <div style={{ display: 'flex', gap: t.space.md, borderBottom: `1px solid ${d.border}`, flexShrink: 0 }}>
+        {/* On a phone the view tabs stay on one line and scroll sideways
+            (nothing wraps or clips mid-word); Compare / time-axis controls
+            drop to their own row underneath instead of competing for width. */}
+        <div style={{ display: 'flex', flexWrap: isMobile ? 'wrap' : undefined, gap: isMobile ? t.space.sm : t.space.md, borderBottom: `1px solid ${d.border}`, flexShrink: 0 }}>
+          <div
+            role="tablist"
+            aria-label="Results view"
+            style={{ display: 'flex', gap: t.space.md, ...(isMobile ? { flex: '1 1 100%', minWidth: 0, overflowX: 'auto', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' } : {}) }}
+          >
           {/* Flow drops out with no model_snapshot to draw (older runs
               saved before snapshots existed) — Per variable needs no
               snapshot at all (it only reads the run's own results), so it
@@ -236,21 +253,25 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
           {(run.model_snapshot ? VIEW_OPTIONS : ['Per variable', 'Overlay', 'Table']).map(v => (
             <button
               key={v}
+              role="tab"
+              aria-selected={view === v}
               onClick={() => setView(v)}
               style={{
                 padding: '6px 2px', background: 'none', border: 'none', borderBottom: `2px solid ${view === v ? d.accent : 'transparent'}`,
                 color: view === v ? d.accent : d.textMuted, fontSize: t.fontSize.sm,
                 fontWeight: view === v ? t.fontWeight.semibold : t.fontWeight.normal, cursor: 'pointer',
+                whiteSpace: 'nowrap', flexShrink: 0,
               }}
             >{VIEW_LABELS[v] || v}</button>
           ))}
+          </div>
           {onToggleComparison && (
-            <div style={{ marginLeft: canToggleTimeAxis && outputIds.length > 0 ? undefined : 'auto', marginBottom: t.space.sm }}>
+            <div style={{ marginLeft: isMobile ? 0 : (canToggleTimeAxis && outputIds.length > 0 ? undefined : 'auto'), marginBottom: t.space.sm }}>
               <RunComparisonPicker runs={allRuns} selectedIds={comparisonIds} onToggle={onToggleComparison} excludeRunId={run.id} />
             </div>
           )}
           {canToggleTimeAxis && outputIds.length > 0 && (
-            <div style={{ marginLeft: onToggleComparison ? undefined : 'auto', marginBottom: t.space.sm }}>
+            <div style={{ marginLeft: isMobile ? 0 : (onToggleComparison ? undefined : 'auto'), marginBottom: t.space.sm }}>
               <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
             </div>
           )}
@@ -364,12 +385,12 @@ export default function ResultsSummaryPanel({ model, run, zenMode, onZenModeChan
 
 // D: Label/Run at/Duration — the three things actually scanned for when
 // picking a run out of history.
-function PromotedMetadataItem({ label, value }) {
+function PromotedMetadataItem({ label, value, compact }) {
   const { C: d } = useTheme();
   return (
     <div>
       <div style={{ fontSize: '10px', fontWeight: t.fontWeight.bold, color: d.textMuted, textTransform: 'uppercase', letterSpacing: '0.06em', marginBottom: '2px' }}>{label}</div>
-      <div style={{ fontSize: t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text }}>{value}</div>
+      <div style={{ fontSize: compact ? t.fontSize.md : t.fontSize.lg, fontWeight: t.fontWeight.bold, color: d.text }}>{value}</div>
     </div>
   );
 }

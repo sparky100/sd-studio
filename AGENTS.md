@@ -37,6 +37,26 @@ runner model: `docs/reviews/2026-12/first-layout-sizes-{full,stocks-flows}.png`.
 
 ---
 
+## Run summary on a phone: tidy details card, scrolling view tabs
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a phone screenshot: in Run → Summary the Run details card wrapped
+its Method/DT/Stop time/Seed/Warmup/Stochastic/Engine line raggedly, and the
+view tabs (Per variable … Diagram) plus Compare saved runs wrapped and clipped
+off the right edge.
+
+### Fix (`ResultsSummaryPanel.jsx`, phone width only; desktop unchanged)
+- Label on its own line, Run at and Duration side by side; the configuration
+  items in an aligned two-column grid.
+- View tabs stay on one line, never wrap, and scroll sideways; Compare saved
+  runs and the time-axis toggle sit on their own row beneath.
+- Tighter outer padding and gap.
+
+Before/after: `docs/reviews/2026-12/run-summary-phone-{before,after}.png`.
+
+---
+
 ## Dependency view: two feedback partners no longer tangle
 **Date:** December 2026 | **Status:** Complete
 
@@ -131,8 +151,53 @@ causal-link tests moved from visible text to the tooltip/label. Full UI
 suite 280 files / 3,525 passing. Before/after:
 `docs/reviews/2026-12/dependency-header-{before,after}.png`.
 
----
+## Run tab: run a saved scenario instead of the base model
+**Date:** December 2026 | **Status:** Complete
 
+### Problem
+A model's saved scenarios could only be run from Run → Scenarios, and only as
+a comparison with the base model. The Run tab always ran the base model (or a
+slider preview of it), so Dominance, AI Insights, Tests, the diagram replay
+and the run report, which all read the Run tab's result, could never look at
+a scenario on its own.
+
+### What shipped
+- **A "Run [Base model ▾]" picker beside Run & Save** (`RunControls`), shown
+  when the model has saved scenarios. Base model is the default; the Run
+  button's tooltip names the scenario it will run. Proposals (ADR-046) are
+  not offered: they are suggestions awaiting review, still compared from the
+  Scenarios tab.
+- **`runScenario.js`** (new, pure): `runnableScenarios`, `scenarioModel` (the
+  base model with the scenario's overrides), `combinedOverrides` and
+  `scenarioRunName`.
+- **The run is a real run**: auto-saved to Run History as "Model · Scenario",
+  with `sourceType: 'scenario'`, `scenarioId` and `scenarioName` (so it gets
+  the existing Scenario badge and is not the run the Run screen reopens on).
+  It rolls the "Previous run" baseline like any run, so a scenario can be
+  compared with the base run before it.
+- **The page says what it shows**: "Showing scenario "X": the base model with
+  N values changed", and the Parameters cards mark each value with
+  `Set by scenario "X"`.
+- **Sliders start from the scenario.** A slider preview applies the scenario
+  first and the sliders on top; saving that preview as a scenario keeps the
+  scenario's values for parameters without a slider.
+- **Tests**: a scenario run is not the model as it is, so recording is off
+  and the panel says so (as for a slider preview).
+- The choice and the scenario list live in `ExecuteShell` (reloaded each time
+  the Run tab is shown), so a scenario made in Scenarios is offered at once
+  and the choice survives a visit to another sub-tab. It is session-only.
+
+### Not changed
+The Scenarios tab's comparison, the scenario format, the MCP and the engine.
+
+### Verification
+`tests/ui/ExecutePanel.scenario.test.jsx` (6), `tests/ui/runScenario.test.js`
+(4), `tests/ui/ModelTestsPanel.test.jsx` (+1). ExecutePanel, ExecuteShell,
+RunControls, ModelDetail, LiveParameterSliders, ScenarioPanel, AIInsights and
+ModelTests suites 23 files / 216 passing; production build succeeds.
+Screenshots: `docs/reviews/2026-12/run-scenario-{picker,result,parameters}.png`.
+
+---
 ## Loops: the name first, the code beside it, the same code everywhere
 **Date:** December 2026 | **Status:** Complete
 
@@ -180,6 +245,20 @@ for named and unnamed loops; the chip tooltip. Updated `LoopsSection`,
 `RightPanel`, `LoopDominancePanel`, `focusedLoopGraph`,
 `VisualDesignerLoopFocus` and `replayLoopInCharge` tests to the new format.
 Before/after: `docs/reviews/2026-12/loop-codes-{before,after}.png`.
+
+---
+
+## Sensitivity: on/off switches are not offered as sweep parameters
+**Date:** December 2026 | **Status:** Complete
+
+Redone from the stale PR #53. Main already showed boolean constants as
+switches in the Scenario panel, Live sliders and Inspector, but the
+Sensitivity panel still listed them for 1-parameter, 2-parameter and Monte
+Carlo sweeps, where a min/max range or a distribution means nothing for a
+0/1 value. `sweepableVariables()` in `SensitivityPanel.jsx` drops them (via
+the shared `isBooleanConstant`), and a model whose only overridables are
+switches gets its own empty-state sentence. Tests:
+`tests/ui/SensitivityPanel.boolean.test.jsx`.
 
 ---
 

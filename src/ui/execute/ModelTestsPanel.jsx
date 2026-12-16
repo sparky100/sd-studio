@@ -260,8 +260,11 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
   // number the model does not produce.
   const currentSignature = useMemo(() => simulationSignature(model), [model]);
   const sliderRun = !!resultContext?.sliderRun;
+  // A run of a saved scenario is not the model as it is either: its values
+  // are the scenario's, so recording from it would store the wrong answer.
+  const scenarioName = resultContext?.scenarioName || null;
   const outOfDate = !!resultContext && resultContext.signature !== currentSignature;
-  const canRecord = !noRun && !sliderRun && !outOfDate;
+  const canRecord = !noRun && !sliderRun && !scenarioName && !outOfDate;
   const totalVerdicts = summary.total + goalAssertions.length;
   const allPassed = summary.failed === 0 && goalAssertions.every(g => g.evaluated ? g.pass : true);
   const passedCount = summary.passed + goalAssertions.filter(g => g.evaluated && g.pass).length;
@@ -292,9 +295,11 @@ export default function ModelTestsPanel({ model, onChange, result, resultContext
         </p>
       )}
         <>
-          {!noRun && (sliderRun || outOfDate) && (
+          {!noRun && (sliderRun || scenarioName || outOfDate) && (
             <p role="status" style={{ fontSize: t.fontSize.xs, color: d.warning, margin: '0 0 8px', lineHeight: 1.5 }}>
-              {sliderRun
+              {scenarioName && !sliderRun
+                ? `These results are the scenario "${scenarioName}", not the model as it is. The tests below are checked against the scenario, and recording is off — run the base model to check the tests properly.`
+                : sliderRun
                 ? 'These results are a slider preview, not the model as it is. The tests below are checked against the preview, and recording is off — run the model to check the tests properly.'
                 : 'The model has changed since this run. The tests below are checked against the old run, and recording is off — run the model again to check them.'}
             </p>
