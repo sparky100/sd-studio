@@ -157,6 +157,18 @@ describe('TableTab', () => {
   // table-layout:fixed + explicit per-column <col> widths make wrapping
   // safe -- a long cell just grows its row taller, it can't bleed into a
   // neighbouring cell.
+  test('the frozen Name cell stays a real table cell; its flex layout lives inside it', () => {
+    render(<TableTab model={baseModel()} onChange={() => {}} />);
+    const nameCell = within(rowFor('reservoir')).getAllByRole('cell')[0];
+    // A `<td style="display:flex">` stops behaving as a table cell in desktop
+    // browsers, making the first column's height, borders and alignment drift
+    // from the rest of the row. The flex wrapper belongs inside the cell.
+    expect(nameCell.style.display).not.toBe('flex');
+    const wrapper = nameCell.firstElementChild;
+    expect(wrapper.style.display).toBe('flex');
+    expect(wrapper.style.alignItems).toBe('flex-start');
+  });
+
   test('a long variable name wraps across multiple lines instead of truncating with an ellipsis', () => {
     const longName = 'Adequacy of the Ecosystem to Support Continued Growth';
     const model = { ...baseModel(), auxiliaries: [{ id: 'a2', name: longName, units: '', equation: '0.1' }] };

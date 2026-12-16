@@ -1295,39 +1295,41 @@ export default function TableTab({ model, onChange, onFocusVariableInDefine, onL
                                 {/* No per-row STOCK/FLOW/AUX/CONST text badge — the group
                                     header above already labels the type; the coloured left
                                     rail (borderLeft) is the only per-row type cue now. */}
-                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}`, display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                                  <span style={{ display: 'inline-flex', alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
-                                    <NameCell
-                                      row={row} model={model} onChange={onChange}
-                                      isEditing={editingNameId === row.id}
-                                      onStartEdit={() => setEditingNameId(row.id)}
-                                      onStopEdit={() => setEditingNameId(null)}
-                                    />
-                                  </span>
-                                  {/* Locate this variable on the Draw canvas. */}
-                                  {onLocateVariable && (
+                                <td style={{ ...nameTdStyle, borderLeft: `3px solid ${rowColor}` }}>
+                                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8, minWidth: 0 }}>
+                                    <span style={{ display: 'inline-flex', alignItems: 'flex-start', flex: 1, minWidth: 0 }}>
+                                      <NameCell
+                                        row={row} model={model} onChange={onChange}
+                                        isEditing={editingNameId === row.id}
+                                        onStartEdit={() => setEditingNameId(row.id)}
+                                        onStopEdit={() => setEditingNameId(null)}
+                                      />
+                                    </span>
+                                    {/* Locate this variable on the Draw canvas. */}
+                                    {onLocateVariable && (
+                                      <button
+                                        aria-label={`Locate ${row.name} on canvas`}
+                                        title="Locate on canvas"
+                                        onClick={() => onLocateVariable(row.id)}
+                                        style={actionBtnStyle}
+                                      ><IconTarget size={13} /></button>
+                                    )}
+                                    {/* Open this variable's definition. */}
+                                    {onFocusVariableInDefine && (
+                                      <button
+                                        aria-label={`Edit ${row.name} in Define`}
+                                        title="Edit in Define"
+                                        onClick={() => onFocusVariableInDefine(row.id)}
+                                        style={actionBtnStyle}
+                                      ><IconPencil size={13} /></button>
+                                    )}
                                     <button
-                                      aria-label={`Locate ${row.name} on canvas`}
-                                      title="Locate on canvas"
-                                      onClick={() => onLocateVariable(row.id)}
+                                      aria-label={`Delete ${row.name}`}
+                                      title="Delete"
+                                      onClick={() => tryDeleteVariable(row)}
                                       style={actionBtnStyle}
-                                    ><IconTarget size={13} /></button>
-                                  )}
-                                  {/* Open this variable's definition. */}
-                                  {onFocusVariableInDefine && (
-                                    <button
-                                      aria-label={`Edit ${row.name} in Define`}
-                                      title="Edit in Define"
-                                      onClick={() => onFocusVariableInDefine(row.id)}
-                                      style={actionBtnStyle}
-                                    ><IconPencil size={13} /></button>
-                                  )}
-                                  <button
-                                    aria-label={`Delete ${row.name}`}
-                                    title="Delete"
-                                    onClick={() => tryDeleteVariable(row)}
-                                    style={actionBtnStyle}
-                                  ><IconTrash size={13} /></button>
+                                    ><IconTrash size={13} /></button>
+                                  </div>
                                 </td>
                                 <td style={formulaTdStyle(editingId === row.id)}>
                                   <FormulaCell
