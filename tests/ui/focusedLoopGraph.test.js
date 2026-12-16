@@ -72,7 +72,7 @@ describe('buildFocusedLoopGraph', () => {
   test('is named by its mechanism name, then its label, then its path', () => {
     const loop = loopThrough('population', 'deaths');
     const nameOf = id => id;
-    expect(loopDisplayName({ ...model, loopNames: { [loop.stableId]: 'Mortality' } }, loop, nameOf)).toBe('Mortality');
+    expect(loopDisplayName({ ...model, loopNames: { [loop.stableId]: 'Mortality' } }, loop, nameOf)).toBe(`Mortality · ${loop.label}`);
     expect(loopDisplayName(model, loop, nameOf)).toBe(loop.label);
     expect(loopDisplayName(model, { ...loop, label: 'B' }, nameOf)).toBe('population → deaths');
     expect(buildFocusedLoopGraph(model, loop).label).toBe(`Loop · ${loop.label}`);
@@ -173,8 +173,8 @@ describe('finding other loops', () => {
 
   test('a picker line names the loop by number or type, then by name or path', () => {
     const numbered = loopThrough('population', 'deaths');
-    expect(loopChoiceLabel(model, numbered)).toBe(`${numbered.label} · Population → Deaths`);
-    expect(loopChoiceLabel({ ...model, loopNames: { [numbered.stableId]: 'Mortality' } }, numbered)).toBe(`${numbered.label} · Mortality`);
+    expect(loopChoiceLabel(model, numbered)).toBe(`Population → Deaths · ${numbered.label}`);
+    expect(loopChoiceLabel({ ...model, loopNames: { [numbered.stableId]: 'Mortality' } }, numbered)).toBe(`Mortality · ${numbered.label}`);
     expect(loopChoiceLabel(model, { ...numbered, label: 'B' })).toBe('Balancing · Population → Deaths');
   });
 });

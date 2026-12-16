@@ -1,4 +1,5 @@
 import { useTheme } from '../../shared/ThemeContext.jsx';
+import { loopNameWithCode } from '../../shared/loopCodes.js';
 
 // 2G4 (ADR-031/UX-05): the opt-in R/B loop-label chip itself — a small
 // pill at a detected loop's node-centroid (loopLabelOverlay.js), coloured
@@ -11,7 +12,9 @@ export default function LoopLabelNode({ data }) {
   const color = data.type === 'R' ? d.polarityPositive : d.polarityNegative;
   return (
     <div
-      title={`${data.type === 'R' ? 'Reinforcing' : 'Balancing'} loop ${data.label}`}
+      title={data.name
+        ? `${loopNameWithCode(data.name, data.label)} (${data.type === 'R' ? 'reinforcing' : 'balancing'} loop)`
+        : `${data.type === 'R' ? 'Reinforcing' : 'Balancing'} loop ${data.label}`}
       style={{
         width: '28px', height: '28px', borderRadius: '50%',
         display: 'flex', alignItems: 'center', justifyContent: 'center',

@@ -143,8 +143,8 @@ describe('RightPanel — Model/Variable scope switching', () => {
     fireEvent.click(panel.getByRole('button', { name: /Advanced: structural cycles/ }));
     fireEvent.change(panel.getByRole('searchbox', { name: 'Search structural cycles' }), { target: { value: 'no catalogue matches' } });
     fireEvent.change(panel.getByRole('combobox', { name: 'Loops through' }), { target: { value: 's1' } });
-    const loop = panel.getByRole('button', { name: 'reservoir → rate → outflow', exact: true });
-    const label = loop.textContent;
+    const loop = panel.getByRole('button', { name: /^reservoir → rate → outflow · [RB]\d+$/ });
+    const label = 'reservoir → rate → outflow';
     fireEvent.click(panel.getByRole('button', { name: `Expand ${label}'s full path` }));
     const modelPanel = panel.getByRole('tabpanel', { name: 'Model inspector' });
     modelPanel.scrollTop = 120;

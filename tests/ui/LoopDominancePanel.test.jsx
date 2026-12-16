@@ -154,7 +154,7 @@ describe('LoopDominancePanel', () => {
     expect(rows.length).toBe(2);
     // Loops are named by their variables, with the short id alongside.
     expect(rows.map(r => r.textContent).join(' ')).toMatch(/pop → births → pop/);
-    expect(rows.map(r => r.textContent).join(' ')).toMatch(/\(R1\)/);
+    expect(rows.map(r => r.textContent).join(' ')).toMatch(/ · R1/);
   });
 
   test('the leading loop is on the diagram, and clicking another loop highlights that one', () => {
@@ -223,7 +223,7 @@ describe('LoopDominancePanel', () => {
     m.loopNames = { [r1.stableId]: 'Births compound' };
     render(<LoopDominancePanel model={m} result={{ timeSeries, timeAxis: [0, 1, 2] }} />);
     const text = screen.getAllByTestId('dominance-loop-row').map(r => r.textContent).join(' ');
-    expect(text).toMatch(/Births compound \(R1\)/);
+    expect(text).toMatch(/Births compound · R1/);
     expect(screen.getByTestId('dominance-summary').textContent).toMatch(/Births compound|pop → deaths/);
   });
 
