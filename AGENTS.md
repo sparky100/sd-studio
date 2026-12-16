@@ -1,5 +1,55 @@
 # SD Studio — Sprint Log and Decisions
 
+## Loops: the name first, the code beside it, the same code everywhere
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with two screenshots: the diagram marks a loop "B4", but the Model
+panel's Loops list (Named mechanisms, Important in this run) showed only
+names ("Great elf exodus"), so nothing linked a chip to its row. The codes
+were also not one numbering: the canvas numbers loops in structural
+detection order, while Run → Dominance on a segmented model relabels its
+grouped loops in rank order, and the full loop analysis numbers what it
+finds. "B4" could mean two different loops on one screen.
+
+### What shipped
+- **`src/ui/shared/loopCodes.js`** (new, pure): `buildLoopCodes` gives each
+  loop one code. The canvas's structural numbering wins; a loop it did not
+  list (a full-analysis loop past the cap, a named path the search missed)
+  gets the next free number of its type, so it can never take a structural
+  loop's code. `relabelDominance` puts those codes on a dominance result
+  (ids, which intervals use, are kept; an element copy takes its Design
+  loop's code). `loopNameWithCode` is the one format: "Great elf exodus ·
+  B4", the code alone for an unnamed loop.
+- **Design canvas**: VisualDesigner builds the codes once and every loop it
+  hands on carries them, so the chips, the Loops list, the Loop Inspector
+  and the dependency view agree. A chip's tooltip names the mechanism
+  ("Great elf exodus · B4 (balancing loop)"); the chip still shows the code.
+- **Model → Loops**: every row shows its name (or path) with the code as a
+  small tag in the loop's colour (`LoopCodeTag`).
+- **Dependency view**: the title and "Also in" read "Name · R3"; the "Loops
+  through" picker reads "Name · R3" (name first, as everywhere else).
+- **Run → Dominance**: rows show the name with the code tag; chart labels
+  cut the name, never the code; the strip tooltip and "On the diagram" use
+  the same format and the canvas's codes.
+- **Diagram replay**: the caption reads "Reinforcing loop in charge (60%):
+  Savings · R1".
+
+### Not changed
+The engine's own labels (`detectLoops`, `computeLoopDominance`), the MCP and
+the AI prompts; no MCP-bundled code changed, so the bundle is not repacked.
+
+### Verification
+`tests/ui/loopCodes.test.jsx` (new, 9): canvas numbering wins and extras get
+the next free number; `?` kept; dominance relabelled with ids kept; element
+copies; the format; the Loops list shows the canvas code (not the ranking's)
+for named and unnamed loops; the chip tooltip. Updated `LoopsSection`,
+`RightPanel`, `LoopDominancePanel`, `focusedLoopGraph`,
+`VisualDesignerLoopFocus` and `replayLoopInCharge` tests to the new format.
+Before/after: `docs/reviews/2026-12/loop-codes-{before,after}.png`.
+
+---
+
 ## AI builders: element kinds defined across Interview and Describe
 **Date:** December 2026 | **Status:** Complete
 

@@ -7,6 +7,7 @@ import { findVariable } from '../../engine/modelExplanation.js';
 import { tableMonotonicity } from '../../engine/polarityInference.js';
 import { equationPolarity } from './focusedDependencyGraph.js';
 import { exploreLoopsThrough } from '../../engine/loopPaths.js';
+import { loopNameWithCode } from '../shared/loopCodes.js';
 
 // The dependency view's history and refocus work on ids; a loop gets one that
 // can't clash with a variable id.
@@ -17,12 +18,13 @@ export const stableIdOfTarget = id => id.slice(LOOP_TARGET_PREFIX.length);
 
 const pathStart = (nodeIds, nameOf) => nodeIds.slice(0, 3).map(nameOf).join(' → ') + (nodeIds.length > 3 ? ' → …' : '');
 
-// What the loop is called in the view: its mechanism name, else its label
-// (R3), else, for a loop with no numbered label, the start of its path.
+// What the loop is called in the view: its mechanism name with its code
+// beside it ("Sleepy elves · R3"), else its code alone, else, for a loop
+// with no numbered label, the start of its path.
 export function loopDisplayName(model, loop, nameOf) {
   const named = model.loopNames?.[loop.stableId]?.trim() || loop.mechanismName?.trim();
-  if (named) return named;
-  if (/\d/.test(loop.label || '')) return loop.label;
+  const code = /\d/.test(loop.label || '') ? loop.label : null;
+  if (named || code) return loopNameWithCode(named, code);
   return pathStart(rotateToStock(model, loop.nodeIds || []), nameOf);
 }
 
@@ -145,12 +147,13 @@ export function loopsSharingStep(model, step, currentLoop, rankedLoops = [], kno
   };
 }
 
-// One line per loop in a picker: "R3 · Price and demand", or for a loop
-// with no number "Reinforcing · Customers → churn → …".
+// One line per loop in a picker, name first as everywhere else:
+// "Price and demand · R3", or for a loop with no number
+// "Reinforcing · Customers → churn → …".
 export function loopChoiceLabel(model, loop) {
   const nameOf = id => findVariable(model, id)?.variable?.name ?? id;
   const named = model.loopNames?.[loop.stableId]?.trim() || loop.mechanismName?.trim();
   const path = pathStart(rotateToStock(model, loop.nodeIds || []), nameOf);
-  const head = /\d/.test(loop.label || '') ? loop.label : loop.type === 'R' ? 'Reinforcing' : 'Balancing';
-  return `${head} · ${named || path}`;
+  if (/\d/.test(loop.label || '')) return loopNameWithCode(named || path, loop.label);
+  return `${loop.type === 'R' ? 'Reinforcing' : 'Balancing'} · ${named || path}`;
 }

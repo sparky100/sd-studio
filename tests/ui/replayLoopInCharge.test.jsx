@@ -68,7 +68,8 @@ describe('loop in charge: Diagram replay caption', () => {
       />,
     );
     const caption = await findByTestId('replay-loop-caption');
-    expect(caption.textContent).toMatch(/^R1 Reinforcing loop in charge/);
+    expect(caption.textContent).toMatch(/^Reinforcing loop in charge/);
+    expect(caption.textContent).toMatch(/ · R1$/);
     expect(caption.textContent).toContain('savings');
   });
 });

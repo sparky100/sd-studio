@@ -153,7 +153,7 @@ describe('moving between loops', () => {
     const picker = screen.getByRole('combobox', { name: 'Loops through Population' });
     const options = within(picker).getAllByRole('option').map(option => option.textContent);
     expect(options[0]).toBe('Loops through Population (3)');
-    expect(options).toContain(`${deathsLoop.label} · Population → Deaths`);
+    expect(options).toContain(`Population → Deaths · ${deathsLoop.label}`);
     fireEvent.change(picker, { target: { value: deathsLoop.stableId } });
     expect(onRefocus).toHaveBeenLastCalledWith(loopTargetId(deathsLoop));
     // The loop came from the picker, not the list the view was given.

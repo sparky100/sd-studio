@@ -5,6 +5,8 @@ import { useLoopRankingInfo, shareWords } from '../loopRankingContext.js';
 import { filterLoopEntries, loopNamer, loopTypeWords, relatedNamedLoops, relatedLoopsText } from '../../../engine/loopDominanceSummary.js';
 import { namedMechanisms, exploreLoopsThrough } from '../../shared/loopBrowser.js';
 import LoopRankingNotice from './LoopRankingNotice.jsx';
+import { buildLoopCodes, useLoopCodes } from '../../shared/loopCodes.js';
+import LoopCodeTag from '../../shared/LoopCodeTag.jsx';
 
 const PAGE = 25;
 const IMPORTANT_PAGE = 5;
@@ -26,6 +28,10 @@ export default function LoopsSection({ allLoops = [], model, onChange, nameOf = 
   const [type, setType] = useState('');
   const rankedLoops = useMemo(() => [...(ranked?.values() || [])].sort((a, b) => a.order - b.order), [ranked]);
   const mechanisms = useMemo(() => namedMechanisms(model, [...allLoops, ...rankedLoops]), [model, allLoops, rankedLoops]);
+  // The canvas's code for each loop (R2, B4), shown beside its name. The
+  // canvas provides them; on its own the list numbers them the same way.
+  const canvasCodes = useLoopCodes();
+  const codes = useMemo(() => canvasCodes || buildLoopCodes(allLoops, [...mechanisms, ...rankedLoops]), [canvasCodes, allLoops, mechanisms, rankedLoops]);
   const important = rankedLoops.filter(l => l.matters);
   const exploration = useMemo(() => throughId ? exploreLoopsThrough(model, throughId, exploreLimit + 1) : null, [model, throughId, exploreLimit]);
   const catalogue = useMemo(() => advanced ? filterLoopEntries(allLoops, { query, type: type || null }, l => l.nodeIds.map(nameOf).join(' ')) : [], [advanced, allLoops, query, type, nameOf]);
@@ -52,23 +58,25 @@ export default function LoopsSection({ allLoops = [], model, onChange, nameOf = 
   const buttonStyle = { ...control, cursor: 'pointer', background: 'none' };
   function row(loop, prefix) {
     const key = `${prefix}:${loop.stableId}`;
-    const title = loop.mechanismName || model.loopNames?.[loop.stableId]?.trim() || (loop.nodeIds?.length ? titleOf(loop) : loop.stableId);
+    const name = loop.mechanismName || model.loopNames?.[loop.stableId]?.trim() || (loop.nodeIds?.length ? titleOf(loop) : loop.stableId);
+    const code = codes.get(loop.stableId) || null;
     const related = relatedNamedLoops(loop, model.loopNames);
-    if (loop.unavailable) return <div key={key} style={secondary}><strong>{title}</strong><div>Path unavailable. Run full analysis again, or review whether its links have changed.</div>
-      {onChange && <button type="button" style={buttonStyle} aria-label={`Remove mechanism name ${title}`} onClick={() => {
+    if (loop.unavailable) return <div key={key} style={secondary}><strong>{name}</strong><div>Path unavailable. Run full analysis again, or review whether its links have changed.</div>
+      {onChange && <button type="button" style={buttonStyle} aria-label={`Remove mechanism name ${name}`} onClick={() => {
         const loopNames = { ...(model.loopNames || {}) }; delete loopNames[loop.stableId]; onChange({ ...model, loopNames });
       }}>Remove name</button>}
     </div>;
     const color = loop.type === 'R' ? d.polarityPositive : d.polarityNegative;
-    const summary = `${loop.label} · ${loop.nodeIds.length} variables`;
+    const summary = `${code || loop.label} · ${loop.nodeIds.length} variables`;
     const open = expanded.has(key);
     return <div key={key} data-testid="loop-browser-row"
       onMouseEnter={() => onHoverLoop?.(loop.stableId, loop)} onMouseLeave={() => onHoverLoop?.(null)}
       style={{ padding: '7px 8px', margin: '3px 0', borderRadius: t.radius.sm, border: `1px solid ${selectedLoopId === loop.stableId ? color : d.border}` }}>
       <div style={{ display: 'flex', gap: 6, alignItems: 'start' }}>
         <button type="button" disabled={!onSelectLoop} onClick={() => onSelectLoop?.(loop.stableId, loop)} title={summary}
-          style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', color: d.text, padding: 0, font: 'inherit', fontSize: t.fontSize.xs, overflowWrap: 'anywhere', cursor: onSelectLoop ? 'pointer' : 'default' }}>{title}</button>
-        <button type="button" aria-label={`${open ? 'Collapse' : 'Expand'} ${title}'s full path`} aria-expanded={open}
+          style={{ flex: 1, minWidth: 0, textAlign: 'left', border: 0, background: 'none', color: d.text, padding: 0, font: 'inherit', fontSize: t.fontSize.xs, overflowWrap: 'anywhere', cursor: onSelectLoop ? 'pointer' : 'default' }}>
+          <span>{name}</span>{code && <LoopCodeTag code={code} type={loop.type} />}</button>
+        <button type="button" aria-label={`${open ? 'Collapse' : 'Expand'} ${name}'s full path`} aria-expanded={open}
           onClick={() => setExpanded(previous => { const next = new Set(previous); if (next.has(key)) next.delete(key); else next.add(key); return next; })}
           style={{ ...buttonStyle, padding: '0 4px' }}>{open ? '▾' : '▸'}</button>
       </div>

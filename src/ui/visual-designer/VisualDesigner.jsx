@@ -16,6 +16,7 @@ import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import { useLoopRanking } from '../shared/useLoopRanking.js';
 import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, CANVAS_CHIP_LOOPS } from './loopRankingContext.js';
+import { LoopCodesContext, buildLoopCodes, withLoopCode } from '../shared/loopCodes.js';
 import RightPanel from './panels/RightPanel.jsx';
 import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
 import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry, refitSubModelContainers } from './subModelCollisions.js';
@@ -1724,10 +1725,26 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     };
   }, [readOnly, loopRanking, loops, structuralLimit, loopRun?.current, onRunForLoops, runningForLoops, onNavigateToTab]); // eslint-disable-line react-hooks/exhaustive-deps
   const savedMechanisms = useMemo(() => namedMechanisms(model, structuralLoops).filter(loop => !loop.unavailable), [model, structuralLoops]);
+  // A read-only canvas ranks for its labels without a context value.
+  const readOnlyRanked = useMemo(() => {
+    if (!readOnly || loopRanking.status !== 'ready') return null;
+    return [...indexRanking(loopRanking.ranking).byStableId.values()].sort((a, b) => a.order - b.order);
+  }, [readOnly, loopRanking]);
+  const rankedInOrder = useMemo(
+    () => readOnlyRanked || [...(loopRankingValue?.byStableId.values() || [])].sort((a, b) => a.order - b.order),
+    [readOnlyRanked, loopRankingValue],
+  );
+  // One code per loop (loopCodes.js): the canvas's structural numbering,
+  // and the next free number for a loop only a ranking or exploration found.
+  // Every loop below carries it as its label, so the chips, the Loops list,
+  // the Loop Inspector and the dependency view all say the same "B4".
+  const loopCodes = useMemo(() => buildLoopCodes(structuralLoops, [
+    ...savedMechanisms, ...rankedInOrder, ...(exploredLoop?.model === model ? [exploredLoop.loop] : []),
+  ]), [structuralLoops, savedMechanisms, rankedInOrder, exploredLoop, model]);
   const allLoops = useMemo(() => [...new Map([
     ...structuralLoops, ...savedMechanisms, ...(loopRankingValue?.byStableId.values() || []),
     ...(exploredLoop?.model === model ? [exploredLoop.loop] : []),
-  ].map(loop => [loop.stableId, loop])).values()], [structuralLoops, savedMechanisms, loopRankingValue, exploredLoop, model]);
+  ].map(loop => [loop.stableId, withLoopCode(loop, loopCodes)])).values()], [structuralLoops, savedMechanisms, loopRankingValue, exploredLoop, model, loopCodes]);
   const loopLinkIds = useMemo(() => causalLinkIdsOnLoops(allLoops), [allLoops]);
   // Which loops carry a chip (ADR-050): the View menu's "Label" choice.
   // 'auto' keeps the long-standing default — once there is a ranking, the
@@ -1743,12 +1760,13 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const byStableId = readOnly ? indexRanking(loopRanking.ranking).byStableId : loopRankingValue.byStableId;
     const loopById = new Map(allLoops.map(l => [l.stableId, l]));
     return [...byStableId.values()].filter(l => l.matters).sort((a, b) => a.order - b.order)
-      .map(l => loopById.get(l.stableId) || l).filter(l => l.nodeIds?.length);
-  }, [readOnly, loopRanking, loopRankingValue, allLoops]);
+      .map(l => loopById.get(l.stableId) || withLoopCode(l, loopCodes)).filter(l => l.nodeIds?.length);
+  }, [readOnly, loopRanking, loopRankingValue, allLoops, loopCodes]);
   const chipLoops = useMemo(() => selectLabelledLoops({
-    mode: loopLabelMode, topN: loopLabelTopN, structuralLoops, namedLoops: savedMechanisms,
+    mode: loopLabelMode, topN: loopLabelTopN, structuralLoops,
+    namedLoops: savedMechanisms.map(loop => withLoopCode(loop, loopCodes)),
     ranked: labelRankedLoops, autoTopN: CANVAS_CHIP_LOOPS,
-  }), [loopLabelMode, loopLabelTopN, structuralLoops, savedMechanisms, labelRankedLoops]);
+  }), [loopLabelMode, loopLabelTopN, structuralLoops, savedMechanisms, labelRankedLoops, loopCodes]);
   // Said in the View menu when the choice needs a ranking there isn't.
   const loopLabelNote = useMemo(() => {
     if (loopLabelMode !== 'top' && loopLabelMode !== 'namedTop') return null;
@@ -1932,8 +1950,12 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // common case — loop detection itself (loops, above) still always runs
   // since the Model tab's Loops list needs it regardless of this toggle.
   const loopLabelOverlayNodes = useMemo(
-    () => (effectiveShowLoopLabels ? buildLoopLabelOverlay(chipLoops, fittedNodes) : []),
-    [effectiveShowLoopLabels, chipLoops, fittedNodes],
+    // A chip shows the code; its tooltip names the mechanism beside it.
+    () => (effectiveShowLoopLabels ? buildLoopLabelOverlay(chipLoops, fittedNodes).map(n => {
+      const name = model.loopNames?.[n.data.stableId]?.trim();
+      return name ? { ...n, data: { ...n.data, name } } : n;
+    }) : []),
+    [effectiveShowLoopLabels, chipLoops, fittedNodes, model.loopNames],
   );
 
   // Focus-mode dimming below needs each loop chip's member node ids to
@@ -3890,7 +3912,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   );
 
   return (
-    <LoopRankingContext.Provider value={loopRankingValue}>
+    <LoopRankingContext.Provider value={loopRankingValue}><LoopCodesContext.Provider value={loopCodes}>
     {/* minHeight: a host that sizes the canvas itself (Run → Dominance's
          resizable diagram) passes 0, or this floor overflows its slot and
          covers the host's own resize handle. */}
@@ -4557,6 +4579,6 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
           </div>
         )}
     </div>
-    </LoopRankingContext.Provider>
+    </LoopCodesContext.Provider></LoopRankingContext.Provider>
   );
 }

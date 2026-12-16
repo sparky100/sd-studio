@@ -12,6 +12,8 @@ import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { formatDateAtStep, stepMsOf } from '../shared/charts/formatValue.js';
 import { computeLoopDominance } from '../../engine/loopDominance.js';
 import { groupByDesignLoop, loopNamer } from '../../engine/loopDominanceSummary.js';
+import { relabelDominance, loopNameWithCode } from '../shared/loopCodes.js';
+import { detectLoops } from '../../engine/loops.js';
 import { smoothedDominantIds, replayMinSegment, loopInChargeAt, loopEdgeSpec } from './replayLoopInCharge.js';
 
 const CHART_WIDTH_MIN = 280; // legibility floor for the legend/axis labels
@@ -88,7 +90,11 @@ export default function ResultsFlowReplay({
     const timer = setTimeout(() => {
       try {
         const dom = computeLoopDominance(model, displayResult);
-        if (!cancelled && dom && !dom.unsupported && !dom.tooComplex && dom.loops?.length) setDominance(groupByDesignLoop(dom));
+        if (!cancelled && dom && !dom.unsupported && !dom.tooComplex && dom.loops?.length) {
+          // The canvas's codes, so the caption's "B4" is the chip's B4.
+          const found = detectLoops(model);
+          setDominance(relabelDominance(groupByDesignLoop(dom), [...found.reinforcing, ...found.balancing]));
+        }
       } catch { /* no highlight rather than a broken replay */ }
     }, 60);
     return () => { cancelled = true; clearTimeout(timer); };
@@ -112,8 +118,8 @@ export default function ResultsFlowReplay({
     return {
       ...spec, type: loop.type, share: inChargeShare,
       caption: {
-        lead: `${loop.id} ${kind} loop in charge${inChargeShare != null ? ` (${Math.round(inChargeShare * 100)}%)` : ''}:`,
-        name: nameOfLoop(loop),
+        lead: `${kind} loop in charge${inChargeShare != null ? ` (${Math.round(inChargeShare * 100)}%)` : ''}:`,
+        name: loopNameWithCode(nameOfLoop(loop), loop.label || loop.id),
       },
     };
   }, [inChargeId, inChargeShare, dominance, nameOfLoop]);

@@ -15,6 +15,9 @@ import { loopTargetId } from '../visual-designer/focusedLoopGraph.js';
 import ResizableDominanceCanvas from './ResizableDominanceCanvas.jsx';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
+import { relabelDominance, loopNameWithCode } from '../shared/loopCodes.js';
+import LoopCodeTag from '../shared/LoopCodeTag.jsx';
+import { detectLoops } from '../../engine/loops.js';
 
 // 4G (FN-11, LTM): which feedback loop is actually driving behaviour, and
 // when. Pure post-run analysis (loopDominance.js) — this component is just
@@ -125,7 +128,7 @@ function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
       <button
         type="button"
         onClick={e => { e.stopPropagation(); setDraft(hasCustom ? name : ''); setEditing(true); }}
-        aria-label={`Name loop ${loop.id}`}
+        aria-label={`Name loop ${loop.label || loop.id}`}
         style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs, padding: '0 4px', flexShrink: 0 }}
       >{hasCustom ? 'Rename' : 'Name it'}</button>
     );
@@ -139,7 +142,7 @@ function LoopNameEditor({ loop, name, hasCustom, onRename, d }) {
         onChange={e => setDraft(e.target.value)}
         onKeyDown={e => { if (e.key === 'Enter') save(); if (e.key === 'Escape') setEditing(false); }}
         placeholder="e.g. Word of mouth"
-        aria-label={`Name for loop ${loop.id}`}
+        aria-label={`Name for loop ${loop.label || loop.id}`}
         style={{ flex: 1, minWidth: 0, fontSize: t.fontSize.xs, padding: '3px 6px', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, background: d.bg, color: d.text }}
       />
       <button type="button" onClick={save} style={{ fontSize: t.fontSize.xs, border: 'none', background: d.accent, color: d.accentText || '#fff', borderRadius: t.radius.sm, padding: '3px 8px', cursor: 'pointer' }}>Save</button>
@@ -269,7 +272,16 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   const [groupCopies, setGroupCopies] = useState(true);
   const groupedDom = useMemo(() => groupByDesignLoop(rawDom), [rawDom]);
   const canGroup = !!rawDom && groupedDom !== rawDom;
-  const dom = canGroup && groupCopies ? groupedDom : rawDom;
+  // The diagram's codes: a loop is "B4" here because it is B4 on the canvas,
+  // not because of where this analysis happened to number it
+  // (shared/loopCodes.js).
+  const structuralLoops = useMemo(() => {
+    if (!model) return [];
+    const found = detectLoops(model);
+    return [...found.reinforcing, ...found.balancing];
+  }, [model?.stocks, model?.flows, model?.auxiliaries, model?.constants, model?.causalLinks, model?.tableFunctions]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dom = useMemo(() => relabelDominance(canGroup && groupCopies ? groupedDom : rawDom, structuralLoops),
+    [canGroup, groupCopies, groupedDom, rawDom, structuralLoops]);
   const rawShareAtEnd = useMemo(() => {
     const last = rawDom?.intervals?.at(-1);
     return new Map((last?.shares || []).map(s => [s.loopId, s.share]));
@@ -390,9 +402,14 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
   } : null;
 
   const sectionLabel = { fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium, color: d.textMuted };
-  // Chart labels are cut short, so they lead with the loop's id: two loops
-  // whose names begin the same way still read differently.
-  const shortName = loop => { const n = `${loop.label || loop.id} · ${nameOf(loop)}`; return n.length > 32 ? `${n.slice(0, 31)}…` : n; };
+  // Chart labels are cut short. The name is cut, never the code after it,
+  // so two loops whose names begin the same way still read differently.
+  const shortName = loop => {
+    const code = loop.label || loop.id;
+    const room = Math.max(8, 32 - code.length - 3);
+    const name = nameOf(loop);
+    return loopNameWithCode(name.length > room ? `${name.slice(0, room - 1)}…` : name, code);
+  };
 
   function LoopRow({ entry, scored }) {
     const l = entry.loop;
@@ -419,7 +436,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
       >
         <span style={{ display: 'inline-block', width: '10px', height: '10px', borderRadius: '2px', background: scored ? colorOf(l.id) : 'transparent', border: scored ? 'none' : `1px dashed ${d.textMuted}`, flexShrink: 0 }} />
         <span style={{ color: d.text, fontWeight: t.fontWeight.medium, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }} title={l.nodeNames?.join(' → ')}>
-          {nameOf(l)} <span style={{ color: d.textMuted, fontWeight: t.fontWeight.normal }}>({l.label || l.id}{l.polarityUncertain && !(l.label || '').endsWith('?') ? '?' : ''})</span>
+          <span>{nameOf(l)}</span><LoopCodeTag code={`${l.label || l.id}${l.polarityUncertain && !(l.label || '').endsWith('?') ? '?' : ''}`} type={l.type} />
           {canExpand && (
             <button
               type="button" data-testid="dominance-loop-expand" aria-expanded={expanded}
@@ -585,7 +602,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
                   return (
                     <div
                       key={i}
-                      title={loop ? `${nameOf(loop)} (${loop.id}, ${loopTypeWords(loop).replace(/^./, c => c.toUpperCase())}) in charge, t=${startTime}–${endTime}` : `No loop could be scored, t=${startTime}–${endTime}`}
+                      title={loop ? `${loopNameWithCode(nameOf(loop), loop.label || loop.id)} (${loopTypeWords(loop)}) in charge, t=${startTime}–${endTime}` : `No loop could be scored, t=${startTime}–${endTime}`}
                       onClick={loop ? () => selectLoop(loop.id) : undefined}
                       style={{
                         width: `${widthPct}%`, background: loop ? colorOf(loop.id) : d.surfaceAlt, flexShrink: 0,
@@ -673,7 +690,7 @@ export default function LoopDominancePanel({ model, result, onChange = null }) {
             {selected && (
               <div ref={diagramSection} data-testid="dominance-diagram-section">
                 <div style={{ display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: t.space.sm }}>
-                  <span style={{ ...sectionLabel, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{`On the diagram: ${nameOf(selected)} (${selected.id})`}</span>
+                  <span style={{ ...sectionLabel, flex: '1 1 220px', minWidth: 0, overflowWrap: 'anywhere' }}>{`On the diagram: ${loopNameWithCode(nameOf(selected), selected.label || selected.id)}`}</span>
                   <button type="button" onClick={() => setShowDiagram(v => !v)} style={{ border: 'none', background: 'none', color: d.accent, cursor: 'pointer', fontSize: t.fontSize.xs }}>
                     {showDiagram ? 'Hide' : 'Show'}
                   </button>

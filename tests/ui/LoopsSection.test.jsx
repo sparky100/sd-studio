@@ -27,7 +27,7 @@ test('10,000 structural paths mount no catalogue rows until Advanced, then only 
 test('named mechanisms appear before analysis, select by stable identity and expose the closed path', () => {
   const m = { ...model, loopNames: { [loops[0].stableId]: 'Capacity retirement' } }, onSelectLoop = vi.fn();
   render(<LoopsSection model={m} allLoops={loops} nameOf={nameOf} onSelectLoop={onSelectLoop} />);
-  fireEvent.click(screen.getByRole('button', { name: 'Capacity retirement', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: `Capacity retirement · ${loops[0].label}`, exact: true }));
   expect(onSelectLoop).toHaveBeenCalledWith(loops[0].stableId, expect.objectContaining({ nodeIds: loops[0].nodeIds }));
   fireEvent.click(screen.getByLabelText("Expand Capacity retirement's full path"));
   expect(screen.getByText('Stock → Drain → Stock')).toBeTruthy();
