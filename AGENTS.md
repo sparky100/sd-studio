@@ -1,5 +1,47 @@
 # SD Studio — Sprint Log and Decisions
 
+## Dependency view: a one-row header
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Reported with a screenshot: the dependency view's header took two rows for
+"Dependencies and influences of waiting_homes", Both, "Arrange by
+Relationship type", the sentence "Left: what it depends on · Right: what it
+influences · Dashed edges show feedback", "Refocus on order_accounting_error",
+"Loops through waiting_homes (8+)", Show in Explorer, Download image, Print
+and Exit dependency view. Most of that text said what the controls already
+showed.
+
+### What shipped (`FocusedDependencyView.jsx`, `FocusViewExport.jsx`)
+- **The title is the variable's name**; "Dependencies and influences of …"
+  is its tooltip (and the direction select beside it says which). Sub-model
+  and loop views keep their short "Sub-model · X" / "Loop · X" titles.
+- **The reading guide is an ⓘ icon** whose tooltip (and accessible name)
+  carries the same sentence, including "Dashed edges show feedback" when the
+  view has feedback edges.
+- **Arrange by** loses its visible label (kept as the select's name and
+  tooltip); its options read "By relationship", "By sub-model",
+  "Alphabetical".
+- **Expand / Collapse / Refocus** no longer repeat the selected box's name
+  (it is highlighted); the full "Refocus on X" is the accessible name and
+  tooltip. The Loops-through picker reads "Loops (8+)".
+- **Show in Explorer, Download image, Print and Exit** are 28 px icon
+  buttons at the right end, with their old names as accessible names and
+  tooltips. New icons `IconPrinter`, `IconListLocate`.
+- Smaller controls (12 px, 4/8 px padding) and a bottom border, shared with
+  the "Building influences…" state through `headerStyles`.
+
+### Not changed
+What the controls do, the export's own title and context line, the loop
+summary under the header, and every accessible name the tests use.
+
+### Verification
+`tests/ui/FocusedDependencyHeader.test.jsx` (new, 3). Title and legend
+assertions in the dependency, loop, supplier, reciprocal, lazy, export and
+causal-link tests moved from visible text to the tooltip/label. Full UI
+suite 280 files / 3,525 passing. Before/after:
+`docs/reviews/2026-12/dependency-header-{before,after}.png`.
+
 ## Run tab: run a saved scenario instead of the base model
 **Date:** December 2026 | **Status:** Complete
 

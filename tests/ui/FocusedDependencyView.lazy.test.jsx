@@ -36,7 +36,7 @@ describe('Both on a large model', () => {
     expect(screen.getByRole('status').textContent).toContain('Building influences');
     await waitFor(() => expect(screen.getByRole('combobox', { name: 'Exploration direction' })).toBeTruthy(),
       { timeout: 30000 });
-    expect(screen.getByText('Dependencies and influences of Target')).toBeTruthy();
+    expect(screen.getByTitle('Dependencies and influences of Target')).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
   });
 
@@ -44,7 +44,7 @@ describe('Both on a large model', () => {
     renderView();
     fireEvent.click(screen.getByRole('button', { name: 'Show dependencies only' }));
     expect(screen.getByRole('combobox', { name: 'Exploration direction' }).value).toBe('dependencies');
-    expect(screen.getByText('Dependencies of Target')).toBeTruthy();
+    expect(screen.getByTitle('Dependencies of Target')).toBeTruthy();
     expect(screen.queryByRole('status')).toBeNull();
   });
 });

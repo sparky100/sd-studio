@@ -47,7 +47,7 @@ test.each(['dependencies', 'influences'])('supplier model: %s entry, expansion, 
   const dependency = graph.nodes.find(n => n.id !== target.id && n.expandable);
   act(() => cap.dependency.onNodeClick({}, cap.dependency.nodes.find(n => n.id === dependency.id)));
   fireEvent.click(within(screen.getByRole('region', { name: 'Dependency view' })).getByRole('button', { name: `Expand ${dependency.name}` }));
-  expect(screen.getByText(`${index ? 'Influences' : 'Dependencies'} of ${target.name}`)).toBeTruthy();
+  expect(screen.getByTitle(`${index ? 'Influences' : 'Dependencies'} of ${target.name}`)).toBeTruthy();
   const expanded = buildGraph(target.id, [dependency.id]);
   expect(cap.dependency.nodes.map(n => n.id).sort()).toEqual(expanded.nodes.map(n => n.id).sort());
   const region = screen.getByRole('region', { name: 'Dependency view' });

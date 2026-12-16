@@ -10,7 +10,7 @@ import { defaultFocusArrangement } from './focusedDependencyOrdering.js';
 import { collapseBoundaryGroups, groupKey, EXPANDED_GROUP_CAP } from './boundaryGroups.js';
 import FocusViewExport from './panels/FocusViewExport.jsx';
 import t from '../shared/tokens.js';
-import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp } from '../shared/Icon.jsx';
+import { IconKindStock, IconKindFlow, IconKindAux, IconKindConstant, IconTrendingUp, IconInfo, IconX, IconListLocate } from '../shared/Icon.jsx';
 
 // Match the Variable Explorer's SD glyphs, with text so type never depends on colour.
 const HANDLE_POSITIONS = { top: Position.Top, right: Position.Right, bottom: Position.Bottom, left: Position.Left };
@@ -340,61 +340,74 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   const selected = graph?.nodes.find(node => node.id === selectedId);
   const explorerTarget = (selected && VARIABLE_NODE_KINDS.has(selected.kind) ? selected : null)
     || (target && VARIABLE_NODE_KINDS.has(target.kind) ? target : null);
-  const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
-    border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
+  const { buttonStyle, iconButtonStyle, headerStyle, titleStyle } = headerStyles(palette);
   const directionName = direction === 'both' ? 'Dependencies and influences'
     : direction === 'influences' ? 'Influences' : 'Dependencies';
+  // The header is one compact row: the name, then the controls, with the
+  // view's own actions as icons on the right. The full title and the
+  // reading guide are tooltips, not a line of text.
+  const fullTitle = graph?.label || `${directionName} of ${target?.name || 'variable'}`;
+  const shortTitle = graph?.label || target?.name || 'variable';
+  const legend = !graph ? '' : [graph.label ? 'Members and boundary relationships.'
+    : direction === 'both' ? 'Left: what it depends on. Right: what it influences.'
+    : direction === 'influences' ? 'Directly influenced variables.' : 'Upstream dependencies.',
+  graph.edges.some(edge => edge.cycle) ? 'Dashed edges show feedback.' : ''].filter(Boolean).join(' ');
 
   return (
     <section aria-label="Dependency view" onKeyDown={event => event.stopPropagation()}
       style={{ position: 'absolute', inset: 0, background: palette.bg, color: palette.text, display: 'flex', flexDirection: 'column' }}>
-      <div style={{ padding: t.space.md, display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap' }}>
+      <div data-testid="focus-header" style={headerStyle}>
         {previousName && <button type="button" style={buttonStyle} onClick={onBack}
           title={`Back to ${previousName}`}>← Back</button>}
-        <strong>{graph?.label || `${directionName} of ${target?.name || 'variable'}`}</strong>
+        <strong title={fullTitle} style={titleStyle}>{shortTitle}</strong>
         {loopView && <LoopTypeChip loop={graph.loop} palette={palette} />}
         {!loopView && graph?.direction !== 'boundary' && (
-          <select aria-label="Exploration direction" value={direction} style={buttonStyle} disabled={!!graph?.label}
+          <select aria-label="Exploration direction" title="Exploration direction" value={direction} style={{ ...buttonStyle, width: 136 }} disabled={!!graph?.label}
             onChange={event => onDirectionChange(event.target.value)}>
             <option value="both">Both</option>
             <option value="dependencies">Dependencies only</option>
             <option value="influences">Influences only</option>
           </select>
         )}
-        {!loopView && <label style={{ display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
-          Arrange by
-          <select aria-label="Arrange by" value={arrangeBy} style={buttonStyle}
-            onChange={event => setArrangeBy(event.target.value)}>
-            <option value="relationship">Relationship type</option>
-            <option value="sub-model">Sub-model</option>
-            <option value="alphabetical">Alphabetical</option>
-          </select>
-        </label>}
-        {!loopView && <span>{graph?.label ? 'Members and boundary relationships'
-          : direction === 'both' ? 'Left: what it depends on · Right: what it influences'
-          : direction === 'influences' ? 'Directly influenced variables' : 'Upstream dependencies'}{graph?.edges.some(edge => edge.cycle) ? ' · Dashed edges show feedback' : ''}</span>}
+        {!loopView && <select aria-label="Arrange by" title="Arrange by" value={arrangeBy} style={buttonStyle}
+          onChange={event => setArrangeBy(event.target.value)}>
+          <option value="relationship">By relationship</option>
+          <option value="sub-model">By sub-model</option>
+          <option value="alphabetical">Alphabetical</option>
+        </select>}
+        {!loopView && legend && <span role="img" tabIndex={0} aria-label={legend} title={legend}
+          style={{ display: 'inline-flex', color: palette.textMuted, cursor: 'help' }}><IconInfo size={16} /></span>}
         {selected && selected.id !== targetId && <>
-          {expandableIds.has(selected.id) && <button type="button" style={buttonStyle} onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} {selected.name}</button>}
-          <button type="button" style={buttonStyle} onClick={() => onRefocus(selected.id, snapshot())}>Refocus on {selected.name}</button>
+          {/* The selected box is highlighted, so the buttons need not repeat its name. */}
+          {expandableIds.has(selected.id) && (() => {
+            const label = `${expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'} ${selected.name}`;
+            return <button type="button" style={buttonStyle} aria-label={label} title={label}
+              onClick={() => toggleExpanded(selected.id)}>{expandedIds.includes(selected.id) ? 'Collapse' : 'Expand'}</button>;
+          })()}
+          <button type="button" style={buttonStyle} aria-label={`Refocus on ${selected.name}`} title={`Refocus on ${selected.name}`}
+            onClick={() => onRefocus(selected.id, snapshot())}>Refocus</button>
         </>}
         {throughLoops?.loops.length > 0 && (
-          <select aria-label={`Loops through ${target.name}`} value="" style={{ ...buttonStyle, maxWidth: 260 }}
+          <select aria-label={`Loops through ${target.name}`} title={`Loops through ${target.name}`} value="" style={{ ...buttonStyle, width: 112 }}
             onChange={event => {
               const loop = throughLoops.loops.find(item => item.stableId === event.target.value);
               if (loop) openLoop(loop);
             }}>
-            <option value="" disabled>{`Loops through ${target.name} (${throughLoops.loops.length}${throughLoops.more ? '+' : ''})`}</option>
+            <option value="" disabled>{`Loops (${throughLoops.loops.length}${throughLoops.more ? '+' : ''})`}</option>
             {throughLoops.loops.map(loop => <option key={loop.stableId} value={loop.stableId}>{loopChoiceLabel(model, loop)}</option>)}
             {throughLoops.more && <option value="more" disabled>More in Model → Loops</option>}
           </select>
         )}
-        {onShowInExplorer && explorerTarget && (
-          <button type="button" style={buttonStyle} onClick={() => onShowInExplorer(explorerTarget.id, explorerTarget.kind)}>Show in Explorer</button>
-        )}
-        <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={loopView ? graph.name : graph?.label || target?.name || 'variable'}
-          direction={loopView ? 'loop' : graph?.direction === 'boundary' ? 'boundary' : direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={buttonStyle} />
-        <button ref={exitButton} type="button" onClick={onExit}
-          style={buttonStyle}>Exit dependency view</button>
+        <div style={{ marginLeft: 'auto', display: 'flex', gap: t.space.xs, alignItems: 'center' }}>
+          {onShowInExplorer && explorerTarget && (
+            <button type="button" style={iconButtonStyle} aria-label="Show in Explorer" title={`Show ${explorerTarget.name} in Explorer`}
+              onClick={() => onShowInExplorer(explorerTarget.id, explorerTarget.kind)}><IconListLocate size={16} /></button>
+          )}
+          <FocusViewExport canvasRoot={diagramRoot} modelName={model.name} targetName={loopView ? graph.name : graph?.label || target?.name || 'variable'}
+            direction={loopView ? 'loop' : graph?.direction === 'boundary' ? 'boundary' : direction} arrangeBy={arrangeBy} palette={palette} buttonStyle={iconButtonStyle} />
+          <button ref={exitButton} type="button" onClick={onExit} aria-label="Exit dependency view" title="Exit dependency view"
+            style={iconButtonStyle}><IconX size={16} /></button>
+        </div>
       </div>
       {loopView && <LoopSummary graph={graph} isMobile={isMobile} palette={palette} onSelectLink={selectLink} canOpenLinks={canOpenLinks}
         alsoIn={alsoIn} step={chosenStep} onOpenLoop={openLoop} />}
@@ -466,17 +479,32 @@ function shownWithPrefix(shown, prefix) {
 // large model paints this before building it. "Show dependencies only" is the
 // escape hatch: it needs no reverse index.
 function FocusPreparing({ name, onShowDependencies, onExit, palette }) {
-  const buttonStyle = { padding: t.space.sm, background: palette.surfaceAlt, color: palette.text,
-    border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
+  const { buttonStyle, iconButtonStyle, headerStyle, titleStyle } = headerStyles(palette);
   return <section aria-label="Dependency view" onKeyDown={event => event.stopPropagation()}
     style={{ position: 'absolute', inset: 0, background: palette.bg, color: palette.text, display: 'flex', flexDirection: 'column' }}>
-    <div style={{ padding: t.space.md, display: 'flex', gap: t.space.md, alignItems: 'center', flexWrap: 'wrap' }}>
-      <strong>{`Dependencies and influences of ${name || 'variable'}`}</strong>
+    <div style={headerStyle}>
+      <strong title={`Dependencies and influences of ${name || 'variable'}`} style={titleStyle}>{name || 'variable'}</strong>
       <span role="status">Building influences…</span>
       <button type="button" style={buttonStyle} onClick={onShowDependencies}>Show dependencies only</button>
-      <button type="button" style={buttonStyle} onClick={onExit}>Exit dependency view</button>
+      <div style={{ marginLeft: 'auto', display: 'flex' }}>
+        <button type="button" style={iconButtonStyle} onClick={onExit} aria-label="Exit dependency view"
+          title="Exit dependency view"><IconX size={16} /></button>
+      </div>
     </div>
   </section>;
+}
+
+// One compact row of small controls, shared by the view and its loading state.
+function headerStyles(palette) {
+  const buttonStyle = { padding: `${t.space.xs} ${t.space.sm}`, fontSize: t.fontSize.sm, lineHeight: 1.2,
+    background: palette.surfaceAlt, color: palette.text,
+    border: `1px solid ${palette.border}`, borderRadius: t.radius.md, cursor: 'pointer' };
+  const iconButtonStyle = { ...buttonStyle, padding: 0, width: 28, height: 28,
+    display: 'inline-flex', alignItems: 'center', justifyContent: 'center' };
+  const headerStyle = { padding: `${t.space.sm} ${t.space.md}`, display: 'flex', gap: t.space.sm,
+    alignItems: 'center', flexWrap: 'wrap', borderBottom: `1px solid ${palette.border}` };
+  const titleStyle = { fontSize: t.fontSize.md, maxWidth: 320, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' };
+  return { buttonStyle, iconButtonStyle, headerStyle, titleStyle };
 }
 
 // The loop's type in the Loop Inspector's colours and words: "R3 · Reinforcing".
