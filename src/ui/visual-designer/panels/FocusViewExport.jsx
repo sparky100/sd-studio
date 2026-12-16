@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { getModelImageDataUrl } from '../canvasExport.js';
 import { safeFileStem } from '../../../reports/reportDownload.js';
+import { isStaleAppError } from '../../shared/loadHtml2canvas.js';
 
 // Both outputs use the same clipped viewport, never fitting or moving the graph.
 export default function FocusViewExport({ canvasRoot, modelName, targetName, direction, arrangeBy, palette, buttonStyle }) {
@@ -63,10 +64,12 @@ export default function FocusViewExport({ canvasRoot, modelName, targetName, dir
       };
       img.src = image;
       doc.body.append(heading, context, img);
-    } catch (_) {
+    } catch (err) {
       printWindow?.close();
       setWorking(null);
-      setError('Could not capture this view. Try again.');
+      setError(isStaleAppError(err)
+        ? 'Loop has been updated since this page was opened. Reload the page, then try again.'
+        : 'Could not capture this view. Try again.');
     }
   }
 

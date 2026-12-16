@@ -1,4 +1,5 @@
 import { rewriteUnsupportedColors } from '../shared/html2canvasColors.js';
+import { loadHtml2canvas } from '../shared/loadHtml2canvas.js';
 
 // Captures the @xyflow/react canvas as a base64 PNG data URL.
 //
@@ -184,8 +185,11 @@ export async function getModelImageDataUrl({ root = null, scale = 2, backgroundC
   const boxes = measureEdgeBoxes(el);
   const rect = el.getBoundingClientRect?.();
   const canvasSize = rect && rect.width > 0 && rect.height > 0 ? { w: Math.round(rect.width), h: Math.round(rect.height) } : null;
+  // A stale app (the capture code can no longer be loaded) is thrown, not
+  // swallowed, so the caller can ask for a reload instead of saying the
+  // diagram is unavailable.
+  const html2canvas = await loadHtml2canvas();
   try {
-    const { default: html2canvas } = await import('html2canvas');
     const canvas = await html2canvas(el, {
       backgroundColor,
       scale,
