@@ -107,7 +107,8 @@ describe('current Focus view outputs', () => {
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     setup();
     fireEvent.click(screen.getByRole('button', { name: 'Download image' }));
-    expect(screen.getByRole('button', { name: 'Capturing…' }).disabled).toBe(true);
+    expect(screen.getByRole('button', { name: 'Download image' }).getAttribute('title')).toBe('Capturing…');
+    expect(screen.getByRole('button', { name: 'Download image' }).disabled).toBe(true);
     expect(screen.getByRole('button', { name: 'Print' }).disabled).toBe(true);
     finish(null);
     await screen.findByRole('alert');
