@@ -16,7 +16,7 @@ import ConfirmDialog from '../shared/ConfirmDialog.jsx';
 import { useLoopRanking } from '../shared/useLoopRanking.js';
 import { structuralLoopLimit } from '../../engine/loopDominance.js';
 import { LoopRankingContext, indexRanking, CANVAS_CHIP_LOOPS } from './loopRankingContext.js';
-import { LoopCodesContext, buildLoopCodes, withLoopCode } from '../shared/loopCodes.js';
+import { LoopCodesContext, buildLoopCodes, withLoopCode, loopNameWithCode, loopCodeOf } from '../shared/loopCodes.js';
 import RightPanel from './panels/RightPanel.jsx';
 import { avoidPinnedObstacles, modelLayoutNodes, pinnedConflicts } from './fixedObstacles.js';
 import { containerRects, containerConflicts, fixedSubModels, resolveContainerCollisions, subModelContainerGeometry, refitSubModelContainers } from './subModelCollisions.js';
@@ -2179,13 +2179,19 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     return new Set((hiddenDepsByNodeId.get(focusNodeId) || []).map(dep => dep.id));
   }, [focusNodeId, hiddenDepsByNodeId]);
 
-  // Escape exits focus mode
+  // Escape exits focus mode, and un-picks a selected loop (the same as the
+  // "Show all" chip beside the toolbar).
+  const loopPicked = selectedType === 'feedbackLoop' && !!selectedId;
   useEffect(() => {
-    if (!focusNodeId) return;
-    function onKey(e) { if (e.key === 'Escape') setFocusNodeId(null); }
+    if (!focusNodeId && !loopPicked) return;
+    function onKey(e) {
+      if (e.key !== 'Escape') return;
+      setFocusNodeId(null);
+      if (loopPicked) deselect();
+    }
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [focusNodeId]);
+  }, [focusNodeId, loopPicked]);
 
   // Escape cancels an in-progress "Add causal link…" pick
   useEffect(() => {
@@ -4106,6 +4112,16 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 <button type="button" onClick={() => applyViewPreset('everything')} style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Show all</button>
               </div>
             )}
+            {!readOnly && (loopPicked || focusNodeId) && (() => {
+              const what = loopPicked
+                ? `Showing loop ${loopNameWithCode(pickedLoop?.name, loopCodeOf(pickedLoop) || pickedLoop?.label) || ''}`.trim()
+                : 'Showing a variable and its neighbours';
+              return <div role="status" aria-label="Highlight filter" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', borderRadius: t.radius.md, background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}`, fontSize: t.fontSize.sm }}>
+                <span>{what}</span>
+                <button type="button" onClick={() => { setFocusNodeId(null); if (loopPicked) deselect(); }}
+                  style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Show all</button>
+              </div>;
+            })()}
             {!readOnly && selectedId && (VARIABLE_LIST_KEY[selectedType] || selectedType === 'feedbackLoop') && (() => {
               const exploreLabel = selectedType === 'feedbackLoop' ? 'Explore loop' : 'Explore connections';
               return <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,

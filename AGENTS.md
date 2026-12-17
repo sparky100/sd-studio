@@ -1,5 +1,21 @@
 # SD Studio — Sprint Log and Decisions
 
+## Canvas: a visible "Show all" when a loop or a neighbourhood is highlighted
+**Date:** December 2026 | **Status:** Complete
+
+Reported: after selecting a loop, how do you get back to seeing everything?
+The only ways were clicking empty canvas (not obvious), Escape (neighbour
+highlight only) or the Explorer's "Clear focus" (neighbour highlight only,
+and only with the Explorer open).
+- A status chip in the canvas toolbar, "Showing loop B2 · **Show all**" (or
+  "Showing a variable and its neighbours"), appears whenever a loop is
+  selected or Highlight neighbours is on. Show all clears it.
+- Escape now also un-selects a loop.
+Run → Dominance's embedded diagram has its own controls and is unchanged.
+Tests: `VisualDesignerLoopFocus.test.jsx` (+2). Before/after:
+`docs/reviews/2026-12/loop-show-all-{before,after}.png`. No MCP code changed.
+
+---
 ## Design canvas: a jump to an element can see it, and the diagram is the one last used
 **Date:** December 2026 | **Status:** Complete
 
