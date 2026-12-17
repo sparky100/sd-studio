@@ -17,6 +17,7 @@
 // conclusion; one that moves the endpoint by 8% is not news.
 
 import { applyOverrides } from './applyOverrides.js';
+import { isNegligibleSwing } from './negligibleSwing.js';
 
 const MAX_OUTPUTS = 4;
 
@@ -93,7 +94,7 @@ function shapeOf(values) {
   const end = finite[finite.length - 1];
   const range = Math.max(...finite) - Math.min(...finite);
   const change = end - start;
-  const direction = Math.abs(change) <= range * 0.1 ? 'flat' : change > 0 ? 'rising' : 'falling';
+  const direction = isNegligibleSwing(Math.min(...finite), Math.max(...finite)) || Math.abs(change) <= range * 0.1 ? 'flat' : change > 0 ? 'rising' : 'falling';
   return { start, end, range, direction };
 }
 

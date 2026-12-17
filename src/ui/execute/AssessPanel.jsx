@@ -225,9 +225,6 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
               border: `1px solid ${d.border}`, background: 'none', color: d.text,
             }}
           >{narrating ? 'Explaining…' : narration ? 'Explain again' : 'Explain these findings'}</button>
-          <span style={{ ...mutedStyle, marginLeft: t.space.sm }}>
-            The wording is the AI's; every point it makes cites a finding above.
-          </span>
           {narrationError && (
             <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{narrationError}</div>
           )}
@@ -273,9 +270,6 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
                 border: `1px solid ${d.border}`, background: 'none', color: d.text,
               }}
             >{reviewing ? 'Reviewing…' : review ? 'Review again' : 'Write the design review'}</button>
-            <span style={{ ...mutedStyle, marginLeft: t.space.sm }}>
-              The wording is the AI's; every point it makes cites a finding above.
-            </span>
             {reviewError && <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{reviewError}</div>}
             {review && review.paragraphs.map((p, i) => (
               <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.normal }}>

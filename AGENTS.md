@@ -24,12 +24,28 @@ assumptions, evidence or notes the Interview had recorded.
   variable, `describeShape` names what the run does (rises and levels off,
   S-shaped, oscillates, peaks…) beside the person's own words, marked Matches,
   Looks different, or Compare by eye when the words name no pattern.
-- **MCP 0.8.90**: the Interview section of the skill says the same (fill only
+- **MCP 0.8.91**: the Interview section of the skill says the same (fill only
   empty, keep the person's values, record guesses, compare with the reference
   mode).
 Not done: numeric `sketchData` fit, and an equations-only patch format.
 Tests: `tests/ui/addEquations.test.js` (8), `tests/ui/AIDesigner.test.jsx` (+3).
 Before/after: `docs/reviews/2026-12/add-equations-{before,after}.png`.
+
+## Run summaries: negligible drift is steady, not oscillating
+**Date:** December 2026 | **Status:** Complete
+
+Reported from a model review: drift of about a billionth of a person on a
+stock of about a million was summarised as oscillating. `describeSeries`
+(the text digest every AI analysis reads) judged turning points against 5% of
+the series' own range, so any wiggle, however tiny, counted; `shapeOf` (MCP
+comparison/sensitivity words) only treated a range under 1e-9 of the peak as
+flat. One rule now: `src/engine/negligibleSwing.js`, a swing under a
+millionth of the series' magnitude (`1e-6`, the same constant the Robust
+ringing check already used) is steady. The digest says "steady at X (varies by
+less than a millionth of its size, so treated as flat)", `shapeOf` says
+"flat", and the conclusion-flip test calls it flat. A 1% wiggle is unchanged.
+Tests: `negligibleSwing.test.js`, `resultsDigest.test.js` (+2),
+`loopMcpTools.test.js` (+shapeOf). MCP **0.8.90** repacked.
 
 ---
 ## Canvas: a visible "Show all" when a loop or a neighbourhood is highlighted
