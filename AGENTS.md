@@ -1,5 +1,20 @@
 # SD Studio — Sprint Log and Decisions
 
+## Function test coverage: the gaps an audit found
+**Date:** December 2026 | **Status:** Complete
+
+An audit of every built-in equation function against the tests found ARCSIN,
+ARCCOS, ARCTAN and FLOOR with no value tests, nothing on zero or negative
+delay times, thin LOOKUP edge cases, per-function units rules unpinned, and
+no subscripted DELAY/SMOOTH/LOOKUP test. `tests/engine/functionCoverage.test.js`
+(new, 53 cases) covers them. Tests only; no engine code changed. Behaviour
+pinned deliberately: a zero or negative delay time stops the run with a
+"must be positive" error; ARCSIN/ARCCOS outside [-1, 1] stop the run on NaN;
+an empty LOOKUP table returns 0; FLOOR has no units rule (INTEGER and ROUND
+keep the input's units), which looks like an oversight and is left for a
+decision. No MCP-bundled code changed.
+
+---
 ## Delays built from stocks count as delays
 **Date:** December 2026 | **Status:** Complete
 
