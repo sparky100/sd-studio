@@ -1,3 +1,3 @@
 {
-  "notes": "The interview workflow now says to fill only empty equations, keep the person's own values, record guesses as assumptions, and compare the run with the reference mode. Run summaries no longer call a flat line oscillating."
+  "notes": "The interview workflow says to fill empty equations with update operations so structure cannot change, and to report structure problems instead of fixing them unasked."
 }

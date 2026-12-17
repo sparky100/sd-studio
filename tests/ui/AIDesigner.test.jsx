@@ -171,32 +171,81 @@ describe('AIDesigner — Add equations', () => {
     parameterGuesses: ['conversion 0.1'],
   };
 
-  test('is always offered, says how many are empty, and sends what the model records', async () => {
-    callModelBuilder.mockResolvedValueOnce(JSON.stringify(filled));
+  const patch = {
+    equations: [
+      { name: 'joining', equation: 'prospects * conversion * contact_rate', units: 'people/year' },
+      { name: 'prospects', initialEquation: 'initial_prospects' },
+      { name: 'conversion', value: 0.1, min: 0.05, max: 0.4 },
+      { name: 'customers', initialEquation: '999' }, // given: 100
+      { name: 'contact_rate', value: 0.9 }, // given: 0.2
+      { name: 'joining', sourceStockId: 's1' }, // structure
+      { name: 'brand_new_stock', equation: '1' }, // not an element
+    ],
+    newConstants: [{ name: 'initial_prospects', value: 10000, units: 'people', description: 'People who could adopt at the start.' }],
+    parameterGuesses: ['conversion 0.1'],
+    structureProblems: ['joining should also drain prospects'],
+    stocks: [{ id: 'x', name: 'sneaky' }], // top-level structure
+  };
+
+  test('is always offered, says how many are empty, and sends a patch request with what the model records', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify(patch));
     render(<AIDesigner model={shape} onChange={() => {}} />);
     const button = screen.getByTestId('add-equations');
     expect(button.textContent).toBe('Add equations (3 still empty)');
     fireEvent.click(button);
     await screen.findByTestId('diff-summary');
     const prompt = callModelBuilder.mock.calls[0][0];
+    expect(prompt).toContain('TO FILL IN (3)');
     expect(prompt).toContain('About 10,000 prospects at the start');
     expect(prompt).toContain('customers: Customers — grows steadily');
-    expect(prompt).toContain('LEAVE UNCHANGED');
+    expect(prompt).toContain('never change them');
+    expect(prompt).not.toContain('"stocks": [');
   });
 
-  test('keeps values the person gave even if the AI changed them, and checks the run against the reference mode', async () => {
-    callModelBuilder.mockResolvedValueOnce(JSON.stringify(filled));
+  test('equations-only: fills the empty values, blocks every structural or given-value change, and the accepted model keeps its structure', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify(patch));
     const onChange = vi.fn();
     render(<AIDesigner model={shape} onChange={onChange} />);
     fireEvent.click(screen.getByTestId('add-equations'));
-    expect((await screen.findByTestId('fill-info')).textContent).toMatch(/customers/);
+    const info = (await screen.findByTestId('patch-info')).textContent;
+    expect(info).toMatch(/customers.*already given/);
+    expect(info).toMatch(/contact_rate.*already given/);
+    expect(info).toMatch(/joining.*sourceStockId/);
+    expect(info).toMatch(/brand_new_stock.*not an element/);
+    expect(info).toMatch(/stocks.*structure/);
+    expect(info).toMatch(/joining should also drain prospects/);
     expect(screen.getByTestId('behaviour-check').textContent).toMatch(/Customers/);
     fireEvent.click(screen.getByRole('button', { name: /^Accept$/ }));
     const accepted = onChange.mock.calls[0][0];
-    expect(accepted.stocks[0].initialEquation).toBe('100'); // given, put back
+    expect(accepted.stocks.map(s => s.name)).toEqual(['customers', 'prospects']); // nothing added
+    expect(accepted.flows[0]).toMatchObject({ sourceStockId: 's2', destStockId: 's1', equation: 'prospects * conversion * contact_rate' });
+    expect(accepted.stocks[0].initialEquation).toBe('100'); // given, kept
+    expect(accepted.constants.find(c => c.name === 'contact_rate').value).toBe(0.2);
+    expect(accepted.constants.find(c => c.name === 'conversion')).toMatchObject({ value: 0.1, min: 0.05, max: 0.4 });
+    expect(accepted.constants.find(c => c.name === 'initial_prospects').value).toBe(10000);
+    expect(accepted.assumptions.map(a => a.text)).toContain('conversion 0.1');
+    expect(accepted.referenceModes).toEqual(shape.referenceModes);
+  });
+
+  test('"let the AI change the structure too" still uses the full-model path and keeps given values', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify(filled));
+    const onChange = vi.fn();
+    render(<AIDesigner model={shape} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId('add-equations-structure'));
+    expect((await screen.findByTestId('fill-info')).textContent).toMatch(/customers/);
+    expect(callModelBuilder.mock.calls[0][0]).toContain('Current model (edit this)');
+    fireEvent.click(screen.getByRole('button', { name: /^Accept$/ }));
+    const accepted = onChange.mock.calls[0][0];
+    expect(accepted.stocks[0].initialEquation).toBe('100');
     expect(accepted.constants[0].value).toBe(0.2);
-    expect(accepted.flows[0].equation).toBe('prospects * conversion * contact_rate'); // filled
-    expect(accepted.constants[1].value).toBe(0.1);
+  });
+
+  test('a patch that changes nothing says so and offers no proposal', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify({ equations: [{ name: 'customers', initialEquation: '5' }], stocks: [{ name: 'x' }] }));
+    render(<AIDesigner model={shape} onChange={() => {}} />);
+    fireEvent.click(screen.getByTestId('add-equations'));
+    await screen.findByText(/Equations-only mode made no change/);
+    expect(screen.queryByTestId('diff-summary')).toBeNull();
   });
 
   test('with nothing empty it says so without calling the AI', () => {

@@ -5,7 +5,7 @@ import { emptyExtractedState, mergeExtractedStateDelta, remapDraftIds, matchDraf
 import { getInterviewSessions, getInterviewSession, createInterviewSession, updateInterviewSession } from '../../db/models.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
-import { OPENING_TURN, parseTurnJson, assistantTurnMessage, extractedNameLookup, buildFillEquationsPrompt } from './interviewHelpers.js';
+import { OPENING_TURN, parseTurnJson, assistantTurnMessage, extractedNameLookup, buildFillEquationsPrompt, transcriptLinesOf } from './interviewHelpers.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { useMediaQuery } from '../shared/useMediaQuery.js';
@@ -283,6 +283,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
       display: 'Fill in the equations, starting values and units for the structure from the interview.',
       prompt: buildFillEquationsPrompt(transcript, model),
       protectGiven: true,
+      patchTranscript: transcriptLinesOf(transcript),
     });
   }
 

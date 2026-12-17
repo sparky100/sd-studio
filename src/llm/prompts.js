@@ -388,42 +388,10 @@ function isEmptyModel(model) {
   return !['stocks', 'flows', 'auxiliaries', 'constants'].some(k => (model?.[k] || []).length > 0);
 }
 
-export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = [], { allowBackingData = false } = {}) {
-  const backingDataSchema = allowBackingData
-    ? `referenceModes?: [{id, variableId, description, trendSketch, sketchData: [{time, value}], evidenceId?}],
-  evidence: [{id, name, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
-  assumptions: [{id, name, text, contested, confidence}],
-  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],`
-    : `referenceModes: [], evidence: [], assumptions: [], backingLinks: [],`;
-  const schema = `{
-  name: string,
-  description: string,
-  ${allowBackingData ? `notes?: string (Markdown for Overview),
-  scenarios?: [{name, description, overrides: {"<constant or stock ID>": number}}],
-  tests?: [{id, label, kind, variableId?, element?, metric?, time?, expected?, tolerance, toleranceMode, left?, right?, at?, subModelId?, drivers?}],
-  annotations?: [{id, text, color}],
-  loopNames?: {"<verified stable loop ID>": string},
-  tags?: string[], openQuestions?: [{id, text}], backingLinkSettings?: {staleEvidenceMonths},` : ''}
-  stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
-  flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
-  auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
-  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, elementDescriptions, subModelId, port, subscripts}],
-  subscriptRanges: [{id, name, description, elements}],
-  tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
-  causalLinks: [{id, fromId, toId, polarity}],
-  loopNameChanges: [{stableId?: string, path?: string[], name: string|null}],
-  subModels: [{id, name, description, color, headlineVariableId, interface}],
-  outputGroups: [{id, name, variableIds}],
-  layoutHints: {subModelOrder: []},
-  ${backingDataSchema}
-  goals?: [{id, label, variableId, element?, metric, operator, target}],
-  graph: {nodes: {}, edges: []},
-  experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: [], stopWhen: null}
-}`;
-
-  const history = conversationHistory.map(m => `${m.role}: ${m.content}`).join('\n');
-
-  const grammarRules = `
+// The equation grammar every equation-writing prompt shares (the full Describe prompt and the
+// equations-only patch), so they cannot drift apart.
+export function equationGrammarRules() {
+  return `
 Equation grammar (applies to every "equation" and "initialEquation" field):
 - Arithmetic: + - * / ^ (power), unary minus, parentheses.
 - Comparison operators (each returns 1 if true, 0 if false): < > <= >= = <>
@@ -461,6 +429,44 @@ Equation grammar (applies to every "equation" and "initialEquation" field):
   shows as "50%"). Use it for fractional rates the user naturally thinks of in percentage terms; it never
   changes the underlying value the equations read. Omit both flags on constants that need neither.
 `;
+}
+
+export function buildAIDesignerPrompt(userMessage, currentModel, conversationHistory = [], { allowBackingData = false } = {}) {
+  const backingDataSchema = allowBackingData
+    ? `referenceModes?: [{id, variableId, description, trendSketch, sketchData: [{time, value}], evidenceId?}],
+  evidence: [{id, name, type: 'data'|'literature'|'expert_judgment'|'anecdote', description, source, strength, dateCaptured}],
+  assumptions: [{id, name, text, contested, confidence}],
+  backingLinks: [{id, recordType: 'evidence'|'assumption', recordId, targetType: 'stock'|'flow'|'variable'|'causal_link', targetId, element?, aggregate?}],`
+    : `referenceModes: [], evidence: [], assumptions: [], backingLinks: [],`;
+  const schema = `{
+  name: string,
+  description: string,
+  ${allowBackingData ? `notes?: string (Markdown for Overview),
+  scenarios?: [{name, description, overrides: {"<constant or stock ID>": number}}],
+  tests?: [{id, label, kind, variableId?, element?, metric?, time?, expected?, tolerance, toleranceMode, left?, right?, at?, subModelId?, drivers?}],
+  annotations?: [{id, text, color}],
+  loopNames?: {"<verified stable loop ID>": string},
+  tags?: string[], openQuestions?: [{id, text}], backingLinkSettings?: {staleEvidenceMonths},` : ''}
+  stocks: [{id, name, units, initialEquation, nonNegative, description, subModelId, port, subscripts, exceptEquations}],
+  flows: [{id, name, units, equation, description, sourceStockId, destStockId, biflow, subModelId, port, subscripts, exceptEquations}],
+  auxiliaries: [{id, name, units, equation, description, subModelId, port, subscripts, exceptEquations}],
+  constants: [{id, name, units, value, min, max, description, isBoolean, displayAsPercent, elementBounds, elementDescriptions, subModelId, port, subscripts}],
+  subscriptRanges: [{id, name, description, elements}],
+  tableFunctions: [{id, name, inputVariableId, outputUnits, interpolation, extrapolation, description, xyData: [{x, y}], subscripts?, exceptTables?}],
+  causalLinks: [{id, fromId, toId, polarity}],
+  loopNameChanges: [{stableId?: string, path?: string[], name: string|null}],
+  subModels: [{id, name, description, color, headlineVariableId, interface}],
+  outputGroups: [{id, name, variableIds}],
+  layoutHints: {subModelOrder: []},
+  ${backingDataSchema}
+  goals?: [{id, label, variableId, element?, metric, operator, target}],
+  graph: {nodes: {}, edges: []},
+  experimentDefaults: {startTime, stopTime, dt, savePer, integrationMethod, timeUnit, startDate, warmupPeriod, seed: null, stochasticTerms: false, outputVariables: [], hiddenSliderParams: [], stopWhen: null}
+}`;
+
+  const history = conversationHistory.map(m => `${m.role}: ${m.content}`).join('\n');
+
+  const grammarRules = equationGrammarRules();
 
   const editingExisting = !isEmptyModel(currentModel);
   const currentModelJson = editingExisting
