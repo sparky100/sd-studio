@@ -1,5 +1,18 @@
 # SD Studio — Sprint Log and Decisions
 
+## The plan page brought up to date
+**Date:** December 2026 | **Status:** Complete
+
+`docs/PLAN.md`, the page the README calls "the plan", was a snapshot from
+2026-10-21 that still said Phase 5a/5b were in flight. It is now the live
+plan at 2026-12-17: what has shipped since (#186–#469, by stream), the
+October plan phase by phase (done / not done), where each decision D1–D12
+stands plus the two new ones (open source, MCP distribution), and what is
+next. The October review keeps its tables as a record, with a pointer to
+`docs/PLAN.md` for the live status. Docs only.
+
+---
+
 ## Self-hosting guide: DEPLOY.md, platform SQL, Loop-only AI proxy
 **Date:** December 2026 | **Status:** Complete
 
