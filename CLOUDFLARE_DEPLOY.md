@@ -1,3 +1,5 @@
+> **Out of date.** This describes an early version of the app. Use **[DEPLOY.md](DEPLOY.md)** to deploy Loop.
+
 # Cloudflare Pages Deployment Guide
 
 ## Quick Deploy

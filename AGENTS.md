@@ -1,5 +1,44 @@
 # SD Studio — Sprint Log and Decisions
 
+## Self-hosting guide: DEPLOY.md, platform SQL, Loop-only AI proxy
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Loop is to be open-sourced, but nobody could deploy it from the repo. The
+deployment docs dated from May 2026 (one migration, Vercel, a separate
+`VITE_LLM_PROXY_URL` that the code never reads). Worse, a fresh Supabase
+project could not run the app: the code and migration 010 depend on objects
+the sibling apps created on the shared project (`profiles`,
+`is_platform_admin()`, `feedback`, `platform_config`, `admin_audit_log`,
+`log_admin_action()`, `get_signup_counts()`), and the `llm-proxy` function
+lives in the DES Studio repo.
+
+### What shipped
+- `DEPLOY.md`: local run, Supabase setup, auth settings, first admin, AI
+  proxy, build, Cloudflare Pages and other hosts, CSP, MCP env vars,
+  checklist, troubleshooting. Linked from README; the three old guides carry
+  an "out of date" banner.
+- `supabase/self-host/000_platform.sql`: the shared objects for a fresh
+  project, run once before the migrations. Kept out of `supabase/migrations/`
+  so it never runs against the hosted project. Profiles are readable only by
+  their owner or an admin; role and suspension changes need an admin, except
+  from the SQL editor so the first admin can be made. Empty `des_models` and
+  `projects` stand-ins let `get_admin_app_usage()` run.
+- `supabase/functions/llm-proxy/index.ts`: the Loop subset of the shared
+  proxy (signed-in users only, Anthropic only, streamed or not,
+  `model_builder` routing, the same model traits, GET status for AI
+  Settings). Config from `platform_config` key `llm`, else function secrets.
+
+### Checked
+All 21 migrations apply after the platform SQL on a clean Postgres 16 with
+Supabase-style `auth`/`storage` stubs; a non-admin cannot make themselves
+admin, the admin RPCs work for an admin and refuse others. The function
+type-checks with `deno check` and was run locally against a stub Supabase:
+OPTIONS 200, no session 401, GET status 200, empty messages 400, and a real
+request reached Anthropic.
+
+---
+
 ## First layout: stock and flow sizes as drawn
 **Date:** December 2026 | **Status:** Complete
 
