@@ -15,7 +15,7 @@ import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } 
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
 import { loadGuideText } from './guide.js';
 import { EDIT_OPERATIONS } from './edit.js';
-import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, explain, assertModel, assess, checkStepSize, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
+import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, designReview, explain, assertModel, assess, checkStepSize, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -168,6 +168,13 @@ server.registerTool('loop_check_approach', {
   inputSchema: { model: modelArg, file: fileArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => checkApproach(args, FOLDER)));
+
+server.registerTool('loop_design_review', {
+  title: 'Design review',
+  description: 'Is the model\'s design sound: its boundary, its reference mode and its structure? Returns one short, ranked list of findings with stable ids (no reference mode recorded, stocks with no flows, no feedback, inputs that follow a set path instead of responding, no notes or goals, plus the assessor\'s own problems), and an explicit "not checked" list. Write the review in plain English from these findings only, citing their ids; say "not checked" rather than guessing. The same list as the Design review in Loop\'s Run → Assess.',
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  annotations: { readOnlyHint: true },
+}, handler(args => designReview(args, FOLDER)));
 
 server.registerTool('loop_explain', {
   title: 'Explain the model',

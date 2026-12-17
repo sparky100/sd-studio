@@ -9,6 +9,8 @@ import { useSimulation } from './useSimulation.js';
 import { runConfigFor } from './FitToDataPanel.jsx';
 import { callLLM, isAiConfigured } from '../../llm/apiClient.js';
 import { buildAssessmentPrompt, parseAssessmentNarration } from '../../llm/assessmentNarration.js';
+import { designReviewFacts } from '../../engine/designReview.js';
+import { buildDesignReviewPrompt, parseDesignReview } from '../../llm/designReviewNarration.js';
 
 // Run → Assess: four questions about the model, answered separately, never
 // averaged into a score.
@@ -45,6 +47,9 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   const [narration, setNarration] = useState(null);
   const [narrationError, setNarrationError] = useState(null);
   const [narrating, setNarrating] = useState(false);
+  const [review, setReview] = useState(null);
+  const [reviewError, setReviewError] = useState(null);
+  const [reviewing, setReviewing] = useState(false);
 
   // The DT/2 result belongs to its model and baseline run. Retain it for
   // Overview, but exclude it from verdicts after either input changes.
@@ -79,6 +84,24 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
       setNarrationError(e?.message || 'Analysis unavailable. Try again.');
     } finally {
       setNarrating(false);
+    }
+  }
+
+  // The design review reads the same findings the verdicts above show, plus
+  // the few design facts nothing else states. Deterministic list first; the
+  // AI write-up is optional and may only cite it.
+  const design = useMemo(() => designReviewFacts(model, { assessment, result }), [model, assessment, result]);
+
+  async function reviewDesign() {
+    setReviewing(true);
+    setReviewError(null);
+    try {
+      const text = await callLLM(buildDesignReviewPrompt(model, design), 600);
+      setReview(parseDesignReview(text, design.findings));
+    } catch (e) {
+      setReviewError(e?.message || 'Review unavailable. Try again.');
+    } finally {
+      setReviewing(false);
     }
   }
 
@@ -188,6 +211,50 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
           )}
         </div>
       )}
+      <div style={{ borderTop: `1px solid ${d.border}`, marginTop: t.space.md, paddingTop: t.space.sm }} data-testid="design-review">
+        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>Design review</div>
+        <div style={{ ...mutedStyle, marginBottom: t.space.xs }}>
+          Is the boundary, the reference mode and the structure right? Ranked, and limited to what the app can check.
+        </div>
+        {design.findings.filter(f => f.area !== 'quality').map(f => (
+          <div key={f.id} style={{ fontSize: t.fontSize.sm, color: d.text, padding: '2px 0' }}>
+            <span style={{ ...mutedStyle, marginRight: t.space.xs }}>{f.area}</span>{f.message}
+          </div>
+        ))}
+        {design.findings.some(f => f.area === 'quality') && <div style={mutedStyle}>The findings above (runnability, numerics, evidence) are part of this review too.</div>}
+        {design.facts.omitted > 0 && <div style={mutedStyle}>{`and ${design.facts.omitted} more`}</div>}
+        <div style={{ ...mutedStyle, marginTop: t.space.xs }}>Not checked: {design.notChecked.join(' ')}</div>
+        {isAiConfigured() && design.findings.length > 0 && (
+          <div style={{ marginTop: t.space.sm }}>
+            <button
+              type="button"
+              onClick={reviewDesign}
+              disabled={reviewing}
+              data-testid="design-review-button"
+              style={{
+                padding: '4px 10px', minHeight: '28px', cursor: reviewing ? 'default' : 'pointer',
+                fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
+                border: `1px solid ${d.border}`, background: 'none', color: d.text,
+              }}
+            >{reviewing ? 'Reviewing…' : review ? 'Review again' : 'Write the design review'}</button>
+            <span style={{ ...mutedStyle, marginLeft: t.space.sm }}>
+              The wording is the AI's; every point it makes cites a finding above.
+            </span>
+            {reviewError && <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{reviewError}</div>}
+            {review && review.paragraphs.map((p, i) => (
+              <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.loose }}>
+                {p.text}
+                <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
+              </div>
+            ))}
+            {review && review.dropped > 0 && (
+              <div style={{ ...mutedStyle, marginTop: t.space.xs }}>
+                {`${review.dropped} paragraph${review.dropped === 1 ? '' : 's'} dropped — it made a point the findings do not support.`}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
     </div>
   );
 }

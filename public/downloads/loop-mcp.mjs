@@ -35083,8 +35083,8 @@ function readabilityFindings(model) {
     coverage: descriptionCoverage(model)
   };
 }
-function findingWarning(finding) {
-  return `${labelFor(finding.scope.kind)} '${finding.scope.variableName}': ${finding.detail.sentence}`;
+function findingWarning(finding2) {
+  return `${labelFor(finding2.scope.kind)} '${finding2.scope.variableName}': ${finding2.detail.sentence}`;
 }
 
 // ../src/engine/polarityUncertainty.js
@@ -36006,8 +36006,8 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
       }
     }
   }
-  for (const finding of [...shapeFindings(modelJson), ...thinVariableFindings(modelJson)]) {
-    warnings.push(findingWarning(finding));
+  for (const finding2 of [...shapeFindings(modelJson), ...thinVariableFindings(modelJson)]) {
+    warnings.push(findingWarning(finding2));
   }
   return polarityUncertainty ? { errors, warnings, polarityUncertainty } : { errors, warnings };
 }
@@ -39083,15 +39083,15 @@ function robustArea(id) {
   if (id.startsWith("robust:non-finite")) return "non-finite values";
   return null;
 }
-function substantiatedArea(finding) {
-  if (finding.id === "substantiated:coverage") {
-    return finding.detail?.backed === 0 ? "nothing is backed" : "thin coverage";
+function substantiatedArea(finding2) {
+  if (finding2.id === "substantiated:coverage") {
+    return finding2.detail?.backed === 0 ? "nothing is backed" : "thin coverage";
   }
-  if (finding.id === "substantiated:evidence-warnings") {
-    return `${finding.detail?.warningCount ?? 0} evidence warnings`;
+  if (finding2.id === "substantiated:evidence-warnings") {
+    return `${finding2.detail?.warningCount ?? 0} evidence warnings`;
   }
-  if (finding.id === "substantiated:fit") return "the fit against the data";
-  if (finding.id.startsWith("substantiated:flip")) return "a conclusion that moves with an unbacked number";
+  if (finding2.id === "substantiated:fit") return "the fit against the data";
+  if (finding2.id.startsWith("substantiated:flip")) return "a conclusion that moves with an unbacked number";
   return null;
 }
 function listNames(names) {
@@ -40907,6 +40907,491 @@ promptExampleModel.backingLinks = [
   ].map(([link, record2]) => ({ id: `bl_${link}`, recordType: "assumption", recordId: record2, targetType: "causal_link", targetId: link }))
 ];
 
+// ../src/engine/approachAnalysis.js
+var DELAY_CALLS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "DELAY_FIXED", "DELAY_N", "SMOOTH", "SMOOTH3", "SMOOTH_N", "TREND", "FORECAST"]);
+var NONLINEAR_CALLS = /* @__PURE__ */ new Set(["MAX", "MIN", "ABS", "IF_THEN_ELSE", "LOOKUP", "SQRT", "EXP", "LN", "LOG", "SIN", "COS", "TAN", "ARCSIN", "ARCCOS", "ARCTAN", "FLOOR", "MODULO", "ROUND", "INTEGER", "XIDZ", "ZIDZ", "VMAX", "VMIN"]);
+var TIME_CALLS = /* @__PURE__ */ new Set(["STEP", "RAMP", "PULSE", "PULSE_TRAIN"]);
+var THRESHOLD_OPS = /* @__PURE__ */ new Set([">", "<", ">=", "<=", "=", "==", "<>", "!=", "AND", "OR"]);
+function parse3(eq, names) {
+  if (eq == null || String(eq).trim() === "") return null;
+  const parsed = parseEquation(String(eq), names);
+  return parsed.ok ? parsed.ast : null;
+}
+function equationTraits(ast, isState) {
+  let delay = false, nonlinear = false, timeDriven = false;
+  const movesIn = (node) => [...getReferencedVariables(node)].some(isState);
+  function walk(node) {
+    if (!node) return;
+    if (node.type === "Var" && (node.name === "TIME" || node.name === "DATE")) timeDriven = true;
+    if (node.type === "Call") {
+      if (DELAY_CALLS.has(node.name)) delay = true;
+      if (NONLINEAR_CALLS.has(node.name)) nonlinear = true;
+      if (TIME_CALLS.has(node.name)) timeDriven = true;
+    }
+    if (node.type === "BinOp") {
+      if (THRESHOLD_OPS.has(node.op)) nonlinear = true;
+      else if ((node.op === "*" || node.op === "/") && movesIn(node.left) && movesIn(node.right)) nonlinear = true;
+      else if (node.op === "^" && movesIn(node.left) && movesIn(node.right)) nonlinear = true;
+      else if (node.op === "^" && movesIn(node.left)) nonlinear = true;
+    }
+    walk(node.left);
+    walk(node.right);
+    walk(node.operand);
+    (node.args || []).forEach(walk);
+  }
+  walk(ast);
+  return { delay, nonlinear, timeDriven };
+}
+function buildDependencyGraph(model) {
+  const m = model || {};
+  const stocks = m.stocks || [], flows = m.flows || [], auxes = m.auxiliaries || [], tfs = m.tableFunctions || [];
+  const nodes = /* @__PURE__ */ new Map();
+  for (const s of stocks) nodes.set(s.id, { id: s.id, name: s.name, kind: "stock" });
+  for (const f of flows) nodes.set(f.id, { id: f.id, name: f.name, kind: "flow" });
+  for (const a of auxes) nodes.set(a.id, { id: a.id, name: a.name, kind: "auxiliary" });
+  for (const t of tfs) nodes.set(t.id, { id: t.id, name: t.name, kind: "table" });
+  const idByName = new Map([...nodes.values()].map((n) => [n.name, n.id]));
+  const isState = (name) => idByName.has(name);
+  const edges = new Map([...nodes.keys()].map((id) => [id, /* @__PURE__ */ new Set()]));
+  const add = (from, to) => {
+    if (from && to && edges.has(from) && nodes.has(to)) edges.get(from).add(to);
+  };
+  const tfNames = new Set(tfs.map((t) => t.name));
+  const allNames = new Set([...nodes.values()].map((n) => n.name).concat((m.constants || []).map((c) => c.name), ["TIME", "DATE"]));
+  for (const v of [...flows, ...auxes]) {
+    const node = nodes.get(v.id);
+    node.traits = { delay: false, nonlinear: false, timeDriven: false };
+    for (const eq of [v.equation, ...Object.values(v.exceptEquations || {})]) {
+      const ast = parse3(eq, allNames);
+      if (!ast) continue;
+      const tr = equationTraits(ast, isState);
+      for (const k of Object.keys(tr)) node.traits[k] ||= tr[k];
+      for (const name of getReferencedVariables(ast)) {
+        add(idByName.get(name), v.id);
+        if (tfNames.has(name)) node.traits.nonlinear = true;
+      }
+    }
+  }
+  for (const f of flows) {
+    add(f.id, f.destStockId);
+    add(f.id, f.sourceStockId);
+  }
+  for (const t of tfs) {
+    const node = nodes.get(t.id);
+    const input = t.inputVariableId;
+    node.traits = { delay: false, nonlinear: true, timeDriven: false };
+    add(input, t.id);
+  }
+  for (const s of stocks) nodes.get(s.id).traits = { delay: false, nonlinear: false, timeDriven: false };
+  return { nodes, edges };
+}
+function feedbackComponents({ nodes, edges }) {
+  let index = 0;
+  const idx = /* @__PURE__ */ new Map(), low = /* @__PURE__ */ new Map(), onStack = /* @__PURE__ */ new Set(), stack = [], out = [];
+  for (const start of nodes.keys()) {
+    if (idx.has(start)) continue;
+    const work = [[start, [...edges.get(start)], 0]];
+    idx.set(start, index);
+    low.set(start, index);
+    index++;
+    stack.push(start);
+    onStack.add(start);
+    while (work.length) {
+      const frame = work[work.length - 1];
+      const [v, succ] = frame;
+      if (frame[2] < succ.length) {
+        const w = succ[frame[2]++];
+        if (!idx.has(w)) {
+          idx.set(w, index);
+          low.set(w, index);
+          index++;
+          stack.push(w);
+          onStack.add(w);
+          work.push([w, [...edges.get(w)], 0]);
+        } else if (onStack.has(w)) {
+          low.set(v, Math.min(low.get(v), idx.get(w)));
+        }
+        continue;
+      }
+      work.pop();
+      if (work.length) {
+        const parent = work[work.length - 1][0];
+        low.set(parent, Math.min(low.get(parent), low.get(v)));
+      }
+      if (low.get(v) === idx.get(v)) {
+        const comp = [];
+        let w;
+        do {
+          w = stack.pop();
+          onStack.delete(w);
+          comp.push(w);
+        } while (w !== v);
+        if (comp.length > 1 || edges.get(v).has(v)) out.push(comp);
+      }
+    }
+  }
+  return out;
+}
+function describeGroup(ids, nodes) {
+  const members = ids.map((id) => nodes.get(id));
+  const stocks = members.filter((n) => n.kind === "stock");
+  const delays = members.filter((n) => n.traits?.delay);
+  const nonlinear = members.filter((n) => n.traits?.nonlinear);
+  const simple = stocks.length <= 1 && members.length <= 3 && delays.length === 0 && nonlinear.length === 0;
+  return {
+    size: members.length,
+    stocks: stocks.map((n) => n.name),
+    delays: delays.map((n) => n.name),
+    nonlinear: nonlinear.map((n) => n.name),
+    kind: stocks.length >= 2 ? "coupled" : simple ? "simple" : "loop",
+    ids
+  };
+}
+function timeDrivers(graph, inFeedback) {
+  const { nodes, edges } = graph;
+  const into = new Map([...nodes.keys()].map((id) => [id, []]));
+  for (const [from, tos] of edges) for (const to of tos) into.get(to).push(from);
+  const reaches = /* @__PURE__ */ new Set();
+  const queue = [...nodes.values()].filter((n) => n.kind === "stock").map((n) => n.id);
+  while (queue.length) {
+    for (const from of into.get(queue.pop())) if (!reaches.has(from)) {
+      reaches.add(from);
+      queue.push(from);
+    }
+  }
+  return [...nodes.values()].filter((n) => n.kind !== "stock" && n.traits?.timeDriven && !inFeedback.has(n.id) && reaches.has(n.id)).map((n) => n.name);
+}
+function behaviourOf(model, result, onLoops) {
+  if (!result?.timeSeries) return null;
+  const out = { dominancePhases: null, typeSwitch: false, turningStocks: [], dominanceUnavailable: null };
+  try {
+    const dom = computeLoopDominance(model, result);
+    if (dom.unsupported) out.dominanceUnavailable = dom.unsupported;
+    else if (dom.tooComplex) out.dominanceUnavailable = dom.tooComplex.reason;
+    else if (dom.loops.length) {
+      const byId = new Map(dom.loops.map((l) => [l.id, l]));
+      const counts = (id) => {
+        const l = byId.get(id);
+        return (l?.baseNodeIds || l?.nodeIds || []).some((n) => onLoops.has(n));
+      };
+      const keyOf2 = (id) => byId.get(id)?.baseStableId || id;
+      const periods = [];
+      for (const p of dominancePeriods(dom.intervals)) {
+        if (!p.loopId || !counts(p.loopId)) continue;
+        if (!periods.length || keyOf2(periods.at(-1).loopId) !== keyOf2(p.loopId)) periods.push(p);
+      }
+      out.dominancePhases = periods.length;
+      out.typeSwitch = new Set(periods.map((p) => byId.get(p.loopId)?.type)).size > 1;
+      out.phaseLoops = periods.map((p) => byId.get(p.loopId)?.nodeNames?.join(" \u2192 ") || p.loopId);
+    }
+  } catch {
+    out.dominanceUnavailable = "error";
+  }
+  for (const s of model.stocks || []) {
+    if (!onLoops.has(s.id)) continue;
+    const vals = result.timeSeries[s.id];
+    if (!Array.isArray(vals) || typeof vals[0] !== "number") continue;
+    if (turns(vals) > 0) out.turningStocks.push(s.name);
+  }
+  return out;
+}
+function turns(vals) {
+  let min = Infinity, max = -Infinity;
+  for (const v of vals) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const range = max - min;
+  if (!(range > 0) || range <= Math.abs(max) * 1e-9) return 0;
+  const tol = range * 0.05;
+  let dir = 0, ext = 0, n = 0;
+  for (let i = 1; i < vals.length; i++) {
+    const v = vals[i];
+    if (dir >= 0 && v > vals[ext]) {
+      ext = i;
+      if (dir === 0 && v - vals[0] > tol) dir = 1;
+      continue;
+    }
+    if (dir <= 0 && v < vals[ext]) {
+      ext = i;
+      if (dir === 0 && vals[0] - v > tol) dir = -1;
+      continue;
+    }
+    if (dir === 1 && vals[ext] - v > tol) {
+      n++;
+      dir = -1;
+      ext = i;
+    } else if (dir === -1 && v - vals[ext] > tol) {
+      n++;
+      dir = 1;
+      ext = i;
+    }
+  }
+  return n;
+}
+var HEADLINES = {
+  excel: "A spreadsheet would do",
+  either: "Either would work",
+  loop: "Loop is the better fit"
+};
+function listNames2(names, max = 4) {
+  const shown = names.slice(0, max);
+  const rest = names.length - shown.length;
+  return shown.join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+}
+function pct(x) {
+  return `${Math.round(x * 100)}%`;
+}
+function analyseApproach(model, result = null) {
+  const graph = buildDependencyGraph(model);
+  const calculated = graph.nodes.size;
+  if (calculated === 0 || !(model?.stocks || []).length) {
+    return {
+      verdict: "excel",
+      headline: HEADLINES.excel,
+      score: 0,
+      fromRun: false,
+      summary: "The model has no stocks yet, so nothing builds up over time. A spreadsheet handles a calculation like this well.",
+      reasons: [],
+      suggestions: [],
+      structure: { calculated, inFeedback: 0, substantiveShare: 0, groups: [], timeDrivers: [] },
+      behaviour: null
+    };
+  }
+  const groups = feedbackComponents(graph).map((ids) => describeGroup(ids, graph.nodes));
+  const inFeedback = new Set(groups.flatMap((g) => g.ids));
+  const substantive = groups.filter((g) => g.kind !== "simple");
+  const substantiveVars = substantive.reduce((n, g) => n + g.size, 0);
+  const share = substantiveVars / calculated;
+  const coupled = substantive.filter((g) => g.kind === "coupled");
+  const delayed = substantive.filter((g) => g.delays.length);
+  const nonlinear = substantive.filter((g) => g.nonlinear.length);
+  const drivers = timeDrivers(graph, inFeedback);
+  const reasons = [];
+  let score = 0;
+  const loopReason = (text2, points) => {
+    reasons.push({ favours: "loop", text: text2 });
+    score += points;
+  };
+  const excelReason = (text2) => reasons.push({ favours: "excel", text: text2 });
+  if (groups.length === 0) {
+    excelReason("No variable feeds back on itself: every result is worked out from the inputs and the stocks\u2019 running totals. A spreadsheet does that row by row.");
+  } else if (substantive.length === 0) {
+    excelReason(`The only feedback is simple compounding or draining (${listNames2(groups.flatMap((g) => g.stocks))}), which a spreadsheet does with one formula per row.`);
+  }
+  if (coupled.length) {
+    const biggest = coupled.reduce((a, b) => b.stocks.length > a.stocks.length ? b : a);
+    loopReason(`${biggest.stocks.length} stocks drive each other in a loop (${listNames2(biggest.stocks)}). Changes ripple round and come back, which is hard to follow in a spreadsheet.`, 2);
+  } else if (substantive.length) {
+    const g = substantive[0];
+    loopReason(`There is a feedback loop through ${g.size} variables around ${g.stocks[0] || "a stock"}.`, 1);
+  }
+  if (substantive.length) {
+    if (share >= 0.4) loopReason(`${pct(share)} of the calculated variables are on a feedback loop, so feedback is central to the model.`, 2);
+    else if (share >= 0.15) loopReason(`${pct(share)} of the calculated variables are on a feedback loop.`, 1);
+    else excelReason(`Only ${pct(share)} of the calculated variables are on a feedback loop (${substantiveVars} of ${calculated}). Most of the model is a calculation from inputs.`);
+  }
+  if (delayed.length) loopReason(`Feedback passes through delays or smoothing (${listNames2(delayed.flatMap((g) => g.delays))}), which is where overshoot and oscillation come from.`, 1);
+  if (nonlinear.length) loopReason(`Feedback passes through nonlinear effects (${listNames2(nonlinear.flatMap((g) => g.nonlinear))}), so how strongly each loop pushes changes as the model runs.`, 1);
+  let behaviour = null;
+  if (result) {
+    behaviour = behaviourOf(model, result, new Set(substantive.flatMap((g) => g.ids)));
+    if (behaviour?.dominancePhases >= 2) {
+      loopReason(`In this run, control passes between loops ${behaviour.dominancePhases - 1} time${behaviour.dominancePhases === 2 ? "" : "s"}${behaviour.typeSwitch ? ", between reinforcing and balancing loops" : ""}. Explaining that is what system dynamics is for.`, 2);
+    } else if (behaviour?.dominancePhases === 1) {
+      reasons.push({ favours: "neutral", text: "In this run one loop drives the behaviour from start to finish." });
+    }
+    if (behaviour?.turningStocks.length) {
+      loopReason(`Stocks on a loop change direction during the run (${listNames2(behaviour.turningStocks)}).`, 1);
+    }
+  }
+  const verdict2 = substantive.length === 0 ? "excel" : score >= 5 ? "loop" : score >= 2 ? "either" : "excel";
+  const suggestions = [];
+  if (verdict2 !== "loop" && drivers.length) {
+    suggestions.push(`These follow a set path over time instead of responding to the model: ${listNames2(drivers, 6)}. If any of them really reacts to what happens in the model (for example demand to price), linking it in adds the feedback that makes system dynamics worth using.`);
+  }
+  if (verdict2 !== "loop" && substantive.length && !delayed.length) {
+    suggestions.push("No loop has a delay in it. Real responses usually lag (perceiving a change, deciding, building): a SMOOTH or DELAY on the slow link is often what makes the behaviour realistic.");
+  }
+  if (verdict2 === "excel" && !drivers.length && groups.length === 0) {
+    suggestions.push("If the question is really about feedback, ask what responds to the stocks: what changes because they have grown or shrunk, and what does that change in turn?");
+  }
+  const summary = verdict2 === "loop" ? "Its behaviour comes from feedback between its parts, which a spreadsheet hides and Loop shows (diagram, loop dominance)." : verdict2 === "either" ? "There is real feedback, but much of the model is a calculation from inputs. A spreadsheet could do it; Loop helps mainly where the loops are." : "Its results are mostly worked out from inputs and running totals, which a spreadsheet does well.";
+  return {
+    verdict: verdict2,
+    headline: HEADLINES[verdict2],
+    score,
+    fromRun: !!result,
+    summary,
+    reasons,
+    suggestions,
+    structure: {
+      calculated,
+      inFeedback: inFeedback.size,
+      substantiveShare: share,
+      groups: groups.map(({ ids, ...g }) => g),
+      timeDrivers: drivers
+    },
+    behaviour
+  };
+}
+
+// ../src/engine/designReview.js
+var DESIGN_AREAS = ["boundary", "reference", "structure", "quality"];
+var SEVERITY_RANK = { problem: 0, attention: 1, note: 2 };
+var MAX_FINDINGS2 = 8;
+function finding(id, area, severity, message, variables = []) {
+  return { id, area, severity, message, variables };
+}
+function listNames3(names, max = 4) {
+  const shown = names.slice(0, max).map((n) => `'${n}'`);
+  const rest = names.length - shown.length;
+  return shown.join(", ") + (rest > 0 ? ` and ${rest} more` : "");
+}
+function designReviewFacts(model, { assessment = null, result = null } = {}) {
+  const m = model || {};
+  const stocks = m.stocks || [];
+  const flows = m.flows || [];
+  const out = [];
+  const notChecked = [];
+  if (stocks.length === 0 && flows.length === 0) {
+    return {
+      findings: [finding("structure:empty", "structure", "note", "The model has no stocks or flows yet, so there is no structure to review.")],
+      notChecked: ["Everything: there is nothing to review yet."],
+      facts: { stocks: 0, flows: 0, referenceModes: 0, loops: 0 }
+    };
+  }
+  const approach = analyseApproach(m, result);
+  const s = approach.structure;
+  const feedbackGroups = s.groups.filter((g) => g.kind !== "simple");
+  const touched = /* @__PURE__ */ new Set();
+  for (const f of flows) {
+    if (f.sourceStockId) touched.add(f.sourceStockId);
+    if (f.destStockId) touched.add(f.destStockId);
+  }
+  const frozen = stocks.filter((st) => !touched.has(st.id));
+  if (frozen.length > 0) {
+    out.push(finding(
+      "structure:stocks-without-flows",
+      "structure",
+      "attention",
+      `${listNames3(frozen.map((x) => x.name))} ${frozen.length === 1 ? "has" : "have"} no flow in or out, so ${frozen.length === 1 ? "it" : "they"} can never change. A stock that cannot move is usually a missing inflow or outflow.`,
+      frozen.map((x) => x.id)
+    ));
+  }
+  const loose = flows.filter((f) => !f.sourceStockId && !f.destStockId);
+  if (loose.length > 0) {
+    out.push(finding(
+      "structure:flows-without-stocks",
+      "structure",
+      "attention",
+      `${listNames3(loose.map((x) => x.name))} ${loose.length === 1 ? "is" : "are"} not connected to any stock, so ${loose.length === 1 ? "it changes" : "they change"} nothing.`,
+      loose.map((x) => x.id)
+    ));
+  }
+  if (s.groups.length === 0) {
+    out.push(finding(
+      "structure:no-feedback",
+      "structure",
+      "attention",
+      "No variable feeds back on itself: every result is worked out from the inputs and the stocks' running totals. If the question is about why behaviour unfolds as it does, nothing in the model responds to its own state."
+    ));
+  } else if (feedbackGroups.length === 0) {
+    out.push(finding(
+      "structure:simple-feedback-only",
+      "structure",
+      "note",
+      "The only feedback is simple compounding or draining of single stocks. Behaviour over time will be smooth growth or decay, with no interplay between loops."
+    ));
+  } else {
+    const delayed = feedbackGroups.some((g) => g.delays.length);
+    if (!delayed) {
+      out.push(finding(
+        "structure:no-delays",
+        "structure",
+        "note",
+        "No feedback loop contains a delay or smoothing. Real responses usually lag, and delays are what produce overshoot and oscillation."
+      ));
+    }
+  }
+  if (s.timeDrivers.length > 0) {
+    out.push(finding(
+      "boundary:set-path-inputs",
+      "boundary",
+      s.groups.length === 0 ? "attention" : "note",
+      `${listNames3(s.timeDrivers, 6)} follow${s.timeDrivers.length === 1 ? "s" : ""} a set path over time and feed a stock without responding to the model. That is a boundary choice: it is right for a true outside driver, and a missing feedback if it should react to what the model produces.`
+    ));
+  }
+  const notes = String(m.notes || "").trim();
+  if (!notes) {
+    out.push(finding(
+      "boundary:no-notes",
+      "boundary",
+      "note",
+      "There are no overview notes, so the question the model answers and where its boundary sits are not written down anywhere a reader will find them."
+    ));
+  }
+  if ((m.goals || []).length === 0) {
+    out.push(finding(
+      "boundary:no-goals",
+      "boundary",
+      "note",
+      "No goals are set, so nothing in the model says which results matter or what a good outcome looks like."
+    ));
+  }
+  notChecked.push("Whether the boundary is right for the question: the app cannot know the question, only what is fed in and what is written down.");
+  const refs = m.referenceModes || [];
+  if (refs.length === 0) {
+    out.push(finding(
+      "reference:none",
+      "reference",
+      "attention",
+      "No reference mode is recorded: there is no stated pattern of behaviour (growth, decline, oscillation, overshoot) that the model is meant to reproduce, so a run cannot be judged against one."
+    ));
+  } else {
+    const untied = refs.filter((r) => !r.variableId);
+    if (untied.length > 0) {
+      out.push(finding(
+        "reference:not-linked",
+        "reference",
+        "attention",
+        `${untied.length} reference mode${untied.length === 1 ? " is" : "s are"} not linked to a variable, so ${untied.length === 1 ? "it" : "they"} cannot be compared with a run.`
+      ));
+    }
+    const sketched = refs.filter((r) => r.variableId && !(r.sketchData || []).length && !String(r.trendSketch || "").trim());
+    if (sketched.length > 0) {
+      out.push(finding(
+        "reference:no-shape",
+        "reference",
+        "note",
+        `${sketched.length} reference mode${sketched.length === 1 ? " has" : "s have"} neither data points nor a described shape.`
+      ));
+    }
+  }
+  notChecked.push("Whether the model's behaviour actually matches the reference mode: only a fit to attached data is measured.");
+  for (const f of assessment?.findings || []) {
+    if (f.severity === "advisory") continue;
+    out.push(finding(f.id, "quality", f.severity === "problem" ? "problem" : "attention", f.message, f.variables || []));
+  }
+  if (!assessment) notChecked.push("Runnability, numerics and evidence: the assessor was not run alongside this review.");
+  else if (!result) notChecked.push("Behaviour over time: the model was not run.");
+  notChecked.push("Whether the right variables are in the model, and whether any important feedback is missing: that needs judgment about the real system.");
+  const areaRank = (a) => DESIGN_AREAS.indexOf(a);
+  const ranked = out.map((f, i) => ({ f, i })).sort((a, b) => SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || areaRank(a.f.area) - areaRank(b.f.area) || a.i - b.i).map((x) => x.f);
+  return {
+    findings: ranked.slice(0, MAX_FINDINGS2),
+    notChecked,
+    facts: {
+      stocks: stocks.length,
+      flows: flows.length,
+      referenceModes: refs.length,
+      loops: feedbackGroups.length,
+      approach: approach.verdict,
+      omitted: Math.max(0, ranked.length - MAX_FINDINGS2)
+    }
+  };
+}
+
 // ../src/engine/convergenceStudy.js
 var CONVERGENCE_REASON_TEXT = {
   "axes-differ": "Output timestamps do not align across DT values. Set a save interval that is a whole multiple of each tested DT.",
@@ -41789,335 +42274,6 @@ ${errors.join("\n")}`);
     result,
     run: { runMs, totalMs: Date.now() - t0, steps, dt, savePer: result.meta?.savePer ?? savePer },
     warnings: result.warnings || []
-  };
-}
-
-// ../src/engine/approachAnalysis.js
-var DELAY_CALLS = /* @__PURE__ */ new Set(["DELAY1", "DELAY3", "DELAY_FIXED", "DELAY_N", "SMOOTH", "SMOOTH3", "SMOOTH_N", "TREND", "FORECAST"]);
-var NONLINEAR_CALLS = /* @__PURE__ */ new Set(["MAX", "MIN", "ABS", "IF_THEN_ELSE", "LOOKUP", "SQRT", "EXP", "LN", "LOG", "SIN", "COS", "TAN", "ARCSIN", "ARCCOS", "ARCTAN", "FLOOR", "MODULO", "ROUND", "INTEGER", "XIDZ", "ZIDZ", "VMAX", "VMIN"]);
-var TIME_CALLS = /* @__PURE__ */ new Set(["STEP", "RAMP", "PULSE", "PULSE_TRAIN"]);
-var THRESHOLD_OPS = /* @__PURE__ */ new Set([">", "<", ">=", "<=", "=", "==", "<>", "!=", "AND", "OR"]);
-function parse3(eq, names) {
-  if (eq == null || String(eq).trim() === "") return null;
-  const parsed = parseEquation(String(eq), names);
-  return parsed.ok ? parsed.ast : null;
-}
-function equationTraits(ast, isState) {
-  let delay = false, nonlinear = false, timeDriven = false;
-  const movesIn = (node) => [...getReferencedVariables(node)].some(isState);
-  function walk(node) {
-    if (!node) return;
-    if (node.type === "Var" && (node.name === "TIME" || node.name === "DATE")) timeDriven = true;
-    if (node.type === "Call") {
-      if (DELAY_CALLS.has(node.name)) delay = true;
-      if (NONLINEAR_CALLS.has(node.name)) nonlinear = true;
-      if (TIME_CALLS.has(node.name)) timeDriven = true;
-    }
-    if (node.type === "BinOp") {
-      if (THRESHOLD_OPS.has(node.op)) nonlinear = true;
-      else if ((node.op === "*" || node.op === "/") && movesIn(node.left) && movesIn(node.right)) nonlinear = true;
-      else if (node.op === "^" && movesIn(node.left) && movesIn(node.right)) nonlinear = true;
-      else if (node.op === "^" && movesIn(node.left)) nonlinear = true;
-    }
-    walk(node.left);
-    walk(node.right);
-    walk(node.operand);
-    (node.args || []).forEach(walk);
-  }
-  walk(ast);
-  return { delay, nonlinear, timeDriven };
-}
-function buildDependencyGraph(model) {
-  const m = model || {};
-  const stocks = m.stocks || [], flows = m.flows || [], auxes = m.auxiliaries || [], tfs = m.tableFunctions || [];
-  const nodes = /* @__PURE__ */ new Map();
-  for (const s of stocks) nodes.set(s.id, { id: s.id, name: s.name, kind: "stock" });
-  for (const f of flows) nodes.set(f.id, { id: f.id, name: f.name, kind: "flow" });
-  for (const a of auxes) nodes.set(a.id, { id: a.id, name: a.name, kind: "auxiliary" });
-  for (const t of tfs) nodes.set(t.id, { id: t.id, name: t.name, kind: "table" });
-  const idByName = new Map([...nodes.values()].map((n) => [n.name, n.id]));
-  const isState = (name) => idByName.has(name);
-  const edges = new Map([...nodes.keys()].map((id) => [id, /* @__PURE__ */ new Set()]));
-  const add = (from, to) => {
-    if (from && to && edges.has(from) && nodes.has(to)) edges.get(from).add(to);
-  };
-  const tfNames = new Set(tfs.map((t) => t.name));
-  const allNames = new Set([...nodes.values()].map((n) => n.name).concat((m.constants || []).map((c) => c.name), ["TIME", "DATE"]));
-  for (const v of [...flows, ...auxes]) {
-    const node = nodes.get(v.id);
-    node.traits = { delay: false, nonlinear: false, timeDriven: false };
-    for (const eq of [v.equation, ...Object.values(v.exceptEquations || {})]) {
-      const ast = parse3(eq, allNames);
-      if (!ast) continue;
-      const tr = equationTraits(ast, isState);
-      for (const k of Object.keys(tr)) node.traits[k] ||= tr[k];
-      for (const name of getReferencedVariables(ast)) {
-        add(idByName.get(name), v.id);
-        if (tfNames.has(name)) node.traits.nonlinear = true;
-      }
-    }
-  }
-  for (const f of flows) {
-    add(f.id, f.destStockId);
-    add(f.id, f.sourceStockId);
-  }
-  for (const t of tfs) {
-    const node = nodes.get(t.id);
-    const input = t.inputVariableId;
-    node.traits = { delay: false, nonlinear: true, timeDriven: false };
-    add(input, t.id);
-  }
-  for (const s of stocks) nodes.get(s.id).traits = { delay: false, nonlinear: false, timeDriven: false };
-  return { nodes, edges };
-}
-function feedbackComponents({ nodes, edges }) {
-  let index = 0;
-  const idx = /* @__PURE__ */ new Map(), low = /* @__PURE__ */ new Map(), onStack = /* @__PURE__ */ new Set(), stack = [], out = [];
-  for (const start of nodes.keys()) {
-    if (idx.has(start)) continue;
-    const work = [[start, [...edges.get(start)], 0]];
-    idx.set(start, index);
-    low.set(start, index);
-    index++;
-    stack.push(start);
-    onStack.add(start);
-    while (work.length) {
-      const frame = work[work.length - 1];
-      const [v, succ] = frame;
-      if (frame[2] < succ.length) {
-        const w = succ[frame[2]++];
-        if (!idx.has(w)) {
-          idx.set(w, index);
-          low.set(w, index);
-          index++;
-          stack.push(w);
-          onStack.add(w);
-          work.push([w, [...edges.get(w)], 0]);
-        } else if (onStack.has(w)) {
-          low.set(v, Math.min(low.get(v), idx.get(w)));
-        }
-        continue;
-      }
-      work.pop();
-      if (work.length) {
-        const parent = work[work.length - 1][0];
-        low.set(parent, Math.min(low.get(parent), low.get(v)));
-      }
-      if (low.get(v) === idx.get(v)) {
-        const comp = [];
-        let w;
-        do {
-          w = stack.pop();
-          onStack.delete(w);
-          comp.push(w);
-        } while (w !== v);
-        if (comp.length > 1 || edges.get(v).has(v)) out.push(comp);
-      }
-    }
-  }
-  return out;
-}
-function describeGroup(ids, nodes) {
-  const members = ids.map((id) => nodes.get(id));
-  const stocks = members.filter((n) => n.kind === "stock");
-  const delays = members.filter((n) => n.traits?.delay);
-  const nonlinear = members.filter((n) => n.traits?.nonlinear);
-  const simple = stocks.length <= 1 && members.length <= 3 && delays.length === 0 && nonlinear.length === 0;
-  return {
-    size: members.length,
-    stocks: stocks.map((n) => n.name),
-    delays: delays.map((n) => n.name),
-    nonlinear: nonlinear.map((n) => n.name),
-    kind: stocks.length >= 2 ? "coupled" : simple ? "simple" : "loop",
-    ids
-  };
-}
-function timeDrivers(graph, inFeedback) {
-  const { nodes, edges } = graph;
-  const into = new Map([...nodes.keys()].map((id) => [id, []]));
-  for (const [from, tos] of edges) for (const to of tos) into.get(to).push(from);
-  const reaches = /* @__PURE__ */ new Set();
-  const queue = [...nodes.values()].filter((n) => n.kind === "stock").map((n) => n.id);
-  while (queue.length) {
-    for (const from of into.get(queue.pop())) if (!reaches.has(from)) {
-      reaches.add(from);
-      queue.push(from);
-    }
-  }
-  return [...nodes.values()].filter((n) => n.kind !== "stock" && n.traits?.timeDriven && !inFeedback.has(n.id) && reaches.has(n.id)).map((n) => n.name);
-}
-function behaviourOf(model, result, onLoops) {
-  if (!result?.timeSeries) return null;
-  const out = { dominancePhases: null, typeSwitch: false, turningStocks: [], dominanceUnavailable: null };
-  try {
-    const dom = computeLoopDominance(model, result);
-    if (dom.unsupported) out.dominanceUnavailable = dom.unsupported;
-    else if (dom.tooComplex) out.dominanceUnavailable = dom.tooComplex.reason;
-    else if (dom.loops.length) {
-      const byId = new Map(dom.loops.map((l) => [l.id, l]));
-      const counts = (id) => {
-        const l = byId.get(id);
-        return (l?.baseNodeIds || l?.nodeIds || []).some((n) => onLoops.has(n));
-      };
-      const keyOf2 = (id) => byId.get(id)?.baseStableId || id;
-      const periods = [];
-      for (const p of dominancePeriods(dom.intervals)) {
-        if (!p.loopId || !counts(p.loopId)) continue;
-        if (!periods.length || keyOf2(periods.at(-1).loopId) !== keyOf2(p.loopId)) periods.push(p);
-      }
-      out.dominancePhases = periods.length;
-      out.typeSwitch = new Set(periods.map((p) => byId.get(p.loopId)?.type)).size > 1;
-      out.phaseLoops = periods.map((p) => byId.get(p.loopId)?.nodeNames?.join(" \u2192 ") || p.loopId);
-    }
-  } catch {
-    out.dominanceUnavailable = "error";
-  }
-  for (const s of model.stocks || []) {
-    if (!onLoops.has(s.id)) continue;
-    const vals = result.timeSeries[s.id];
-    if (!Array.isArray(vals) || typeof vals[0] !== "number") continue;
-    if (turns(vals) > 0) out.turningStocks.push(s.name);
-  }
-  return out;
-}
-function turns(vals) {
-  let min = Infinity, max = -Infinity;
-  for (const v of vals) {
-    if (v < min) min = v;
-    if (v > max) max = v;
-  }
-  const range = max - min;
-  if (!(range > 0) || range <= Math.abs(max) * 1e-9) return 0;
-  const tol = range * 0.05;
-  let dir = 0, ext = 0, n = 0;
-  for (let i = 1; i < vals.length; i++) {
-    const v = vals[i];
-    if (dir >= 0 && v > vals[ext]) {
-      ext = i;
-      if (dir === 0 && v - vals[0] > tol) dir = 1;
-      continue;
-    }
-    if (dir <= 0 && v < vals[ext]) {
-      ext = i;
-      if (dir === 0 && vals[0] - v > tol) dir = -1;
-      continue;
-    }
-    if (dir === 1 && vals[ext] - v > tol) {
-      n++;
-      dir = -1;
-      ext = i;
-    } else if (dir === -1 && v - vals[ext] > tol) {
-      n++;
-      dir = 1;
-      ext = i;
-    }
-  }
-  return n;
-}
-var HEADLINES = {
-  excel: "A spreadsheet would do",
-  either: "Either would work",
-  loop: "Loop is the better fit"
-};
-function listNames2(names, max = 4) {
-  const shown = names.slice(0, max);
-  const rest = names.length - shown.length;
-  return shown.join(", ") + (rest > 0 ? ` and ${rest} more` : "");
-}
-function pct(x) {
-  return `${Math.round(x * 100)}%`;
-}
-function analyseApproach(model, result = null) {
-  const graph = buildDependencyGraph(model);
-  const calculated = graph.nodes.size;
-  if (calculated === 0 || !(model?.stocks || []).length) {
-    return {
-      verdict: "excel",
-      headline: HEADLINES.excel,
-      score: 0,
-      fromRun: false,
-      summary: "The model has no stocks yet, so nothing builds up over time. A spreadsheet handles a calculation like this well.",
-      reasons: [],
-      suggestions: [],
-      structure: { calculated, inFeedback: 0, substantiveShare: 0, groups: [], timeDrivers: [] },
-      behaviour: null
-    };
-  }
-  const groups = feedbackComponents(graph).map((ids) => describeGroup(ids, graph.nodes));
-  const inFeedback = new Set(groups.flatMap((g) => g.ids));
-  const substantive = groups.filter((g) => g.kind !== "simple");
-  const substantiveVars = substantive.reduce((n, g) => n + g.size, 0);
-  const share = substantiveVars / calculated;
-  const coupled = substantive.filter((g) => g.kind === "coupled");
-  const delayed = substantive.filter((g) => g.delays.length);
-  const nonlinear = substantive.filter((g) => g.nonlinear.length);
-  const drivers = timeDrivers(graph, inFeedback);
-  const reasons = [];
-  let score = 0;
-  const loopReason = (text2, points) => {
-    reasons.push({ favours: "loop", text: text2 });
-    score += points;
-  };
-  const excelReason = (text2) => reasons.push({ favours: "excel", text: text2 });
-  if (groups.length === 0) {
-    excelReason("No variable feeds back on itself: every result is worked out from the inputs and the stocks\u2019 running totals. A spreadsheet does that row by row.");
-  } else if (substantive.length === 0) {
-    excelReason(`The only feedback is simple compounding or draining (${listNames2(groups.flatMap((g) => g.stocks))}), which a spreadsheet does with one formula per row.`);
-  }
-  if (coupled.length) {
-    const biggest = coupled.reduce((a, b) => b.stocks.length > a.stocks.length ? b : a);
-    loopReason(`${biggest.stocks.length} stocks drive each other in a loop (${listNames2(biggest.stocks)}). Changes ripple round and come back, which is hard to follow in a spreadsheet.`, 2);
-  } else if (substantive.length) {
-    const g = substantive[0];
-    loopReason(`There is a feedback loop through ${g.size} variables around ${g.stocks[0] || "a stock"}.`, 1);
-  }
-  if (substantive.length) {
-    if (share >= 0.4) loopReason(`${pct(share)} of the calculated variables are on a feedback loop, so feedback is central to the model.`, 2);
-    else if (share >= 0.15) loopReason(`${pct(share)} of the calculated variables are on a feedback loop.`, 1);
-    else excelReason(`Only ${pct(share)} of the calculated variables are on a feedback loop (${substantiveVars} of ${calculated}). Most of the model is a calculation from inputs.`);
-  }
-  if (delayed.length) loopReason(`Feedback passes through delays or smoothing (${listNames2(delayed.flatMap((g) => g.delays))}), which is where overshoot and oscillation come from.`, 1);
-  if (nonlinear.length) loopReason(`Feedback passes through nonlinear effects (${listNames2(nonlinear.flatMap((g) => g.nonlinear))}), so how strongly each loop pushes changes as the model runs.`, 1);
-  let behaviour = null;
-  if (result) {
-    behaviour = behaviourOf(model, result, new Set(substantive.flatMap((g) => g.ids)));
-    if (behaviour?.dominancePhases >= 2) {
-      loopReason(`In this run, control passes between loops ${behaviour.dominancePhases - 1} time${behaviour.dominancePhases === 2 ? "" : "s"}${behaviour.typeSwitch ? ", between reinforcing and balancing loops" : ""}. Explaining that is what system dynamics is for.`, 2);
-    } else if (behaviour?.dominancePhases === 1) {
-      reasons.push({ favours: "neutral", text: "In this run one loop drives the behaviour from start to finish." });
-    }
-    if (behaviour?.turningStocks.length) {
-      loopReason(`Stocks on a loop change direction during the run (${listNames2(behaviour.turningStocks)}).`, 1);
-    }
-  }
-  const verdict2 = substantive.length === 0 ? "excel" : score >= 5 ? "loop" : score >= 2 ? "either" : "excel";
-  const suggestions = [];
-  if (verdict2 !== "loop" && drivers.length) {
-    suggestions.push(`These follow a set path over time instead of responding to the model: ${listNames2(drivers, 6)}. If any of them really reacts to what happens in the model (for example demand to price), linking it in adds the feedback that makes system dynamics worth using.`);
-  }
-  if (verdict2 !== "loop" && substantive.length && !delayed.length) {
-    suggestions.push("No loop has a delay in it. Real responses usually lag (perceiving a change, deciding, building): a SMOOTH or DELAY on the slow link is often what makes the behaviour realistic.");
-  }
-  if (verdict2 === "excel" && !drivers.length && groups.length === 0) {
-    suggestions.push("If the question is really about feedback, ask what responds to the stocks: what changes because they have grown or shrunk, and what does that change in turn?");
-  }
-  const summary = verdict2 === "loop" ? "Its behaviour comes from feedback between its parts, which a spreadsheet hides and Loop shows (diagram, loop dominance)." : verdict2 === "either" ? "There is real feedback, but much of the model is a calculation from inputs. A spreadsheet could do it; Loop helps mainly where the loops are." : "Its results are mostly worked out from inputs and running totals, which a spreadsheet does well.";
-  return {
-    verdict: verdict2,
-    headline: HEADLINES[verdict2],
-    score,
-    fromRun: !!result,
-    summary,
-    reasons,
-    suggestions,
-    structure: {
-      calculated,
-      inFeedback: inFeedback.size,
-      substantiveShare: share,
-      groups: groups.map(({ ids, ...g }) => g),
-      timeDrivers: drivers
-    },
-    behaviour
   };
 }
 
@@ -44295,7 +44451,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.86";
+var VERSION = "0.8.87";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -45611,6 +45767,44 @@ async function loopDominance(args, folder) {
   }
   return lines.join("\n");
 }
+async function designReview(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+  const { model } = withSet(original, args.set);
+  let result = null;
+  let halved = null;
+  try {
+    const config2 = runConfig(model, args);
+    result = runOnce(model, config2);
+    const dt = model.experimentDefaults?.dt;
+    if (dt > 0) {
+      try {
+        halved = runOnce(model, { ...config2, dt: dt / 2 });
+      } catch (_) {
+        halved = null;
+      }
+    }
+  } catch (_) {
+    result = null;
+  }
+  const assessment = assessModel(model, { validation, result, halvedResult: halved, comparison: result ? compareEmpiricalData(model, result) : null });
+  const review = designReviewFacts(model, { assessment, result });
+  if (args.format === "json") {
+    return asJson({ name: model.name || "model", findings: review.findings, notChecked: review.notChecked, facts: review.facts });
+  }
+  return [
+    `Design review of "${model.name || "model"}": ${review.findings.length} finding${review.findings.length === 1 ? "" : "s"}, most important first.`,
+    "",
+    ...review.findings.map((f) => `- [${f.id}] (${f.area}) ${f.message}`),
+    ...review.facts.omitted ? [`- and ${review.facts.omitted} more`] : [],
+    "",
+    "Not checked:",
+    ...review.notChecked.map((n) => `- ${n}`),
+    "",
+    'To write the review: give at most four short plain-English paragraphs, most important first, each beginning with the finding ids it rests on in square brackets. Say what to look at and why it matters for the design. Use only these findings; where something is under "Not checked", say it was not checked rather than guessing.'
+  ].join("\n");
+}
 async function checkApproach(args, folder) {
   const model = await modelFrom(args, folder);
   const { errors } = validationReport(model);
@@ -46805,6 +46999,12 @@ server.registerTool("loop_check_approach", {
   inputSchema: { model: modelArg, file: fileArg, ...runArgs },
   annotations: { readOnlyHint: true }
 }, handler((args) => checkApproach(args, FOLDER)));
+server.registerTool("loop_design_review", {
+  title: "Design review",
+  description: `Is the model's design sound: its boundary, its reference mode and its structure? Returns one short, ranked list of findings with stable ids (no reference mode recorded, stocks with no flows, no feedback, inputs that follow a set path instead of responding, no notes or goals, plus the assessor's own problems), and an explicit "not checked" list. Write the review in plain English from these findings only, citing their ids; say "not checked" rather than guessing. The same list as the Design review in Loop's Run \u2192 Assess.`,
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  annotations: { readOnlyHint: true }
+}, handler((args) => designReview(args, FOLDER)));
 server.registerTool("loop_explain", {
   title: "Explain the model",
   description: "How does this part of the model work? For a variable: its formula, what it depends on, what depends on it, the feedback loops it sits in, the goals that measure it, and the evidence behind it \u2014 with the formula expanded step by step into the values it is built from. For a sub-model: its members, the stocks it holds and what moves them, and its boundary \u2014 what it takes in from outside and what it feeds out, plus its named ports and any boundary warnings once its interface is declared. Read the model's own structure, not a guess at it.",

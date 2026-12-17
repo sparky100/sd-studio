@@ -1,5 +1,41 @@
 # SD Studio — Sprint Log and Decisions
 
+## Design review: a short ranked list, and an optional plain-English write-up
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+Loop checked whether a model runs, is numerically sound and is backed by
+evidence, but nothing asked whether its *design* is right: its boundary, its
+reference mode and its structure.
+
+### What shipped
+- **`src/engine/designReview.js`** (new, pure): `designReviewFacts(model,
+  { assessment, result })` returns up to 8 findings with stable ids, ranked
+  (problem, attention, note; then boundary, reference, structure, quality) and
+  an explicit `notChecked` list. It reuses `analyseApproach` for feedback and
+  the assessor's own findings (by their ids), and adds only the design facts
+  nothing else states: stocks with no flow, flows with no stock, no feedback,
+  simple feedback only, no delays in any loop, inputs on a set path that feed a
+  stock, no notes, no goals, no reference mode, a reference mode not linked or
+  with no shape.
+- **Run → Assess** shows the list under the four verdicts, then (only when an
+  AI is configured) **Write the design review**. `designReviewNarration.js`
+  builds the prompt and reuses the assessor's citation parser: every paragraph
+  must cite real finding ids or it is dropped, and the prompt says to write
+  "not checked" rather than guess.
+- **`loop_design_review`** (MCP 0.8.87): the same list as text or JSON, with the
+  instruction for the calling AI to write the review from those ids only.
+
+### Not changed
+The four verdicts, the validator and the engine. The quality findings are not
+repeated in the panel list (they sit above it); they are in the AI prompt.
+
+### Verification
+`tests/engine/designReview.test.js` (9), `tests/ui/AssessPanel.test.jsx` (+1),
+`tests/mcp/loopMcpAssess.test.js` (+2). MCP `check` current, e2e 26/26.
+
+---
+
 ## The plan page brought up to date
 **Date:** December 2026 | **Status:** Complete
 
