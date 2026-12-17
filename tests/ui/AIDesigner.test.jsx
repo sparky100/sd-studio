@@ -152,3 +152,58 @@ test('Describe previews the proposed loop name and saves it on acceptance',async
  expect(Object.values(onChange.mock.calls[0][0].loopNames)).toContain('Population growth');
  expect(onChange.mock.calls[0][0]).not.toHaveProperty('loopNameChanges');
 });
+
+describe('AIDesigner — Add equations', () => {
+  const shape = {
+    id: 'm3', name: 'Adoption',
+    stocks: [{ id: 's1', name: 'customers', units: 'people', initialEquation: '100' }, { id: 's2', name: 'prospects', units: 'people', initialEquation: '0' }],
+    flows: [{ id: 'f1', name: 'joining', units: 'people/year', equation: '0', sourceStockId: 's2', destStockId: 's1' }],
+    auxiliaries: [], constants: [{ id: 'c1', name: 'contact_rate', units: '1/year', value: 0.2 }, { id: 'c2', name: 'conversion', units: 'dmnl', value: 0 }],
+    causalLinks: [],
+    referenceModes: [{ id: 'r1', variableId: 's1', description: 'Customers', trendSketch: 'grows steadily' }],
+    assumptions: [{ id: 'as1', text: 'About 10,000 prospects at the start' }],
+    experimentDefaults: { startTime: 0, stopTime: 5, dt: 1, outputVariables: ['s1'] },
+  };
+  const filled = {
+    ...shape, stocks: [{ ...shape.stocks[0], initialEquation: '999' }, { ...shape.stocks[1], initialEquation: '10000' }],
+    flows: [{ ...shape.flows[0], equation: 'prospects * conversion * contact_rate' }],
+    constants: [{ ...shape.constants[0], value: 0.9 }, { ...shape.constants[1], value: 0.1 }],
+    parameterGuesses: ['conversion 0.1'],
+  };
+
+  test('is always offered, says how many are empty, and sends what the model records', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify(filled));
+    render(<AIDesigner model={shape} onChange={() => {}} />);
+    const button = screen.getByTestId('add-equations');
+    expect(button.textContent).toBe('Add equations (3 still empty)');
+    fireEvent.click(button);
+    await screen.findByTestId('diff-summary');
+    const prompt = callModelBuilder.mock.calls[0][0];
+    expect(prompt).toContain('About 10,000 prospects at the start');
+    expect(prompt).toContain('customers: Customers — grows steadily');
+    expect(prompt).toContain('LEAVE UNCHANGED');
+  });
+
+  test('keeps values the person gave even if the AI changed them, and checks the run against the reference mode', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify(filled));
+    const onChange = vi.fn();
+    render(<AIDesigner model={shape} onChange={onChange} />);
+    fireEvent.click(screen.getByTestId('add-equations'));
+    expect((await screen.findByTestId('fill-info')).textContent).toMatch(/customers/);
+    expect(screen.getByTestId('behaviour-check').textContent).toMatch(/Customers/);
+    fireEvent.click(screen.getByRole('button', { name: /^Accept$/ }));
+    const accepted = onChange.mock.calls[0][0];
+    expect(accepted.stocks[0].initialEquation).toBe('100'); // given, put back
+    expect(accepted.constants[0].value).toBe(0.2);
+    expect(accepted.flows[0].equation).toBe('prospects * conversion * contact_rate'); // filled
+    expect(accepted.constants[1].value).toBe(0.1);
+  });
+
+  test('with nothing empty it says so without calling the AI', () => {
+    const full = { ...shape, flows: [{ ...shape.flows[0], equation: 'prospects * 0.1' }], stocks: [{ ...shape.stocks[0] }, { ...shape.stocks[1], initialEquation: '5' }], constants: [{ ...shape.constants[0] }, { ...shape.constants[1], value: 0.1 }] };
+    render(<AIDesigner model={full} onChange={() => {}} />);
+    fireEvent.click(screen.getByTestId('add-equations'));
+    expect(callModelBuilder).not.toHaveBeenCalled();
+    expect(screen.getByText(/nothing to add/)).toBeTruthy();
+  });
+});

@@ -1,0 +1,97 @@
+import { describe, test, expect } from 'vitest';
+import {
+  isPlaceholder, findPlaceholders, buildModelContext, buildAddEquationsPrompt,
+  protectGivenValues, describeShape, expectedShapes, checkReferenceModes,
+} from '../../src/ui/ai-designer/addEquations.js';
+import { buildFillEquationsPrompt } from '../../src/ui/interview-designer/interviewHelpers.js';
+
+const model = () => ({
+  name: 'Adoption', notes: 'Why sales stall after launch.',
+  stocks: [{ id: 's1', name: 'customers', initialEquation: '100', units: 'people' }, { id: 's2', name: 'prospects', initialEquation: '0' }],
+  flows: [{ id: 'f1', name: 'joining', equation: '0', sourceStockId: 's2', destStockId: 's1' }],
+  auxiliaries: [{ id: 'a1', name: 'reach', equation: 'customers * contact_rate' }],
+  constants: [{ id: 'c1', name: 'contact_rate', value: 0.2 }, { id: 'c2', name: 'conversion', value: 0 }],
+  causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'f1', polarity: '+' }],
+  referenceModes: [{ id: 'r1', variableId: 's1', description: 'Customers', trendSketch: 'S-curve: slow start, takes off, then levels off' }],
+  assumptions: [{ id: 'as1', text: 'About 10,000 prospects at the start', contested: false }],
+  evidence: [{ id: 'e1', type: 'expert_judgment', description: 'Sales lead says contact rate is one in five', source: 'sales lead' }],
+  backingLinks: [
+    { id: 'b1', recordType: 'assumption', recordId: 'as1', targetType: 'stock', targetId: 's2' },
+    { id: 'b2', recordType: 'evidence', recordId: 'e1', targetType: 'causal_link', targetId: 'l1' },
+  ],
+});
+
+describe('placeholders', () => {
+  test('empty and zero count as still to fill; real values do not', () => {
+    const names = findPlaceholders(model()).map(p => p.name).sort();
+    expect(names).toEqual(['conversion', 'joining', 'prospects']);
+    expect(isPlaceholder({ equation: ' ' }, 'flow')).toBe(true);
+    expect(isPlaceholder({ equation: 'a * b' }, 'auxiliary')).toBe(false);
+  });
+});
+
+describe('context and prompt', () => {
+  test('carries reference modes, assumptions, evidence with its target, and notes', () => {
+    const c = buildModelContext(model());
+    expect(c).toContain('customers: Customers — S-curve');
+    expect(c).toContain('Assumption: About 10,000 prospects at the start [about: prospects]');
+    expect(c).toContain('Sales lead says contact rate is one in five');
+    expect(c).toContain('contact_rate → joining');
+    expect(c).toContain('Why sales stall after launch.');
+  });
+
+  test('names what to fill and what to leave, and asks for guesses to be listed', () => {
+    const p = buildAddEquationsPrompt(model());
+    expect(p).toMatch(/STILL TO FILL IN \(3\): .*joining/);
+    expect(p).toMatch(/LEAVE UNCHANGED \(3\): .*customers.*reach.*contact_rate/);
+    expect(p).toContain('parameterGuesses');
+  });
+
+  test('the Interview handoff keeps its kind check and transcript and gains the model context', () => {
+    const p = buildFillEquationsPrompt([{ role: 'user', content: 'About 500' }], model());
+    expect(p).toContain('First check the element kinds');
+    expect(p).toContain('Person: About 500');
+    expect(p).toContain('About 10,000 prospects');
+    expect(p).toContain('LEAVE UNCHANGED');
+  });
+});
+
+describe('protectGivenValues', () => {
+  test('puts back a given equation or value the AI changed, keeps filled placeholders', () => {
+    const source = model();
+    const candidate = JSON.parse(JSON.stringify(source));
+    candidate.stocks[0].initialEquation = '500'; // given: 100
+    candidate.constants[0].value = 0.9; // given: 0.2
+    candidate.flows[0].equation = 'prospects * conversion'; // placeholder, fine
+    candidate.constants[1].value = 0.05; // placeholder, fine
+    const { model: out, kept, restored } = protectGivenValues(candidate, source);
+    expect(out.stocks[0].initialEquation).toBe('100');
+    expect(out.constants[0].value).toBe(0.2);
+    expect(out.flows[0].equation).toBe('prospects * conversion');
+    expect(out.constants[1].value).toBe(0.05);
+    expect(restored.sort()).toEqual(['contact_rate', 'customers']);
+    expect(kept).toBe(3);
+  });
+});
+
+describe('reference-mode check', () => {
+  const s = Array.from({ length: 101 }, (_, i) => 1000 / (1 + Math.exp(-(i - 50) / 8)));
+  test('shapes', () => {
+    expect(describeShape(s).kind).toBe('s_curve');
+    expect(describeShape(Array.from({ length: 50 }, (_, i) => 100 - i)).kind).toBe('falling');
+    expect(describeShape(Array.from({ length: 80 }, (_, i) => Math.sin(i / 5))).kind).toBe('oscillating');
+    expect(describeShape(Array(20).fill(5)).kind).toBe('flat');
+    expect(describeShape(Array.from({ length: 60 }, (_, i) => i < 30 ? i : 60 - i)).kind).toBe('peak');
+  });
+  test('words to shapes; unrecognised words give no verdict', () => {
+    expect(expectedShapes('grows then levels off').has('rise_level')).toBe(true);
+    expect(expectedShapes('rises then collapses').has('peak')).toBe(true);
+    expect(expectedShapes('it is complicated')).toBeNull();
+  });
+  test('matches when the run looks like the description, differs when it does not', () => {
+    const run = { timeSeries: { s1: s } };
+    expect(checkReferenceModes(model(), run)[0]).toMatchObject({ verdict: 'matches', variable: 'customers' });
+    const falling = { timeSeries: { s1: Array.from({ length: 50 }, (_, i) => 100 - i) } };
+    expect(checkReferenceModes(model(), falling)[0].verdict).toBe('differs');
+  });
+});

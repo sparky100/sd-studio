@@ -1,5 +1,36 @@
 # SD Studio — Sprint Log and Decisions
 
+## Describe: "Add equations" after an Interview (or on any structure)
+**Date:** December 2026 | **Status:** Complete
+
+Asked whether Describe can fill in the equations an Interview leaves out. The
+Interview-to-Describe handoff already existed, but only as a button shown
+right after Promote, and Describe could not see the reference modes,
+assumptions, evidence or notes the Interview had recorded.
+- **An "Add equations (N still empty)" button in Describe**, always offered on
+  an existing model. Empty means an equation of 0 or blank, a stock starting at
+  0 and a constant of 0. With nothing empty it says so and calls no AI.
+- **`addEquations.js`** (new, pure): `buildAddEquationsPrompt` names what to
+  fill and what to leave, and adds the model's reference modes, assumptions,
+  evidence (with the element each backs), causal links with a stated basis and
+  notes. The Interview handoff uses the same builder and keeps its kind check
+  and transcript.
+- **Given values stay as given.** `protectGivenValues` puts back any equation,
+  starting amount or constant the person had already set if the AI changed it
+  (matched by id within a kind); the preview and chat say how many were kept and
+  which were put back. Values the AI chose must be listed as guesses, which
+  Accept saves as assumptions as before.
+- **A behaviour check after the quick run**: for each reference mode on a
+  variable, `describeShape` names what the run does (rises and levels off,
+  S-shaped, oscillates, peaks…) beside the person's own words, marked Matches,
+  Looks different, or Compare by eye when the words name no pattern.
+- **MCP 0.8.91**: the Interview section of the skill says the same (fill only
+  empty, keep the person's values, record guesses, compare with the reference
+  mode).
+Not done: numeric `sketchData` fit, and an equations-only patch format.
+Tests: `tests/ui/addEquations.test.js` (8), `tests/ui/AIDesigner.test.jsx` (+3).
+Before/after: `docs/reviews/2026-12/add-equations-{before,after}.png`.
+
 ## Run summaries: negligible drift is steady, not oscillating
 **Date:** December 2026 | **Status:** Complete
 

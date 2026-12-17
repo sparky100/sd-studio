@@ -1,5 +1,5 @@
 {
-  "version": "0.8.90",
-  "notes": "Run summaries no longer call a flat line oscillating: drift smaller than a millionth of a series' own size is reported as steady (digest and shape words).",
-  "serverSha256": "4f2e215db59d7998c8a4b0c9df413388771501a281ec227534642da6d3734dd3"
+  "version": "0.8.91",
+  "notes": "The interview workflow now says to fill only empty equations, keep the person's own values, record guesses as assumptions, and compare the run with the reference mode. Run summaries no longer call a flat line oscillating.",
+  "serverSha256": "836601e8a22d66ecee2151947d1aa08442331e1a159ae0a9c04253499934d6fa"
 }

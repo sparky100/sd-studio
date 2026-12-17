@@ -281,7 +281,8 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
   function fillInEquations() {
     onHandoffToDescribe?.({
       display: 'Fill in the equations, starting values and units for the structure from the interview.',
-      prompt: buildFillEquationsPrompt(transcript),
+      prompt: buildFillEquationsPrompt(transcript, model),
+      protectGiven: true,
     });
   }
 

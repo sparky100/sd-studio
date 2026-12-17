@@ -9,6 +9,7 @@ import {
   normalizeModelVars, parseModelJson, isEmptyModel, diffModels, prepareEffectiveProposal, guessesToAssumptions,
   quickTestRun, loadChat, saveChat,
 } from './describeHelpers.js';
+import { findPlaceholders, buildAddEquationsPrompt, protectGivenValues, checkReferenceModes } from './addEquations.js';
 import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
@@ -45,6 +46,8 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   const [candidateSource, setCandidateSource] = useState(null);
   const [candidateErrors, setCandidateErrors] = useState([]);
   const [testRun, setTestRun] = useState(null);
+  const [fillInfo, setFillInfo] = useState(null); // { kept, restored } after an Add equations proposal
+  const [behaviour, setBehaviour] = useState([]); // reference-mode checks on the proposal
   const [saveGuesses, setSaveGuesses] = useState(true);
   const [previewTab, setPreviewTab] = useState('changes');
   const [copyStatus, setCopyStatus] = useState(null);
@@ -69,7 +72,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   useEffect(() => {
     if (!pendingPrompt || handledPending.current === pendingPrompt.id || loading) return;
     handledPending.current = pendingPrompt.id;
-    generate(pendingPrompt.display, pendingPrompt.prompt, { forceFullModel: true });
+    generate(pendingPrompt.display, pendingPrompt.prompt, { forceFullModel: true, protectGiven: !!pendingPrompt.protectGiven });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt?.id]);
 
@@ -107,7 +110,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     }
   }
 
-  async function generate(displayText, promptText = displayText, { forceFullModel = false } = {}) {
+  async function generate(displayText, promptText = displayText, { forceFullModel = false, protectGiven = false } = {}) {
     const sourceAtRequest = model;
     // The model-summary greeting is UI only: the prompt already carries the
     // whole current model, so it isn't sent again as chat history.
@@ -117,6 +120,8 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
+    setFillInfo(null);
+    setBehaviour([]);
     setCopyStatus(null);
     setPhase('Generating model…');
     const withRequest = [...history, { role: 'user', content: promptText }];
@@ -189,12 +194,20 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
 
       // The proposal is reconciled before validation, preview and testing.
       // Always review the same effective model that Accept will apply.
+      // Add equations: whatever the person already gave stays as given.
+      let protection = null;
+      if (protectGiven) {
+        protection = protectGivenValues(final, sourceAtRequest);
+        final = { ...protection.model, parameterGuesses: final.parameterGuesses };
+        setFillInfo({ kept: protection.kept, restored: protection.restored });
+      }
       const effective = prepareEffectiveProposal(final, sourceAtRequest, { preserveInterviewLinks: forceFullModel });
       errors = validateModel(effective).errors;
       setCandidate({ ...effective, parameterGuesses: final.parameterGuesses });
       setCandidateSource(sourceAtRequest);
       setCandidateErrors(errors);
       const guesses = Array.isArray(final.parameterGuesses) ? final.parameterGuesses : [];
+      const keptNote = protection ? `\n\n${protection.kept} value${protection.kept === 1 ? '' : 's'} you had already given ${protection.kept === 1 ? 'was' : 'were'} kept as they were${protection.restored.length ? ` (I put back ${protection.restored.join(', ')}, which the AI had changed)` : ''}.` : '';
       const guessNote = guesses.length ? `\n\nThings I had to guess:\n${guesses.map(g => `- ${g}`).join('\n')}` : '';
 
       if (errors.length > 0) {
@@ -205,13 +218,40 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       setPhase('Test-running the model…');
       const run = quickTestRun(effective);
       setTestRun(run);
+      const checks = run.status === 'failed' || run.status === 'skipped' ? [] : (() => {
+        try { return checkReferenceModes(effective, run.result); } catch { return []; }
+      })();
+      setBehaviour(checks);
+      const differs = checks.filter(c => c.verdict === 'differs');
+      const behaviourNote = checks.length
+        ? (differs.length
+          ? `\n\nThe run does not look like what you described for ${differs.map(c => c.variable).join(', ')} — see "Does it show the behaviour you described?" in the preview.`
+          : checks.some(c => c.verdict === 'matches') ? '\n\nThe run shows the behaviour you described.' : '')
+        : '';
       const runNote = run.status === 'ok' ? '' : run.status === 'issues' ? '\n\nThe quick test run found possible problems — see the preview.' : `\n\n${run.message}`;
-      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${guessNote}`);
+      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${behaviourNote}${keptNote}${guessNote}`);
     } catch (err) {
       say(`Something went wrong talking to the AI: ${err.message}`);
     } finally {
       setPhase(null);
     }
+  }
+
+  const placeholders = useMemo(() => findPlaceholders(model), [model]);
+
+  // "Add equations": fill what is still empty, keep what was given. Works on
+  // any model, whether its structure came from the Interview or was drawn.
+  function addEquations() {
+    if (loading) return;
+    if (placeholders.length === 0) {
+      say('Every equation, starting amount and value already has an entry, so there is nothing to add. To change one, say which and how.');
+      return;
+    }
+    generate(
+      `Add equations, starting values and units for the ${placeholders.length} element${placeholders.length === 1 ? '' : 's'} still empty.`,
+      buildAddEquationsPrompt(model),
+      { forceFullModel: true, protectGiven: true },
+    );
   }
 
   function handleSubmit(e) {
@@ -241,6 +281,8 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
+    setFillInfo(null);
+    setBehaviour([]);
     say(`Model accepted and applied.${newAssumptions.length ? ` ${newAssumptions.length} guess${newAssumptions.length === 1 ? ' was' : 'es were'} saved as assumptions (see Evidence & Assumptions).` : ''}${hadErrors ? ' It still has validation errors — they’re listed in the editor.' : ''}`);
   }
 
@@ -249,6 +291,8 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
+    setFillInfo(null);
+    setBehaviour([]);
     say('Model rejected. Describe what you want changed.');
   }
 
@@ -263,6 +307,8 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateSource(null);
     setCandidateErrors([]);
     setTestRun(null);
+    setFillInfo(null);
+    setBehaviour([]);
   }
 
   const staleProposal = !!candidateSource && JSON.stringify(model) !== JSON.stringify(candidateSource);
@@ -308,6 +354,15 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
           {loading && <div role="status" style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>{phase}</div>}
           {hasExistingModel && !loading && (
             <div style={{ marginTop: t.space.sm }}>
+              <div style={{ marginBottom: t.space.sm }}>
+                <button type="button" data-testid="add-equations" onClick={addEquations}
+                  title="Fill in the equations, starting values and units that are still empty. Values you already gave stay as they are."
+                  style={placeholders.length
+                    ? { ...pill, background: d.accent, color: d.accentText, borderColor: d.accent, fontWeight: t.fontWeight.semibold }
+                    : pill}>
+                  Add equations{placeholders.length ? ` (${placeholders.length} still empty)` : ''}
+                </button>
+              </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm }}>
                 {suggestions.map((s, i) => <button key={i} type="button" style={pill} onClick={() => setInput(s)}>{s}</button>)}
               </div>
@@ -364,6 +419,27 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
               <div data-testid="test-run" style={{ ...box, border: `1px solid ${d.warning}`, background: d.warning + '14', color: d.text }}>
                 {testRun.message}
                 {testRun.issues.length > 0 && <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>{testRun.issues.map((s, i) => <li key={i}>{s}</li>)}</ul>}
+              </div>
+            )}
+            {fillInfo && (
+              <p data-testid="fill-info" style={{ fontSize: t.fontSize.sm, color: d.textMuted, margin: '0 0 12px' }}>
+                {fillInfo.kept} value{fillInfo.kept === 1 ? '' : 's'} you gave kept as they were.
+                {fillInfo.restored.length > 0 && ` Put back after the AI changed them: ${fillInfo.restored.join(', ')}.`}
+              </p>
+            )}
+            {behaviour.length > 0 && (
+              <div data-testid="behaviour-check" style={{ ...box, background: d.surfaceAlt, color: d.text, border: `1px solid ${behaviour.some(b => b.verdict === 'differs') ? d.warning : d.border}` }}>
+                <strong>Does it show the behaviour you described?</strong>
+                <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
+                  {behaviour.map(b => (
+                    <li key={b.id || b.variable}>
+                      <span style={{ fontWeight: t.fontWeight.semibold }}>{b.variable}</span>: you described “{b.described}”; the run {b.shown}.{' '}
+                      {b.verdict === 'matches' && <span style={{ color: d.success }}>Matches.</span>}
+                      {b.verdict === 'differs' && <span style={{ color: d.warning }}>Looks different — ask for the change you want, or reject.</span>}
+                      {b.verdict === 'unchecked' && <span style={{ color: d.textMuted }}>Compare by eye.</span>}
+                    </li>
+                  ))}
+                </ul>
               </div>
             )}
             {testRun?.status === 'ok' && <p data-testid="test-run" style={{ fontSize: t.fontSize.xs, color: d.success, margin: '0 0 12px' }}>✓ {testRun.message}</p>}
