@@ -844,14 +844,16 @@ function loadLegacyLoopLabels() {
 // arranged Stocks & flows layout while Run silently defaults to Full and
 // reads the other position map, so the same model looks misaligned.
 // Read from Design's view prefs for both surfaces (ignoring any older Run
-// bundle's own structureView). Design's tab passes openOnStocksAndFlows and
-// therefore opens on Stocks & flows; a read-only canvas with no saved Design
+// bundle's own structureView). Design's tab passes openOnStocksAndFlows, which
+// is only the default for a model with no saved choice: it reopens on the
+// diagram the modeller last used; a read-only canvas with no saved Design
 // choice mirrors that default rather than falling back to Full.
-function loadStructureViewPref(modelId, readOnly) {
-  if (!modelId) return readOnly ? true : false;
+function loadStructureViewPref(modelId, readOnly, openOnStocksAndFlows = false) {
+  const fallback = readOnly || openOnStocksAndFlows;
+  if (!modelId) return fallback;
   const designPrefs = loadViewPrefs(modelId, false);
-  if (designPrefs) return designPrefs.structureView;
-  return readOnly ? true : false;
+  if (designPrefs && typeof designPrefs.structureView === 'boolean') return designPrefs.structureView;
+  return fallback;
 }
 
 // Run's View menu can still switch diagrams for the session; save that
@@ -941,7 +943,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     () => withFoldOverride(model, subModelFoldOverride),
     [model, subModelFoldOverride],
   );
-  const initial = useMemo(() => buildGraphForRender(displayModel, openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
+  const initial = useMemo(() => buildGraphForRender(displayModel, loadStructureViewPref(model.id, readOnly, openOnStocksAndFlows), null, !!loadViewPrefs(model.id, readOnly)?.flattenSubModels, loadViewPrefs(model.id, readOnly)?.hiddenSubModelIds), []); // eslint-disable-line
   const [nodes, setNodes, onNodesChangeRaw] = useNodesState(initial.nodes);
   const stable = useStableCallbacks();
   // React Flow re-measures the render-only overlay nodes (clouds, loop-label
@@ -1302,7 +1304,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // showCausalLinks/visibleTypes above, so reopening a model (or coming
   // back to Design from another tab) lands back on whichever view was
   // last used here, not always defaulting back to Design.
-  const [structureView, setStructureView] = useState(() => openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly));
+  const [structureView, setStructureView] = useState(() => loadStructureViewPref(model.id, readOnly, openOnStocksAndFlows));
   // "Flatten sub-models" — a render-time override (same category as
   // structureView/visibleTypes/activeSectorId) that expands every sub-model
   // and strips the colored containers: members render ungrouped on the bare
@@ -1413,7 +1415,7 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
     const overlay = loadLinkedOverlayPrefs(model.id, readOnly);
     setShowCausalLinks(overlay.links);
     setVisibleTypes(prefs?.visibleTypes || new Set(ALWAYS_VISIBLE_KINDS));
-    setStructureView(openOnStocksAndFlows || loadStructureViewPref(model.id, readOnly));
+    setStructureView(loadStructureViewPref(model.id, readOnly, openOnStocksAndFlows));
     setFlattenSubModels(prefs?.flattenSubModels ?? false);
     setHiddenSubModelIds(prefs?.hiddenSubModelIds || new Set());
     setHiddenElementIds(prefs?.hiddenElementIds || new Set());
@@ -2268,6 +2270,24 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
         if (endpoints.some(v => model.graph?.subModelLayout?.[v.subModelId]?.collapsed)) setFlattenSubModels(true);
         pendingFocusCenterRef.current = endpoints.map(v => v.id);
       } else {
+        // Make sure the target can be seen. The Stocks & flows view draws
+        // only stocks and flows, so an auxiliary, constant or table function
+        // has no node there (the jump then selected it but centred on
+        // nothing); and a kind switched off in the View menu, or a variable
+        // hidden by hand, is equally absent. Leave Stocks & flows for the
+        // full diagram and reveal just this element, as focusOnCanvas does.
+        if (['stock', 'flow', 'auxiliary', 'constant', 'tableFunction'].includes(kind)) {
+          if (structureView && !STRUCTURE_VIEW_KINDS.includes(kind)) setStructureView(false);
+          if (!ALWAYS_VISIBLE_KINDS.includes(kind)) {
+            setVisibleTypes(prev => (prev.has(kind) ? prev : new Set(prev).add(kind)));
+          }
+          setHiddenElementIds(prev => {
+            if (!prev.has(focusVariableId)) return prev;
+            const next = new Set(prev);
+            next.delete(focusVariableId);
+            return next;
+          });
+        }
         setFocusNodeId(focusVariableId);
         pendingFocusCenterRef.current = focusVariableId;
       }
