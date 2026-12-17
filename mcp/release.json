@@ -1,3 +1,3 @@
 {
-  "notes": "Delays built from stocks and flows now count: a stock that fills from an inflow and passes on to another stock at stock / time (a backlog, a training pipeline) is recognised as a material delay, so loop_design_review and loop_assess_model no longer say \"no delays\" for models that use them instead of DELAY functions."
+  "notes": "FLOOR now keeps its input's units in the units check (like INTEGER and ROUND), and a table function whose points are out of x order is read in x order instead of returning a wrong value."
 }

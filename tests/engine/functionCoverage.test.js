@@ -101,6 +101,25 @@ describe('LOOKUP edge tables', () => {
   test('an empty table returns 0 (current behaviour, pinned)', () => {
     expect(ev('LOOKUP(t, 5)', tf([]))).toBe(0);
   });
+  test('a descending table reads as if sorted by x (the validator rejects it, but a runtime config can bypass that)', () => {
+    const s = tf([{ x: 10, y: 100 }, { x: 0, y: 0 }]);
+    expect(ev('LOOKUP(t, 5)', s)).toBe(50);
+    expect(ev('LOOKUP(t, -5)', s)).toBe(0);
+    expect(ev('LOOKUP(t, 50)', s)).toBe(100);
+  });
+  test('a shuffled discrete table is read in x order too', () => {
+    const s = tf([{ x: 100, y: 300 }, { x: 0, y: 100 }, { x: 50, y: 200 }], 'discrete');
+    expect(ev('LOOKUP(t, 60)', s)).toBe(200);
+  });
+  test('the validator rejects a descending table with a clear error', () => {
+    const m = {
+      stocks: [], flows: [], constants: [], causalLinks: [], goals: [],
+      auxiliaries: [{ id: 'a', name: 'a', units: '', equation: 'LOOKUP(curve, TIME)' }],
+      tableFunctions: [{ id: 't', name: 'curve', xyData: [{ x: 10, y: 1 }, { x: 0, y: 0 }], interpolation: 'linear' }],
+      experimentDefaults: { stopTime: 1, dt: 1, integrationMethod: 'euler', warmupPeriod: 0, seed: 1, stochasticTerms: false, outputVariables: ['a'] },
+    };
+    expect(validateModel(m).errors.join(' ')).toMatch(/increasing order/);
+  });
   test('negative y values interpolate normally', () => {
     expect(ev('LOOKUP(t, 5)', tf([{ x: 0, y: -10 }, { x: 10, y: 10 }]))).toBe(0);
   });
@@ -126,10 +145,12 @@ describe('units inference per function (pins the current rules)', () => {
     expect(r.unit).toBe(UNKNOWN);
     expect(r.mismatches).toEqual([]);
   });
-  test('FLOOR has no unit rule today, although INTEGER and ROUND keep the input units', () => {
-    // Pinned so a change is deliberate: FLOOR(people) arguably should stay people.
-    expect(infer('FLOOR(x)').unit).toBe(UNKNOWN);
-    expect(infer('INTEGER(x)').unit).toEqual(u);
+  test('FLOOR keeps the input units, like INTEGER and ROUND', () => {
+    expect(infer('FLOOR(x)').unit).toEqual(u);
+    expect(infer('FLOOR(x)').mismatches).toEqual([]);
+    expect(infer('FLOOR(x) + y').mismatches).toEqual([]);
+    const gbp = inferUnits(parseEquation('FLOOR(x) + y', new Set(['x', 'y'])).ast, { x: u, y: parseUnitString('GBP') });
+    expect(gbp.mismatches).toHaveLength(1);
   });
   test('MAX/MIN of different units is a mismatch', () => {
     const r = inferUnits(parseEquation('MAX(x, y)', new Set(['x', 'y'])).ast, { x: u, y: parseUnitString('GBP') });

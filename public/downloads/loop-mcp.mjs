@@ -29470,8 +29470,14 @@ var StdioServerTransport = class {
 
 // ../src/engine/tableInterpolation.js
 function interpolateTable(tf, inputVal) {
-  const xy = tf.xyData;
+  let xy = tf.xyData;
   if (!xy || xy.length === 0) return 0;
+  for (let i = 1; i < xy.length; i++) {
+    if (xy[i].x < xy[i - 1].x) {
+      xy = [...xy].sort((p, q) => p.x - q.x);
+      break;
+    }
+  }
   const extrapolate = tf.extrapolation === "linear" && tf.interpolation !== "discrete" && xy.length >= 2;
   if (inputVal <= xy[0].x) {
     if (extrapolate && inputVal < xy[0].x && xy[1].x !== xy[0].x) {
@@ -33693,6 +33699,7 @@ var PASSTHROUGH_FNS = /* @__PURE__ */ new Set([
   "SMOOTH_N",
   "ROUND",
   "INTEGER",
+  "FLOOR",
   "INITIAL",
   // 3I (FN-08): an aggregation of people is people.
   "SUM",
@@ -44469,7 +44476,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.88";
+var VERSION = "0.8.89";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

@@ -11,8 +11,10 @@ no subscripted DELAY/SMOOTH/LOOKUP test. `tests/engine/functionCoverage.test.js`
 pinned deliberately: a zero or negative delay time stops the run with a
 "must be positive" error; ARCSIN/ARCCOS outside [-1, 1] stop the run on NaN;
 an empty LOOKUP table returns 0; FLOOR has no units rule (INTEGER and ROUND
-keep the input's units), which looks like an oversight and is left for a
-decision. No MCP-bundled code changed.
+keep the input's units). Both open points were then fixed at Simon's request:
+FLOOR keeps its input's units (`units.js`), and `interpolateTable` reads a
+table whose points are out of x order in x order (the validator already rejects
+such a table; a runtime config could bypass it). MCP **0.8.89** repacked.
 
 ---
 ## Delays built from stocks count as delays
