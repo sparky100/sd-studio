@@ -40983,7 +40983,25 @@ function buildDependencyGraph(model) {
     add(input, t.id);
   }
   for (const s of stocks) nodes.get(s.id).traits = { delay: false, nonlinear: false, timeDriven: false };
+  for (const s of materialDelayStocks(stocks, flows, allNames)) nodes.get(s.id).traits.delay = true;
   return { nodes, edges };
+}
+function materialDelayStocks(stocks, flows, allNames) {
+  const byId = new Map(stocks.map((s) => [s.id, s]));
+  const filled2 = new Set(flows.map((f) => f.destStockId).filter(Boolean));
+  const out = /* @__PURE__ */ new Set();
+  for (const f of flows) {
+    const src = byId.get(f.sourceStockId);
+    if (!src || !byId.has(f.destStockId) || !filled2.has(src.id)) continue;
+    const ast = parse3(f.equation, allNames);
+    if (ast && dividesStock(ast, src.name)) out.add(src);
+  }
+  return [...out];
+}
+function dividesStock(node, name) {
+  if (!node) return false;
+  if (node.type === "BinOp" && node.op === "/" && node.left?.type === "Var" && node.left.name === name) return true;
+  return dividesStock(node.left, name) || dividesStock(node.right, name) || dividesStock(node.operand, name) || (node.args || []).some((a) => dividesStock(a, name));
 }
 function feedbackComponents({ nodes, edges }) {
   let index = 0;
@@ -44451,7 +44469,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.87";
+var VERSION = "0.8.88";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;

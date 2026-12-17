@@ -1,5 +1,5 @@
 {
-  "version": "0.8.87",
-  "notes": "New loop_design_review tool: a short ranked list of design findings (boundary, reference mode, structure, plus the assessor's) with a \"not checked\" list, for writing a plain-English design review.",
-  "serverSha256": "fd228a92acd3375a254e4b710bcedb3165ca2d7cb31b55d8adac72ee39ce0d8e"
+  "version": "0.8.88",
+  "notes": "Delays built from stocks and flows now count: a stock that fills from an inflow and passes on to another stock at stock / time (a backlog, a training pipeline) is recognised as a material delay, so loop_design_review and loop_assess_model no longer say \"no delays\" for models that use them instead of DELAY functions.",
+  "serverSha256": "79e3c23a8cac72d3521ff61676ede902b29825b685e7faa43fa75bf842d7820a"
 }
