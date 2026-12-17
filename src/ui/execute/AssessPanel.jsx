@@ -32,6 +32,31 @@ const VERDICTS = [
   { key: 'readable', title: 'Readable', question: 'Can a reader follow the formulas?' },
 ];
 
+// A fold header: chevron, title and a count or chip on one line, same type
+// ladder everywhere (12px semibold title, 12px body, 11px muted hints).
+function Fold({ title, open, onToggle, right, children, testId }) {
+  const { C: d } = useTheme();
+  return (
+    <div data-testid={testId} style={{ borderTop: `1px solid ${d.border}` }}>
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        style={{
+          width: '100%', display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap',
+          padding: `${t.space.sm} 0`, background: 'none', border: 'none', cursor: 'pointer',
+          textAlign: 'left', font: 'inherit', color: d.text,
+        }}
+      >
+        <span aria-hidden style={{ fontSize: '10px', color: d.textMuted, width: 10, flexShrink: 0 }}>{open ? '▾' : '▸'}</span>
+        <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, minWidth: 96 }}>{title}</span>
+        {right}
+      </button>
+      {children}
+    </div>
+  );
+}
+
 const TONE = { good: 'success', attention: 'warning', problem: 'danger', unknown: 'textMuted' };
 
 export default function AssessPanel({ model, result, stepRun, onStepRun }) {
@@ -50,6 +75,10 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   const [review, setReview] = useState(null);
   const [reviewError, setReviewError] = useState(null);
   const [reviewing, setReviewing] = useState(false);
+  // Each verdict's findings and the design review start folded; the headline
+  // of every verdict is always visible.
+  const [openKeys, setOpenKeys] = useState({});
+  const toggleKey = key => setOpenKeys(o => ({ ...o, [key]: !o[key] }));
 
   // The DT/2 result belongs to its model and baseline run. Retain it for
   // Overview, but exclude it from verdicts after either input changes.
@@ -115,9 +144,8 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   });
 
   return (
-    <div style={{ padding: t.page.gutter, maxWidth: 860 }}>
-      <div style={{ fontSize: t.fontSize.base, fontWeight: t.fontWeight.bold, color: d.text }}>Assess this model</div>
-      <div style={{ ...mutedStyle, marginBottom: t.space.md }}>
+    <div style={{ width: '100%', textAlign: 'left', fontFamily: t.fontFamily }}>
+      <div style={{ ...mutedStyle, marginBottom: t.space.sm }}>
         Four separate questions. No score, and nothing here blocks a run or a save.
       </div>
 
@@ -131,48 +159,55 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
           // Belt and braces: a headline that happens to equal the first finding
           // must not print the same sentence twice.
           .filter((f, i) => !(i === 0 && f.message === entry.headline));
+        const open = !!openKeys[v.key];
+        const more = entry.findings.length > 0;
         return (
-          <div
+          <Fold
             key={v.key}
-            data-testid={`assess-verdict-${v.key}`}
-            style={{
-              borderTop: `1px solid ${d.border}`, padding: `${t.space.sm} 0`,
-              display: 'flex', flexDirection: 'column', gap: 4,
-            }}
+            testId={`assess-verdict-${v.key}`}
+            title={v.title}
+            open={open}
+            onToggle={() => toggleKey(v.key)}
+            right={(
+              <>
+                <span style={chip(entry.state)} data-testid={`assess-state-${v.key}`}>{stateWords(entry.state)}</span>
+                <span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>{v.question}</span>
+              </>
+            )}
           >
-            <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, flexWrap: 'wrap' }}>
-              <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, minWidth: 110 }}>{v.title}</span>
-              <span style={chip(entry.state)} data-testid={`assess-state-${v.key}`}>{stateWords(entry.state)}</span>
-              <span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>{v.question}</span>
+            <div style={{ paddingLeft: 18, paddingBottom: t.space.sm, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{entry.headline}</div>
+              {open && shown.map(f => (
+                <div key={f.id} style={{ fontSize: t.fontSize.sm, color: d.textMuted, paddingLeft: t.space.sm }}>{f.message}</div>
+              ))}
+              {open && entry.findings.length > shown.length && (
+                <div style={{ ...mutedStyle, paddingLeft: t.space.sm }}>
+                  {`and ${entry.findings.length - shown.length} more`}
+                </div>
+              )}
+              {!open && more && shown.length > 0 && (
+                <div style={mutedStyle}>{`${shown.length === 1 && entry.findings.length === 1 ? '1 finding' : `${entry.findings.length} findings`} — expand to read`}</div>
+              )}
+              {v.key === 'robust' && result && model?.experimentDefaults?.dt > 0 && (
+                <div>
+                  <button
+                    onClick={checkStepSize}
+                    disabled={sim.status === 'running'}
+                    data-testid="assess-check-step"
+                    title="Runs the model again at half the step size and compares the two"
+                    style={{
+                      padding: '4px 10px', minHeight: '28px', cursor: sim.status === 'running' ? 'default' : 'pointer',
+                      fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
+                      border: `1px solid ${d.border}`, background: 'none', color: d.text,
+                    }}
+                  >
+                    {sim.status === 'running' ? 'Running at half the step…' : halved ? 'Check again at half the step' : 'Check the step size'}
+                  </button>
+                  {sim.error && <span style={{ ...mutedStyle, color: d.danger, marginLeft: t.space.sm }}>{sim.error}</span>}
+                </div>
+              )}
             </div>
-            <div style={{ fontSize: t.fontSize.sm, color: d.text }}>{entry.headline}</div>
-            {shown.map(f => (
-              <div key={f.id} style={{ ...mutedStyle, paddingLeft: t.space.sm }}>{f.message}</div>
-            ))}
-            {entry.findings.length > shown.length && (
-              <div style={{ ...mutedStyle, paddingLeft: t.space.sm }}>
-                {`and ${entry.findings.length - shown.length} more`}
-              </div>
-            )}
-            {v.key === 'robust' && result && model?.experimentDefaults?.dt > 0 && (
-              <div style={{ paddingLeft: t.space.sm }}>
-                <button
-                  onClick={checkStepSize}
-                  disabled={sim.status === 'running'}
-                  data-testid="assess-check-step"
-                  title="Runs the model again at half the step size and compares the two"
-                  style={{
-                    padding: '4px 10px', minHeight: '28px', cursor: sim.status === 'running' ? 'default' : 'pointer',
-                    fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
-                    border: `1px solid ${d.border}`, background: 'none', color: d.text,
-                  }}
-                >
-                  {sim.status === 'running' ? 'Running at half the step…' : halved ? 'Check again at half the step' : 'Check the step size'}
-                </button>
-                {sim.error && <span style={{ ...mutedStyle, color: d.danger, marginLeft: t.space.sm }}>{sim.error}</span>}
-              </div>
-            )}
-          </div>
+          </Fold>
         );
       })}
 
@@ -199,7 +234,7 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
             <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{narrationError}</div>
           )}
           {narration && narration.paragraphs.map((p, i) => (
-            <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.loose }}>
+            <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.normal }}>
               {p.text}
               <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
             </div>
@@ -211,11 +246,14 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
           )}
         </div>
       )}
-      <div style={{ borderTop: `1px solid ${d.border}`, marginTop: t.space.md, paddingTop: t.space.sm }} data-testid="design-review">
-        <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>Design review</div>
-        <div style={{ ...mutedStyle, marginBottom: t.space.xs }}>
-          Is the boundary, the reference mode and the structure right? Ranked, and limited to what the app can check.
-        </div>
+      <Fold
+        testId="design-review"
+        title="Design review"
+        open={!!openKeys.design}
+        onToggle={() => toggleKey('design')}
+        right={<span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>Is the boundary, the reference mode and the structure right? Ranked, and limited to what the app can check.</span>}
+      >
+      {openKeys.design && <div style={{ paddingLeft: 18, paddingBottom: t.space.sm }}>
         {design.findings.filter(f => f.area !== 'quality').map(f => (
           <div key={f.id} style={{ fontSize: t.fontSize.sm, color: d.text, padding: '2px 0' }}>
             <span style={{ ...mutedStyle, marginRight: t.space.xs }}>{f.area}</span>{f.message}
@@ -242,7 +280,7 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
             </span>
             {reviewError && <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{reviewError}</div>}
             {review && review.paragraphs.map((p, i) => (
-              <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.loose }}>
+              <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.normal }}>
                 {p.text}
                 <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
               </div>
@@ -254,7 +292,8 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
             )}
           </div>
         )}
-      </div>
+      </div>}
+      </Fold>
     </div>
   );
 }

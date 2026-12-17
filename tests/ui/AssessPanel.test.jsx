@@ -27,6 +27,11 @@ vi.mock('../../src/llm/apiClient.js', () => ({
 
 afterEach(cleanup);
 
+// Verdict findings and the design review start folded; open them all.
+function expandAll() {
+  screen.queryAllByRole('button', { expanded: false }).forEach(b => fireEvent.click(b));
+}
+
 function model(overrides = {}) {
   return {
     stocks: [{ id: 's', name: 'stock', units: 'units', initialEquation: '10', description: 'A stock.' }],
@@ -77,6 +82,7 @@ describe('AssessPanel', () => {
     broken.flows[0].equation = 'nope';
     render(<AssessPanel model={broken} result={null} />);
     expect(screen.getByTestId('assess-state-sound').textContent).toBe('problem');
+    expandAll();
     expect(screen.getByText(/nope/)).toBeTruthy();
   });
 
@@ -92,6 +98,7 @@ describe('AssessPanel', () => {
     });
     render(<AssessPanel model={deep} result={null} />);
     expect(screen.getByTestId('assess-state-readable').textContent).toBe('worth a look');
+    expandAll();
     expect(screen.getByText(/nests 4 levels deep/)).toBeTruthy();
   });
 
@@ -99,6 +106,7 @@ describe('AssessPanel', () => {
     // The panel renders the headline and then the findings; a headline that
     // repeats finding #1 made a reader count six lines for five findings.
     render(<AssessPanel model={model()} result={null} />);
+    expandAll();
     expect(screen.getAllByText(/Nothing in the model is backed/)).toHaveLength(1);
   });
 
@@ -125,8 +133,22 @@ describe('AssessPanel', () => {
 describe('AssessPanel design review', () => {
   test('lists design findings and what was not checked', () => {
     render(<AssessPanel model={model()} result={null} />);
+    expandAll();
     expect(screen.getByTestId('design-review')).toBeTruthy();
     expect(screen.getByTestId('design-review').textContent).toMatch(/No reference mode is recorded/);
     expect(screen.getByTestId('design-review').textContent).toMatch(/Not checked/);
+  });
+});
+
+describe('AssessPanel folds', () => {
+  test('findings and the design review start folded; headlines stay visible; a click opens one', () => {
+    render(<AssessPanel model={model()} result={null} />);
+    expect(screen.getByTestId('assess-verdict-substantiated').textContent).toMatch(/expand to read/);
+    expect(screen.queryByText(/No reference mode is recorded/)).toBeNull();
+    const head = screen.getByTestId('assess-verdict-substantiated').querySelector('button');
+    expect(head.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(head);
+    expect(head.getAttribute('aria-expanded')).toBe('true');
+    expect(screen.getByTestId('assess-verdict-substantiated').textContent).not.toMatch(/expand to read/);
   });
 });
