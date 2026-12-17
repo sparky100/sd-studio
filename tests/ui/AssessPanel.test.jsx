@@ -121,3 +121,12 @@ describe('AssessPanel', () => {
     expect(screen.getByText(/readable:shape:deep/)).toBeTruthy();
   });
 });
+
+describe('AssessPanel design review', () => {
+  test('lists design findings and what was not checked', () => {
+    render(<AssessPanel model={model()} result={null} />);
+    expect(screen.getByTestId('design-review')).toBeTruthy();
+    expect(screen.getByTestId('design-review').textContent).toMatch(/No reference mode is recorded/);
+    expect(screen.getByTestId('design-review').textContent).toMatch(/Not checked/);
+  });
+});

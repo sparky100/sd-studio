@@ -1,5 +1,5 @@
 {
-  "version": "0.8.86",
-  "notes": "The units check now also flags an equation whose units differ from the variable's declared units.",
-  "serverSha256": "dc1c857bdef7489ecad518fe9e6a58a6e4228a2cbc411852e7a98955048ab2c6"
+  "version": "0.8.87",
+  "notes": "New loop_design_review tool: a short ranked list of design findings (boundary, reference mode, structure, plus the assessor's) with a \"not checked\" list, for writing a plain-English design review.",
+  "serverSha256": "fd228a92acd3375a254e4b710bcedb3165ca2d7cb31b55d8adac72ee39ce0d8e"
 }

@@ -36,3 +36,20 @@ describe('loop_assess_model', () => {
     expect(text).toMatch(/error/i);
   });
 });
+
+describe('loop_design_review', () => {
+  test('gives ranked findings with ids, a not-checked list and how to write it up', async () => {
+    const { designReview } = await import('../../mcp/src/tools.js');
+    const text = await designReview({ model: bass });
+    expect(text).toMatch(/^Design review of "Bass Diffusion"/);
+    expect(text).toMatch(/Not checked:/);
+    expect(text).toMatch(/begin(ning)? with the finding ids/);
+  });
+
+  test('json carries findings with ids and areas', async () => {
+    const { designReview } = await import('../../mcp/src/tools.js');
+    const out = JSON.parse(await designReview({ model: bass, format: 'json' }));
+    expect(out.findings.every(f => f.id && f.area)).toBe(true);
+    expect(out.notChecked.length).toBeGreaterThan(0);
+  });
+});
