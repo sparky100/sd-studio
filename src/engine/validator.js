@@ -56,6 +56,22 @@ function namedTimeConstants(ast, constants, timeSym) {
   return found;
 }
 
+// A bare number multiplying or dividing something stands for an implicit
+// unit (0.1 * Stock is a rate of 0.1 per time unit), so the declared units
+// can't be judged against it. The units check stays silent on those
+// equations rather than guess.
+function hasScalingLiteral(ast) {
+  if (!ast) return false;
+  if (ast.type === 'Num') return true;
+  if (ast.type === 'Unary') return hasScalingLiteral(ast.operand);
+  if (ast.type === 'BinOp') {
+    if ((ast.op === '*' || ast.op === '/') && (ast.left?.type === 'Num' || ast.right?.type === 'Num')) return true;
+    return hasScalingLiteral(ast.left) || hasScalingLiteral(ast.right);
+  }
+  if (ast.args) return ast.args.some(a => a?.type !== 'Num' && hasScalingLiteral(a));
+  return false;
+}
+
 // `errorsOnly`: stop after the blocking errors and skip the warnings pass
 // (which includes loop detection). Deciding whether a model can RUN needs
 // only the errors, and a run does that on every variant — see
@@ -631,16 +647,29 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       }
       return `equation combines incompatible units '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}'.`;
     }
-    function reportMismatches(ast, ownerLabel) {
+    // `declared` is the variable's own units. When the equation's inferred
+    // units are known and differ from them, that is the classic Vensim/Stella
+    // units check: the right-hand side must match the left-hand side. Silent
+    // when either side is unknown, and for a bare number (a literal has no
+    // unit of its own to contradict the declaration).
+    function reportMismatches(ast, ownerLabel, declared) {
       if (!ast) return;
-      const { mismatches } = inferUnits(ast, unitScope);
+      const { unit, mismatches } = inferUnits(ast, unitScope);
       for (const m of mismatches) {
         warnings.push(`${ownerLabel}: ${describeMismatch(m.left, m.right, m.op)}`);
       }
+      if (mismatches.length || declared === undefined || declared === UNKNOWN || unit === UNKNOWN) return;
+      if (hasScalingLiteral(ast)) return;
+      const cmp = compareUnits(unit, declared);
+      if (cmp.status === 'scale') {
+        warnings.push(`${ownerLabel}: declared as '${formatUnit(declared)}' but its equation works out to '${formatUnit(unit)}' — the same dimension on a different scale, a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))} apart.`);
+      } else if (cmp.status === 'incompatible') {
+        warnings.push(`${ownerLabel}: declared as '${formatUnit(declared)}' but its equation works out to '${formatUnit(unit)}'.`);
+      }
     }
-    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`);
-    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`);
-    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`);
+    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`, unitScope[s.name]);
+    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`, unitScope[f.name]);
+    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor('auxiliary')} '${a.name}'`, unitScope[a.name]);
 
     // 3H (FN-10): the single most valuable SD units invariant — each
     // flow's units must equal its stock's units per model time unit

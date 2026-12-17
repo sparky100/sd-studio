@@ -241,6 +241,30 @@ describe('validateModel', () => {
     expect(warnings.some(w => /incompatible units 'people' and 'month'/.test(w))).toBe(true);
   });
 
+  test('W7: equation units that differ from the declared units → warning', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'Rate', units: 'people/month', equation: '10' },
+      { id: 'a2', name: 'Stock like', units: 'people', equation: 'Rate * Rate' },
+    );
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /'Stock like': declared as 'people' but its equation works out to/.test(w))).toBe(true);
+  });
+
+  test('W7: equation units that match the declared units, a bare number, or unknown units → no warning', () => {
+    const m = minimal();
+    m.auxiliaries.push(
+      { id: 'a1', name: 'Rate', units: 'people/month', equation: '10' },
+      { id: 'a2', name: 'Same', units: 'people/month', equation: 'Rate' },
+      { id: 'a6', name: 'Implicit rate', units: 'people/month', equation: '0.1 * Rate' },
+      { id: 'a3', name: 'Bare', units: 'people', equation: '5' },
+      { id: 'a4', name: 'Unlabelled', units: '', equation: 'Rate * Rate' },
+      { id: 'a5', name: 'Looks wrong but unknown input', units: 'people', equation: 'Unlabelled' },
+    );
+    const { warnings } = validateModel(m);
+    expect(warnings.some(w => /declared as '.*' but its equation/.test(w))).toBe(false);
+  });
+
   test('W7: matching units added together → no warning', () => {
     const m = minimal();
     m.auxiliaries.push(

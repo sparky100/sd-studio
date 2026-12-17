@@ -35176,6 +35176,17 @@ function namedTimeConstants(ast, constants, timeSym) {
   })(ast);
   return found;
 }
+function hasScalingLiteral(ast) {
+  if (!ast) return false;
+  if (ast.type === "Num") return true;
+  if (ast.type === "Unary") return hasScalingLiteral(ast.operand);
+  if (ast.type === "BinOp") {
+    if ((ast.op === "*" || ast.op === "/") && (ast.left?.type === "Num" || ast.right?.type === "Num")) return true;
+    return hasScalingLiteral(ast.left) || hasScalingLiteral(ast.right);
+  }
+  if (ast.args) return ast.args.some((a) => a?.type !== "Num" && hasScalingLiteral(a));
+  return false;
+}
 function validateModel(modelJson, { errorsOnly = false } = {}) {
   const errors = [];
   const warnings = [];
@@ -35620,20 +35631,28 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
         return `equation combines units of the same dimension but different scale '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}' \u2014 they differ by a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))}, so the values are not directly addable.`;
       }
       return `equation combines incompatible units '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}'.`;
-    }, reportMismatches = function(ast, ownerLabel) {
+    }, reportMismatches = function(ast, ownerLabel, declared) {
       if (!ast) return;
-      const { mismatches } = inferUnits(ast, unitScope);
+      const { unit, mismatches } = inferUnits(ast, unitScope);
       for (const m of mismatches) {
         warnings.push(`${ownerLabel}: ${describeMismatch(m.left, m.right, m.op)}`);
+      }
+      if (mismatches.length || declared === void 0 || declared === UNKNOWN || unit === UNKNOWN) return;
+      if (hasScalingLiteral(ast)) return;
+      const cmp = compareUnits(unit, declared);
+      if (cmp.status === "scale") {
+        warnings.push(`${ownerLabel}: declared as '${formatUnit(declared)}' but its equation works out to '${formatUnit(unit)}' \u2014 the same dimension on a different scale, a factor of ${formatUnitFactor(unitFactorMagnitude(cmp.factor))} apart.`);
+      } else if (cmp.status === "incompatible") {
+        warnings.push(`${ownerLabel}: declared as '${formatUnit(declared)}' but its equation works out to '${formatUnit(unit)}'.`);
       }
     };
     const unitScope = {};
     for (const v of [...stocks, ...flows, ...auxiliaries, ...constants, ...tableFunctions]) {
       unitScope[v.name] = parseUnitString(v.units ?? v.outputUnits);
     }
-    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor("stock")} '${s.name}'`);
-    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor("flow")} '${f.name}'`);
-    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor("auxiliary")} '${a.name}'`);
+    for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor("stock")} '${s.name}'`, unitScope[s.name]);
+    for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor("flow")} '${f.name}'`, unitScope[f.name]);
+    for (const a of auxiliaries) if (parsedAuxs[a.id]) reportMismatches(parsedAuxs[a.id], `${labelFor("auxiliary")} '${a.name}'`, unitScope[a.name]);
     const timeSym = canonicalTimeSymbol(experimentDefaults.timeUnit);
     if (timeSym) {
       let checkDelayTimeUnits = function(ast, ownerLabel) {
@@ -44276,7 +44295,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.85";
+var VERSION = "0.8.86";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
