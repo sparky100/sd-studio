@@ -1,5 +1,27 @@
 # SD Studio — Sprint Log and Decisions
 
+## Design canvas: a jump to an element can see it, and the diagram is the one last used
+**Date:** December 2026 | **Status:** Complete
+
+Reported: following an evidence link (Define's chips, Table's Locate, the Run
+error banner) to the canvas while it showed Stocks & flows. Two causes:
+- The external jump (`focusVariableId`) selected the variable but, unlike
+  `focusOnCanvas` and the causal-link jump, never left Stocks & flows or
+  revealed a hidden kind or element. An auxiliary, constant or table function
+  has no node there, so the canvas centred on nothing or on a stray node.
+  It now leaves Stocks & flows for Full when the target is not a stock or
+  flow, switches on its kind, and unhides it if hidden by hand. The Explorer's
+  own Locate still respects the chosen diagram (unchanged).
+- Design's tab passed `openOnStocksAndFlows` and that overrode the saved
+  choice, so every reopen flipped to Stocks & flows. It is now only the
+  default for a model with no saved diagram (`loadStructureViewPref`); the
+  per-model View-menu choice wins, as it already did for Run.
+Tests: `VisualDesignerFocusCenter` (+1), `VisualDesignerStructureView`
+(the old "always opens on Stocks & flows" case now pins the opposite, +1).
+Before/after: `docs/reviews/2026-12/locate-in-stocks-flows-{before,after}.png`.
+No MCP-bundled code changed.
+
+---
 ## Assess: the four verdicts lead, the Loop-or-Excel card is last
 **Date:** December 2026 | **Status:** Complete
 

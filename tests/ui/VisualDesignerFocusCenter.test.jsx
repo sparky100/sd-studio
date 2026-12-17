@@ -100,6 +100,21 @@ describe('explorer Locate on canvas actually pans/zooms, not just selects', () =
     expect(onChange).not.toHaveBeenCalled();
   });
 
+  test('an outside jump to an auxiliary (evidence link) leaves Stocks & flows and centres on it', async () => {
+    const onChange = vi.fn();
+    const withAux = { ...model, auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }] };
+    const { container, rerender } = render(<VisualDesigner model={withAux} onChange={onChange} />);
+    await waitFor(() => expect(node(container, 's1')).toBeTruthy());
+    selectDiagram('Stocks & flows');
+    closeViewMenu();
+    expect(node(container, 'a1')).toBeNull();
+    const fake = await installFakeInstance();
+    rerender(<VisualDesigner model={withAux} onChange={onChange} focusVariableId="a1" />);
+    await waitFor(() => expect(fake.fitView).toHaveBeenCalledWith(centeredOn('a1')));
+    expect(currentDiagram()).toBe('Full');
+    expect(node(container, 'a1')).toBeTruthy();
+  });
+
   test('Design: auxiliary focus respects Stocks & flows, and works again in Full', async () => {
     const onChange = vi.fn();
     const withAux = { ...model, auxiliaries: [{ id: 'a1', name: 'rate', equation: '0.1' }] };
