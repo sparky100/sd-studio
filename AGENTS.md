@@ -1,5 +1,42 @@
 # SD Studio — Sprint Log and Decisions
 
+## Describe: "Add equations" is equations-only
+**Date:** December 2026 | **Status:** Complete
+
+Follow-up to the "Add equations" button. It still asked the AI for a whole
+model and then repaired it, so structure could move. Now the AI returns a
+**patch** and the app builds the result from the source model plus only the
+fields a patch may write.
+- **`equationPatch.js`** (new, pure). `applyEquationPatch(source, patch)` may
+  set a stock's `initialEquation`, a flow's or auxiliary's `equation`, a
+  constant's `value`, `min` and `max`, and `units` or a missing `description`,
+  all only on elements that are still empty, plus new named constants (an
+  equation may not hold a hard-coded number). Everything else is blocked and
+  listed: other fields (`sourceStockId`, `subModelId`, `biflow`…), unknown or
+  duplicate names, new stocks, flows, auxiliaries or links, any other top-level
+  key, and any change to a value the person gave. Links, evidence, notes,
+  goals, tests and layout never pass through the AI.
+- **`buildEquationPatchPrompt`**: lists what to fill with each element's
+  connections, what is given (read-only), the reference modes, assumptions,
+  evidence and notes, the shared equation grammar (`equationGrammarRules()`,
+  moved out of `buildAIDesignerPrompt` with identical text, so the Prompt Pack
+  is unchanged) and the rules for good equations. The reply shape is
+  `{equations, newConstants, parameterGuesses, structureProblems}`.
+- **Structure problems are reported, not fixed**: a rate that should be a
+  flow, a stock with no flow, and so on. The preview lists them under "Equations
+  only: structure was not touched", with the blocked list.
+- One retry with the validation errors; the better answer is kept. A patch
+  that changes nothing says so and offers no proposal.
+- **"or let the AI change the structure too"** keeps the earlier full-model path
+  (given values still protected). The Interview's "Fill in equations" button
+  now uses equations-only too.
+- **MCP 0.8.92**: the skill says to fill an existing model with
+  `loop_edit_model` `update` operations and to report structure problems.
+Tests: `tests/ui/equationPatch.test.js` (8), `tests/ui/AIDesigner.test.jsx`
+(Add equations: 4, including a hostile patch that tries to change structure and
+is blocked). Before/after: `docs/reviews/2026-12/equations-only-{before,after}.png`.
+
+---
 ## Describe: "Add equations" after an Interview (or on any structure)
 **Date:** December 2026 | **Status:** Complete
 

@@ -9,6 +9,7 @@ import {
   normalizeModelVars, parseModelJson, isEmptyModel, diffModels, prepareEffectiveProposal, guessesToAssumptions,
   quickTestRun, loadChat, saveChat,
 } from './describeHelpers.js';
+import { buildEquationPatchPrompt, applyEquationPatch } from './equationPatch.js';
 import { findPlaceholders, buildAddEquationsPrompt, protectGivenValues, checkReferenceModes } from './addEquations.js';
 import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 import t from '../shared/tokens.js';
@@ -47,6 +48,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   const [candidateErrors, setCandidateErrors] = useState([]);
   const [testRun, setTestRun] = useState(null);
   const [fillInfo, setFillInfo] = useState(null); // { kept, restored } after an Add equations proposal
+  const [patchInfo, setPatchInfo] = useState(null); // { applied, blocked, structureProblems } for an equations-only proposal
   const [behaviour, setBehaviour] = useState([]); // reference-mode checks on the proposal
   const [saveGuesses, setSaveGuesses] = useState(true);
   const [previewTab, setPreviewTab] = useState('changes');
@@ -72,7 +74,10 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   useEffect(() => {
     if (!pendingPrompt || handledPending.current === pendingPrompt.id || loading) return;
     handledPending.current = pendingPrompt.id;
-    generate(pendingPrompt.display, pendingPrompt.prompt, { forceFullModel: true, protectGiven: !!pendingPrompt.protectGiven });
+    generate(pendingPrompt.display, pendingPrompt.prompt, {
+      forceFullModel: true, protectGiven: !!pendingPrompt.protectGiven,
+      patch: pendingPrompt.patchTranscript ? { transcriptLines: pendingPrompt.patchTranscript } : null,
+    });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pendingPrompt?.id]);
 
@@ -110,7 +115,35 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     }
   }
 
-  async function generate(displayText, promptText = displayText, { forceFullModel = false, protectGiven = false } = {}) {
+  // Equations-only: the AI returns a patch, the app applies only the allowed
+  // fields (see equationPatch.js), so structure cannot change. One retry with
+  // the validation errors, keeping whichever answer has fewer.
+  async function requestPatchedModel(source, patchOptions) {
+    const ask = async (options) => {
+      const text = await callModelBuilder(buildEquationPatchPrompt(source, { ...patchOptions, ...options }));
+      let json;
+      try { json = parseModelJson(text); } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        json = parseModelJson(await callModelBuilder(buildEquationPatchPrompt(source, { ...patchOptions, ...options, errors: ['Your previous response could not be parsed as JSON. Return ONLY the complete JSON object.'] })));
+      }
+      return { json, result: applyEquationPatch(source, json) };
+    };
+    let best = await ask({});
+    let errors = validateModel(best.result.model).errors;
+    if (errors.length && best.result.applied.length) {
+      setPhase('Fixing validation errors…');
+      try {
+        const retry = await ask({ errors, previous: best.json });
+        const after = validateModel(retry.result.model).errors;
+        if (after.length <= errors.length) best = retry;
+      } catch (e) {
+        console.error('AIDesigner: equations-only correction failed', e);
+      }
+    }
+    return best.result;
+  }
+
+  async function generate(displayText, promptText = displayText, { forceFullModel = false, protectGiven = false, patch = null } = {}) {
     const sourceAtRequest = model;
     // The model-summary greeting is UI only: the prompt already carries the
     // whole current model, so it isn't sent again as chat history.
@@ -121,9 +154,10 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateErrors([]);
     setTestRun(null);
     setFillInfo(null);
+    setPatchInfo(null);
     setBehaviour([]);
     setCopyStatus(null);
-    setPhase('Generating model…');
+    setPhase(patch ? 'Writing equations…' : 'Generating model…');
     const withRequest = [...history, { role: 'user', content: promptText }];
     try {
       let parsed;
@@ -131,7 +165,19 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       // A small edit needs neither the entire existing model as LLM output
       // nor a replacement write. The MCP engine applies an explicit edit plan
       // to the original model, keeping untouched fields and layout intact.
-      if (!forceFullModel && hasExistingModel && shouldTryIncrementalEdit(promptText, sourceAtRequest)) {
+      let patched = null;
+      if (patch) {
+        patched = await requestPatchedModel(sourceAtRequest, patch);
+        parsed = patched.model;
+        usedOperations = true; // already a clean copy of the source; no name clean-up beyond normalizeModelVars below
+        setPatchInfo({ applied: patched.applied, blocked: patched.blocked, structureProblems: patched.structureProblems });
+        if (!patched.applied.length) {
+          const why = patched.blocked.length ? ` ${patched.blocked.length} suggestion${patched.blocked.length === 1 ? ' was' : 's were'} blocked: ${patched.blocked.slice(0, 4).map(b => `${b.name} (${b.reason})`).join('; ')}.` : '';
+          say(`Equations-only mode made no change.${why}${patched.structureProblems.length ? `\n\nStructure problems noticed (not changed):\n${patched.structureProblems.map(p => `- ${p}`).join('\n')}` : ''}`);
+          return;
+        }
+      }
+      if (!patch && !forceFullModel && hasExistingModel && shouldTryIncrementalEdit(promptText, sourceAtRequest)) {
         setPhase('Planning targeted edit…');
         try {
           const planText = await callLLM(buildIncrementalEditPrompt(promptText, sourceAtRequest), 1800);
@@ -154,7 +200,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
           console.warn('Describe incremental edit unavailable; using full model', e);
         }
       }
-      if (!usedOperations) {
+      if (!usedOperations && !patch) {
         setPhase('Generating model…');
         try {
           parsed = await requestModel(buildAIDesignerPrompt(promptText, sourceAtRequest, history), sourceAtRequest, withRequest);
@@ -170,11 +216,12 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       if (parsed.clarifyingQuestion) { say(parsed.clarifyingQuestion); return; }
       if (parsed.error) { say(parsed.error); return; }
 
-      if (!usedOperations) normalizeModelVars(parsed);
+      if (!usedOperations || patch) normalizeModelVars(parsed);
+      if (patched) parsed.parameterGuesses = patched.guesses;
       let final = parsed;
       let { errors } = validateModel(parsed);
 
-      if (errors.length > 0) {
+      if (errors.length > 0 && !patch) {
         // Self-correction: hand the AI the model it just wrote as the thing
         // to edit, so it fixes the listed problems instead of regenerating
         // blind from the error list alone.
@@ -207,6 +254,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
       setCandidateSource(sourceAtRequest);
       setCandidateErrors(errors);
       const guesses = Array.isArray(final.parameterGuesses) ? final.parameterGuesses : [];
+      const patchNote = patched ? `\n\nEquations only: ${patched.applied.length} element${patched.applied.length === 1 ? '' : 's'} filled in; structure, links and everything you set are unchanged.${patched.blocked.length ? ` ${patched.blocked.length} suggestion${patched.blocked.length === 1 ? ' was' : 's were'} blocked (see the preview).` : ''}${patched.structureProblems.length ? `\n\nStructure problems the AI noticed, not changed:\n${patched.structureProblems.map(p => `- ${p}`).join('\n')}` : ''}` : '';
       const keptNote = protection ? `\n\n${protection.kept} value${protection.kept === 1 ? '' : 's'} you had already given ${protection.kept === 1 ? 'was' : 'were'} kept as they were${protection.restored.length ? ` (I put back ${protection.restored.join(', ')}, which the AI had changed)` : ''}.` : '';
       const guessNote = guesses.length ? `\n\nThings I had to guess:\n${guesses.map(g => `- ${g}`).join('\n')}` : '';
 
@@ -229,7 +277,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
           : checks.some(c => c.verdict === 'matches') ? '\n\nThe run shows the behaviour you described.' : '')
         : '';
       const runNote = run.status === 'ok' ? '' : run.status === 'issues' ? '\n\nThe quick test run found possible problems — see the preview.' : `\n\n${run.message}`;
-      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${behaviourNote}${keptNote}${guessNote}`);
+      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${behaviourNote}${patchNote}${keptNote}${guessNote}`);
     } catch (err) {
       say(`Something went wrong talking to the AI: ${err.message}`);
     } finally {
@@ -241,17 +289,15 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
 
   // "Add equations": fill what is still empty, keep what was given. Works on
   // any model, whether its structure came from the Interview or was drawn.
-  function addEquations() {
+  function addEquations({ structure = false } = {}) {
     if (loading) return;
     if (placeholders.length === 0) {
       say('Every equation, starting amount and value already has an entry, so there is nothing to add. To change one, say which and how.');
       return;
     }
-    generate(
-      `Add equations, starting values and units for the ${placeholders.length} element${placeholders.length === 1 ? '' : 's'} still empty.`,
-      buildAddEquationsPrompt(model),
-      { forceFullModel: true, protectGiven: true },
-    );
+    const display = `Add equations, starting values and units for the ${placeholders.length} element${placeholders.length === 1 ? '' : 's'} still empty${structure ? ', and fix the structure where needed' : ''}.`;
+    if (structure) generate(display, buildAddEquationsPrompt(model), { forceFullModel: true, protectGiven: true });
+    else generate(display, '', { forceFullModel: true, protectGiven: true, patch: {} });
   }
 
   function handleSubmit(e) {
@@ -282,6 +328,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateErrors([]);
     setTestRun(null);
     setFillInfo(null);
+    setPatchInfo(null);
     setBehaviour([]);
     say(`Model accepted and applied.${newAssumptions.length ? ` ${newAssumptions.length} guess${newAssumptions.length === 1 ? ' was' : 'es were'} saved as assumptions (see Evidence & Assumptions).` : ''}${hadErrors ? ' It still has validation errors — they’re listed in the editor.' : ''}`);
   }
@@ -292,6 +339,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateErrors([]);
     setTestRun(null);
     setFillInfo(null);
+    setPatchInfo(null);
     setBehaviour([]);
     say('Model rejected. Describe what you want changed.');
   }
@@ -308,6 +356,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setCandidateErrors([]);
     setTestRun(null);
     setFillInfo(null);
+    setPatchInfo(null);
     setBehaviour([]);
   }
 
@@ -355,13 +404,20 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
           {hasExistingModel && !loading && (
             <div style={{ marginTop: t.space.sm }}>
               <div style={{ marginBottom: t.space.sm }}>
-                <button type="button" data-testid="add-equations" onClick={addEquations}
+                <button type="button" data-testid="add-equations" onClick={() => addEquations()}
                   title="Fill in the equations, starting values and units that are still empty. Values you already gave stay as they are."
                   style={placeholders.length
                     ? { ...pill, background: d.accent, color: d.accentText, borderColor: d.accent, fontWeight: t.fontWeight.semibold }
                     : pill}>
                   Add equations{placeholders.length ? ` (${placeholders.length} still empty)` : ''}
                 </button>
+                {placeholders.length > 0 && (
+                  <button type="button" data-testid="add-equations-structure" onClick={() => addEquations({ structure: true })}
+                    title="Let the AI rewrite the whole model, including stocks, flows and links, as well as filling in the equations."
+                    style={{ ...linkBtn, marginLeft: t.space.sm, color: d.textMuted, fontSize: t.fontSize.xs }}>
+                    or let the AI change the structure too
+                  </button>
+                )}
               </div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.sm, marginBottom: t.space.sm }}>
                 {suggestions.map((s, i) => <button key={i} type="button" style={pill} onClick={() => setInput(s)}>{s}</button>)}
@@ -426,6 +482,24 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
                 {fillInfo.kept} value{fillInfo.kept === 1 ? '' : 's'} you gave kept as they were.
                 {fillInfo.restored.length > 0 && ` Put back after the AI changed them: ${fillInfo.restored.join(', ')}.`}
               </p>
+            )}
+            {patchInfo && (patchInfo.blocked.length > 0 || patchInfo.structureProblems.length > 0) && (
+              <div data-testid="patch-info" style={{ ...box, background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}` }}>
+                <strong>Equations only: structure was not touched</strong>
+                {patchInfo.blocked.length > 0 && (
+                  <>
+                    <div style={{ marginTop: 4, color: d.textMuted }}>Blocked (outside what equations-only can change):</div>
+                    <ul style={{ margin: '2px 0 0', paddingLeft: '18px' }}>{patchInfo.blocked.map((b, i) => <li key={i}><span style={{ fontWeight: t.fontWeight.semibold }}>{b.name}</span>: {b.reason}</li>)}</ul>
+                  </>
+                )}
+                {patchInfo.structureProblems.length > 0 && (
+                  <>
+                    <div style={{ marginTop: 4, color: d.textMuted }}>Structure problems the AI noticed, not changed:</div>
+                    <ul style={{ margin: '2px 0 0', paddingLeft: '18px' }}>{patchInfo.structureProblems.map((p, i) => <li key={i}>{p}</li>)}</ul>
+                    <div style={{ marginTop: 4, color: d.textMuted }}>To fix these, use “or let the AI change the structure too”, or edit them in Design.</div>
+                  </>
+                )}
+              </div>
             )}
             {behaviour.length > 0 && (
               <div data-testid="behaviour-check" style={{ ...box, background: d.surfaceAlt, color: d.text, border: `1px solid ${behaviour.some(b => b.verdict === 'differs') ? d.warning : d.border}` }}>

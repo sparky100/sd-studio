@@ -41,11 +41,15 @@ const TRANSCRIPT_LIMIT = 40;
 // The Describe request for "Fill in equations": the promoted structure is
 // already in the model (with placeholder 0 equations/values), so Describe
 // edits it in place, using what the person said in the interview.
-export function buildFillEquationsPrompt(transcript, model = null) {
-  const lines = (transcript || [])
+export function transcriptLinesOf(transcript) {
+  return (transcript || [])
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && m.content && !m.system)
     .slice(-TRANSCRIPT_LIMIT)
     .map(m => `${m.role === 'user' ? 'Person' : 'Interviewer'}: ${m.question && m.role === 'assistant' ? m.question : m.content}`);
+}
+
+export function buildFillEquationsPrompt(transcript, model = null) {
+  const lines = transcriptLinesOf(transcript);
   const intro = `This model's structure came from a guided interview. Many of its stocks, flows, auxiliaries and constants still have placeholder equations or values of 0, so it doesn't run meaningfully yet.
 
 First check the element kinds against what the person said. A quantity that accumulates over time is a stock (in "stocks", with its starting amount in "initialEquation"); a rate that fills or drains it is a flow (in "flows", with sourceStockId/destStockId naming that stock, or null for the outside). A quantity calculated from others stays an auxiliary and a given outside value is a constant (in "constants"). If the draft has no stock at all, or a stock with no flows, or a rate that should fill or drain a stock is still an auxiliary, correct the kinds before writing equations — keep each element's id where possible so its causal links survive, and only change a kind where the interview clearly supports it. Do not invent structure the person did not describe.
