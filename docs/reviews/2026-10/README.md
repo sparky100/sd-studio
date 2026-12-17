@@ -100,7 +100,7 @@ Effort: **S** ≤ 1 day · **M** ≤ 1 week · **L** = multi-weeks. Phase 0 is a
 
 ### Where the work is
 
-*At 2026-10-21.*
+*At 2026-10-21. This table is a record; the live status is [docs/PLAN.md](../../PLAN.md).*
 
 | Phase | Status |
 |---|---|
