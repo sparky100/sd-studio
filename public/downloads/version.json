@@ -1,5 +1,5 @@
 {
-  "version": "0.8.89",
-  "notes": "FLOOR now keeps its input's units in the units check (like INTEGER and ROUND), and a table function whose points are out of x order is read in x order instead of returning a wrong value.",
-  "serverSha256": "b51a8f2229b897b6fbb9b46e671057bf1c806decbc7a2904a841e4e5970e4e2c"
+  "version": "0.8.90",
+  "notes": "The interview workflow now says to fill only empty equations, keep the person's own values, record guesses as assumptions, and compare the run with the reference mode.",
+  "serverSha256": "2ffc53b85736f9f4115fd074f7f71ad8104f21f3a986b0623c45ca5ed24c6c60"
 }

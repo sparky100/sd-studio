@@ -1,6 +1,8 @@
 // Pure helpers for the Interview tab (InterviewDesigner.jsx), kept out of the
 // component so they're testable without its supabase import chain.
 
+import { buildAddEquationsPrompt } from '../ai-designer/addEquations.js';
+
 // The hidden turn that makes the AI open the interview. Every strategy's
 // prompt already says "if there's no transcript yet, ask an opening
 // question"; this is what triggers it, so the person isn't left facing an
@@ -39,17 +41,15 @@ const TRANSCRIPT_LIMIT = 40;
 // The Describe request for "Fill in equations": the promoted structure is
 // already in the model (with placeholder 0 equations/values), so Describe
 // edits it in place, using what the person said in the interview.
-export function buildFillEquationsPrompt(transcript) {
+export function buildFillEquationsPrompt(transcript, model = null) {
   const lines = (transcript || [])
     .filter(m => m && (m.role === 'user' || m.role === 'assistant') && m.content && !m.system)
     .slice(-TRANSCRIPT_LIMIT)
     .map(m => `${m.role === 'user' ? 'Person' : 'Interviewer'}: ${m.question && m.role === 'assistant' ? m.question : m.content}`);
-  return `This model's structure came from a guided interview. Many of its stocks, flows, auxiliaries and constants still have placeholder equations or values of 0, so it doesn't run meaningfully yet.
+  const intro = `This model's structure came from a guided interview. Many of its stocks, flows, auxiliaries and constants still have placeholder equations or values of 0, so it doesn't run meaningfully yet.
 
 First check the element kinds against what the person said. A quantity that accumulates over time is a stock (in "stocks", with its starting amount in "initialEquation"); a rate that fills or drains it is a flow (in "flows", with sourceStockId/destStockId naming that stock, or null for the outside). A quantity calculated from others stays an auxiliary and a given outside value is a constant (in "constants"). If the draft has no stock at all, or a stock with no flows, or a rate that should fill or drain a stock is still an auxiliary, correct the kinds before writing equations — keep each element's id where possible so its causal links survive, and only change a kind where the interview clearly supports it. Do not invent structure the person did not describe.
 
-Then write a real equation for every flow and auxiliary, an initial value for every stock, a value for every constant, and units for each, so that the model runs and reproduces the behaviour the person described. Keep every existing element's identity, name, sub-model and causal link (correcting a kind as above); only add a helper variable where an equation genuinely needs one. Use any rough numbers and units the person gave; where they gave none, choose sensible values and list them under "parameterGuesses".
-
-What the person said in the interview:
-${lines.join('\n') || '(no transcript)'}`;
+Then write a real equation for every flow and auxiliary, an initial value for every stock, a value for every constant, and units for each, so that the model runs and reproduces the behaviour the person described. Keep every existing element's identity, name, sub-model and causal link (correcting a kind as above); only add a helper variable where an equation genuinely needs one. Use any rough numbers and units the person gave; where they gave none, choose sensible values and list them under "parameterGuesses".`;
+  return buildAddEquationsPrompt(model || {}, { intro, transcriptLines: lines.length ? lines : ['(no transcript)'] });
 }

@@ -209,8 +209,8 @@ export function quickTestRun(model) {
       if (neg >= 0) issues.push(`${name} goes negative at t=${at(neg)}.`);
     }
   }
-  if (issues.length === 0) return { status: 'ok', issues: [], message: `Quick test run: ran from t=${start} to t=${stop} with no problems.` };
-  return { status: 'issues', issues: issues.slice(0, 6), message: 'Quick test run found possible problems:' };
+  if (issues.length === 0) return { status: 'ok', issues: [], result, message: `Quick test run: ran from t=${start} to t=${stop} with no problems.` };
+  return { status: 'issues', issues: issues.slice(0, 6), result, message: 'Quick test run found possible problems:' };
 }
 
 // ── Chat persistence ────────────────────────────────────────────────────────

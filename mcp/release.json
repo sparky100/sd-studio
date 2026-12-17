@@ -1,3 +1,3 @@
 {
-  "notes": "FLOOR now keeps its input's units in the units check (like INTEGER and ROUND), and a table function whose points are out of x order is read in x order instead of returning a wrong value."
+  "notes": "The interview workflow now says to fill only empty equations, keep the person's own values, record guesses as assumptions, and compare the run with the reference mode."
 }
