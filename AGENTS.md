@@ -1,5 +1,27 @@
 # SD Studio — Sprint Log and Decisions
 
+## Describe: numeric fit to a sketched reference mode
+**Date:** December 2026 | **Status:** Complete
+
+The "Does it show the behaviour you described?" box in Add equations only
+compared the run's *shape* with the words of the reference mode. A reference
+mode with sketched points now also gets a number.
+- **`fitToSketch(model, rm, run)`** in `addEquations.js` reuses
+  `compareEmpiricalData` (so subscripts, interpolation and RMSE are the same as
+  the Run tab's comparison) on that one reference mode's sketch only.
+- **Measure:** RMSE of the run against the sketch, divided by the sketch's own
+  range (so units do not matter). **Tolerance:** up to 0.15 is "close", up to
+  0.30 is "roughly", above that is "far". Sketches are hand-drawn, so the bands
+  are wide. Only sketched points inside the run's time span count, and at least
+  two are needed; otherwise there is no fit and the words decide as before.
+- **Verdict:** a far fit is "Looks different" whatever the words say; wording
+  that disagrees with the run is still "Looks different"; otherwise a fit or a
+  matching shape is "Matches". `shapeVerdict` keeps the words-only result.
+- The box shows e.g. "Close to your sketch (typical gap 2% of its range)".
+- No MCP change (bundle unchanged, `check.mjs` passes without a bump).
+
+---
+
 ## Describe: "Add equations" is equations-only
 **Date:** December 2026 | **Status:** Complete
 

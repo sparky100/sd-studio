@@ -11,6 +11,8 @@
 //  3. after generation, put back any value the person gave that the AI
 //     changed anyway, and check the run against each reference mode.
 
+import { compareEmpiricalData } from '../../engine/compareData.js';
+
 const KINDS = [
   ['stocks', 'stock', 'initialEquation'],
   ['flows', 'flow', 'equation'],
@@ -251,6 +253,40 @@ export function expectedShapes(text) {
   return set.size ? set : null;
 }
 
+// ── Numeric fit against sketched points ─────────────────────────────────────
+
+// How close the run is to the points the person sketched. Measure: root mean
+// square error between the run (interpolated at each sketched time) and the
+// sketch, divided by the sketch's own range, so units do not matter. A
+// sketch is drawn by hand, so the bands are wide:
+//   up to 0.15 of the range: close; up to 0.30: roughly; above: far.
+// Only points inside the run's time span count, and at least two are needed.
+export const FIT_CLOSE = 0.15;
+export const FIT_ROUGH = 0.3;
+
+export function fitToSketch(model, rm, run) {
+  const sketch = (rm?.sketchData || []).filter(p => Number.isFinite(Number(p?.time)) && Number.isFinite(Number(p?.value)));
+  if (sketch.length < 2 || !run?.timeAxis?.length) return null;
+  const start = run.timeAxis[0];
+  const end = run.timeAxis[run.timeAxis.length - 1];
+  const inside = sketch.filter(p => p.time >= start && p.time <= end);
+  if (inside.length < 2) return null;
+  const only = { ...model, backingLinks: [], referenceModes: [{ ...rm, evidenceId: null, sketchData: inside }] };
+  let comparison;
+  try { comparison = compareEmpiricalData(only, run).comparisons[0]; } catch { return null; }
+  if (!comparison || !Number.isFinite(comparison.rmse)) return null;
+  const values = inside.map(p => Number(p.value));
+  const range = Math.max(...values) - Math.min(...values);
+  const scale = range > 0 ? range : Math.max(Math.abs(values[0]), 1e-12);
+  const nrmse = comparison.rmse / scale;
+  return {
+    nrmse,
+    level: nrmse <= FIT_CLOSE ? 'close' : nrmse <= FIT_ROUGH ? 'roughly' : 'far',
+    used: inside.length,
+    total: sketch.length,
+  };
+}
+
 // For each reference mode that names a variable, the shape the model's run
 // shows beside what the person described. `run` is { timeSeries, timeAxis }
 // from buildModel(model).run(). verdict: 'matches' | 'differs' | 'unchecked'.
@@ -265,12 +301,20 @@ export function checkReferenceModes(model, run) {
     if (!shape) continue;
     const described = [rm.description, rm.trendSketch].filter(Boolean).join(' — ');
     const expected = expectedShapes(described);
+    const shapeVerdict = !expected ? 'unchecked' : expected.has(shape.kind) ? 'matches' : 'differs';
+    const fit = fitToSketch(model, rm, run);
+    // The sketch is numbers, so a far fit is a difference whatever the words
+    // say; a close or rough fit counts as matching unless the words disagree.
+    const verdict = fit?.level === 'far' || shapeVerdict === 'differs' ? 'differs'
+      : fit || shapeVerdict === 'matches' ? 'matches' : 'unchecked';
     results.push({
       id: rm.id,
       variable: nameById.get(rm.variableId) || rm.variableId,
       described: clip(described, 160),
       shown: shape.text,
-      verdict: !expected ? 'unchecked' : expected.has(shape.kind) ? 'matches' : 'differs',
+      shapeVerdict,
+      fit,
+      verdict,
     });
   }
   return results;
