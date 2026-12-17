@@ -146,10 +146,8 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   return (
     <div style={{ width: '100%', textAlign: 'left', fontFamily: t.fontFamily }}>
       <div style={{ ...mutedStyle, marginBottom: t.space.sm }}>
-        Four separate questions. No score, and nothing here blocks a run or a save.
+        Four checks on this model. No score, and nothing here blocks a run or a save.
       </div>
-
-      <ApproachCard model={model} embedded />
 
       {VERDICTS.map(v => {
         const entry = assessment.verdicts?.[v.key];
@@ -293,6 +291,18 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
           </div>
         )}
       </div>}
+      </Fold>
+
+      {/* Not a check on the model: a question about the choice of tool. Last,
+          and folded, so the four verdicts lead. */}
+      <Fold
+        testId="approach-fold"
+        title="Is Loop the right tool?"
+        open={!!openKeys.approach}
+        onToggle={() => toggleKey('approach')}
+        right={<span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>Loop or a spreadsheet: what the model's structure suggests.</span>}
+      >
+        {openKeys.approach && <div style={{ paddingLeft: 18 }}><ApproachCard model={model} embedded /></div>}
       </Fold>
     </div>
   );

@@ -1,5 +1,22 @@
 # SD Studio — Sprint Log and Decisions
 
+## Assess: the four verdicts lead, the Loop-or-Excel card is last
+**Date:** December 2026 | **Status:** Complete
+
+Reported: the Assess panel's intro ("Four separate questions...") was followed
+by the Loop-or-Excel approach card, and only then the four verdicts.
+- Intro now reads "Four checks on this model. No score, and nothing here
+  blocks a run or a save."
+- Order: Sound, Robust, Substantiated, Readable (compact folds as before),
+  then Design review, then a folded **Is Loop the right tool?** holding the
+  approach card. The card renders only when opened.
+- Same fold on Overview, since it embeds the same panel.
+Tests: `AssessPanel.test.jsx` (+1 order, intro, folded card); `ApproachCard`
+and `ModelDetail.assessment` tests follow the new text/fold.
+Before/after: `docs/reviews/2026-12/assess-order-{before,after}.png`.
+No MCP-bundled code changed.
+
+---
 ## Assessment section: one type scale, left-aligned, folded
 **Date:** December 2026 | **Status:** Complete
 

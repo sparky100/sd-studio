@@ -152,3 +152,20 @@ describe('AssessPanel folds', () => {
     expect(screen.getByTestId('assess-verdict-substantiated').textContent).not.toMatch(/expand to read/);
   });
 });
+
+describe('AssessPanel order and intro', () => {
+  test('the four verdicts lead, then the design review, then a folded "Is Loop the right tool?"', () => {
+    render(<AssessPanel model={model()} result={null} />);
+    expect(screen.getByText(/^Four checks on this model\. No score, and nothing here blocks a run or a save\./)).toBeTruthy();
+    expect(screen.queryByText(/Four separate questions/)).toBeNull();
+    const ids = ['assess-verdict-sound', 'assess-verdict-robust', 'assess-verdict-substantiated', 'assess-verdict-readable', 'design-review', 'approach-fold'];
+    const nodes = ids.map(id => screen.getByTestId(id));
+    nodes.slice(1).forEach((n, i) => {
+      expect(nodes[i].compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    });
+    // Folded by default: the card's own text is not rendered until opened.
+    expect(screen.queryByTestId('approach-card')).toBeNull();
+    fireEvent.click(nodes[5].querySelector('button'));
+    expect(screen.getByTestId('approach-card')).toBeTruthy();
+  });
+});
