@@ -36682,6 +36682,16 @@ function unscoredReason(loop) {
   return `It goes through ${parts.join("; ")}${more}.`;
 }
 
+// ../src/engine/negligibleSwing.js
+var NEGLIGIBLE_RELATIVE_SWING = 1e-6;
+function isNegligibleSwing(min, max) {
+  const range = max - min;
+  if (!(range >= 0)) return false;
+  if (range === 0) return true;
+  const scale = Math.max(Math.abs(min), Math.abs(max));
+  return range <= NEGLIGIBLE_RELATIVE_SWING * scale;
+}
+
 // ../src/llm/resultsDigest.js
 var outputsOf2 = (model) => Array.isArray(model?.experimentDefaults?.outputVariables) || hasAuthoredSections(model) ? outputsOf(model) : [];
 function formatNumber3(v) {
@@ -36755,6 +36765,7 @@ function describeSeries(label, vals, timeAxis, timeUnit) {
   const range = max - min;
   const first = nums[0], last = nums.at(-1);
   if (range === 0) return `${label}: constant at ${formatNumber3(first)}`;
+  if (isNegligibleSwing(min, max)) return `${label}: steady at ${formatNumber3(last)} (varies by less than a millionth of its size, so treated as flat)`;
   const parts = [`starts ${formatNumber3(first)}`];
   const extrema = significantExtrema(nums, range * 0.05);
   const shown = extrema.slice(0, MAX_EXTREMA);
@@ -38615,7 +38626,7 @@ function oscillationChange(base, halved, { tolerance = OSCILLATION_CHANGE_TOLERA
   if (amplitudeChange > tolerance) return { reason: "amplitude", periodChange, amplitudeChange };
   return null;
 }
-var NEGLIGIBLE_SWING = 1e-6;
+var NEGLIGIBLE_SWING = NEGLIGIBLE_RELATIVE_SWING;
 function maxAbs(values) {
   let m = 0;
   for (const v of values) if (Number.isFinite(v) && Math.abs(v) > m) m = Math.abs(v);
@@ -38977,7 +38988,7 @@ function shapeOf(values) {
   const end = finite3[finite3.length - 1];
   const range = Math.max(...finite3) - Math.min(...finite3);
   const change = end - start;
-  const direction = Math.abs(change) <= range * 0.1 ? "flat" : change > 0 ? "rising" : "falling";
+  const direction = isNegligibleSwing(Math.min(...finite3), Math.max(...finite3)) || Math.abs(change) <= range * 0.1 ? "flat" : change > 0 ? "rising" : "falling";
   return { start, end, range, direction };
 }
 function conclusionFlipFindings(model, baseline, variants, { tolerance = 0.25 } = {}) {
@@ -44476,7 +44487,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.89";
+var VERSION = "0.8.90";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44790,7 +44801,7 @@ function shapeOf2(vals) {
     if (v > max) max = v;
   }
   const range = max - min;
-  if (range <= Math.abs(max) * 1e-9 || range === 0) return "flat";
+  if (isNegligibleSwing(min, max)) return "flat";
   const tol = range * 0.05;
   const turns2 = [];
   let dir = 0, ext = 0;

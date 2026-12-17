@@ -6,6 +6,7 @@
 // with WHEN, end, and how the run ends (settled, still rising, oscillating),
 // with numbers rounded the way a person would quote them. Pure.
 
+import { isNegligibleSwing } from '../engine/negligibleSwing.js';
 import { outputsOf as ticked, hasAuthoredSections } from '../engine/outputGroups.js';
 
 // The outputs the modeller chose. A model that never kept an output list has
@@ -82,6 +83,7 @@ export function describeSeries(label, vals, timeAxis, timeUnit) {
   const range = max - min;
   const first = nums[0], last = nums.at(-1);
   if (range === 0) return `${label}: constant at ${formatNumber(first)}`;
+  if (isNegligibleSwing(min, max)) return `${label}: steady at ${formatNumber(last)} (varies by less than a millionth of its size, so treated as flat)`;
   const parts = [`starts ${formatNumber(first)}`];
   const extrema = significantExtrema(nums, range * 0.05);
   const shown = extrema.slice(0, MAX_EXTREMA);

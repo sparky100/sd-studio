@@ -36,6 +36,7 @@ import { calibrateModel } from '../../src/engine/calibrate.js';
 import { applyOverrides, listOverridableVariables } from '../../src/engine/applyOverrides.js';
 import { seriesByElement } from '../../src/engine/elementSeries.js';
 import { elementVariableName } from '../../src/engine/subscriptUtils.js';
+import { isNegligibleSwing } from '../../src/engine/negligibleSwing.js';
 import { evaluateGoals } from '../../src/engine/goalsEvaluation.js';
 import { checkModelTests, testSummary, toleranceOf, testVariableName, TEST_REASON_LABEL } from '../../src/engine/modelTests.js';
 import { isInterfaceDeclared } from '../../src/engine/subModelInterface.js';
@@ -46,7 +47,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.89';
+export const VERSION = '0.8.90';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -436,7 +437,7 @@ export function shapeOf(vals) {
   let min = Infinity, max = -Infinity;
   for (const v of vals) { if (v < min) min = v; if (v > max) max = v; }
   const range = max - min;
-  if (range <= Math.abs(max) * 1e-9 || range === 0) return 'flat';
+  if (isNegligibleSwing(min, max)) return 'flat';
   const tol = range * 0.05;
   const turns = [];
   let dir = 0, ext = 0;

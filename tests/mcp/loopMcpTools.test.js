@@ -361,6 +361,9 @@ describe('trying other values', () => {
 
   test('shapes and number formatting', () => {
     expect(shapeOf([0, 1, 2, 3])).toBe('rises');
+    // a billionth of a person of drift on a million is flat, not oscillating
+    expect(shapeOf(Array.from({ length: 40 }, (_, i) => 1e6 + (i % 2 ? 1e-9 : 0)))).toBe('flat');
+    expect(shapeOf(Array.from({ length: 40 }, (_, i) => 1e6 * (1 + 0.01 * Math.sin(i))))).toBe('oscillates');
     expect(shapeOf([0, 5, 10, 5, 1])).toBe('rises, then falls');
     expect(shapeOf([0, 10, 0, 10, 0, 10, 0])).toBe('oscillates');
     expect(shapeOf([3, 3, 3])).toBe('flat');

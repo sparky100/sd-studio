@@ -52,6 +52,8 @@ function eachSeries(model, result, visit) {
 }
 
 /** Variables whose recorded series contains NaN or ±Infinity. */
+import { NEGLIGIBLE_RELATIVE_SWING } from './negligibleSwing.js';
+
 export function nonFiniteSeries(model, result) {
   const found = [];
   eachSeries(model, result, ({ id, name, element, values }) => {
@@ -193,7 +195,7 @@ export function oscillationChange(base, halved, { tolerance = OSCILLATION_CHANGE
 // orders of magnitude smaller). The scale never drops below 1, so a series that is zero
 // by design (prepay balances that are always paid off, say) and only jitters
 // at 1e-10 is not reported as ringing.
-const NEGLIGIBLE_SWING = 1e-6;
+const NEGLIGIBLE_SWING = NEGLIGIBLE_RELATIVE_SWING;
 
 function maxAbs(values) {
   let m = 0;
