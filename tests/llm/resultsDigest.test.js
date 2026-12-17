@@ -149,3 +149,17 @@ describe('output groups order the digest', () => {
     expect(modelEquations(grouped)).toContain('Margin = Cash * 2');
   });
 });
+
+describe('negligible drift is steady, not oscillating', () => {
+  const axis = Array.from({ length: 60 }, (_, i) => i);
+  test('a billionth of a person on a million is steady', () => {
+    const vals = axis.map(i => 1e6 + (i % 2 ? 1e-9 : 0));
+    const line = describeSeries('Population', vals, axis, 'year');
+    expect(line).toMatch(/steady/);
+    expect(line).not.toMatch(/oscillat|peaks|bottoms/);
+  });
+  test('a real wiggle (1%) is still oscillation', () => {
+    const vals = axis.map(i => 1e6 * (1 + 0.01 * Math.sin(i)));
+    expect(describeSeries('Population', vals, axis, 'year')).toMatch(/oscillates/);
+  });
+});

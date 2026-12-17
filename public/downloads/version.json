@@ -1,5 +1,5 @@
 {
-  "version": "0.8.89",
-  "notes": "FLOOR now keeps its input's units in the units check (like INTEGER and ROUND), and a table function whose points are out of x order is read in x order instead of returning a wrong value.",
-  "serverSha256": "b51a8f2229b897b6fbb9b46e671057bf1c806decbc7a2904a841e4e5970e4e2c"
+  "version": "0.8.90",
+  "notes": "Run summaries no longer call a flat line oscillating: drift smaller than a millionth of a series' own size is reported as steady (digest and shape words).",
+  "serverSha256": "4f2e215db59d7998c8a4b0c9df413388771501a281ec227534642da6d3734dd3"
 }
