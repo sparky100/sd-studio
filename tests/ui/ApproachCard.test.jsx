@@ -65,6 +65,9 @@ describe('ApproachCard', () => {
 
   test('Overview shows the card for a model with content, not for an empty one', () => {
     render(<OverviewTab model={runningTotal} onChange={vi.fn()} />);
+    // The card sits in a fold at the bottom of the assessment, closed at first.
+    expect(screen.queryByTestId('approach-card')).toBeNull();
+    fireEvent.click(screen.getByTestId('approach-fold').querySelector('button'));
     expect(screen.getByTestId('assessment-card').contains(screen.getByTestId('approach-card'))).toBe(true);
     expect(screen.queryByText('Excel or Loop?')).toBeNull();
     expect(screen.queryByText('How this model holds up')).toBeNull();
