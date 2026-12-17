@@ -1,3 +1,5 @@
+> **Out of date.** This describes an early version of the app. Use **[DEPLOY.md](DEPLOY.md)** to deploy Loop.
+
 # SD Studio — Pre-Deployment Checklist
 
 **Sprint:** S7 Complete  **Version:** 1.0-beta

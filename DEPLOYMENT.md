@@ -1,3 +1,5 @@
+> **Out of date.** This describes an early version of the app. Use **[DEPLOY.md](DEPLOY.md)** to deploy Loop.
+
 # SD Studio — Deployment Configuration Guide
 
 **Version:** 1.0-beta  **Date:** May 19, 2026

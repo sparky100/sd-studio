@@ -2,8 +2,6 @@
 
 Browser-based, no-code System Dynamics modelling tool implementing the Forrester-Sterman methodology.
 
-Deploy test
-
 ## Getting Started
 
 ```bash
@@ -11,6 +9,10 @@ npm install
 cp .env.example .env  # edit with your Supabase credentials
 npm run dev
 ```
+
+## Deploy your own
+
+See **[DEPLOY.md](DEPLOY.md)**: Supabase setup (platform SQL, migrations, auth), the AI proxy function, building, and hosting on Cloudflare Pages or any static host.
 
 ## Tech Stack
 
@@ -43,6 +45,7 @@ Key constraint: **three-directory separation** — `src/engine/` (pure JS), `src
 | Looking for | Go to |
 |---|---|
 | **The plan** — what is being built, in what order, and why | **[docs/PLAN.md](docs/PLAN.md)** |
+| Deploying your own copy | [DEPLOY.md](DEPLOY.md) |
 | What Loop can actually do | [docs/capability-register.md](docs/capability-register.md) |
 | What shipped, and the decisions behind it | [AGENTS.md](AGENTS.md) |
 | The architectural contract | [Claude.md](Claude.md) |
