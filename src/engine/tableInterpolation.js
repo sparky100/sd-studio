@@ -3,8 +3,16 @@
 // LOOKUP()) can import it without circular dependency risk.
 
 export function interpolateTable(tf, inputVal) {
-  const xy = tf.xyData;
+  let xy = tf.xyData;
   if (!xy || xy.length === 0) return 0;
+  // The validator rejects points that are not in increasing x order, but a
+  // runtime config can bypass it. A descending or shuffled table used to
+  // clamp or interpolate against the wrong neighbours and return a plausible
+  // wrong number, so read it in x order instead (a sorted copy; the common
+  // sorted case costs one pass and no allocation).
+  for (let i = 1; i < xy.length; i++) {
+    if (xy[i].x < xy[i - 1].x) { xy = [...xy].sort((p, q) => p.x - q.x); break; }
+  }
   // 3F (FN-07): extrapolation mode. 'clamp' (the default, and the only
   // behaviour before 3F) holds the endpoint y outside the table's range;
   // 'linear' projects the first/last segment's slope onwards (Vensim's
