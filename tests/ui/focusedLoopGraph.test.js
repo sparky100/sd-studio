@@ -241,3 +241,26 @@ describe('finding other loops', () => {
     expect(loopChoiceLabel(model, { ...numbered, label: 'B' })).toBe('Balancing · Population → Deaths');
   });
 });
+
+describe('layoutLoopRing is a circle', () => {
+  const ring = count => ({
+    nodes: Array.from({ length: count }, (_, i) => ({ id: `v${i}`, order: i })),
+    edges: Array.from({ length: count }, (_, i) => ({ id: `e${i}`, source: `v${i}`, target: `v${(i + 1) % count}` })),
+  });
+  test.each([3, 4, 5, 6, 7, 8, 9, 10, 11, 12])('the %i box centres sit on one circle', count => {
+    const layout = layoutLoopRing(ring(count));
+    const radii = Object.values(layout.positions).map(p =>
+      Math.hypot(p.x + layout.nodeWidth / 2, p.y + layout.nodeHeight / 2));
+    const mean = radii.reduce((a, b) => a + b, 0) / radii.length;
+    radii.forEach(r => expect(Math.abs(r - mean)).toBeLessThan(1.5));
+  });
+  test('a ring is no wider than it is tall once the box size is taken out', () => {
+    for (const count of [4, 8, 10, 12]) {
+      const layout = layoutLoopRing(ring(count));
+      const xs = Object.values(layout.positions).map(p => p.x + layout.nodeWidth / 2);
+      const ys = Object.values(layout.positions).map(p => p.y + layout.nodeHeight / 2);
+      const across = Math.max(...xs) - Math.min(...xs), up = Math.max(...ys) - Math.min(...ys);
+      expect(across / up).toBeLessThan(1.15);
+    }
+  });
+});

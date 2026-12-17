@@ -1,5 +1,21 @@
 # SD Studio — Sprint Log and Decisions
 
+## Explore loop: a ring is a circle
+**Date:** December 2026 | **Status:** Complete
+
+Reported with 4, 8 and 10 variable screenshots: the ring read as a flattened
+oval or rounded rectangle, its top and bottom boxes too close to the middle.
+`layoutLoopRing` stretched the x radius by 1.4 from six variables and spaced
+neighbours only 40 px apart. Now the box centres sit on a true circle (same
+radius across and up and down, no stretch) and neighbours are 70 px apart, so
+the top and bottom boxes sit higher and lower and the whole outline is round.
+Diagonal steps still head sideways, so the handles are unchanged. Rectangle
+(>12), phone column, arcs and the R/B marker untouched. UI only.
+Tests: `focusedLoopGraph.test.js` (+2: centres on one circle, across/up under
+1.15). Before/after: `docs/reviews/2026-12/loop-circle-{two,four,eight,ten}-variable-{before,after}.png`.
+
+---
+
 ## Describe: numeric fit to a sketched reference mode
 **Date:** December 2026 | **Status:** Complete
 

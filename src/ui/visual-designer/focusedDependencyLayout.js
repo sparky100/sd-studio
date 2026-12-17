@@ -276,7 +276,7 @@ export const BOUNDARY_MAX_ROWS = 8;
 
 // One feedback loop, read round in order. The dependency layout above folds a
 // loop into a single column (it is one strongly connected component), so a
-// loop gets its own: variables round an oval, clockwise from the top, with
+// loop gets its own: variables round a circle, clockwise from the top, with
 // each node's handles turned to face its neighbours. On a narrow screen the
 // loop is a single column read top to bottom, closing back up the side.
 // Returns `handles` ({ [id]: { source, target } } as 'top' | 'right' |
@@ -310,11 +310,16 @@ export function layoutLoopRing(graph, options = {}) {
   // Neighbours at least `spacing` apart (centre to centre) can't overlap:
   // two boxes overlap only when their centres are closer than the box
   // diagonal, which `spacing` exceeds. Longer loops widen into an oval,
-  // which only moves nodes further apart and suits a landscape screen.
-  const spacing = options.spacing ?? Math.hypot(nodeWidth, nodeHeight) + 40;
+  // which only moves nodes further apart.
+  const spacing = options.spacing ?? Math.hypot(nodeWidth, nodeHeight) + 70;
   const radius = count > 1 ? Math.max(options.minRadius ?? 150, spacing / (2 * Math.sin(Math.PI / count))) : 0;
-  const stretch = count >= 6 ? 1.4 : 1;
-  const side = (x, y) => Math.abs(x) >= Math.abs(y) ? (x >= 0 ? 'right' : 'left') : (y >= 0 ? 'bottom' : 'top');
+  // The node centres sit on a true circle (the same radius across and up and
+  // down), so the ring reads as a circle. An oval from 6 variables made the
+  // top and bottom boxes sit too close to the middle, and the outline read as
+  // a rounded rectangle.
+  const stretch = 1;
+  // A diagonal step (a tie) heads sideways, so the handles read the same as on an oval.
+  const side = (x, y) => Math.abs(x) >= Math.abs(y) - 1e-9 ? (x >= 0 ? 'right' : 'left') : (y >= 0 ? 'bottom' : 'top');
   const opposite = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' };
   // A two-variable loop sits side by side, so it reads left to right and
   // its two links arch over the top and back underneath: a landscape oval.
