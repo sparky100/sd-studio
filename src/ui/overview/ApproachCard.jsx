@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import t from '../shared/tokens.js';
-import { SubHeading } from '../shared/Heading.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { analyseApproach } from '../../engine/approachAnalysis.js';
 import { useSimulation } from '../execute/useSimulation.js';
@@ -41,9 +40,9 @@ export default function ApproachCard({ model, embedded = false, readOnly = false
 
   return (
     <section data-testid="approach-card" aria-label="Modelling approach" style={embedded ? { borderTop: `1px solid ${d.border}`, padding: `${t.space.sm} 0` } : { padding: t.space.md, background: d.surfaceAlt, border: `1px solid ${d.border}`, borderLeft: `4px solid ${color}`, borderRadius: t.radius.md }}>
-      <SubHeading as="div" style={{ marginBottom: t.space.xs }}>Modelling approach — Loop or Excel?</SubHeading>
-      <div data-testid="approach-verdict" style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{analysis.headline}</div>
-      <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.xs, lineHeight: t.lineHeight.loose }}>{analysis.summary}</div>
+      <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text, marginBottom: t.space.xs }}>Modelling approach — Loop or Excel?</div>
+      <div data-testid="approach-verdict" style={{ fontSize: t.fontSize.sm, color: d.text }}>{analysis.headline}</div>
+      <div style={{ fontSize: t.fontSize.sm, color: d.textMuted, marginTop: t.space.xs, lineHeight: t.lineHeight.normal }}>{analysis.summary}</div>
       <div style={{ ...small, marginTop: t.space.xs }}>
         {analysis.fromRun ? 'From the model’s structure and a run.' : 'From the model’s structure.'}
         {sim.status === 'error' && <span style={{ color: d.danger }}> The run failed: {sim.error}</span>}
@@ -62,7 +61,7 @@ export default function ApproachCard({ model, embedded = false, readOnly = false
         <div data-testid="approach-reasons" style={{ marginTop: t.space.sm }}>
           <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: t.space.xs }}>
             {analysis.reasons.map((r, i) => (
-              <li key={i} style={{ display: 'flex', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text, lineHeight: t.lineHeight.loose }}>
+              <li key={i} style={{ display: 'flex', gap: t.space.sm, fontSize: t.fontSize.sm, color: d.text, lineHeight: t.lineHeight.normal }}>
                 <span aria-label={r.favours === 'loop' ? 'Points to Loop' : r.favours === 'excel' ? 'Points to a spreadsheet' : 'Note'} title={r.favours === 'loop' ? 'Points to Loop' : r.favours === 'excel' ? 'Points to a spreadsheet' : ''} style={{ color: r.favours === 'loop' ? d.success : d.textMuted, flexShrink: 0 }}>{MARK[r.favours]}</span>
                 <span>{r.text}</span>
               </li>

@@ -1,5 +1,24 @@
 # SD Studio — Sprint Log and Decisions
 
+## Assessment section: one type scale, left-aligned, folded
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a screenshot: on Overview the Model Assessment block mixed
+several font sizes and sat indented while the rest of the page was left
+aligned. `AssessPanel` carried its own page padding and a second title
+("Assess this model"); the approach card used 11px caps for its title and 11px
+for its summary beside 12px verdicts.
+- One ladder: 12px semibold titles, 12px body, 11px muted hints only.
+- No extra padding or title: the block lines up with Description and Notes.
+- Each verdict (Sound, Robust, Substantiated, Readable) and the Design review
+  are folds. The headline of every verdict stays visible; the findings, and
+  the design list, open on click and start closed. The step-size button and
+  the AI buttons stay visible.
+Tests: `tests/ui/AssessPanel.test.jsx` (+1, others expand first).
+Before/after: `docs/reviews/2026-12/assessment-tidy-{collapsed,expanded}.png`.
+No MCP-bundled code changed.
+
+---
 ## Function test coverage: the gaps an audit found
 **Date:** December 2026 | **Status:** Complete
 

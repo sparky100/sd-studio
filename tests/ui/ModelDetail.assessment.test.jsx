@@ -44,7 +44,7 @@ function model() {
 async function open(m = model()) {
   loaded.model = m;
   render(<ModelDetail modelId="m1" userId="u1" onBackToLibrary={() => {}} onSignOut={() => {}} />);
-  await screen.findByText('Assess this model');
+  await screen.findByText(/Four separate questions/);
 }
 
 describe('Overview → Assess wiring', () => {
@@ -53,7 +53,7 @@ describe('Overview → Assess wiring', () => {
     expect(calls).not.toHaveBeenCalled();
     expect(screen.queryByText(/before this model can run/)).toBeNull();
     expect(screen.queryByRole('button', { name: /model cannot run/ })).toBeNull();
-    expect(screen.getByText('Assess this model')).toBeTruthy();
+    expect(screen.getByText(/Four separate questions/)).toBeTruthy();
     expect(screen.queryByText('Finish main run')).toBeNull();
     expect(calls).not.toHaveBeenCalled();
   });
