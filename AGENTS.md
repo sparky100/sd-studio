@@ -1,5 +1,21 @@
 # SD Studio — Sprint Log and Decisions
 
+## Delays built from stocks count as delays
+**Date:** December 2026 | **Status:** Complete
+
+Reported on the Heat Pumps Installations model: the design review said "No
+feedback loop contains a delay or smoothing", though its capacity loop runs
+through a training pipeline (`teams_in_training / training_time`) and an order
+backlog (`waiting_homes / minimum_delivery_time`). `approachAnalysis.js` only
+counted DELAY/SMOOTH function calls. It now also marks a stock as a delay when
+it has an inflow and an outflow into another stock whose equation divides the
+stock by something (a first-order material delay, what DELAY1 hides). A stock
+that only drains to a cloud stays decay, so single-stock decay is still
+"simple". Tests: `tests/engine/approachAnalysis.test.js` (+2).
+MCP 0.8.88.
+
+---
+
 ## Equation box: the height follows the width
 **Date:** December 2026 | **Status:** Complete
 

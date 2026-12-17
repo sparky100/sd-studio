@@ -78,6 +78,48 @@ describe('analyseApproach — structure', () => {
     expect(a.reasons.some(r => /delays or smoothing/.test(r.text))).toBe(true);
   });
 
+  test('a pipeline stock (material delay built from stocks) counts as a delay', () => {
+    // backlog → capacity (training pipeline) → completions: two stages
+    // passed on at stock / time, inside the capacity-planning loop.
+    const m = {
+      ...base,
+      stocks: [
+        { id: 'w', name: 'waiting', initialEquation: '100' },
+        { id: 't', name: 'trainees', initialEquation: '0' },
+        { id: 'a', name: 'teams', initialEquation: '10' },
+        { id: 'd', name: 'done', initialEquation: '0' },
+      ],
+      flows: [
+        { id: 'o', name: 'orders', equation: '50', destStockId: 'w' },
+        { id: 'i', name: 'installs', equation: 'MIN(waiting / min_time, teams * 5)', sourceStockId: 'w', destStockId: 'd' },
+        { id: 'r', name: 'recruits', equation: 'MAX(0, waiting / 5 - teams) / 1', destStockId: 't' },
+        { id: 'q', name: 'qualifying', equation: 'trainees / training_time', sourceStockId: 't', destStockId: 'a' },
+        { id: 'x', name: 'exits', equation: 'teams / working_life', sourceStockId: 'a' },
+      ],
+      constants: [
+        { id: 'c1', name: 'min_time', value: 0.1 },
+        { id: 'c2', name: 'training_time', value: 1.5 },
+        { id: 'c3', name: 'working_life', value: 15 },
+      ],
+    };
+    const a = analyseApproach(m);
+    const g = a.structure.groups.find(x => x.kind === 'coupled');
+    expect(g.delays.sort()).toEqual(['trainees', 'waiting']);
+    // Draining to a cloud is decay, not a delay.
+    expect(g.delays).not.toContain('teams');
+    expect(a.suggestions.join(' ')).not.toMatch(/No loop has a delay/);
+  });
+
+  test('a single stock draining itself is still simple, not a delay', () => {
+    const m = {
+      ...base,
+      stocks: [{ id: 's', name: 'level', initialEquation: '100' }],
+      flows: [{ id: 'f', name: 'drain', equation: 'level / tau', sourceStockId: 's' }],
+      constants: [{ id: 'c', name: 'tau', value: 4 }],
+    };
+    expect(analyseApproach(m).structure.groups.every(g => g.kind === 'simple' && g.delays.length === 0)).toBe(true);
+  });
+
   test('an empty model is spreadsheet work and does not throw', () => {
     expect(analyseApproach({}).verdict).toBe('excel');
     expect(analyseApproach(null).verdict).toBe('excel');

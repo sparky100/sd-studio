@@ -110,7 +110,36 @@ export function buildDependencyGraph(model) {
     add(input, t.id);
   }
   for (const s of stocks) nodes.get(s.id).traits = { delay: false, nonlinear: false, timeDriven: false };
+  // A delay built from stocks and flows, not a DELAY function: a stock that
+  // fills from an inflow and passes its contents on to another stock at
+  // `stock / time` (a pipeline, backlog or training stage). That is a
+  // first-order material delay, the same structure DELAY1 hides.
+  for (const s of materialDelayStocks(stocks, flows, allNames)) nodes.get(s.id).traits.delay = true;
   return { nodes, edges };
+}
+
+// Stocks that hold material for a while on its way to another stock: they
+// have an inflow, and an outflow into another stock whose equation divides
+// the stock by something (`stock / time`, also inside MIN/MAX). A stock that
+// only drains to a cloud is decay, not a delay, so it isn't counted.
+function materialDelayStocks(stocks, flows, allNames) {
+  const byId = new Map(stocks.map(s => [s.id, s]));
+  const filled = new Set(flows.map(f => f.destStockId).filter(Boolean));
+  const out = new Set();
+  for (const f of flows) {
+    const src = byId.get(f.sourceStockId);
+    if (!src || !byId.has(f.destStockId) || !filled.has(src.id)) continue;
+    const ast = parse(f.equation, allNames);
+    if (ast && dividesStock(ast, src.name)) out.add(src);
+  }
+  return [...out];
+}
+
+function dividesStock(node, name) {
+  if (!node) return false;
+  if (node.type === 'BinOp' && node.op === '/' && node.left?.type === 'Var' && node.left.name === name) return true;
+  return dividesStock(node.left, name) || dividesStock(node.right, name) || dividesStock(node.operand, name)
+    || (node.args || []).some(a => dividesStock(a, name));
 }
 
 // Tarjan's strongly connected components, iterative (large models would
