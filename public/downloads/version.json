@@ -1,5 +1,5 @@
 {
   "version": "0.8.85",
   "notes": "Interview and Describe guidance now define what belongs in stocks, flows, auxiliaries and constants, require rates that fill or drain stocks to be flows, and have causal mapping formalise stocks and flows rather than leaving every quantity as a candidate variable.",
-  "serverSha256": "b20649e66dbee3266f20b8669da427ca173b70184d35c949ac49ccb6ca50e979"
+  "serverSha256": "b11926c423888ea08049e5e9a48be8b69ab4cf24e093dce82160dc06d4ba954e"
 }
