@@ -222,6 +222,24 @@ describe('opening a loop from Design', () => {
     expect(within(inspector).getByRole('button', { name: 'Explore loop' })).toBeTruthy();
   });
 
+  test('a selected loop shows a "Show all" chip on the canvas that clears it', () => {
+    render(<VisualDesigner model={model} onChange={vi.fn()} />);
+    expect(screen.queryByRole('status', { name: 'Highlight filter' })).toBeNull();
+    selectLoop();
+    const chip = screen.getByRole('status', { name: 'Highlight filter' });
+    expect(chip.textContent).toMatch(/Showing loop/);
+    fireEvent.click(within(chip).getByRole('button', { name: 'Show all' }));
+    expect(screen.queryByRole('status', { name: 'Highlight filter' })).toBeNull();
+  });
+
+  test('Escape clears a selected loop too', () => {
+    render(<VisualDesigner model={model} onChange={vi.fn()} />);
+    selectLoop();
+    expect(screen.getByRole('status', { name: 'Highlight filter' })).toBeTruthy();
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(screen.queryByRole('status', { name: 'Highlight filter' })).toBeNull();
+  });
+
   test('the canvas Focus button opens the selected loop', () => {
     render(<VisualDesigner model={model} onChange={vi.fn()} />);
     selectLoop();
