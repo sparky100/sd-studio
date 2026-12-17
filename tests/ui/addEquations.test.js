@@ -1,7 +1,7 @@
 import { describe, test, expect } from 'vitest';
 import {
   isPlaceholder, findPlaceholders, buildModelContext, buildAddEquationsPrompt,
-  protectGivenValues, describeShape, expectedShapes, checkReferenceModes,
+  protectGivenValues, describeShape, expectedShapes, checkReferenceModes, fitToSketch,
 } from '../../src/ui/ai-designer/addEquations.js';
 import { buildFillEquationsPrompt } from '../../src/ui/interview-designer/interviewHelpers.js';
 
@@ -93,5 +93,46 @@ describe('reference-mode check', () => {
     expect(checkReferenceModes(model(), run)[0]).toMatchObject({ verdict: 'matches', variable: 'customers' });
     const falling = { timeSeries: { s1: Array.from({ length: 50 }, (_, i) => 100 - i) } };
     expect(checkReferenceModes(model(), falling)[0].verdict).toBe('differs');
+  });
+
+  describe('numeric fit to a sketch', () => {
+    const timeAxis = Array.from({ length: 101 }, (_, i) => i);
+    const sketchModel = (sketchData, description = '') => ({
+      ...model(),
+      referenceModes: [{ id: 'r1', variableId: 's1', description, sketchData }],
+    });
+    const at = fn => sketchData => sketchData.map(p => ({ time: p.time, value: fn(p.time) }));
+    const pts = [0, 20, 40, 60, 80, 100].map(time => ({ time, value: 0 }));
+    const runOf = fn => ({ timeAxis, timeSeries: { s1: timeAxis.map(fn) } });
+    const sig = t => 1000 / (1 + Math.exp(-(t - 50) / 8));
+
+    test('close when the run follows the sketch, with the measure reported', () => {
+      const m = sketchModel(at(sig)(pts));
+      const fit = fitToSketch(m, m.referenceModes[0], runOf(sig));
+      expect(fit.level).toBe('close');
+      expect(fit.nrmse).toBeLessThan(0.01);
+      expect(fit.used).toBe(6);
+    });
+    test('roughly when it is off by about a fifth of the range, far when the run goes the other way', () => {
+      const m = sketchModel(at(sig)(pts));
+      const shifted = t => sig(t) + 220; // sketch range is about 1000, so the gap is about 0.2
+      expect(fitToSketch(m, m.referenceModes[0], runOf(shifted)).level).toBe('roughly');
+      const result = checkReferenceModes(m, runOf(t => 1000 - sig(t)));
+      expect(result[0].fit.level).toBe('far');
+      expect(result[0].verdict).toBe('differs');
+    });
+    test('a sketch alone gives a verdict; points beyond the run are left out; too few means no fit', () => {
+      const m = sketchModel(at(sig)(pts));
+      expect(checkReferenceModes(m, runOf(sig))[0]).toMatchObject({ verdict: 'matches', shapeVerdict: 'unchecked' });
+      const wide = sketchModel(at(sig)([0, 50, 100, 150, 200].map(time => ({ time, value: 0 }))));
+      expect(fitToSketch(wide, wide.referenceModes[0], runOf(sig))).toMatchObject({ used: 3, total: 5 });
+      const few = sketchModel(at(sig)([{ time: 10, value: 0 }, { time: 500, value: 0 }]));
+      expect(fitToSketch(few, few.referenceModes[0], runOf(sig))).toBeNull();
+      expect(checkReferenceModes(few, runOf(sig))[0].fit).toBeNull();
+    });
+    test('words that disagree still win over a good fit', () => {
+      const m = sketchModel(at(sig)(pts), 'collapses');
+      expect(checkReferenceModes(m, runOf(sig))[0].verdict).toBe('differs');
+    });
   });
 });

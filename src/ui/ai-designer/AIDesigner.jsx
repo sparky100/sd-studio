@@ -507,7 +507,13 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
                 <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
                   {behaviour.map(b => (
                     <li key={b.id || b.variable}>
-                      <span style={{ fontWeight: t.fontWeight.semibold }}>{b.variable}</span>: you described “{b.described}”; the run {b.shown}.{' '}
+                      <span style={{ fontWeight: t.fontWeight.semibold }}>{b.variable}</span>: {b.described ? <>you described “{b.described}”; </> : 'you sketched a curve; '}the run {b.shown}.{' '}
+                      {b.fit && (
+                        <span data-testid="fit-note" style={{ color: b.fit.level === 'far' ? d.warning : d.textMuted }}>
+                          {b.fit.level === 'close' ? 'Close to your sketch' : b.fit.level === 'roughly' ? 'Roughly follows your sketch' : 'Far from your sketch'}
+                          {' '}(typical gap {Math.round(b.fit.nrmse * 100)}% of its range{b.fit.used < b.fit.total ? `, ${b.fit.used} of ${b.fit.total} points are inside the run` : ''}).{' '}
+                        </span>
+                      )}
                       {b.verdict === 'matches' && <span style={{ color: d.success }}>Matches.</span>}
                       {b.verdict === 'differs' && <span style={{ color: d.warning }}>Looks different — ask for the change you want, or reject.</span>}
                       {b.verdict === 'unchecked' && <span style={{ color: d.textMuted }}>Compare by eye.</span>}
