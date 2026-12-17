@@ -104,3 +104,28 @@ describe('EquationEditor pattern templates', () => {
     expect(screen.getByText(/This will replace the current equation/)).toBeTruthy();
   });
 });
+
+describe('EquationEditor height follows its width', () => {
+  test('a long formula grows to two lines when the box gets narrower', () => {
+    const observers = [];
+    const OrigRO = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(cb) { this.cb = cb; observers.push(this); }
+      observe() {}
+      disconnect() {}
+    };
+    try {
+      render(<EquationEditor value="MAX(0, (desired_capacity / jobs_per_team - active_teams) / recruitment_time)" onChange={() => {}} variableNames={new Set()} />);
+      const input = screen.getByPlaceholderText('Enter equation…');
+      // First layout: wide, one line.
+      expect(input.style.height).toBe('34px');
+      // The panel narrows, so the text now needs two lines.
+      Object.defineProperty(input, 'clientWidth', { configurable: true, value: 300 });
+      Object.defineProperty(input, 'scrollHeight', { configurable: true, value: 56 });
+      observers.forEach((o) => o.cb([]));
+      expect(input.style.height).toBe('56px');
+    } finally {
+      globalThis.ResizeObserver = OrigRO;
+    }
+  });
+});

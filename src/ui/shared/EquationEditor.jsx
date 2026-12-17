@@ -219,14 +219,43 @@ export default function EquationEditor({ value, onChange, variableNames = new Se
   // Auto-grows the editor vertically: a formula longer than the current column
   // width wraps onto extra lines (the highlight overlay wraps identically)
   // instead of scrolling horizontally out of view.
-  useEffect(() => {
-    const el = inputRef.current;
+  function fitHeight(el) {
     if (!el) return;
     el.style.height = 'auto';
     el.style.height = `${Math.max(el.scrollHeight, 34)}px`;
     syncHighlightScroll(el);
+  }
+  useEffect(() => {
+    fitHeight(inputRef.current);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [value]);
+
+  // The height must also follow the editor's width. Measured only when the
+  // value changes, a formula first laid out while its panel was hidden or
+  // wider (an inspector still opening, a collapsed section) kept a one-line
+  // box while the overlay wrapped onto a second line underneath the buttons.
+  // Refit whenever the width changes, and once the mono font has loaded.
+  useEffect(() => {
+    const el = inputRef.current;
+    if (!el) return undefined;
+    let lastWidth = el.clientWidth;
+    let ro = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver(() => {
+        const w = el.clientWidth;
+        if (w === lastWidth) return; // our own height change, not a resize
+        lastWidth = w;
+        fitHeight(el);
+      });
+      ro.observe(el);
+    }
+    let cancelled = false;
+    if (typeof document !== 'undefined' && document.fonts && document.fonts.ready) {
+      document.fonts.ready.then(() => { if (!cancelled) fitHeight(el); });
+    }
+    return () => { cancelled = true; if (ro) ro.disconnect(); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const validate = useCallback((v) => {
     if (!v || v.trim() === '') { setParseState(null); setParseError(''); return; }

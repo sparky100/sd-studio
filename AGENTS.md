@@ -1,5 +1,21 @@
 # SD Studio — Sprint Log and Decisions
 
+## Equation box: the height follows the width
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a screenshot: in the Inspector a long equation sat in a one-line
+box, with its second line showing through underneath the Insert buttons. The
+editor grew its height only when the value changed, so a formula first laid
+out while its panel was wider (or hidden, or before the mono font loaded) kept
+a one-line height when the panel narrowed, while the highlight overlay
+wrapped. `EquationEditor.jsx` now refits on any width change (ResizeObserver,
+ignoring its own height changes) and once `document.fonts.ready` resolves.
+Test: `tests/ui/EquationEditor.test.jsx` (+1, fails without the fix).
+Before/after: `docs/reviews/2026-12/equation-wrap-{before,after}.png`.
+No MCP-bundled code changed.
+
+---
+
 ## Design review: a short ranked list, and an optional plain-English write-up
 **Date:** December 2026 | **Status:** Complete
 
