@@ -14,6 +14,12 @@ export function relativeTime(dateStr) {
   return new Date(dateStr).toLocaleDateString();
 }
 
+// The model as a checkpoint stores it (same shape as "Save Version").
+export function checkpointJson(model) {
+  const { id, name, description, ...model_json } = model;
+  return { ...model_json, name, description };
+}
+
 export default function VersionHistoryPanel({ modelId, userId, model, onRestore }) {
   const { C: d } = useTheme();
   const [versions, setVersions] = useState([]);
@@ -21,6 +27,7 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
   const [saveLabel, setSaveLabel] = useState('');
   const [saving, setSaving] = useState(false);
   const [restoreConfirmId, setRestoreConfirmId] = useState(null);
+  const [restoreError, setRestoreError] = useState('');
 
   function reload() {
     setLoading(true);
@@ -31,8 +38,7 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
   async function handleSave() {
     setSaving(true);
     const label = saveLabel.trim() || `Version — ${new Date().toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })}`;
-    const { id, name, description, ...model_json } = model;
-    await createModelVersion(modelId, userId, label, { ...model_json, name, description });
+    await createModelVersion(modelId, userId, label, checkpointJson(model));
     setSaveLabel('');
     setSaving(false);
     reload();
@@ -48,10 +54,24 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
     setVersions(vs => vs.filter(v => v.id !== id));
   }
 
+  // Restore is applied through the normal edit path, so autosave will write it
+  // over the current model. Checkpoint the current model first, and stop if
+  // that fails, so nothing is lost.
   async function handleRestore(id) {
+    setRestoreError('');
     const { data } = await getModelVersion(id);
-    if (data) onRestore(data.model_json);
+    if (!data) { setRestoreConfirmId(null); return; }
+    const target = versions.find(v => v.id === id);
+    const stamp = new Date().toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' });
+    const { error } = await createModelVersion(modelId, userId, `Before restoring "${target?.label || 'version'}" — ${stamp}`, checkpointJson(model));
+    if (error) {
+      setRestoreError('Could not save a checkpoint of the current model, so nothing was restored. Try again.');
+      setRestoreConfirmId(null);
+      return;
+    }
+    onRestore(data.model_json);
     setRestoreConfirmId(null);
+    reload();
   }
 
   return React.createElement('div', { style: { padding: t.space.lg, maxWidth: '640px' } },
@@ -104,6 +124,7 @@ export default function VersionHistoryPanel({ modelId, userId, model, onRestore 
           )),
         ),
     restoreConfirmId && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.warning, marginTop: t.space.sm } },
-      'Restoring replaces the working model with this version. Nothing is overwritten in the database until you press Save.'),
+      'Restoring replaces the working model with this version and autosave will save it. Your current model is saved as a new version first, so you can come back to it.'),
+    restoreError && React.createElement('p', { style: { fontSize: t.fontSize.xs, color: d.danger, marginTop: t.space.sm } }, restoreError),
   );
 }
