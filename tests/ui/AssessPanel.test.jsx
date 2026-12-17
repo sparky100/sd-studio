@@ -149,6 +149,6 @@ describe('AssessPanel folds', () => {
     expect(head.getAttribute('aria-expanded')).toBe('false');
     fireEvent.click(head);
     expect(head.getAttribute('aria-expanded')).toBe('true');
-    expect(screen.queryByText(/expand to read/)).not.toBeNull(); // other verdicts still folded
+    expect(screen.getByTestId('assess-verdict-substantiated').textContent).not.toMatch(/expand to read/);
   });
 });
