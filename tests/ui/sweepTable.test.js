@@ -23,3 +23,18 @@ describe('changeFromBase', () => {
     expect(changeFromBase(NaN, 1)).toBe('—');
   });
 });
+
+import { behaviourChanges } from '../../src/ui/execute/sweepTable.js';
+describe('behaviourChanges', () => {
+  test('names each neighbouring pair whose shape differs', () => {
+    const rows = [
+      { label: 'a', shape: 'rises' }, { label: 'b', shape: 'rises' },
+      { label: 'c', shape: 'rises, then falls' }, { label: 'd', shape: '—' }, { label: 'e', shape: 'rises, then falls' },
+    ];
+    const c = behaviourChanges(rows);
+    expect(c.length).toBe(1);
+    expect(c[0].from.label).toBe('b');
+    expect(c[0].to.label).toBe('c');
+    expect(behaviourChanges([])).toEqual([]);
+  });
+});

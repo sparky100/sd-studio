@@ -12,7 +12,8 @@ import { isBooleanConstant } from './resultsSeries.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
 import { tornadoParameters, buildTornadoRuns, tornadoRows, DEFAULT_TORNADO_PCT, MAX_TORNADO_PARAMS } from './tornado.js';
-import { baseRunIndex, changeFromBase } from './sweepTable.js';
+import { baseRunIndex, changeFromBase, behaviourChanges } from './sweepTable.js';
+import { shapeOf } from '../../engine/runShape.js';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
@@ -521,12 +522,16 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     // Not Math.min/max(...vals) — same "blows V8's call-stack limit past
     // ~100k elements" risk HEATMAP_STATS.min/max above already guards against.
     return {
-      r, final: vals.at(-1), isBase: i === baseIdx,
+      r, final: vals.at(-1), isBase: i === baseIdx, shape: shapeOf(vals), label: r.label,
       lo: vals.length ? vals.reduce((a, b) => Math.min(a, b), Infinity) : null,
       hi: vals.length ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : null,
     };
   }).filter(Boolean);
   const baseRow = tableRows.find(row => row.isBase && typeof row.final === 'number') || null;
+  // Behaviour: a run whose shape differs from the base (else from the first
+  // run) is flagged, and the places the shape changes along the sweep are named.
+  const shapeRef = (baseRow || tableRows[0])?.shape;
+  const changes = behaviourChanges(tableRows);
   const heatmapGrid = status === 'complete' && results && gridDims
     ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey], outputElement || null)
     : null;
@@ -958,6 +963,11 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
               timeUnit={model?.experimentDefaults?.timeUnit}
               exportFilename={`sensitivity_${param?.name || 'sweep'}.png`}
             />
+            {changes.length > 0 && (
+              <p role="status" style={{ fontSize: t.fontSize.sm, color: d.text, margin: `${t.space.lg} 0 0` }}>
+                {`Behaviour changes ${changes.length === 1 ? 'once' : `${changes.length} times`} across this sweep: ${changes.slice(0, 3).map(c => `between ${c.from.label} (${c.from.shape}) and ${c.to.label} (${c.to.shape})`).join('; ')}${changes.length > 3 ? '; …' : ''}.`}
+              </p>
+            )}
             <div style={{ overflowX: 'auto', marginTop: t.space.lg }}>
               <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
                 <thead>
@@ -967,16 +977,18 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                     {baseRow && <th style={sensTh} title="Difference in the final value from the base run">vs base</th>}
                     <th style={sensTh}>Min</th>
                     <th style={sensTh}>Max</th>
+                    <th style={sensTh} title="What the output does over the run">Behaviour</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {tableRows.map(({ r, final, lo, hi, isBase }) => (
+                  {tableRows.map(({ r, final, lo, hi, isBase, shape }) => (
                     <tr key={r.label} style={isBase ? { background: d.surfaceAlt } : undefined}>
                       <td style={{ ...sensTd, whiteSpace: 'nowrap', fontWeight: isBase ? t.fontWeight.semibold : undefined }}>{r.label}{isBase ? ' · base' : ''}</td>
                       <td style={sensTd} title={typeof final === 'number' ? String(final) : undefined}>{formatMetricNumber(final)}</td>
                       {baseRow && <td style={sensTd}>{isBase ? '—' : changeFromBase(final, baseRow.final)}</td>}
                       <td style={sensTd} title={typeof lo === 'number' ? String(lo) : undefined}>{formatMetricNumber(lo)}</td>
                       <td style={sensTd} title={typeof hi === 'number' ? String(hi) : undefined}>{formatMetricNumber(hi)}</td>
+                      <td style={{ ...sensTd, whiteSpace: 'nowrap', ...(shape !== shapeRef ? { color: d.text, fontWeight: t.fontWeight.semibold } : {}) }} title={shape !== shapeRef ? `Different from ${baseRow ? 'the base run' : 'the first run'}: ${shapeRef}` : undefined}>{shape}{shape !== shapeRef ? ' ⚑' : ''}</td>
                     </tr>
                   ))}
                 </tbody>

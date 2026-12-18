@@ -1,5 +1,25 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sensitivity: runs that change the output's behaviour are flagged
+**Date:** December 2026 | **Status:** Complete
+
+A parameter that tips a model from growth to overshoot matters more than a
+change in the end value, and the MCP's sweep already said so in words; the tab
+did not. The 1-parameter run table gains a **Behaviour** column (rises, falls,
+rises then falls, oscillates, flat) and:
+- a run whose shape differs from the base run's (else the first run's) is
+  bold and marked ⚑;
+- a line above the table names where the shape changes along the sweep
+  ("between g = 1 (rises) and g = 1.25 (rises, then falls)"; `behaviourChanges`
+  in `sweepTable.js`).
+`shapeOf` moved from `mcp/src/tools.js` to `src/engine/runShape.js` (the MCP
+re-exports it), so the tab and `loop_sensitivity` use one definition. MCP
+**0.8.93** repacked; its wording is unchanged.
+Tests: `sweepTable.test.js`, `SensitivityPanel.format.test.jsx`. Stacked on the
+tornado change (#492). The 2-parameter heatmap and tornado mode have no
+behaviour flags yet.
+
+---
 ## Sensitivity: a one-at-a-time tornado
 **Date:** December 2026 | **Status:** Complete
 

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.92",
-  "notes": "The interview workflow says to fill empty equations with update operations so structure cannot change, and to report structure problems instead of fixing them unasked.",
-  "serverSha256": "6e5bfe4b34255331276af2bf7801b0bb65515535be8f2068c3bff215a17693c9"
+  "version": "0.8.93",
+  "notes": "No change to what the tools say: the run-shape wording (rises, falls, oscillates...) moved into the app's shared engine so the Sensitivity tab can use it too.",
+  "serverSha256": "0d14b62703fd46e6658717fc1afc1878cec0c7a88b8ea0d2baab75d47567b4d0"
 }
