@@ -11,6 +11,7 @@ import { buildRow } from './chartRow.js';
 import { isBooleanConstant } from './resultsSeries.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
+import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
 import { getSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -765,9 +766,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                       {row.map((cell, ia) => (
                         <td
                           key={ia}
-                          title={cell.error ? `${cell.label}: ${cell.error}` : cell.label}
+                          title={cell.error ? `${cell.label}: ${cell.error}` : `${cell.label}${typeof cell.value === 'number' ? ` → ${cell.value}` : ''}`}
                           style={{ ...sensTd, minWidth: '64px', textAlign: 'center', background: heatmapCellColor(cell.value, heatmapRange.min, heatmapRange.max, d) }}
-                        >{typeof cell.value === 'number' ? cell.value.toFixed(2) : '—'}</td>
+                        >{formatMetricNumber(cell.value)}</td>
                       ))}
                     </tr>
                   ))}
@@ -874,9 +875,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                     return (
                       <tr key={r.label}>
                         <td style={{ ...sensTd, whiteSpace: 'nowrap' }}>{r.label}</td>
-                        <td style={sensTd}>{typeof final === 'number' ? final.toFixed(4) : '—'}</td>
-                        <td style={sensTd}>{typeof lo === 'number' ? lo.toFixed(4) : '—'}</td>
-                        <td style={sensTd}>{typeof hi === 'number' ? hi.toFixed(4) : '—'}</td>
+                        <td style={sensTd} title={typeof final === 'number' ? String(final) : undefined}>{formatMetricNumber(final)}</td>
+                        <td style={sensTd} title={typeof lo === 'number' ? String(lo) : undefined}>{formatMetricNumber(lo)}</td>
+                        <td style={sensTd} title={typeof hi === 'number' ? String(hi) : undefined}>{formatMetricNumber(hi)}</td>
                       </tr>
                     );
                   })}
