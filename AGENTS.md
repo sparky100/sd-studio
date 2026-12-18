@@ -1,5 +1,22 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sensitivity: the run table marks the base run and shows the change from it
+**Date:** December 2026 | **Status:** Complete
+
+The 1-parameter sweep's table listed Final, Min and Max with no units and no
+reference, so "how much did the answer move?" was mental arithmetic.
+- The header names the output's units ("Final value (people)").
+- The run whose swept value equals the parameter's own value is marked
+  "· base" and shaded (`baseRunIndex` in `sweepTable.js`; the sweep's values
+  are snapshotted at run time, so editing the range afterwards cannot move it).
+- A **vs base** column gives each other run's final value as a signed
+  difference and percentage ("+30 (+30%)", `changeFromBase`). It appears only
+  when the sweep passes through the base value; a base of zero shows the
+  difference alone.
+Tests: `tests/ui/sweepTable.test.js`, `SensitivityPanel.format.test.jsx`.
+UI only, no MCP change. Stacked on the number-format change (#490).
+
+---
 ## Sensitivity: results use the app's number ladder
 **Date:** December 2026 | **Status:** Complete
 

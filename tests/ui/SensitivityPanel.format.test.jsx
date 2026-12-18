@@ -40,3 +40,21 @@ describe('Sensitivity results number format', () => {
     expect(document.body.textContent).not.toMatch(/\.0000/);
   });
 });
+
+describe('Sensitivity run table: base run and change', () => {
+  test('marks the base run, shows units and the change from base', () => {
+    // g = 1 is the model's own value; default sweep is 0.5..1.5 in 5 steps, so the third run is the base.
+    batch = {
+      run: vi.fn(), cancel: vi.fn(), status: 'complete', progress: { done: 5, total: 5 }, error: null,
+      results: [mkResult('g = 0.5', [1, 80]), mkResult('g = 0.75', [1, 90]), mkResult('g = 1', [1, 100]), mkResult('g = 1.25', [1, 115]), mkResult('g = 1.5', [1, 130])],
+    };
+    const m = { ...model, stocks: [{ id: 's', name: 'S', units: 'people', initialEquation: '1' }] };
+    render(<SensitivityPanel model={m} />);
+    fireEvent.click(screen.getByText(/Run Sensitivity Sweep/));
+    expect(screen.getByText('g = 1 · base')).toBeTruthy();
+    expect(screen.getByText('Final value (people)')).toBeTruthy();
+    expect(screen.getByText('vs base')).toBeTruthy();
+    expect(screen.getByText('−20 (−20%)')).toBeTruthy();
+    expect(screen.getByText('+30 (+30%)')).toBeTruthy();
+  });
+});
