@@ -12,6 +12,11 @@ const BUILD_TIME_LABEL = BUILD_TIME
   ? new Date(BUILD_TIME).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })
   : 'unknown';
 
+// Loop is open source under the MIT licence. GitHub redirects these URLs
+// when the repo is renamed (planned: simmodlr-loop).
+export const REPO_URL = 'https://github.com/sparky100/sd-studio';
+export const LICENCE_URL = `${REPO_URL}/blob/main/LICENSE`;
+
 const headingId = 'about-modal-heading';
 
 function Row({ label, value, d }) {
@@ -64,6 +69,8 @@ export default function AboutModal({ isOpen, onClose }) {
           Row({ label: 'Version', value: `v${APP_VERSION}`, d }),
           Row({ label: 'Build', value: `${BUILD_SHA} · ${BUILD_TIME_LABEL}`, d }),
           Row({ label: 'Method', value: 'Continuous-time simulation of amounts and flows (the Forrester/Sterman "system dynamics" method)', d }),
+          Row({ label: 'Licence', value: React.createElement('a', { href: LICENCE_URL, target: '_blank', rel: 'noopener noreferrer', style: { color: d.accent, textDecoration: 'none' } }, 'MIT, open source'), d }),
+          Row({ label: 'Source', value: React.createElement('a', { href: REPO_URL, target: '_blank', rel: 'noopener noreferrer', style: { color: d.accent, textDecoration: 'none' } }, 'github.com/sparky100/sd-studio'), d }),
           Row({ label: 'Contact', value: React.createElement('a', { href: 'mailto:support@simmodlr.app', style: { color: d.accent, textDecoration: 'none' } }, 'support@simmodlr.app'), d }),
         ),
         React.createElement('hr', { style: { border: 'none', borderTop: `1px solid ${d.border}`, margin: `${t.space.xs} 0`, width: '100%' } }),
