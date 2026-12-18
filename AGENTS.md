@@ -1,5 +1,17 @@
 # SD Studio — Sprint Log and Decisions
 
+## New Model: Draw opens the canvas, Model assistant opens Describe
+**Date:** December 2026 | **Status:** Complete
+
+Since "Open every model on the Overview tab" (Oct 2026) the New Model form's
+`authoringMode` was set but the tab stayed Overview, so Draw and Model assistant
+both landed on Overview. A blank start (Draw, Model assistant) now also passes
+`modelView: 'model'` to `onOpenModel`, so Draw opens Design > Draw (canvas) and
+Model assistant opens Design > Describe. Templates and imports are unchanged
+(Overview). Test: `ModelLibrary.create.test.jsx`. UI only, no MCP change.
+
+---
+
 ## Assess: no "N findings — expand to read" line under a folded verdict
 **Date:** December 2026 | **Status:** Complete
 
