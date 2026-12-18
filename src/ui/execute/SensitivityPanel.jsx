@@ -12,7 +12,7 @@ import { isBooleanConstant } from './resultsSeries.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
 import { tornadoParameters, buildTornadoRuns, tornadoRows, DEFAULT_TORNADO_PCT, MAX_TORNADO_PARAMS } from './tornado.js';
-import { baseRunIndex, changeFromBase, behaviourChanges } from './sweepTable.js';
+import { baseRunIndex, changeFromBase, behaviourChanges, pctFromBase, canLogSpace, logspace, valueAt, distributionSummary, histogram } from './sweepTable.js';
 import { shapeOf } from '../../engine/runShape.js';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
@@ -70,6 +70,9 @@ export function linspace(min, max, steps) {
 // so total runs (stepsA * stepsB) must stay bounded (max 36 at 6x6).
 export const MAX_STEPS_2D = 6;
 
+// A 1-parameter sweep: each step is one run, so the cap is the run budget.
+export const MAX_STEPS_SINGLE = 20;
+
 // Monte Carlo's run count is independent of the grid caps above (it's N
 // independent samples, not stepsA*stepsB) and needs to be high enough for
 // percentile bands (esp. the 5th/95th tails) to be meaningfully stable —
@@ -117,7 +120,7 @@ function seriesValsFor(result, outputId, element) {
 
 // Reshapes runBatch's order-preserving flat `results` (built by build2DRuns,
 // A outer / B inner) into a stepsB x stepsA grid: grid[ib][ia] = { value, label, error }.
-export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn, element = null) {
+export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn, element = null, atTime = '') {
   const grid = [];
   for (let ib = 0; ib < stepsB; ib++) {
     const row = [];
@@ -125,7 +128,8 @@ export function buildHeatmapGrid(results, outputId, stepsA, stepsB, statFn, elem
       const r = results[ia * stepsB + ib];
       if (!r || r.error) { row.push({ value: null, label: r?.label, error: r?.error }); continue; }
       const vals = seriesValsFor(r.result, outputId, element);
-      row.push({ value: vals.length ? statFn(vals) : null, label: r.label });
+      const value = statFn === HEATMAP_STATS.final && atTime !== '' ? valueAt(r.result, outputId, element, atTime) : (vals.length ? statFn(vals) : null);
+      row.push({ value, label: r.label });
     }
     grid.push(row);
   }
@@ -170,7 +174,7 @@ export function buildOverlayChartData(runResults, outputId, experimentDefaults, 
     for (const r of ok) {
       const raw = r.result.timeSeries[outputId]?.[i];
       const v = element ? raw?.[element] : raw;
-      row[r.label] = typeof v === 'number' ? Math.round(v * 10000) / 10000 : null;
+      row[r.label] = typeof v === 'number' && Number.isFinite(v) ? Number(v.toPrecision(8)) : null;
     }
     return row;
   });
@@ -249,6 +253,12 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   // run (a snapshot, like gridDims), so the table can mark the base run.
   const [sweepInfo, setSweepInfo] = useState(null);
   // One-at-a-time mode: the % each parameter moves by, and the snapshot of what ran.
+  // Measure at: blank = end of run, else the time the table, heatmap, tornado and
+  // Monte Carlo distribution read their value at. Spacing: how a sweep's steps are
+  // spread. extraOutputIds: more outputs shown beside the main one in the table.
+  const [atTime, setAtTime] = useState('');
+  const [spacing, setSpacing] = useState('linear');
+  const [extraOutputIds, setExtraOutputIds] = useState([]);
   const [tornadoPct, setTornadoPct] = useState(DEFAULT_TORNADO_PCT);
   const [tornadoDims, setTornadoDims] = useState(null);
   const [mcRows, setMcRows] = useState(() => (overridables[0] ? [defaultMcRow(overridables[0])] : []));
@@ -402,7 +412,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       integrationMethod: ed.integrationMethod || 'rk4',
       warmupPeriod: ed.warmupPeriod || 0, seed: ed.seed ?? 42,
       stochasticTerms: !!ed.stochasticTerms,
-      outputVariables: Array.from(new Set([...(ed.outputVariables || []), outputId])),
+      outputVariables: Array.from(new Set([...(ed.outputVariables || []), outputId, ...(mode === 'single' ? extraOutputIds : [])])),
       // Every step of a sweep uses the model's own stop rule, so the runs'
       // ends are comparable with a normal run's.
       stopWhen: ed.stopWhen,
@@ -442,7 +452,8 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       setGridDims(null);
       setMcDims(null);
       setTornadoDims(null);
-      const values = linspace(Number(min), Number(max), Math.max(2, Math.min(10, Number(steps) || 5)));
+      const n = Math.max(2, Math.min(MAX_STEPS_SINGLE, Number(steps) || 5));
+      const values = spacing === 'log' && canLogSpace(Number(min), Number(max)) ? logspace(Number(min), Number(max), n) : linspace(Number(min), Number(max), n);
       setSweepInfo({ values, base: param.value });
       run(values.map(v => ({
         label: `${param.name} = ${Math.round(v * 1000) / 1000}`,
@@ -522,7 +533,8 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     // Not Math.min/max(...vals) — same "blows V8's call-stack limit past
     // ~100k elements" risk HEATMAP_STATS.min/max above already guards against.
     return {
-      r, final: vals.at(-1), isBase: i === baseIdx, shape: shapeOf(vals), label: r.label,
+      r, final: valueAt(r.result, outputId, outputElement || null, atTime), isBase: i === baseIdx,
+      extras: extraOutputIds.map(id => valueAt(r.result, id, null, atTime)), shape: shapeOf(vals), label: r.label,
       lo: vals.length ? vals.reduce((a, b) => Math.min(a, b), Infinity) : null,
       hi: vals.length ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : null,
     };
@@ -533,7 +545,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   const shapeRef = (baseRow || tableRows[0])?.shape;
   const changes = behaviourChanges(tableRows);
   const heatmapGrid = status === 'complete' && results && gridDims
-    ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey], outputElement || null)
+    ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey], outputElement || null, atTime)
     : null;
   const heatmapRange = heatmapGrid ? gridValueRange(heatmapGrid) : { min: 0, max: 0 };
   const percentileBands = status === 'complete' && results && mode === 'monteCarlo' && mcDims
@@ -561,7 +573,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       ? 1 + 2 * tornadoParams.used.length
     : mode === 'monteCarlo'
       ? Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100))
-      : Math.max(2, Math.min(10, Number(steps) || 5));
+      : Math.max(2, Math.min(MAX_STEPS_SINGLE, Number(steps) || 5));
   // A subscripted output needs an element chosen (outputElementOptions
   // non-empty) before there's any single series to actually run/chart.
   const runDisabled = status === 'running' || !outputId
@@ -605,6 +617,10 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
               {outputs.map(v => <option key={v.id} value={v.id}>{`${v.name} (${v.kind})${v.subscripts.length > 0 ? ' — subscripted' : ''}`}</option>)}
             </select>
           </div>
+          <div style={{ maxWidth: '180px', flex: '1 1 140px' }}>
+            <span style={{ ...labelStyle, color: d.textMuted }}>Measure at (time)</span>
+            <input type="number" min={0} step="any" value={atTime} placeholder="end of run" onChange={e => setAtTime(e.target.value)} style={selectStyle} aria-label="Measure at time" title="Leave blank for the end of the run. The table, heatmap, tornado and Monte Carlo distribution read their value at this time." />
+          </div>
           {outputElementOptions.length > 0 && (
             <div style={{ maxWidth: '260px', flex: '1 1 200px' }}>
               <span style={{ ...labelStyle, color: d.textMuted }}>Element</span>
@@ -647,8 +663,33 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
             </div>
             <div>
               <span style={{ ...labelStyle, color: d.textMuted }}>Steps{mode === 'twoParam' ? ' (A)' : ''}</span>
-              <input type="number" min={2} max={mode === 'twoParam' ? MAX_STEPS_2D : 10} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
+              <input type="number" min={2} max={mode === 'twoParam' ? MAX_STEPS_2D : MAX_STEPS_SINGLE} value={steps} onChange={e => setSteps(e.target.value)} style={selectStyle} />
             </div>
+          </div>
+        )}
+
+        {mode === 'single' && (
+          <div style={{ display: 'flex', gap: t.space.md, flexWrap: 'wrap', alignItems: 'flex-start', marginBottom: t.space.lg, maxWidth: '760px' }}>
+            <div style={{ minWidth: '160px' }}>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Spacing</span>
+              <select value={spacing} onChange={e => setSpacing(e.target.value)} style={selectStyle} aria-label="Spacing">
+                <option value="linear">Even steps</option>
+                <option value="log" disabled={!canLogSpace(Number(min), Number(max))}>Log steps (for wide ranges)</option>
+              </select>
+            </div>
+            {outputs.filter(o => o.id !== outputId && o.subscripts.length === 0).length > 0 && (
+              <fieldset style={{ border: 'none', padding: 0, margin: 0, minWidth: '200px', flex: '1 1 260px' }}>
+                <legend style={{ ...labelStyle, color: d.textMuted, padding: 0 }}>Also show in the table</legend>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: `${t.space.xs} ${t.space.md}`, maxHeight: '96px', overflowY: 'auto' }}>
+                  {outputs.filter(o => o.id !== outputId && o.subscripts.length === 0).map(o => (
+                    <label key={o.id} style={{ fontSize: t.fontSize.xs, color: d.text, display: 'flex', alignItems: 'center', gap: '4px' }}>
+                      <input type="checkbox" checked={extraOutputIds.includes(o.id)} onChange={() => setExtraOutputIds(ids => ids.includes(o.id) ? ids.filter(x => x !== o.id) : [...ids, o.id])} />
+                      {o.name}
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            )}
           </div>
         )}
 
@@ -804,7 +845,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
             <div style={{ display: 'flex', alignItems: 'center', gap: t.space.sm, marginBottom: t.space.sm, flexWrap: 'wrap' }}>
               <span style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.textMuted }}>Heatmap value</span>
               <select value={statKey} onChange={e => setStatKey(e.target.value)} style={{ ...selectStyle, width: 'auto' }}>
-                <option value="final">Final value</option>
+                <option value="final">{atTime !== '' ? `Value at ${atTime}` : 'Final value'}</option>
                 <option value="min">Min</option>
                 <option value="max">Max</option>
               </select>
@@ -866,6 +907,39 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
           </div>
         )}
 
+        {status === 'complete' && mode === 'monteCarlo' && mcDims && (() => {
+          const values = okResults.map(r => valueAt(r.result, outputId, outputElement || null, atTime));
+          const summary = distributionSummary(values);
+          if (!summary) return null;
+          const bins = histogram(values, 10);
+          const tallest = Math.max(...bins.map(b => b.count), 1);
+          const cells = [['Lowest', summary.min], ['5th', summary.p5], ['25th', summary.p25], ['Median', summary.p50], ['Mean', summary.mean], ['75th', summary.p75], ['95th', summary.p95], ['Highest', summary.max]];
+          return (
+            <div style={{ marginTop: t.space.lg }}>
+              <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text, marginBottom: t.space.xs }}>
+                {`${atTime !== '' ? `Value at ${atTime}` : 'Final value'} across ${summary.n} run(s)${outputUnit ? ` (${outputUnit})` : ''}`}
+              </div>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs }}>
+                  <thead><tr>{cells.map(([h]) => <th key={h} style={sensTh}>{h}</th>)}</tr></thead>
+                  <tbody><tr>{cells.map(([h, v]) => <td key={h} style={sensTd} title={String(v)}>{formatMetricNumber(v)}</td>)}</tr></tbody>
+                </table>
+              </div>
+              <div role="img" aria-label="Histogram of the values" style={{ display: 'flex', alignItems: 'flex-end', gap: '2px', height: '72px', marginTop: t.space.sm, maxWidth: '520px' }}>
+                {bins.map((b, i) => (
+                  <div key={i} title={`${formatMetricNumber(b.from)} to ${formatMetricNumber(b.to)}: ${b.count} run(s)`} style={{ flex: 1, height: `${Math.max(2, (b.count / tallest) * 100)}%`, background: d.accent, opacity: b.count ? 0.85 : 0.2, borderRadius: '2px 2px 0 0' }} />
+                ))}
+              </div>
+              <div style={{ display: 'flex', justifyContent: 'space-between', maxWidth: '520px', fontSize: t.fontSize.xs, color: d.textMuted }}>
+                <span>{formatMetricNumber(bins[0].from)}</span><span>{formatMetricNumber(bins.at(-1).to)}</span>
+              </div>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginTop: t.space.sm }}>
+                {`${mcDims.nRuns} run(s), seed ${mcDims.seed}, ${mcDims.sampling === 'lhs' ? 'Latin Hypercube' : 'independent'} sampling${mcDims.noise === 'per-run' ? ', noise varying between runs' : ''}. The same seed gives the same runs.`}
+              </p>
+            </div>
+          );
+        })()}
+
         {/* 4F (FN-13, remaining half): tornado ranking — which swept
             parameter(s) actually moved the output, by Spearman rank
             correlation against the chosen statistic. Renders after any MC
@@ -901,7 +975,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
         )}
 
         {status === 'complete' && mode === 'tornado' && results && tornadoDims && (() => {
-          const { base, rows } = tornadoRows(results, tornadoDims.params, outputId, outputElement || null);
+          const { base, rows } = tornadoRows(results, tornadoDims.params, outputId, outputElement || null, atTime);
           if (base === null) return <p style={{ color: d.danger, fontSize: t.fontSize.xs }}>The base run failed, so there is nothing to compare the others with.</p>;
           const maxAbs = Math.max(...rows.filter(r => r.ok).flatMap(r => [Math.abs(r.lowDelta), Math.abs(r.highDelta)]), 0);
           const seg = (delta, color, label) => (typeof delta === 'number' && maxAbs > 0 && delta !== 0) ? (
@@ -955,7 +1029,10 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
             <ResultsChart
               mode="overlay"
               data={chartData}
-              series={okResults.map(r => ({ key: r.label, label: r.label, unit: outputs.find(o => o.id === outputId)?.unit }))}
+              series={okResults.map(r => {
+                const isBaseRun = baseIdx >= 0 && results[baseIdx] === r;
+                return { key: r.label, label: isBaseRun ? `${r.label} · base` : r.label, unit: outputs.find(o => o.id === outputId)?.unit, ...(isBaseRun ? { strokeWidth: 4 } : {}) };
+              })}
               hiddenKeys={hiddenKeys}
               onToggleKey={toggleKey}
               xLabel={xAxisLabel(model?.experimentDefaults, dateMode)}
@@ -973,15 +1050,16 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                 <thead>
                   <tr>
                     <th style={sensTh}>Run</th>
-                    <th style={sensTh}>{`Final value${outputUnit ? ` (${outputUnit})` : ''}`}</th>
+                    <th style={sensTh}>{`${atTime !== '' ? `Value at ${atTime}` : 'Final value'}${outputUnit ? ` (${outputUnit})` : ''}`}</th>
                     {baseRow && <th style={sensTh} title="Difference in the final value from the base run">vs base</th>}
                     <th style={sensTh}>Min</th>
                     <th style={sensTh}>Max</th>
                     <th style={sensTh} title="What the output does over the run">Behaviour</th>
+                    {extraOutputIds.map(id => <th key={id} style={sensTh}>{`${outputs.find(o => o.id === id)?.name || id}${outputs.find(o => o.id === id)?.unit ? ` (${outputs.find(o => o.id === id).unit})` : ''}`}</th>)}
                   </tr>
                 </thead>
                 <tbody>
-                  {tableRows.map(({ r, final, lo, hi, isBase, shape }) => (
+                  {tableRows.map(({ r, final, lo, hi, isBase, shape, extras }) => (
                     <tr key={r.label} style={isBase ? { background: d.surfaceAlt } : undefined}>
                       <td style={{ ...sensTd, whiteSpace: 'nowrap', fontWeight: isBase ? t.fontWeight.semibold : undefined }}>{r.label}{isBase ? ' · base' : ''}</td>
                       <td style={sensTd} title={typeof final === 'number' ? String(final) : undefined}>{formatMetricNumber(final)}</td>
@@ -989,6 +1067,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                       <td style={sensTd} title={typeof lo === 'number' ? String(lo) : undefined}>{formatMetricNumber(lo)}</td>
                       <td style={sensTd} title={typeof hi === 'number' ? String(hi) : undefined}>{formatMetricNumber(hi)}</td>
                       <td style={{ ...sensTd, whiteSpace: 'nowrap', ...(shape !== shapeRef ? { color: d.text, fontWeight: t.fontWeight.semibold } : {}) }} title={shape !== shapeRef ? `Different from ${baseRow ? 'the base run' : 'the first run'}: ${shapeRef}` : undefined}>{shape}{shape !== shapeRef ? ' ⚑' : ''}</td>
+                      {extras.map((v, k) => <td key={k} style={sensTd} title={typeof v === 'number' ? String(v) : undefined}>{formatMetricNumber(v)}{!isBase && baseRow && pctFromBase(v, baseRow.extras[k]) ? ` (${pctFromBase(v, baseRow.extras[k])})` : ''}</td>)}
                     </tr>
                   ))}
                 </tbody>

@@ -90,3 +90,39 @@ describe('Sensitivity tornado mode', () => {
     expect(screen.getByText('−30 (−30%)')).toBeTruthy();
   });
 });
+
+describe('Sensitivity controls', () => {
+  test('measure-at time changes the value read, and the table can show another output', () => {
+    batch = {
+      run: vi.fn(), cancel: vi.fn(), status: 'complete', progress: { done: 1, total: 1 }, error: null,
+      results: [{ label: 'g = 1', result: { timeAxis: [0, 1, 2], timeSeries: { s: [10, 20, 30], t: [1, 2, 3] } } }],
+    };
+    const m = { ...model, auxiliaries: [{ id: 't', name: 'T', units: 'u', equation: '1' }], experimentDefaults: { ...model.experimentDefaults, outputVariables: ['s'] } };
+    render(<SensitivityPanel model={m} />);
+    fireEvent.click(screen.getByText(/Run Sensitivity Sweep/));
+    expect(screen.getByText(/^Final value/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Measure at time'), { target: { value: '1' } });
+    expect(screen.getByText(/^Value at 1/)).toBeTruthy();
+    expect(screen.getAllByText('20').length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByLabelText('T'));
+    expect(screen.getByText('T (u)')).toBeTruthy();
+  });
+
+  test('log spacing is only offered for a positive range', () => {
+    batch = { run: vi.fn(), cancel: vi.fn(), status: 'idle', progress: { done: 0, total: 0 }, error: null, results: null };
+    render(<SensitivityPanel model={model} />);
+    const opt = screen.getByRole('option', { name: /Log steps/ });
+    expect(opt.disabled).toBe(false);
+  });
+
+  test('Monte Carlo shows a distribution with the seed', () => {
+    const mk = v => ({ label: 'r', result: { timeAxis: [0, 1], timeSeries: { s: [0, v] } } });
+    batch = { run: vi.fn(), cancel: vi.fn(), status: 'complete', progress: { done: 4, total: 4 }, error: null, results: [mk(1), mk(2), mk(3), mk(4)] };
+    render(<SensitivityPanel model={model} />);
+    fireEvent.click(screen.getByRole('button', { name: /Monte Carlo/ }));
+    fireEvent.click(screen.getByText(/Run Sensitivity Sweep/));
+    expect(screen.getByRole('img', { name: 'Histogram of the values' })).toBeTruthy();
+    expect(screen.getByText(/seed \d+/)).toBeTruthy();
+    expect(screen.getByText('Median')).toBeTruthy();
+  });
+});

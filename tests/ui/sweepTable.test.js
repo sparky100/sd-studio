@@ -38,3 +38,33 @@ describe('behaviourChanges', () => {
     expect(behaviourChanges([])).toEqual([]);
   });
 });
+
+import { canLogSpace, logspace, valueAt, distributionSummary, histogram } from '../../src/ui/execute/sweepTable.js';
+describe('spacing', () => {
+  test('log spacing multiplies evenly and keeps the ends exact', () => {
+    expect(logspace(1, 1000, 4)).toEqual([1, expect.closeTo(10, 9), expect.closeTo(100, 9), 1000]);
+    expect(canLogSpace(0.1, 5)).toBe(true);
+    expect(canLogSpace(0, 5)).toBe(false);
+    expect(canLogSpace(-1, 5)).toBe(false);
+  });
+});
+describe('valueAt', () => {
+  const result = { timeAxis: [0, 5, 10], timeSeries: { s: [1, 2, 3], p: [{ a: 1 }, { a: 4 }, { a: 9 }] } };
+  test('end of run by default, nearest step when a time is given', () => {
+    expect(valueAt(result, 's', null, '')).toBe(3);
+    expect(valueAt(result, 's', null, '4')).toBe(2);
+    expect(valueAt(result, 's', null, 0)).toBe(1);
+    expect(valueAt(result, 'p', 'a', '6')).toBe(4);
+    expect(valueAt(result, 'missing', null, '')).toBeNull();
+  });
+});
+describe('distribution', () => {
+  test('percentiles, mean and bins', () => {
+    const s = distributionSummary([1, 2, 3, 4, 5]);
+    expect(s).toMatchObject({ n: 5, min: 1, p50: 3, max: 5, mean: 3 });
+    expect(distributionSummary([])).toBeNull();
+    const h = histogram([1, 2, 3, 4, 10], 3);
+    expect(h.map(b => b.count)).toEqual([3, 1, 1]);
+    expect(histogram([2, 2], 5)).toEqual([{ from: 2, to: 2, count: 2 }]);
+  });
+});
