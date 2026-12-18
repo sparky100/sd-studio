@@ -1,5 +1,31 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sensitivity: measure at a time, more outputs, log steps, base on the chart, distribution
+**Date:** December 2026 | **Status:** Complete
+
+Closes out the Sensitivity review (items 4 to 7).
+- **Measure at (time)**: blank is the end of the run; otherwise the saved step
+  nearest that time (`valueAt`, `sweepTable.js`). The run table, the
+  2-parameter heatmap's "value", the tornado and the Monte Carlo distribution
+  all read at it, and it changes live without a re-run. Min/Max stay over the
+  whole run; the Monte Carlo ranking still correlates with the end value.
+- **Also show in the table**: other scalar outputs get a column each, with the
+  % change from base (the run is made with those outputs recorded, so ticking
+  one after a run shows "—" until the next run).
+- **Spacing**: Even or **Log** steps (log needs a positive range; the option is
+  disabled otherwise), and a 1-parameter sweep may take up to 20 steps
+  (`MAX_STEPS_SINGLE`, was 10; 2-parameter stays at 6).
+- **Chart**: the base run is drawn thicker and labelled "· base", and plotted
+  values keep 8 significant figures instead of 4 decimals (a tiny output no
+  longer flattens to 0).
+- **Monte Carlo distribution**: percentiles (lowest, 5th, 25th, median, mean,
+  75th, 95th, highest), a histogram, and a line naming the seed, run count,
+  sampling and noise so a run can be reproduced (`distributionSummary`,
+  `histogram`).
+Tests: `sweepTable.test.js`, `tornado.test.js`, `SensitivityPanel.format.test.jsx`.
+UI only, no MCP change.
+
+---
 ## Sensitivity: runs that change the output's behaviour are flagged
 **Date:** December 2026 | **Status:** Complete
 
