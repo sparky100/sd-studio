@@ -53,9 +53,8 @@
    computed independently, floating anywhere around a node's boundary (see
    edgeGeometry.js), so a real edge's arrowhead can land right on top of
    one of these decorative dots — confirmed report ("arrowheads not
-   clear"), and neither established SD tools (Stella/iThink, Insight
-   Maker, Vensim) render anything like this at rest; their connectors just
-   terminate cleanly at the shape boundary. Faded to near-invisible until
+   clear"), and connectors should terminate cleanly at the shape
+   boundary. Faded to near-invisible until
    the node itself (or its own dot) is hovered or the node is selected —
    still fully functional to drag from, just not competing with a real
    arrowhead when nothing's being dragged. `pointer: fine` only — a

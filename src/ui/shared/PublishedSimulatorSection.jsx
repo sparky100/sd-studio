@@ -25,9 +25,8 @@ import { useTheme } from './ThemeContext.jsx';
 //
 // 1. **Whether to publish at all.** Publishing is a deliberate act with a
 //    consequence the owner should be told about: the model's equations
-//    become readable by anyone with the link. That is the point — it is
-//    what Vensim's Model Reader and isee's Player do — but it is not
-//    something to do by accident.
+//    become readable by anyone with the link. That is the point of
+//    publishing, but it is not something to do by accident.
 // 2. **What is exposed.** A model with thirty constants does not hand all
 //    thirty to a client. The owner picks the parameters a client may move
 //    and the outputs they see.

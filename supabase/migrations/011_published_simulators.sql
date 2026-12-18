@@ -20,7 +20,7 @@
 -- the model in the browser: the engine is client-side (a Web Worker), so
 -- there is no server-side run to call. That means publishing makes the
 -- model's equations readable by anyone with the link — which is the
--- point (Vensim's Model Reader and isee's Player do the same), and the
+-- point of publishing, and the
 -- owner is told so explicitly before they publish.
 
 create table if not exists public.sd_published_simulators (

@@ -47,7 +47,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.96';
+export const VERSION = '0.8.97';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1108,8 +1108,7 @@ export async function run(args, folder) {
 // A goal says what must be true. A test says what the model DID, and is
 // checked against every run: a regression test for the model itself. If
 // a change moves the number, the test goes red and the modeller knows
-// why. Nothing in the field has this — Vensim's Reality Check is a
-// structural gate, not a record of what the model produced.
+// why. It records what the model produced, not just that it is well formed.
 function assertionLines(model, result) {
   const outcomes = checkModelTests(model, result);
   const goalAssertions = evaluateGoals(

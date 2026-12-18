@@ -23,7 +23,7 @@ function findVar(model, id) {
 // 4C (FN-14): the "causes strip" — a target variable's chart on top, one
 // aligned small-multiple tile per immediate driver (or use, toggleable)
 // below, hover-synced via a shared syncId, each tile clickable to re-root
-// the whole strip on that driver (Vensim's causes-tree walk). All ingredients
+// the whole strip on that driver. All ingredients
 // engine-free: findDrivers/findUses (causalTracing.js) resolve one hop,
 // expandSeries/buildChartData (resultsSeries.js) turn a result into
 // chart-ready rows exactly like every other results surface.

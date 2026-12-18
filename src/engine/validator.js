@@ -648,7 +648,7 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       return `equation combines incompatible units '${formatUnit(left)}' and '${formatUnit(right)}' via '${op}'.`;
     }
     // `declared` is the variable's own units. When the equation's inferred
-    // units are known and differ from them, that is the classic Vensim/Stella
+    // units are known and differ from them, that is the classic
     // units check: the right-hand side must match the left-hand side. Silent
     // when either side is unknown, and for a bare number (a literal has no
     // unit of its own to contradict the declaration).

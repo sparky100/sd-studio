@@ -6,10 +6,8 @@
 // once, and every later run is checked against it. If a change moves
 // the number, the test goes red and the modeller knows why.
 //
-// Nothing in the field does this. Vensim's Reality Check is a
-// structural gate on the model (is it well formed, are the equations
-// sound), not a record of what the model produced, and no tool checks a
-// model's *output* against a stored expectation. It is the same idea as
+// This checks a model's *output* against a stored expectation, not just
+// whether it is well formed. It is the same idea as
 // a unit test in software, applied to a simulation: the model's
 // behaviour is pinned, so a change that alters it is visible rather
 // than discovered later.

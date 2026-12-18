@@ -7,7 +7,7 @@
 //
 //   'in'   — an auxiliary inside the sub-model whose equation reads the
 //            outside variable that feeds it (a pass-through). Inside
-//            equations read the port, never the outside variable. Stella's
+//            equations read the port, never the outside variable. A
 //            ghost-as-input, built from an aux the engine already knows.
 //   'out'  — any member that outside equations may read.
 //   'flow' — a member flow that fills or drains an outside stock, or a
