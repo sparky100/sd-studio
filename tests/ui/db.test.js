@@ -161,20 +161,78 @@ describe('DB layer', () => {
     expect(mockChain.order).toHaveBeenCalledWith('created_at', { ascending: false });
   });
 
-  test('duplicateModel reads the source model then inserts a copy named "X (copy)"', async () => {
-    const mockChain = {
-      select: vi.fn().mockReturnThis(),
-      eq: vi.fn().mockReturnThis(),
-      insert: vi.fn().mockReturnThis(),
-      single: vi.fn()
-        .mockResolvedValueOnce({ data: { id: 'orig', name: 'Original', description: 'desc', model_json: { stocks: [] }, tags: ['a'] }, error: null })
-        .mockResolvedValueOnce({ data: { id: 'new-id' }, error: null }),
-    };
-    supabase.from.mockReturnValue(mockChain);
-    const { data } = await duplicateModel('orig', 'user-1');
-    expect(data).toEqual({ id: 'new-id' });
-    const insertArg = mockChain.insert.mock.calls[0][0];
-    expect(insertArg).toEqual({ user_id: 'user-1', name: 'Original (copy)', description: 'desc', model_json: { stocks: [] }, tags: ['a'] });
+  describe('duplicateModel', () => {
+    // Routes each table to its own chain so the scenario reads and writes can
+    // be told apart from the model read and insert.
+    function setup(scenarioRows, { failScenario = null } = {}) {
+      const modelChain = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        insert: vi.fn().mockReturnThis(),
+        single: vi.fn()
+          .mockResolvedValueOnce({ data: { id: 'orig', name: 'Original', description: 'desc', model_json: { stocks: [] }, tags: ['a'], is_public: true, is_locked: true }, error: null })
+          .mockResolvedValueOnce({ data: { id: 'new-id' }, error: null }),
+      };
+      const scenarioInserts = [];
+      const scenarioChain = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        order: vi.fn().mockResolvedValue({ data: scenarioRows, error: null }),
+        insert: vi.fn(row => { scenarioInserts.push(row); return scenarioChain; }),
+        single: vi.fn(() => Promise.resolve(
+          failScenario && scenarioInserts[scenarioInserts.length - 1].name === failScenario
+            ? { data: null, error: { message: 'denied' } }
+            : { data: { id: `sc-${scenarioInserts.length}` }, error: null })),
+      };
+      supabase.from.mockImplementation(table => (table === 'sd_scenarios' ? scenarioChain : modelChain));
+      return { modelChain, scenarioChain, scenarioInserts };
+    }
+
+    test('inserts a private copy named "X (copy)" with the model JSON, description and tags', async () => {
+      const { modelChain } = setup([]);
+      const { data } = await duplicateModel('orig', 'user-1');
+      expect(data).toEqual({ id: 'new-id' });
+      // Not public, not locked: the copy leaves those at their column defaults.
+      expect(modelChain.insert.mock.calls[0][0]).toEqual({ user_id: 'user-1', name: 'Original (copy)', description: 'desc', model_json: { stocks: [] }, tags: ['a'] });
+    });
+
+    test('copies saved scenarios onto the new model, in order, with new ids', async () => {
+      const { scenarioChain, scenarioInserts } = setup([
+        { id: 'sc-a', model_id: 'orig', name: 'High', overrides: { k: 2 }, description: 'big', proposal_status: null },
+        { id: 'sc-b', model_id: 'orig', name: 'Low', overrides: { k: 1 }, description: null, proposal_status: null },
+      ]);
+      const res = await duplicateModel('orig', 'user-1');
+      expect(scenarioChain.eq).toHaveBeenCalledWith('model_id', 'orig');
+      expect(scenarioInserts).toEqual([
+        { model_id: 'new-id', user_id: 'user-1', name: 'High', overrides: { k: 2 }, description: 'big' },
+        { model_id: 'new-id', user_id: 'user-1', name: 'Low', overrides: { k: 1 }, description: '' },
+      ]);
+      expect(res.scenariosCopied).toBe(2);
+      expect(res.scenariosFailed).toBe(0);
+    });
+
+    test('leaves proposals behind', async () => {
+      const { scenarioInserts } = setup([
+        { id: 'p1', name: 'Proposed', overrides: {}, proposal_status: 'open' },
+        { id: 'p2', name: 'Adopted', overrides: {}, proposal_status: 'adopted' },
+        { id: 's1', name: 'Real', overrides: {}, proposal_status: null },
+      ]);
+      const res = await duplicateModel('orig', 'user-1');
+      expect(scenarioInserts.map(r => r.name)).toEqual(['Real']);
+      expect(res.scenariosCopied).toBe(1);
+    });
+
+    test('keeps the model copy and counts the scenarios that failed', async () => {
+      const { scenarioInserts } = setup([
+        { id: 's1', name: 'Ok', overrides: {}, proposal_status: null },
+        { id: 's2', name: 'Bad', overrides: {}, proposal_status: null },
+      ], { failScenario: 'Bad' });
+      const res = await duplicateModel('orig', 'user-1');
+      expect(res.data).toEqual({ id: 'new-id' });
+      expect(scenarioInserts).toHaveLength(2);
+      expect(res.scenariosCopied).toBe(1);
+      expect(res.scenariosFailed).toBe(1);
+    });
   });
 
   test('getSharedModels excludes models owned by the requesting user (relies on RLS for the rest)', async () => {

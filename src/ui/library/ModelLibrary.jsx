@@ -99,7 +99,7 @@ function ModelCard({ model, summary = null, onOpen, onDelete, onDuplicate, onSav
           onClick: e => { e.stopPropagation(); onDuplicate(model); },
           // Someone else's model (Public / Shared): copying is how you get
           // an editable version of your own.
-          title: readOnly ? 'Make a copy you can edit' : 'Duplicate',
+          title: readOnly ? 'Make a copy you can edit (model and saved scenarios; not runs, versions, comments or sharing)' : 'Duplicate model and saved scenarios (not runs, versions, comments or sharing)',
           'aria-label': readOnly ? 'Make a copy' : 'Duplicate model',
         }, React.createElement(IconDuplicate, { size: 15 })),
         !readOnly && React.createElement('button', {
