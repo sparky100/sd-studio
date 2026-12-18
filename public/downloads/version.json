@@ -1,5 +1,5 @@
 {
   "version": "0.8.95",
-  "notes": "loop_edit_model can add goals, tests and reference modes (add_goal, add_test, add_reference_mode). The format guide now says how to write names with spaces (in double quotes), to set a real time unit whenever durations mean something, and when to model a delay; the skill says units are required.",
-  "serverSha256": "00ab5d9d7e7ce14da399a3f3c6d9861f4ef181f5ab7a1c9dd16c746c7e97aa94"
+  "notes": "loop_edit_model can add goals, tests and reference modes (add_goal, add_test, add_reference_mode). The format guide now says how to write names with spaces (in double quotes), to set a real time unit whenever durations mean something, and when to model a delay.",
+  "serverSha256": "c9d5f5f367c2a356c68963ec456577104f338fdec3bb8b6d8de99d1ea6d78305"
 }

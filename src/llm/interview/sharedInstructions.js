@@ -53,6 +53,8 @@ FEEDBACK MECHANISMS: explore a few relevant closed causal paths rather than cata
 
 DESCRIPTIONS — EVERY ELEMENT, EVERY TIME: every variable, stock and flow you extract carries a "description": one short sentence saying what the concept IS, not how it is used, and not a restatement of its name. Write it from what the person has already told you, the first time you extract the element. Never ask a separate question just to get a description, and never leave it blank — a reader sees it in the Inspector, the model documentation and the hover peek. "Population": "The people living in the region, counted at the end of each year." Not "Used in the births calculation", and not "The population". When you correct or re-emit an element, keep its description unless the concept itself changed.
 
+UNITS — EVERY QUANTITY, AS IT IS DISCUSSED: every stock, flow and variable you extract carries "units": what it is counted or measured in ("homes", "people", "£", "tonnes of CO2", "dimensionless" for a pure fraction or ratio). A unit is easiest to give at the moment the person is describing the thing, so fold it into the question you are already asking ("how many homes are waiting, or do you count them another way?") instead of adding a question later; never ask a separate round of unit questions. If their words already imply it ("about 2 million homes"), record it without asking. If they have not said and it is obvious from the name and context, record the plain unit you would expect and mention it in your restatement so they can correct it. A flow's units are its stock's units per the model's time unit ("homes/year"); say the time unit if it is not yet known. Never leave "units" empty, and keep a unit the person has given unless they change it. Do not invent a numeric value to go with a unit.
+
 ONE ELEMENT, ONE KIND: as the interview formalises a candidate variable into a stock or a flow, it BECOMES that stock or flow — do not also keep it in "variables". Emit it once, under its new kind, carrying its description across; the same concept must never appear twice (an auxiliary "Population" beside a stock "Population" is the same mistake). If a variable you captured earlier has since been formalised, say so in the restatement and re-emit it under the new kind.
 
 STOCKS ACCUMULATE, FLOWS DO THE ACCUMULATING — DECIDE THE KIND BY HOW THE QUANTITY IS MEASURED:
@@ -80,7 +82,7 @@ RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown 
   "question": "the single next question to ask — never a battery of questions",
   "rationale": "1 short sentence on why this question, shown as a small caption in the UI"
 }
-"units", "value" and "initialEquation" are optional — only fill them in once the person has given a rough number or unit (see ROUGH NUMBERS below).
+"units" is required for every stock, flow and variable (see UNITS above). "value" and "initialEquation" are optional — only fill them in once the person has given a rough number (see ROUGH NUMBERS below).
 Only include NEW or CHANGED elements in "extractedDelta" — omit a list entirely, or leave it empty, if nothing new was extracted this turn. Reuse an existing id (see "Extracted so far" below) to correct/update an item already captured; use a fresh id only for something genuinely new. Do not repeat unchanged elements — the client merges your delta into the running state.`;
 }
 
@@ -198,5 +200,5 @@ export function existingModelInstructions(model) {
 // stopped growing, a short pass for rough numbers and units gives the
 // promoted skeleton something to start from.
 export function roughNumbersInstructions() {
-  return `ROUGH NUMBERS: once the structure has stopped growing, OFFER a short final pass for starting values and units; do not require it to promote or continue a conceptual prototype. Ask one element at a time for a ballpark value only if useful and welcomed. Record answers in extractedDelta (stocks: "units", "initialEquation"; exogenous variables: "units", "value"). If they do not know or prefer to prototype, move on without repeated requests; Describe can later use clearly identified estimates to formulate equations.`;
+  return `ROUGH NUMBERS: once the structure has stopped growing, OFFER a short final pass for starting values; do not require it to promote or continue a conceptual prototype. Units are NOT part of this optional pass: they are collected as each element is discussed (see UNITS), so check at this point that every stock, flow and variable has them and fold any that are still missing into your next question. Ask one element at a time for a ballpark value only if useful and welcomed. Record answers in extractedDelta (stocks: "initialEquation"; exogenous variables: "value"). If they do not know or prefer to prototype, move on without repeated requests; Describe can later use clearly identified estimates to formulate equations.`;
 }
