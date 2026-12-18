@@ -156,9 +156,9 @@ test('Describe previews the proposed loop name and saves it on acceptance',async
 describe('AIDesigner — Add equations', () => {
   const shape = {
     id: 'm3', name: 'Adoption',
-    stocks: [{ id: 's1', name: 'customers', units: 'people', initialEquation: '100' }, { id: 's2', name: 'prospects', units: 'people', initialEquation: '0' }],
-    flows: [{ id: 'f1', name: 'joining', units: 'people/year', equation: '0', sourceStockId: 's2', destStockId: 's1' }],
-    auxiliaries: [], constants: [{ id: 'c1', name: 'contact_rate', units: '1/year', value: 0.2 }, { id: 'c2', name: 'conversion', units: 'dmnl', value: 0 }],
+    stocks: [{ id: 's1', name: 'customers', units: 'people', initialEquation: '100' }, { id: 's2', name: 'prospects', units: 'people', initialEquation: '0', placeholder: true }],
+    flows: [{ id: 'f1', name: 'joining', units: 'people/year', equation: '0', placeholder: true, sourceStockId: 's2', destStockId: 's1' }],
+    auxiliaries: [], constants: [{ id: 'c1', name: 'contact_rate', units: '1/year', value: 0.2 }, { id: 'c2', name: 'conversion', units: 'dmnl', value: 0, placeholder: true }],
     causalLinks: [],
     referenceModes: [{ id: 'r1', variableId: 's1', description: 'Customers', trendSketch: 'grows steadily' }],
     assumptions: [{ id: 'as1', text: 'About 10,000 prospects at the start' }],
@@ -252,6 +252,23 @@ describe('AIDesigner — Add equations', () => {
     const full = { ...shape, flows: [{ ...shape.flows[0], equation: 'prospects * 0.1' }], stocks: [{ ...shape.stocks[0] }, { ...shape.stocks[1], initialEquation: '5' }], constants: [{ ...shape.constants[0] }, { ...shape.constants[1], value: 0.1 }] };
     render(<AIDesigner model={full} onChange={() => {}} />);
     fireEvent.click(screen.getByTestId('add-equations'));
+    expect(callModelBuilder).not.toHaveBeenCalled();
+    expect(screen.getByText(/nothing to add/)).toBeTruthy();
+  });
+});
+
+describe('AIDesigner — deliberate zeros', () => {
+  test('stocks that start at 0 and a 0 switch are not "still empty": the button says all filled and no AI call is made', () => {
+    const zeros = {
+      name: 'Heat pumps', stocks: [{ id: 's1', name: 'orders_received', units: 'home', initialEquation: '0' }],
+      flows: [{ id: 'f1', name: 'ordering', units: 'home/year', equation: '5', sourceStockId: null, destStockId: 's1' }],
+      auxiliaries: [], constants: [{ id: 'c1', name: 'extra_training', units: 'team/year', value: 0 }],
+      causalLinks: [], referenceModes: [], evidence: [], assumptions: [],
+    };
+    render(<AIDesigner model={zeros} onChange={() => {}} />);
+    const button = screen.getByTestId('add-equations');
+    expect(button.textContent).toBe('All equations filled in');
+    fireEvent.click(button);
     expect(callModelBuilder).not.toHaveBeenCalled();
     expect(screen.getByText(/nothing to add/)).toBeTruthy();
   });

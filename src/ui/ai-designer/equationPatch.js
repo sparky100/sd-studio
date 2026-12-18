@@ -166,7 +166,7 @@ export function applyEquationPatch(source, rawPatch) {
       element[field] = field === 'value' || field === 'min' || field === 'max' ? value : String(value);
       fields.push(field);
     }
-    if (fields.length) applied.push({ name, kind, fields });
+    if (fields.length) { delete element.placeholder; applied.push({ name, kind, fields }); }
   }
 
   const existingNames = new Set(byName.keys());

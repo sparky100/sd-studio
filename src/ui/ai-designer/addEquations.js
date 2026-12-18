@@ -20,18 +20,25 @@ const KINDS = [
   ['auxiliaries', 'auxiliary', 'equation'],
 ];
 
-const isBlank = value => value === undefined || value === null || String(value).trim() === '' || String(value).trim() === '0';
+const isEmpty = value => value === undefined || value === null || String(value).trim() === '';
+const isZeroText = value => String(value).trim() === '0';
 
-// A promoted Interview element starts with equation/initialEquation '0' (or
-// nothing) and a constant with value 0. A genuine zero start is
-// indistinguishable, so it counts as "still to fill in"; the AI may keep it.
+// What counts as "still empty". A blank equation or a missing value always
+// does. A zero does only when Promote put it there as a stand-in: Promote sets
+// `placeholder: true` on every element whose equation or value the Interview
+// never gave. A zero without that mark is the person's own (a stock that starts
+// at 0, an accounting counter, a scenario switch set to 0) and is left alone.
+// The mark is dropped when an equation patch fills the element.
 export function isPlaceholder(element, kind) {
   if (!element) return false;
+  const marked = element.placeholder === true;
   if (kind === 'constant') {
-    return element.value === undefined || element.value === null || element.value === '' || Number(element.value) === 0;
+    if (isEmpty(element.value)) return true;
+    return marked && Number(element.value) === 0;
   }
   const field = kind === 'stock' ? 'initialEquation' : 'equation';
-  return isBlank(element[field]);
+  if (isEmpty(element[field])) return true;
+  return marked && isZeroText(element[field]);
 }
 
 export function findPlaceholders(model) {

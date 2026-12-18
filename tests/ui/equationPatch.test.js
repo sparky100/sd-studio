@@ -5,13 +5,13 @@ const base = () => ({
   id: 'm', name: 'Adoption', notes: 'Why sales stall.',
   stocks: [
     { id: 's1', name: 'customers', units: 'people', initialEquation: '100', subModelId: 'sm1' },
-    { id: 's2', name: 'prospects', initialEquation: '0' }],
-  flows: [{ id: 'f1', name: 'joining', equation: '0', sourceStockId: 's2', destStockId: 's1' }],
+    { id: 's2', name: 'prospects', initialEquation: '0', placeholder: true }],
+  flows: [{ id: 'f1', name: 'joining', equation: '0', placeholder: true, sourceStockId: 's2', destStockId: 's1' }],
   auxiliaries: [{ id: 'a1', name: 'reach', equation: 'customers * contact_rate', description: 'Customers reached.' }],
   constants: [
     { id: 'c1', name: 'contact_rate', units: '1/year', value: 0.2 },
-    { id: 'c2', name: 'conversion', value: 0 },
-    { id: 'c3', name: 'cap', value: 0, min: 1, max: 9 }],
+    { id: 'c2', name: 'conversion', value: 0, placeholder: true },
+    { id: 'c3', name: 'cap', value: 0, placeholder: true, min: 1, max: 9 }],
   causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'f1', polarity: '+' }],
   referenceModes: [{ id: 'r1', variableId: 's1', description: 'Customers', trendSketch: 'S-curve' }],
   assumptions: [{ id: 'as1', text: 'About 10,000 prospects' }],
@@ -22,9 +22,9 @@ const base = () => ({
 // Everything a patch may legitimately write, so the rest can be compared whole.
 const stripAllowed = m => {
   const c = JSON.parse(JSON.stringify(m));
-  for (const s of c.stocks) { delete s.initialEquation; delete s.units; delete s.description; }
-  for (const k of ['flows', 'auxiliaries']) for (const v of c[k]) { delete v.equation; delete v.units; delete v.description; }
-  c.constants = c.constants.filter(x => !x.id.startsWith('const_')).map(v => { const { value, units, min, max, description, ...rest } = v; return rest; });
+  for (const s of c.stocks) { delete s.initialEquation; delete s.units; delete s.description; delete s.placeholder; }
+  for (const k of ['flows', 'auxiliaries']) for (const v of c[k]) { delete v.equation; delete v.units; delete v.description; delete v.placeholder; }
+  c.constants = c.constants.filter(x => !x.id.startsWith('const_')).map(v => { const { value, units, min, max, description, placeholder, ...rest } = v; return rest; });
   return c;
 };
 
@@ -117,7 +117,7 @@ describe('applyEquationPatch', () => {
 
   test('non-numeric values and duplicate element names are blocked; garbage input is safe', () => {
     const dup = base();
-    dup.auxiliaries.push({ id: 'a2', name: 'reach', equation: '0' });
+    dup.auxiliaries.push({ id: 'a2', name: 'reach', equation: '0', placeholder: true });
     expect(applyEquationPatch(dup, { equations: [{ name: 'reach', equation: '1' }] }).blocked[0].reason).toMatch(/not unique/);
     const r = applyEquationPatch(base(), { equations: [{ name: 'conversion', value: 'high' }, null, { equation: '1' }, 'x'] });
     expect(r.applied).toEqual([]);

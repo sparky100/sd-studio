@@ -336,7 +336,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   function addEquations({ structure = false } = {}) {
     if (loading) return;
     if (placeholders.length === 0) {
-      say('Every equation, starting amount and value already has an entry, so there is nothing to add. To change one, say which and how.');
+      say('Every equation, starting amount and value is filled in (a zero you set yourself counts as filled), so there is nothing to add. To change one, say which and how.');
       return;
     }
     const display = `Add equations, starting values and units for the ${placeholders.length} element${placeholders.length === 1 ? '' : 's'} still empty${structure ? ', and fix the structure where needed' : ''}.`;
@@ -464,7 +464,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
                   style={placeholders.length
                     ? { ...pill, background: d.accent, color: d.accentText, borderColor: d.accent, fontWeight: t.fontWeight.semibold }
                     : pill}>
-                  Add equations{placeholders.length ? ` (${placeholders.length} still empty)` : ''}
+                  {placeholders.length ? `Add equations (${placeholders.length} still empty)` : 'All equations filled in'}
                 </button>
                 <button type="button" data-testid="add-units" onClick={addUnits}
                   title="Fill in only the units that are empty. The AI's choices are listed as guesses for you to confirm; units you already set are never changed."
