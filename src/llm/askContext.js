@@ -1,6 +1,6 @@
 import { buildQuestionContext } from '../engine/modelExplanation.js';
 import { buildModelAskPrompt, fenceModelContent } from './prompts.js';
-import { balanceLoops, loopMixText, buildSubModelFacts, runStatusText, MAX_SHOWN_LOOPS } from './askSubModelFacts.js';
+import { balanceLoops, loopMixText, buildSubModelFacts, buildModelFacts, buildVariableFacts, MAX_SHOWN_LOOPS } from './askSubModelFacts.js';
 
 const PROMPT_CEILING = 28000;
 
@@ -33,15 +33,25 @@ export function prepareAsk(model, question, run = null) {
   }
   // Explanations are fresh objects; cached engine results are never mutated.
   const subModelFocus = context.focusKind === 'subModel' && context.focus;
+  const variableFocus = context.focusKind === 'variable' && context.focus;
   const hasRun = !!run?.result?.timeSeries;
   let facts = '';
+  let ranked = false;
   if (subModelFocus) {
     // The sub-model's loops are listed once, in the facts block.
     facts = buildSubModelFacts(model, context.focus, run);
     context.focus.loops = [];
+    context.model.loops = [];
+  } else if (variableFocus) {
+    ({ text: facts, rankedLoops: ranked } = buildVariableFacts(model, context.focus, run));
+    cap(context.model, 'loops', 0);
+  } else {
+    const whole = buildModelFacts(model, context.model.loops, run);
+    facts = whole.text;
+    ranked = whole.rankedLoops;
+    // The ranked list replaces the structural sample, which is only a sample.
+    if (ranked) context.model.loops = []; else capLoops(context.model, MAX_SHOWN_LOOPS, 'The model has');
   }
-  if (subModelFocus) context.model.loops = []; // listed in the facts block
-  else if (context.focus) cap(context.model, 'loops', 0); else capLoops(context.model, MAX_SHOWN_LOOPS, 'The model has');
   cap(context.model, 'evidence', context.focus ? 0 : 8);
   cap(context.model, 'assumptions', context.focus ? 0 : 8);
   cap(context.model, 'goals', 12);
@@ -51,7 +61,6 @@ export function prepareAsk(model, question, run = null) {
     cap(context.focus, 'backing', 12);
     cap(context.focus, 'members', 60);
   }
-  if (!subModelFocus) facts = runStatusText(model, run, { valuesIncluded: false });
 
   const base = buildModelAskPrompt(context, question);
   const questionStart = base.lastIndexOf('\nQuestion:');
@@ -65,6 +74,6 @@ export function prepareAsk(model, question, run = null) {
   }
   let prompt = head + extra + tail;
   if (omissions.length) prompt += `\nContext coverage: ${omissions.join('; ')}. These are partial lists, not rankings.`;
-  const runNote = !subModelFocus || !hasRun ? null : run.current === false ? 'using the last run (of an earlier version of the model)' : 'using the last run';
+  const runNote = !hasRun ? null : run.current === false ? 'using the last run (of an earlier version of the model)' : 'using the last run';
   return { prompt, focus: context.focus?.name || null, ambiguous: context.ambiguous, runNote, contextMs: performance.now() - start, promptChars: prompt.length };
 }

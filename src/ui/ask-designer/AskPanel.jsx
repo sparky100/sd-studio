@@ -129,7 +129,7 @@ export default function AskPanel({ model, modelId, run = null, pendingQuestion, 
       if (controller.signal.aborted) return;
       setFocusNote(context.ambiguous
         ? `"${q}" could match more than one element — the answer below is about the model as a whole`
-        : context.focus ? `Asking about ${context.focus}${context.runNote ? ` · ${context.runNote}` : ''}` : null);
+        : context.focus ? `Asking about ${context.focus}${context.runNote ? ` · ${context.runNote}` : ''}` : context.runNote ? `Asking about the whole model · ${context.runNote}` : null);
       setStage('Preparing your answer…');
       let answer = '';
       await new Promise((resolve, reject) => {

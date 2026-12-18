@@ -1,3 +1,23 @@
+## Explore loop (desktop): side boxes clear of their neighbours, long loops drawn like rings
+**Date:** December 2026 | **Status:** Complete
+
+Reported with the 8-variable example: Hiring and Backlog (3 and 9 o'clock) sat so
+close to the diagonal boxes that the step into their top or bottom hooked
+sideways and straight back. Also a loop of 13 or more variables was a rectangle
+with plain default lines, while 12 or fewer had arcs and the R/B marker.
+- `layoutLoopRing` (desktop) widens the circle, 8px at a time, until every step
+  that leaves a box's side and enters a top or bottom handle clears that box's
+  outer edge by 44px, so it sweeps in one gentle curve. It stays a true circle;
+  the 8-ring grows from about 690 to 790px across. Phone (`compact`, which
+  passes `spacing`) is unchanged.
+- `layoutLoopRectangle` (13+) now returns `arcs` and the `centre` of the loop,
+  so its links use `loopArc` and it carries the R/B marker like a ring. Phone
+  racetrack unchanged.
+Tests: `focusedLoopGraph.test.js` (+1 clearance in 4/8/12 rings, rectangle arcs).
+Before/after: `docs/reviews/2026-12/loop-straight-{8,12,13}-{before,after}.png`. UI only, no MCP change.
+
+---
+
 # SD Studio — Sprint Log and Decisions
 
 ## Add equations: a deliberate zero is not "still empty"
@@ -18,6 +38,25 @@ Interview never gave and the two looked the same.
 Models promoted before this change have no marks, so their stand-in zeros are
 no longer offered; blanks still are. UI only, no MCP change.
 Tests: `addEquations.test.js` (+4), `AIDesigner.test.jsx` (+1).
+
+## Ask on a variable or the whole model: the run too
+**Date:** December 2026 | **Status:** Complete
+
+Follow-up to the sub-model fix: Ask on a variable or the whole model only got a
+one-line run status and was told not to quote numbers, so it could still say
+"no computed loop shares" after a run.
+- **Whole-model questions** (`buildModelFacts`): the loops ranked by run share
+  (in charge for, mean, peak), reinforcing vs balancing counts and the time each
+  kind is in charge, headline figures (else chosen outputs, else stocks, at most
+  8), goal results and the run status. The ranked list replaces the structural
+  loop sample.
+- **Variable questions** (`buildVariableFacts`): that variable's last-run values
+  (start, peaks, end, trend), its goals and the loops through it with shares. Its
+  equation or value and description were already in the structure. A variable
+  the run did not record, or a constant, is said so rather than guessed.
+- No run, or a run of an earlier version, keeps the clear messages. The focus
+  line reads "Asking about the whole model · using the last run".
+Ask-only code, so no MCP bump (`mcp/check` current). Tests: `askSubModelFacts.test.js` (+7).
 
 ---
 
