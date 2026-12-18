@@ -1,5 +1,21 @@
 # SD Studio — Sprint Log and Decisions
 
+## Describe preview: causal links read "from → to (sign)", not ids
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot: after Add equations the preview listed links
+as `+ cl_1797581000124_22`. `diffModels` labelled any unnamed item by its id.
+Now `itemLabel` (`describeHelpers.js`) gives links "Training load → Injury
+burden (+)" (− for negative, "sign unknown"), reference modes "variable:
+description", backing links "Backing for X", goals/evidence/tests their text.
+A link regenerated under a new id is matched by its two ends, so it shows as
+unchanged or changed (polarity) rather than removed plus added. Links in an
+equations-only proposal are the ones derived from the new equations
+(`backfillCausalLinks`), not added by the AI. Tests: `describeHelpers.test.js`
+(+2). Before/after: `docs/reviews/2026-12/describe-links-{before,after}.png`.
+UI only, no MCP change.
+
+---
 ## Sensitivity: measure at a time, more outputs, log steps, base on the chart, distribution
 **Date:** December 2026 | **Status:** Complete
 
