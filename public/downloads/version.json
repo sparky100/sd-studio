@@ -1,5 +1,5 @@
 {
-  "version": "0.8.93",
-  "notes": "No change to what the tools say: the run-shape wording (rises, falls, oscillates...) moved into the app's shared engine so the Sensitivity tab can use it too.",
-  "serverSha256": "0d14b62703fd46e6658717fc1afc1878cec0c7a88b8ea0d2baab75d47567b4d0"
+  "version": "0.8.94",
+  "notes": "loop_diff_models now names causal links by their ends and sign (\"A → B (+)\") instead of by id.",
+  "serverSha256": "b0e88d4e2961924310e45313ae89d31dde16ae9b429289c2dd65dbca9e4c6921"
 }

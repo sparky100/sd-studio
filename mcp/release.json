@@ -1,3 +1,3 @@
 {
-  "notes": "No change to what the tools say: the run-shape wording (rises, falls, oscillates...) moved into the app's shared engine so the Sensitivity tab can use it too."
+  "notes": "loop_diff_models now names causal links by their ends and sign (\"A \u2192 B (+)\") instead of by id."
 }
