@@ -272,6 +272,16 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
       notes.push(`${undescribed.length} promoted element${undescribed.length === 1 ? '' : 's'} came without a description (${undescribed.slice(0, 4).join(', ')}${undescribed.length > 4 ? ', …' : ''}) — add ${undescribed.length === 1 ? 'it' : 'them'} from Draw's Inspector`);
     }
 
+    // Units are what the unit checks and the assessor compare, so a gap is
+    // named here, while the person can still say what it is measured in.
+    const unitless = ['stocks', 'flows', 'auxiliaries', 'constants']
+      .flatMap(key => remapped[key] || [])
+      .filter(item => typeof item.units !== 'string' || item.units.trim() === '')
+      .map(item => item.name);
+    if (unitless.length) {
+      notes.push(`${unitless.length} promoted element${unitless.length === 1 ? '' : 's'} came without units (${unitless.slice(0, 4).join(', ')}${unitless.length > 4 ? ', …' : ''}) — Describe's "Add units" fills them in`);
+    }
+
     const message = `✓ Promoted ${summary}${notes.length ? ' — ' + notes.join('; ') : ''}.`;
     setTranscript(m => [...m, { role: 'assistant', content: message, system: true }]);
     finishPromoteStatus({ phase: 'done', tone: notes.length ? 'info' : 'success', message });
@@ -304,6 +314,8 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
   const draftElements = [...(extractedState.stocks || []), ...(extractedState.flows || []), ...(extractedState.variables || [])];
   const describedCount = draftElements.filter(e => typeof e.description === 'string' && e.description.trim() !== '').length;
   const missingDescriptions = draftElements.length - describedCount;
+  const withUnits = draftElements.filter(e => typeof e.units === 'string' && e.units.trim() !== '').length;
+  const missingUnits = draftElements.length - withUnits;
   const busy = turnLoading || sessionLoading;
   const smallBtn = { padding: '4px 10px', fontSize: t.fontSize.sm, borderRadius: t.radius.sm, border: `1px solid ${d.border}`, background: 'none', color: d.textMuted, cursor: 'pointer' };
   const linkBtn = { background: 'none', border: 'none', padding: 0, color: d.accent, cursor: 'pointer', fontSize: 'inherit', textDecoration: 'underline' };
@@ -356,6 +368,12 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
           {missingDescriptions === 0
             ? `Descriptions: all ${draftElements.length} element${draftElements.length === 1 ? ' has' : 's have'} one.`
             : `Descriptions: ${describedCount} of ${draftElements.length} elements — ${missingDescriptions} still to write.`}
+          <br />
+          <span style={{ color: missingUnits ? d.warning : d.textMuted }} data-testid="units-coverage">
+            {missingUnits === 0
+              ? `Units: all ${draftElements.length} element${draftElements.length === 1 ? ' has' : 's have'} one.`
+              : `Units: ${withUnits} of ${draftElements.length} elements — ${missingUnits} still to ask.`}
+          </span>
         </div>
       )}
       {causalLinks.length > 0 && (

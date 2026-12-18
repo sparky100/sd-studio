@@ -102,6 +102,7 @@ describe('InterviewDesigner', () => {
     fireEvent.keyDown(screen.getByLabelText('Your answer'), { key: 'Enter' });
     expect(await screen.findByText('The people living in the region.')).toBeTruthy();
     expect(screen.getByText('Descriptions: all 1 element has one.')).toBeTruthy();
+    expect(screen.getByTestId('units-coverage').textContent).toBe('Units: 0 of 1 elements — 1 still to ask.');
     expect(screen.getByText('Variables (1)')).toBeTruthy();
 
     // The same concept formalised as a stock: one element, not two, and its

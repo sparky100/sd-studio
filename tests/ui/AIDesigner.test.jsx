@@ -11,8 +11,8 @@ const empty = { id: 'm1', name: 'Untitled', stocks: [], flows: [], auxiliaries: 
 const good = {
   name: 'Growth', stocks: [{ id: 's1', name: 'pop', units: 'people', initialEquation: '100' }],
   flows: [{ id: 'f1', name: 'births', units: 'people/year', equation: 'pop * rate', sourceStockId: null, destStockId: 's1' }],
-  auxiliaries: [{ id: 'a1', name: 'density', equation: 'pop / 10' }],
-  constants: [{ id: 'c1', name: 'rate', value: 0.1 }],
+  auxiliaries: [{ id: 'a1', name: 'density', units: 'people', equation: 'pop / 10' }],
+  constants: [{ id: 'c1', name: 'rate', units: 'fraction', value: 0.1 }],
   experimentDefaults: { startTime: 0, stopTime: 5, dt: 1, outputVariables: ['s1'] },
   parameterGuesses: ['birth rate of 10% a year'],
 };
@@ -252,6 +252,75 @@ describe('AIDesigner — Add equations', () => {
     const full = { ...shape, flows: [{ ...shape.flows[0], equation: 'prospects * 0.1' }], stocks: [{ ...shape.stocks[0] }, { ...shape.stocks[1], initialEquation: '5' }], constants: [{ ...shape.constants[0] }, { ...shape.constants[1], value: 0.1 }] };
     render(<AIDesigner model={full} onChange={() => {}} />);
     fireEvent.click(screen.getByTestId('add-equations'));
+    expect(callModelBuilder).not.toHaveBeenCalled();
+    expect(screen.getByText(/nothing to add/)).toBeTruthy();
+  });
+});
+
+describe('AIDesigner — units', () => {
+  const unitless = {
+    ...good, id: 'm2',
+    stocks: [{ ...good.stocks[0], units: '' }],
+    flows: [{ ...good.flows[0], units: '' }],
+    auxiliaries: [{ ...good.auxiliaries[0], units: 'people' }],
+    constants: [{ ...good.constants[0], units: '' }],
+    parameterGuesses: [],
+  };
+
+  test('a build that comes back without units gets one follow-up call for just those, listed as guesses', async () => {
+    callModelBuilder
+      .mockResolvedValueOnce(JSON.stringify(unitless))
+      .mockResolvedValueOnce(JSON.stringify({ units: [
+        { name: 'pop', units: 'people' }, { name: 'births', units: 'people/year' }, { name: 'rate', units: 'fraction' },
+        { name: 'density', units: 'ignored: not in the list' },
+      ] }));
+    const onChange = vi.fn();
+    render(<AIDesigner model={empty} onChange={onChange} />);
+    send('a growing population');
+    await screen.findByTestId('diff-summary');
+    const ask = callModelBuilder.mock.calls[1][0];
+    expect(ask).toContain('UNITS MISSING (3)');
+    expect(ask.split('UNITS ALREADY SET')[0]).not.toContain('density');
+    fireEvent.click(screen.getByRole('button', { name: /^Accept$/ }));
+    const accepted = onChange.mock.calls[0][0];
+    expect(accepted.stocks[0].units).toBe('people');
+    expect(accepted.flows[0].units).toBe('people/year');
+    expect(accepted.constants[0].units).toBe('fraction');
+    expect(accepted.auxiliaries[0].units).toBe('people'); // given, never replaced
+    expect(accepted.assumptions.map(a => a.text).join(' ')).toMatch(/Units added by the AI.*pop: people/);
+  });
+
+  test('a build that already has units makes no extra call', async () => {
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify(good));
+    render(<AIDesigner model={empty} onChange={vi.fn()} />);
+    send('a growing population');
+    await screen.findByTestId('diff-summary');
+    expect(callModelBuilder).toHaveBeenCalledTimes(1);
+  });
+
+  test('Add units fills only the empty units, never changes a set one, and lists the guesses', async () => {
+    const model = { ...unitless, stocks: [{ ...unitless.stocks[0], units: 'persons' }] };
+    callModelBuilder.mockResolvedValueOnce(JSON.stringify({ units: [
+      { name: 'pop', units: 'people' }, { name: 'births', units: 'people/year' },
+    ] }));
+    const onChange = vi.fn();
+    render(<AIDesigner model={model} onChange={onChange} />);
+    const button = screen.getByTestId('add-units');
+    expect(button.textContent).toBe('Add units (2 missing)');
+    fireEvent.click(button);
+    await screen.findByTestId('diff-summary');
+    expect(callModelBuilder.mock.calls[0][0]).toContain('UNITS MISSING (2)');
+    fireEvent.click(screen.getByRole('button', { name: /^Accept$/ }));
+    const accepted = onChange.mock.calls[0][0];
+    expect(accepted.stocks[0].units).toBe('persons');
+    expect(accepted.flows[0].units).toBe('people/year');
+    expect(accepted.assumptions[0].text).toMatch(/births: people\/year/);
+    expect(accepted.assumptions[0].text).not.toMatch(/pop:/);
+  });
+
+  test('with nothing missing it says so and calls no AI', () => {
+    render(<AIDesigner model={{ ...good, id: 'm3' }} onChange={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('add-units'));
     expect(callModelBuilder).not.toHaveBeenCalled();
     expect(screen.getByText(/nothing to add/)).toBeTruthy();
   });

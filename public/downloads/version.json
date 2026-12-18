@@ -1,5 +1,5 @@
 {
-  "version": "0.8.94",
+  "version": "0.8.95",
   "notes": "loop_diff_models now names causal links by their ends and sign (\"A → B (+)\") instead of by id.",
-  "serverSha256": "b0e88d4e2961924310e45313ae89d31dde16ae9b429289c2dd65dbca9e4c6921"
+  "serverSha256": "fa9aa1a154b4eb92a41b6ce178b492e183b3c361cb0a78107de95178d17ebbaa"
 }

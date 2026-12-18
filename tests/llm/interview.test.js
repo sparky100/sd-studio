@@ -620,6 +620,32 @@ describe('strategy modules', () => {
     }
   });
 
+  test('buildTurnPrompt asks for units as each element is discussed, not in a later pass', () => {
+    for (const s of strategies) {
+      const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');
+      expect(prompt).toContain('UNITS — EVERY QUANTITY, AS IT IS DISCUSSED');
+      expect(prompt).toContain('fold it into the question you are already asking');
+      expect(prompt).toContain('"units" is required for every stock, flow and variable');
+      expect(prompt).toContain('Units are NOT part of this optional pass');
+    }
+  });
+
+  test('promoting carries each unit into the model along with the placeholder equations', () => {
+    const model = defaultExtractModel({ extractedState: {
+      ...emptyExtractedState(),
+      stocks: [{ id: 's1', name: 'Homes', units: 'homes' }],
+      flows: [{ id: 'f1', name: 'Installs', units: 'homes/year', destId: 's1' }],
+      variables: [
+        { id: 'v1', name: 'Grant', type: 'exogenous', units: 'GBP' },
+        { id: 'v2', name: 'Share', type: 'auxiliary', units: 'fraction' },
+      ],
+    } });
+    expect(model.stocks[0]).toMatchObject({ units: 'homes', initialEquation: '0' });
+    expect(model.flows[0]).toMatchObject({ units: 'homes/year', equation: '0' });
+    expect(model.constants[0].units).toBe('GBP');
+    expect(model.auxiliaries[0].units).toBe('fraction');
+  });
+
   test('buildTurnPrompt requires a description on every extracted element, and one kind per element', () => {
     for (const s of strategies) {
       const prompt = s.buildTurnPrompt({ transcript: [], extractedState: emptyExtractedState(), recentDeltaSizes: [] }, 'answer');

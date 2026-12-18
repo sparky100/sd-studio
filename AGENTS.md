@@ -13,6 +13,69 @@ unchanged or changed (polarity) rather than removed plus added. Links in an
 equations-only proposal are the ones derived from the new equations
 (`backfillCausalLinks`), not added by the AI. Tests: `describeHelpers.test.js`
 (+2). Before/after: `docs/reviews/2026-12/describe-links-{before,after}.png`.
+
+---
+## AI builders: units on every element
+**Date:** December 2026 | **Status:** Complete
+
+Reported: the in-app AI builders produced models with no units, so the units
+checks and the assessor had nothing to compare and every later equation was
+built on unlabelled quantities.
+- **Describe must return units.** The prompt now says units are required on
+  every stock, flow, auxiliary and constant. If the AI still leaves some out on
+  elements the proposal adds or changes, the app asks once for just those
+  (`unitsPass.js`), applies them, and lists them as one guess to confirm; any
+  still missing are named in the chat and offered to **Add units**.
+- **Interview asks as it goes.** The turn prompt folds "what is this measured
+  in?" into the question already being asked and records `units` with the
+  element; the rough-numbers pass is now values only. The draft panel shows a
+  "Units: N of M" line and Promote names any element that arrived without
+  units. Promote already carried units into the model.
+- **Add units** (Describe): fills only empty units on any model, in the same
+  patch discipline as Add equations (`applyUnitsPatch` writes nothing but a
+  blank `units`; a set unit is never changed). Accept saves the AI's choices as
+  one assumption.
+- Prompt pack regenerated; MCP **0.8.94** (the skill says the same; no tool
+  changed).
+Tests: `unitsPass.test.js`, `AIDesigner.test.jsx` (+4), `interview.test.js`
+(+2), `InterviewDesigner.test.jsx`.
+
+---
+## Explore loop on a phone: a ring, not a column
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot (5-variable loop B4): the phone layout was one
+column with a long closing edge up the side, which read as a line, not a loop.
+`layoutLoopRing` now takes `compact` (phone). Up to 8 variables are a circle of
+smaller boxes (112 x 50, tighter spacing) with the same arcs and R/B marker as
+desktop. Longer loops are a two-column racetrack (right column down, left
+column up, closed across the top and bottom by arcs). The note on an unchecked
+link shortens to "?" on a phone (the dotted line and header already say it) so
+labels fit the narrow gaps. Desktop (circle up to 12, rectangle beyond) is
+unchanged. UI only, no MCP change.
+Tests: `focusedLoopGraph.test.js` (+2), `VisualDesignerLoopFocus.test.jsx`.
+Before/after: `docs/reviews/2026-12/loop-phone-ring-{5,12}-{before,after}.png`,
+`loop-phone-ring-8-after.png`.
+
+---
+## Variable Inspector on a phone: one row of icons, Name near the top
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot: in the Design bottom sheet the heading, the
+STOCK tag and two rows of wide text buttons (Locate, Show in Explorer, Explore
+connections, Rename, More) sat above the Name field, pushing it to about
+two fifths down the sheet. Phone widths only (`isMobile`); desktop unchanged.
+- **One row**: the STOCK/type tag and the actions share a row, and the
+  actions are icon-only 44 px buttons. Their names stay as the tooltip and
+  accessible name (`aria-label`); Show in Explorer gets the list-locate icon so
+  it is not a twin of Explore connections.
+- **Rename is not offered on a phone**: the Name field sits directly below
+  and renames the same way.
+- **"Variable Inspector" heading** is kept for screen readers only; the
+  Variable tab above already says it.
+Name moves from about y=257 to y=157 on a 412 px sheet. Test:
+`InspectorPanel.test.jsx` (phone header, desktop unchanged). Before/after, light
+and dark: `docs/reviews/2026-12/variable-inspector-phone-{before,after}-{light,dark}.png`.
 UI only, no MCP change.
 
 ---
