@@ -15,7 +15,7 @@ been decided.
 | **This page** | **The live plan**: what is done, what is decided, what is open, and what is next. |
 | [reviews/2026-10/README.md](reviews/2026-10/README.md) | The October 2026 review's plan: the decision register (D1–D12) and the seven phases (0–6). **The baseline this page tracks against.** Its own status tables are a record from 2026-10-21. |
 | [reviews/2026-10/competitive-assessment.md](reviews/2026-10/competitive-assessment.md) | The assessment behind it: CA-01…CA-20, ADV-01…ADV-12, the feature matrix. Competitor claims dated 2026-10-20. |
-| [capability-register.md](capability-register.md) | What Loop can actually do, written from the code. **Still dated 20 October 2026**: it needs a refresh (see Next). |
+| [capability-register.md](capability-register.md) | What Loop can actually do, written from the code. Refreshed 2026-12-18. |
 | [../AGENTS.md](../AGENTS.md) | The sprint log: what shipped, what was decided, and why, newest first. |
 | [decisions/](decisions/) | The ADR register (up to ADR-051). |
 | [../DEPLOY.md](../DEPLOY.md) | Running your own copy of Loop. |
@@ -101,9 +101,7 @@ practice. Where the owner has said something, it is recorded here.
    (build ADR-047: spreadsheet data in evidence records, read by `DATA()`)
    and **the agent platform** (a hosted MCP with OAuth, which is also the
    remote connector route).
-3. **Refresh the capability register** from the code. It predates nearly
-   everything on this page, which is the gap CA-17 named.
-4. **Smaller open items**: CR-26's legacy query-string handoff
+3. **Smaller open items**: CR-26's legacy query-string handoff
    (`LEGACY_QUERY_HANDOFF` in `src/ui/sessionHandoff.js`) is still on until
    Compass sends tokens in the fragment; copying each MCP release into the
    plugin repo is not automated.
