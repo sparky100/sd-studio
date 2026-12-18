@@ -158,7 +158,6 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
           // must not print the same sentence twice.
           .filter((f, i) => !(i === 0 && f.message === entry.headline));
         const open = !!openKeys[v.key];
-        const more = entry.findings.length > 0;
         return (
           <Fold
             key={v.key}
@@ -182,9 +181,6 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
                 <div style={{ ...mutedStyle, paddingLeft: t.space.sm }}>
                   {`and ${entry.findings.length - shown.length} more`}
                 </div>
-              )}
-              {!open && more && shown.length > 0 && (
-                <div style={mutedStyle}>{`${shown.length === 1 && entry.findings.length === 1 ? '1 finding' : `${entry.findings.length} findings`} — expand to read`}</div>
               )}
               {v.key === 'robust' && result && model?.experimentDefaults?.dt > 0 && (
                 <div>

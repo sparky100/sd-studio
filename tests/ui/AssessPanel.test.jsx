@@ -143,7 +143,7 @@ describe('AssessPanel design review', () => {
 describe('AssessPanel folds', () => {
   test('findings and the design review start folded; headlines stay visible; a click opens one', () => {
     render(<AssessPanel model={model()} result={null} />);
-    expect(screen.getByTestId('assess-verdict-substantiated').textContent).toMatch(/expand to read/);
+    expect(screen.getByTestId('assess-verdict-substantiated').textContent).not.toMatch(/expand to read|\d+ findings?\b/);
     expect(screen.queryByText(/No reference mode is recorded/)).toBeNull();
     const head = screen.getByTestId('assess-verdict-substantiated').querySelector('button');
     expect(head.getAttribute('aria-expanded')).toBe('false');
