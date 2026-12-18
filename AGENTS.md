@@ -1,5 +1,23 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sensitivity: a one-at-a-time tornado
+**Date:** December 2026 | **Status:** Complete
+
+Only Monte Carlo ranked parameters; a deterministic check ("which of my
+constants matters?") had no view. A new **Tornado** mode on the Sensitivity tab
+moves each parameter by the same ±% (default 10) on its own, everything else at
+the model's values, and ranks them by the larger move in the output's final
+value (`tornado.js`: `tornadoParameters`, `buildTornadoRuns`, `tornadoRows`).
+- One base run plus two per parameter. Parameters set to zero are left out (a
+  percentage of zero is nothing) and at most 30 are tested (`MAX_TORNADO_PARAMS`);
+  the panel says how many were left out of either.
+- Rows show each case's change from base ("+40 (+40%)") and diverging bars
+  (+ in the accent colour, − in red); a parameter whose run failed sorts last.
+- No chart and no `onResults` (AI Insights) for this mode yet.
+Tests: `tests/ui/tornado.test.js`, `SensitivityPanel.format.test.jsx`.
+UI only, no MCP change (`loop_sensitivity` already had "Most affected").
+
+---
 ## Sensitivity: the run table marks the base run and shows the change from it
 **Date:** December 2026 | **Status:** Complete
 

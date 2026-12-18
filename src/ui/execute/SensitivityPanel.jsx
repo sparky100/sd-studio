@@ -11,6 +11,7 @@ import { buildRow } from './chartRow.js';
 import { isBooleanConstant } from './resultsSeries.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
+import { tornadoParameters, buildTornadoRuns, tornadoRows, DEFAULT_TORNADO_PCT, MAX_TORNADO_PARAMS } from './tornado.js';
 import { baseRunIndex, changeFromBase } from './sweepTable.js';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
@@ -213,6 +214,8 @@ export function sweepableVariables(model) {
   return listOverridableVariables(model).filter(v => !isBooleanConstant(v, model));
 }
 
+const previewRunCountText = n => String(1 + 2 * n);
+
 export default function SensitivityPanel({ model, onResults, initialExperiment = null, onExperimentApplied }) {
   const { C: d } = useTheme();
   const selectStyle = { width: '100%', padding: '7px 10px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, fontSize: t.fontSize.base, background: d.inputBg, color: d.text, boxSizing: 'border-box' };
@@ -244,6 +247,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   // The swept values and the parameter's own value when a 1-parameter sweep was
   // run (a snapshot, like gridDims), so the table can mark the base run.
   const [sweepInfo, setSweepInfo] = useState(null);
+  // One-at-a-time mode: the % each parameter moves by, and the snapshot of what ran.
+  const [tornadoPct, setTornadoPct] = useState(DEFAULT_TORNADO_PCT);
+  const [tornadoDims, setTornadoDims] = useState(null);
   const [mcRows, setMcRows] = useState(() => (overridables[0] ? [defaultMcRow(overridables[0])] : []));
   const [mcNRuns, setMcNRuns] = useState(100);
   const [mcSeed, setMcSeed] = useState(model.experimentDefaults?.seed ?? 42);
@@ -309,6 +315,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   const paramB = overridables.find(v => v.id === paramBId);
   const paramBCandidates = overridables.filter(v => v.id !== paramId);
   const outputElementOptions = outputElementCandidates(model, outputs, outputId);
+  const tornadoParams = tornadoParameters(overridables);
+  const tornadoPctNum = Number(tornadoPct);
+  const tornadoPctValid = Number.isFinite(tornadoPctNum) && tornadoPctNum > 0 && tornadoPctNum < 100;
 
   function toggleKey(key) {
     setHiddenKeys(prev => {
@@ -380,6 +389,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   function handleRun() {
     if (!outputId) return;
     if (mode === 'single' && (!param || min === '' || max === '')) return;
+    if (mode === 'tornado' && (!tornadoPctValid || tornadoParams.used.length === 0)) return;
     if (mode === 'twoParam' && (!param || min === '' || max === '' || !paramB || minB === '' || maxB === '')) return;
     const validMcRows = mode === 'monteCarlo' ? mcRows.filter(mcRowValid) : [];
     if (mode === 'monteCarlo' && validMcRows.length === 0) return;
@@ -405,6 +415,11 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       setGridDims({ stepsA, stepsB: stepsBClamped, valuesA, valuesB, paramAName: param.name, paramBName: paramB.name });
       setMcDims(null);
       run(build2DRuns(param, valuesA, paramB, valuesB, model, config));
+    } else if (mode === 'tornado') {
+      setGridDims(null);
+      setMcDims(null);
+      setTornadoDims({ params: tornadoParams.used, pct: Number(tornadoPct) });
+      run(buildTornadoRuns(tornadoParams.used, model, config, Number(tornadoPct)));
     } else if (mode === 'monteCarlo') {
       const paramSpecs = validMcRows.map(r => ({
         id: r.id,
@@ -425,6 +440,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     } else {
       setGridDims(null);
       setMcDims(null);
+      setTornadoDims(null);
       const values = linspace(Number(min), Number(max), Math.max(2, Math.min(10, Number(steps) || 5)));
       setSweepInfo({ values, base: param.value });
       run(values.map(v => ({
@@ -464,7 +480,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       });
       return;
     }
-    if (!param) return;
+    if (mode === 'tornado' || !param) return;
     const minUsed = gridDims ? gridDims.valuesA[0] : Number(min);
     const maxUsed = gridDims ? gridDims.valuesA[gridDims.valuesA.length - 1] : Number(max);
     onResults?.({
@@ -492,7 +508,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     );
   }
 
-  const chartData = status === 'complete' && results && mode !== 'monteCarlo' ? buildOverlayChartData(results, outputId, model.experimentDefaults, outputElement || null) : [];
+  const chartData = status === 'complete' && results && mode !== 'monteCarlo' && mode !== 'tornado' ? buildOverlayChartData(results, outputId, model.experimentDefaults, outputElement || null) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
   const outputUnit = outputs.find(o => o.id === outputId)?.unit;
@@ -536,6 +552,8 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     : chartData.length > 0);
   const previewRunCount = mode === 'twoParam'
     ? Math.max(2, Math.min(MAX_STEPS_2D, Number(steps) || 5)) * Math.max(2, Math.min(MAX_STEPS_2D, Number(stepsB) || 5))
+    : mode === 'tornado'
+      ? 1 + 2 * tornadoParams.used.length
     : mode === 'monteCarlo'
       ? Math.max(2, Math.min(MAX_RUNS_MC, Number(mcNRuns) || 100))
       : Math.max(2, Math.min(10, Number(steps) || 5));
@@ -545,6 +563,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
     || (outputElementOptions.length > 0 && !outputElement)
     || (mode === 'single' && (min === '' || max === ''))
     || (mode === 'twoParam' && (min === '' || max === '' || minB === '' || maxB === ''))
+    || (mode === 'tornado' && (!tornadoPctValid || tornadoParams.used.length === 0))
     || (mode === 'monteCarlo' && validMcRowCount === 0);
 
   const outputName = outputDisplayName(outputs, outputId, outputElement);
@@ -560,6 +579,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
           {[
             { key: 'single', label: '1 Parameter' },
             ...(canSweep2D ? [{ key: 'twoParam', label: '2 Parameters' }] : []),
+            { key: 'tornado', label: 'Tornado' },
             { key: 'monteCarlo', label: 'Monte Carlo' },
           ].map(opt => (
             <button
@@ -590,7 +610,21 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
           )}
         </div>
 
-        {mode !== 'monteCarlo' && (
+        {mode === 'tornado' && (
+          <div style={{ marginBottom: t.space.lg, maxWidth: '760px' }}>
+            <div style={{ maxWidth: '200px' }}>
+              <span style={{ ...labelStyle, color: d.textMuted }}>Change each parameter by ± (%)</span>
+              <input type="number" min={1} max={99} step="any" value={tornadoPct} onChange={e => setTornadoPct(e.target.value)} style={selectStyle} aria-label="Change each parameter by percent" />
+            </div>
+            <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `${t.space.sm} 0 0` }}>
+              {`Moves each parameter down and up on its own, everything else at the model's values, and ranks them by how far the output's final value moves. ${tornadoParams.used.length} parameter(s), ${previewRunCountText(tornadoParams.used.length)} run(s).`}
+              {tornadoParams.zero > 0 && ` ${tornadoParams.zero} set to zero left out (a percentage of zero is nothing).`}
+              {tornadoParams.skipped > 0 && ` Only the first ${MAX_TORNADO_PARAMS} are tested; ${tornadoParams.skipped} more were left out. Use a 1 Parameter sweep for those.`}
+            </p>
+          </div>
+        )}
+
+        {mode !== 'monteCarlo' && mode !== 'tornado' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px, 1fr))', gap: t.space.md, maxWidth: '760px', marginBottom: t.space.lg }}>
             <div>
               <span style={{ ...labelStyle, color: d.textMuted }}>Parameter</span>
@@ -861,7 +895,57 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
           </div>
         )}
 
-        {status === 'complete' && mode !== 'monteCarlo' && chartData.length > 0 && (
+        {status === 'complete' && mode === 'tornado' && results && tornadoDims && (() => {
+          const { base, rows } = tornadoRows(results, tornadoDims.params, outputId, outputElement || null);
+          if (base === null) return <p style={{ color: d.danger, fontSize: t.fontSize.xs }}>The base run failed, so there is nothing to compare the others with.</p>;
+          const maxAbs = Math.max(...rows.filter(r => r.ok).flatMap(r => [Math.abs(r.lowDelta), Math.abs(r.highDelta)]), 0);
+          const seg = (delta, color, label) => (typeof delta === 'number' && maxAbs > 0 && delta !== 0) ? (
+            <div title={`${label}: ${changeFromBase(base + delta, base)}`} style={{ position: 'absolute', top: 2, height: '12px', background: color, borderRadius: t.radius.sm, width: `${(Math.abs(delta) / maxAbs) * 50}%`, [delta > 0 ? 'left' : 'right']: '50%', opacity: 0.9 }} />
+          ) : null;
+          return (
+            <div>
+              <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.medium, color: d.text, marginBottom: t.space.xs }}>
+                {`What moves ${outputName}${outputUnit ? ` (${outputUnit})` : ''}`}
+              </div>
+              <p style={{ fontSize: t.fontSize.xs, color: d.textMuted, margin: `0 0 ${t.space.sm}` }}>
+                {`Final value at the model's own settings: ${formatMetricNumber(base)}. Each parameter moved ±${tornadoDims.pct}% on its own. `}
+                <span style={{ color: d.accent }}>■</span>{` +${tornadoDims.pct}%   `}<span style={{ color: d.danger }}>■</span>{` −${tornadoDims.pct}%`}
+              </p>
+              <div style={{ overflowX: 'auto' }}>
+                <table style={{ borderCollapse: 'collapse', fontSize: t.fontSize.xs, width: '100%' }}>
+                  <thead>
+                    <tr>
+                      <th style={sensTh}>Parameter</th>
+                      <th style={sensTh}>{`−${tornadoDims.pct}%`}</th>
+                      <th style={{ ...sensTh, minWidth: '160px' }}>Effect</th>
+                      <th style={sensTh}>{`+${tornadoDims.pct}%`}</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {rows.map(r => (
+                      <tr key={r.id}>
+                        <td style={{ ...sensTd, whiteSpace: 'nowrap', color: d.text }}>{r.name}</td>
+                        <td style={sensTd} title={r.ok ? String(r.low) : undefined}>{r.ok ? changeFromBase(r.low, base) : 'failed'}</td>
+                        <td style={{ ...sensTd, position: 'relative', height: '16px' }}>
+                          {r.ok && (
+                            <div style={{ position: 'relative', height: '16px' }}>
+                              <div style={{ position: 'absolute', left: '50%', top: 0, bottom: 0, width: '1px', background: d.border }} />
+                              {seg(r.lowDelta, d.danger, `−${tornadoDims.pct}%`)}
+                              {seg(r.highDelta, d.accent, `+${tornadoDims.pct}%`)}
+                            </div>
+                          )}
+                        </td>
+                        <td style={sensTd} title={r.ok ? String(r.high) : undefined}>{r.ok ? changeFromBase(r.high, base) : 'failed'}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          );
+        })()}
+
+        {status === 'complete' && mode !== 'monteCarlo' && mode !== 'tornado' && chartData.length > 0 && (
           <div>
             <ResultsChart
               mode="overlay"
