@@ -14,6 +14,7 @@
 // beyond that is reported (blocked / structureProblems), not applied.
 
 import { equationGrammarRules } from '../../llm/prompts.js';
+import { resolveName, equationRef, equationNamesBlock, fixEquationNames, modelNames } from './equationNames.js';
 import { findPlaceholders, findGivenValues, buildModelContext, isPlaceholder } from './addEquations.js';
 
 const KIND_KEYS = [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'auxiliary'], ['constants', 'constant']];
@@ -41,7 +42,7 @@ const clip = (text, length) => {
 // ── The request ─────────────────────────────────────────────────────────────
 
 function describeElement(model, element, kind, names) {
-  const bits = [`- ${element.name} (${kind}${element.units ? `, ${element.units}` : ', units missing'})`];
+  const bits = [`- ${equationRef(element.name)} (${kind}${element.units ? `, ${element.units}` : ', units missing'})`];
   if (element.description) bits.push(`— ${clip(element.description, 140)}`);
   if (kind === 'flow') {
     bits.push(`[${names.get(element.sourceStockId) || 'outside'} → ${names.get(element.destStockId) || 'outside'}]`);
@@ -70,10 +71,11 @@ export function buildEquationPatchPrompt(model, { transcriptLines = [], errors =
     `Time unit: ${model?.experimentDefaults?.timeUnit || 'not set'}. Run: ${model?.experimentDefaults?.startTime ?? 0} to ${model?.experimentDefaults?.stopTime ?? '?'}, step ${model?.experimentDefaults?.dt ?? '?'}.`,
     `TO FILL IN (${fill.length}): write an equation for each flow and auxiliary, a starting amount (initialEquation) for each stock, and a value for each constant, with units wherever they are missing.\n${fill.join('\n')}`,
     kept.length ? `ALREADY GIVEN — read-only, use them in your equations but never change them:\n${kept.join('\n')}${given.length > 150 ? `\n- … ${given.length - 150} more` : ''}` : '',
+    equationNamesBlock(model),
     context,
     transcriptLines.length ? `What the person said in the interview:\n${transcriptLines.join('\n')}` : '',
     `RULES:
-- Refer to variables by exact name. Only names listed above, TIME, or constants you add under "newConstants" may appear in an equation.
+- Refer to variables by their exact name as listed under EQUATION NAMES, including capitals; a name with spaces is written in double quotes with its spaces ("Training load"), never with underscores. Only names listed above, TIME, or constants you add under "newConstants" may appear in an equation.
 - No hard-coded numbers in an equation except trivial 0 and 1 (and unit-free structure such as "x / 2" is still a number: name it). Every rate, fraction, time constant, target and threshold is a constant with units and a real-world meaning, in "newConstants" if it does not exist yet. Give "min" and "max" for any constant that is uncertain.
 - A flow that drains a stock is first-order (stock / time or stock * fraction), so the stock cannot be overdrawn. Use XIDZ or ZIDZ where a denominator can reach zero and MIN/MAX for physical limits. Decisions read perceived values, not true ones, when information arrives late. Avoid on/off switches on a rate whose condition depends on the stock it changes.
 - Give a nested sub-calculation (three or more operands, or an operation inside an operation inside an operation) its own named auxiliary instead of burying it in one formula; a long flat sum is fine. Add such a helper only under "newConstants" if it is a number; if it needs a new auxiliary, describe it under "structureProblems" rather than adding it.
@@ -85,7 +87,7 @@ export function buildEquationPatchPrompt(model, { transcriptLines = [], errors =
     `RESPONSE FORMAT:
 {
   "equations": [
-    {"name": "<stock>", "initialEquation": "...", "units": "..."},
+    {"name": "<stock, exactly as listed>", "initialEquation": "...", "units": "..."},
     {"name": "<flow or auxiliary>", "equation": "...", "units": "..."},
     {"name": "<constant>", "value": 0, "units": "...", "min": 0, "max": 0}
   ],
@@ -134,9 +136,9 @@ export function applyEquationPatch(source, rawPatch) {
   for (const entry of Array.isArray(patch.equations) ? patch.equations : []) {
     const name = entry?.name;
     if (!name || typeof name !== 'string') { blocked.push({ name: '(unnamed)', reason: 'no element name' }); continue; }
-    const target = byName.get(name);
+    const target = byName.get(name) || byName.get(resolveName(name, [...byName.keys()]));
     if (!target) { blocked.push({ name, reason: 'not an element of this model; patches cannot add stocks, flows or auxiliaries' }); continue; }
-    if (duplicate.has(name)) { blocked.push({ name, reason: 'the name is not unique in the model' }); continue; }
+    if (duplicate.has(target.element.name)) { blocked.push({ name, reason: 'the name is not unique in the model' }); continue; }
     const { element, kind, original } = target;
     const allowed = ALLOWED[kind];
     const fields = [];
@@ -173,7 +175,7 @@ export function applyEquationPatch(source, rawPatch) {
   for (const entry of Array.isArray(patch.newConstants) ? patch.newConstants : []) {
     const name = entry?.name;
     if (typeof name !== 'string' || !IDENT.test(name)) { blocked.push({ name: String(name ?? '(unnamed)'), reason: 'a new constant needs a plain name such as contact_rate' }); continue; }
-    if (existingNames.has(name) || tableNames.has(name) || name === 'TIME') { blocked.push({ name, reason: 'already a name in the model' }); continue; }
+    if (existingNames.has(name) || resolveName(name, [...existingNames]) || tableNames.has(name) || name === 'TIME') { blocked.push({ name, reason: 'already a name in the model' }); continue; }
     if (typeof entry.value !== 'number' || !Number.isFinite(entry.value)) { blocked.push({ name, reason: 'a new constant needs a numeric value' }); continue; }
     if (added >= MAX_NEW_CONSTANTS) { blocked.push({ name, reason: `at most ${MAX_NEW_CONSTANTS} new constants per patch` }); continue; }
     const constant = { id: `const_${name}`.toLowerCase(), name };
@@ -189,10 +191,25 @@ export function applyEquationPatch(source, rawPatch) {
     applied.push({ name, kind: 'constant', fields: ['new constant'], added: true });
   }
 
+  // Near-miss names in the equations it wrote (Training_load for "Training
+  // load", wrong capitals) are corrected to the exact name; anything that still
+  // matches nothing is left for the validator to report.
+  const allNames = modelNames(model);
+  const normalised = [];
+  for (const a of applied) {
+    if (a.added) continue;
+    const field = a.kind === 'stock' ? 'initialEquation' : 'equation';
+    const element = model[KIND_KEYS.find(([, k]) => k === a.kind)[0]].find(v => v.name === a.name);
+    if (!element || !a.fields.includes(field)) continue;
+    const r = fixEquationNames(element[field], allNames);
+    if (r.fixed.length) { element[field] = r.equation; normalised.push({ name: a.name, fixed: r.fixed }); }
+  }
+
   const strings = list => (Array.isArray(list) ? list : []).filter(s => typeof s === 'string' && s.trim()).map(s => s.trim());
   return {
     model,
     applied,
+    normalised,
     blocked,
     structureProblems: strings(patch.structureProblems),
     guesses: strings(patch.parameterGuesses),

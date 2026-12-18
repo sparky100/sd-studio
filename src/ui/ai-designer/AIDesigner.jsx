@@ -9,6 +9,7 @@ import {
   normalizeModelVars, parseModelJson, isEmptyModel, diffModels, prepareEffectiveProposal, guessesToAssumptions,
   quickTestRun, loadChat, saveChat,
 } from './describeHelpers.js';
+import { equationNamesBlock } from './equationNames.js';
 import { buildEquationPatchPrompt, applyEquationPatch } from './equationPatch.js';
 import { findMissingUnits, buildUnitsPatchPrompt, applyUnitsPatch } from './unitsPass.js';
 import { findPlaceholders, buildAddEquationsPrompt, protectGivenValues, checkReferenceModes } from './addEquations.js';
@@ -26,7 +27,7 @@ const STATIC_SUGGESTIONS = [
   'Simplify the model',
 ];
 
-const CORRECTION_REQUEST = errors => `The model above has these validation errors. Fix them by editing that model — keep everything that is already correct — and return the complete corrected JSON. Equations must use the EXACT variable names defined in stocks/flows/auxiliaries/constants (e.g. "contact_rate", not "const_contact_rate"). Do not ask a clarifying question here. Errors:\n- ${errors.join('\n- ')}`;
+const CORRECTION_REQUEST = (errors, model) => `The model above has these validation errors. Fix them by editing that model — keep everything that is already correct — and return the complete corrected JSON. Equations must use the EXACT variable names defined in stocks/flows/auxiliaries/constants (e.g. "contact_rate", not "const_contact_rate"; a name with spaces is written in double quotes with the spaces, "Training load", never Training_load). Do not ask a clarifying question here.${model ? `\n\n${equationNamesBlock(model)}` : ''}\n\nErrors:\n- ${errors.join('\n- ')}`;
 
 // Describe tab: chat on the left, a preview of the proposed model on the
 // right. Every generated model goes through the same steps — parse (one
@@ -244,7 +245,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
         // blind from the error list alone.
         setPhase('Fixing validation errors…');
         try {
-          const corrected = await requestModel(buildAIDesignerPrompt(CORRECTION_REQUEST(errors), parsed, withRequest), parsed, withRequest);
+          const corrected = await requestModel(buildAIDesignerPrompt(CORRECTION_REQUEST(errors, parsed), parsed, withRequest), parsed, withRequest);
           if (!corrected.clarifyingQuestion && !corrected.error) {
             normalizeModelVars(corrected);
             if (!corrected.parameterGuesses?.length && parsed.parameterGuesses?.length) corrected.parameterGuesses = parsed.parameterGuesses;
