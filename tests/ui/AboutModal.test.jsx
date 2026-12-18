@@ -15,7 +15,7 @@ describe('AboutModal licence', () => {
     const lic = screen.getByRole('link', { name: 'MIT, open source' });
     expect(lic.getAttribute('href')).toBe(LICENCE_URL);
     expect(LICENCE_URL).toBe(`${REPO_URL}/blob/main/LICENSE`);
-    const src = screen.getByRole('link', { name: 'github.com/sparky100/sd-studio' });
+    const src = screen.getByRole('link', { name: 'github.com/sparky100/simmodlr-loop' });
     expect(src.getAttribute('href')).toBe(REPO_URL);
     expect(lic.getAttribute('rel')).toContain('noopener');
   });

@@ -52,7 +52,7 @@ management library (Zustand, Redux, etc.).**
 ## 3. File Structure
 
 ```
-sd-studio/
+simmodlr-loop/
 ├── CLAUDE.md                          ← This file — read every session
 ├── AGENTS.md                          ← Sprint log and decisions
 ├── README.md

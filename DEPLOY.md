@@ -23,7 +23,7 @@ It replaces the older `DEPLOYMENT.md`, `CLOUDFLARE_DEPLOY.md` and
 
 ```bash
 git clone <your fork of this repo>
-cd sd-studio
+cd simmodlr-loop
 nvm use            # or install Node 22
 npm ci
 cp .env.example .env
