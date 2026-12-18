@@ -50,3 +50,7 @@ Key constraint: **three-directory separation** — `src/engine/` (pure JS), `src
 | What shipped, and the decisions behind it | [AGENTS.md](AGENTS.md) |
 | The architectural contract | [Claude.md](Claude.md) |
 | Architectural decisions (ADRs) | [docs/decisions/](docs/decisions/) |
+
+## Licence
+
+MIT. See [LICENSE](LICENSE). Third-party test fixtures keep their own licences, such as `tests/fixtures/xmile-sdxorg/LICENSE`.
