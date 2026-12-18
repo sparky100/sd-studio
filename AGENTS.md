@@ -1,5 +1,17 @@
 # SD Studio — Sprint Log and Decisions
 
+## Assess: no "N findings — expand to read" line under a folded verdict
+**Date:** December 2026 | **Status:** Complete
+
+Reported on Overview: a folded verdict read "3 readability notes." and, under it,
+"3 findings — expand to read", the same count twice. The headline already says
+what is there and the fold's chevron says it opens, so the second line is gone
+from `AssessPanel` (Overview's card and Run → Assess). Run → Assess's other
+count lines (the "N finding(s) in total" footer, "and N more" when open) are
+unchanged. Test: `AssessPanel.test.jsx` (folded verdict has no count line). UI only, no MCP change.
+
+---
+
 ## Prompt alignment: one set of rules across the pack, Describe, Interview and the MCP
 **Date:** December 2026 | **Status:** Complete
 
