@@ -1,5 +1,22 @@
 # SD Studio — Sprint Log and Decisions
 
+## Explore loop on a phone: a ring, not a column
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot (5-variable loop B4): the phone layout was one
+column with a long closing edge up the side, which read as a line, not a loop.
+`layoutLoopRing` now takes `compact` (phone). Up to 8 variables are a circle of
+smaller boxes (112 x 50, tighter spacing) with the same arcs and R/B marker as
+desktop. Longer loops are a two-column racetrack (right column down, left
+column up, closed across the top and bottom by arcs). The note on an unchecked
+link shortens to "?" on a phone (the dotted line and header already say it) so
+labels fit the narrow gaps. Desktop (circle up to 12, rectangle beyond) is
+unchanged. UI only, no MCP change.
+Tests: `focusedLoopGraph.test.js` (+2), `VisualDesignerLoopFocus.test.jsx`.
+Before/after: `docs/reviews/2026-12/loop-phone-ring-{5,12}-{before,after}.png`,
+`loop-phone-ring-8-after.png`.
+
+---
 ## Variable Inspector on a phone: one row of icons, Name near the top
 **Date:** December 2026 | **Status:** Complete
 
