@@ -15,12 +15,31 @@ and the MCP skill had drifted from it.
 - **Interview** can record `unknown` polarity and **goals** (`goals` in the extracted
   state, remapped and promoted with the variable they measure; an unresolved goal
   is dropped and counted).
-- **MCP 0.8.95**: `loop_edit_model` gains `add_goal`, `add_test`, `add_reference_mode`;
+- **MCP 0.8.96**: `loop_edit_model` gains `add_goal`, `add_test`, `add_reference_mode`;
   the skill states units are required, quoted names, formula shape, delays,
   equilibrium start and the new ops. The equations-only patch prompt gains formula
   shape and equilibrium start.
 - The "units required" line itself came with #499.
 Tests: `loopMcpEdit.test.js` (+2), `promptPack.test.js` XX: units on every element
+
+---
+
+## Describe preview: causal links read "from → to (sign)", not ids
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot: after Add equations the preview listed links
+as `+ cl_1797581000124_22`. `diffModels` labelled any unnamed item by its id.
+Now `itemLabel` (`describeHelpers.js`) gives links "Training load → Injury
+burden (+)" (− for negative, "sign unknown"), reference modes "variable:
+description", backing links "Backing for X", goals/evidence/tests their text.
+A link regenerated under a new id is matched by its two ends, so it shows as
+unchanged or changed (polarity) rather than removed plus added. Links in an
+equations-only proposal are the ones derived from the new equations
+(`backfillCausalLinks`), not added by the AI. Tests: `describeHelpers.test.js`
+(+2). Before/after: `docs/reviews/2026-12/describe-links-{before,after}.png`.
+
+---
+## AI builders: units on every element
 **Date:** December 2026 | **Status:** Complete
 
 Reported: the in-app AI builders produced models with no units, so the units
