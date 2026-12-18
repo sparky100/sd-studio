@@ -25,6 +25,42 @@ describe('normalizeModelVars', () => {
   });
 });
 
+describe('diffModels: unnamed items read as words, not ids', () => {
+  test('causal links show from → to with polarity, for added, changed and removed', () => {
+    const cur = base();
+    cur.causalLinks = [
+      { id: 'cl_old', fromId: 's1', toId: 'a1', polarity: '+' },
+      { id: 'cl_gone', fromId: 'c1', toId: 'f1', polarity: '-' },
+      { id: 'cl_same', fromId: 'a1', toId: 'f1', polarity: '+' },
+    ];
+    const next = base();
+    next.causalLinks = [
+      { id: 'cl_new_1', fromId: 's1', toId: 'a1', polarity: '-' }, // same ends, new id, sign flipped
+      { id: 'cl_new_2', fromId: 's1', toId: 'f1', polarity: 'unknown' },
+      { id: 'cl_same', fromId: 'a1', toId: 'f1', polarity: '+' },
+    ];
+    const k = diffModels(cur, next).kinds.find(x => x.key === 'causalLinks');
+    expect(k.added).toEqual(['pop → births (sign unknown)']);
+    expect(k.changed).toEqual([{ name: 'pop → pressure (−)', what: ['polarity'] }]);
+    expect(k.removed).toEqual(['rate → births (−)']);
+    expect(k.unchanged).toBe(1);
+    expect(JSON.stringify(k)).not.toMatch(/cl_/);
+  });
+
+  test('reference modes, goals and backing links are described by their variable or text', () => {
+    const cur = base();
+    const next = base();
+    next.referenceModes = [{ id: 'rm_1797_3', variableId: 's1', description: 'grows then levels off' }];
+    next.goals = [{ id: 'g_1797_4', label: 'Pop stays above 50', variableId: 's1' }];
+    next.backingLinks = [{ id: 'bl_1797_5', targetId: 's1' }];
+    const d = diffModels(cur, next);
+    const added = key => d.kinds.find(x => x.key === key).added;
+    expect(added('referenceModes')).toEqual(['pop: grows then levels off']);
+    expect(added('goals')).toEqual(['Pop stays above 50']);
+    expect(added('backingLinks')).toEqual(['Backing for pop']);
+  });
+});
+
 describe('diffModels', () => {
   test('reports added, changed and removed across every kind, matching by id then name', () => {
     const cur = base();
@@ -62,7 +98,7 @@ describe('diffModels', () => {
     b.causalLinks = [{ id: 'l1', fromId: 's1', toId: 'f1', polarity: '+' }];
     b.description = 'A different system';
     const diff = diffModels(a, b);
-    expect(diff.kinds.find(k => k.key === 'causalLinks').added).toEqual(['l1']);
+    expect(diff.kinds.find(k => k.key === 'causalLinks').added).toEqual(['pop → births (+)']);
     expect(diff.modelChanges).toContain('description');
   });
 
