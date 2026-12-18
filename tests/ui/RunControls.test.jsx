@@ -74,6 +74,8 @@ describe('RunControls — compact phone layout', () => {
     expect(row.style.overflowX).toBe('auto');
     expect(row.contains(screen.getByText('Overlay'))).toBe(true);
     expect(row.contains(screen.getByText('EXTRA'))).toBe(true);
+    // The extras sit in a box that cannot shrink, so they never overlap.
+    expect(screen.getByTestId('run-view-extras').style.flexShrink).toBe('0');
   });
 
   test('desktop keeps Seed and Compare in the toolbar', () => {

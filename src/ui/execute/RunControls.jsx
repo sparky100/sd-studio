@@ -205,7 +205,9 @@ export default function RunControls({
               }}
             >{VIEW_LABELS[v] || v}</button>
           ))}
-          {phoneExtras}
+          {/* Own non-shrinking box: the report menu and the time toggle are
+              flex children that would otherwise squeeze and overlap. */}
+          {phoneExtras && <div data-testid="run-view-extras" style={{ display: 'flex', flexShrink: 0, alignItems: 'center', gap: '4px', whiteSpace: 'nowrap' }}>{phoneExtras}</div>}
         </div>
       )}
         </div>
