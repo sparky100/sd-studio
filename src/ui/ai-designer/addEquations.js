@@ -11,6 +11,7 @@
 //  3. after generation, put back any value the person gave that the AI
 //     changed anyway, and check the run against each reference mode.
 
+import { equationNamesBlock } from './equationNames.js';
 import { compareEmpiricalData } from '../../engine/compareData.js';
 
 const KINDS = [
@@ -147,6 +148,8 @@ export function buildAddEquationsPrompt(model, { intro = '', transcriptLines = [
     parts.push(`ALREADY GIVEN — LEAVE UNCHANGED (${given.length}): ${listNames(given)}. These equations, starting amounts and values came from the person or were set earlier. Do not alter them; build the missing equations around them. If one of them looks wrong or impossible, say so in "parameterGuesses" instead of changing it.`);
   }
   parts.push(`GUESSES: every value, unit or equation form you had to choose yourself (not stated by the person, in an assumption, or in the notes) must appear in "parameterGuesses" as one short sentence naming the element and the value, e.g. "birth_rate 0.03 per year". Anything you took from the person's words is not a guess; leave it out of that list.`);
+  const namesBlock = equationNamesBlock(model);
+  if (namesBlock) parts.push(namesBlock);
   if (context) parts.push(context);
   if (transcriptLines.length) parts.push(`What the person said in the interview:\n${transcriptLines.join('\n')}`);
   return parts.join('\n\n');

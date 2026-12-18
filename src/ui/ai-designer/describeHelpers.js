@@ -6,6 +6,7 @@
 import { consumeLoopNameChanges, rebaseLoopNames } from '../../engine/loopPaths.js';
 import { buildModel } from '../../engine/index.js';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
+import { fixEquationNames } from './equationNames.js';
 import { restorePreservedFields } from './preservedFields.js';
 import { backfillCausalLinks } from '../shared/equationCausalLinks.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
@@ -14,23 +15,14 @@ import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js'
 // in an equation (or the other way round), fix the reference. Mutates and
 // returns `model`. Applied to every generated model — the first attempt and
 // the self-corrected one alike.
-const PREFIXES = ['const_', 'stock_', 'flow_', 'aux_', 'rate_', 'var_'];
 export function normalizeModelVars(model) {
   const allNames = new Set();
   for (const list of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
     for (const v of (model[list] || [])) { if (v.name) allNames.add(v.name); }
   }
+  const nameList = [...allNames];
   function fixEquation(eq) {
-    if (!eq || typeof eq !== 'string') return eq;
-    return eq.split(/\b/).map(tok => {
-      if (!/[a-zA-Z_]/.test(tok[0])) return tok;
-      if (allNames.has(tok) || tok === 'TIME') return tok;
-      for (const p of PREFIXES) {
-        if (tok.startsWith(p) && allNames.has(tok.slice(p.length))) return tok.slice(p.length);
-        if (allNames.has(p + tok)) return p + tok;
-      }
-      return tok;
-    }).join('');
+    return fixEquationNames(eq, nameList).equation;
   }
   // Per-element override equations get the same fixing as the main one.
   function fixExceptEquations(v) {

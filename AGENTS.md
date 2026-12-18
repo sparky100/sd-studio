@@ -1,5 +1,29 @@
 # SD Studio — Sprint Log and Decisions
 
+## Add equations: names with spaces are written in quotes
+**Date:** December 2026 | **Status:** Complete
+
+Reported on the runner model: Interview, Promote, then Describe "Add equations"
+gave "'Training_load' isn't a variable in this model" for elements named
+"Training load". The engine matches names exactly and a name with spaces must be
+quoted in an equation (`"Training load"`); no Describe prompt said so, and the
+AI wrote underscored names.
+- **`equationNames.js`** (new, pure): `equationRef` (bare or quoted form),
+  `equationNamesBlock` (an EQUATION NAMES list of the exact written form of every
+  name, with the quoting rule), `fixEquationNames` (rewrites near-misses: case,
+  spaces/underscores/hyphens, `const_`-style prefixes; skips function names and
+  subscript elements; never guesses between two names with the same key).
+- The equations-only prompt, the full-model Add equations prompt and the
+  validation-error retry now carry that block; `applyEquationPatch` matches entry
+  names by the same near-miss rule, rewrites the equations it wrote, and refuses a
+  new constant that only differs from an existing name by case or underscores.
+  `normalizeModelVars` (full-model path) uses the same repair.
+- A reference that still matches nothing is left to the validator, and the retry
+  now shows the AI the exact names. No MCP-bundled code changed.
+Tests: `tests/ui/addEquationsSpacedNames.test.jsx` (Interview-promoted model with
+spaced names through Add equations, plus the retry).
+
+---
 ## Describe preview: causal links read "from → to (sign)", not ids
 **Date:** December 2026 | **Status:** Complete
 
