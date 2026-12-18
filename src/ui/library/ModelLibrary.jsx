@@ -380,7 +380,12 @@ export default function ModelLibrary({ userId, userEmail, userName, userAvatar, 
         const names = new Map(variables.map(v => [v.id, v.name]));
         setPolarityResult({ id: data.id, mode, updated: polarity.updated,
           unresolved: polarity.unresolved.map(l => ({ id: l.id, label: `${names.get(l.fromId) || l.fromId} → ${names.get(l.toId) || l.toId}` })) });
-      } else onOpenModel(data.id, mode);
+      } else {
+        // Draw and Model assistant start from nothing: land on the Design tab
+        // (Draw's canvas, Describe's form), not Overview. Templates and
+        // imports open on Overview, like any model.
+        onOpenModel(data.id, mode, modelJson ? undefined : 'model');
+      }
     }
   }
 

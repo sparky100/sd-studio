@@ -50,7 +50,7 @@ describe('New Model dialog options auto-create', () => {
     fireEvent.click(screen.getByText('Draw'));
     await waitFor(() => expect(createModel).toHaveBeenCalledTimes(1));
     expect(createModel).toHaveBeenCalledWith('u1', 'My Model', '', undefined);
-    expect(onOpenModel).toHaveBeenCalledWith('new1', 'visual');
+    expect(onOpenModel).toHaveBeenCalledWith('new1', 'visual', 'model');
   });
 
   test('selecting Model assistant creates the model immediately and opens in ai mode', async () => {
@@ -59,7 +59,7 @@ describe('New Model dialog options auto-create', () => {
     fireEvent.change(screen.getByPlaceholderText('e.g. SIR Epidemic Model'), { target: { value: 'My Model' } });
     fireEvent.click(screen.getByText('Model assistant'));
     await waitFor(() => expect(createModel).toHaveBeenCalledTimes(1));
-    expect(onOpenModel).toHaveBeenCalledWith('new1', 'ai');
+    expect(onOpenModel).toHaveBeenCalledWith('new1', 'ai', 'model');
   });
 
   test('option without a name shows an error and does not create', async () => {
@@ -86,7 +86,7 @@ describe('New Model dialog options auto-create', () => {
     await screen.findAllByText('Use this template');
     fireEvent.click(screen.getAllByText('Use this template')[0]);
     await waitFor(() => expect(createModel).toHaveBeenCalledTimes(1));
-    expect(onOpenModel).toHaveBeenCalledWith('new1', 'visual');
+    expect(onOpenModel).toHaveBeenCalledWith('new1', 'visual', undefined);
   });
 });
 
