@@ -24,3 +24,15 @@ export function changeFromBase(value, base) {
   if (pct === null) return amount;
   return `${amount} (${sign}${Math.abs(pct) >= 100 ? Math.round(Math.abs(pct)) : (Math.round(Math.abs(pct) * 10) / 10)}%)`;
 }
+
+// Where a sweep's behaviour changes: each place two neighbouring runs have a
+// different shape (e.g. "rises" then "rises, then falls"). `rows` are in sweep
+// order, each with a `label` and a `shape`; runs with no shape are skipped.
+export function behaviourChanges(rows) {
+  const shaped = (rows || []).filter(r => r && typeof r.shape === 'string' && r.shape !== '—');
+  const out = [];
+  for (let i = 1; i < shaped.length; i++) {
+    if (shaped[i].shape !== shaped[i - 1].shape) out.push({ from: shaped[i - 1], to: shaped[i] });
+  }
+  return out;
+}
