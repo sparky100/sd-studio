@@ -13,9 +13,9 @@ symbolic comparison itself, and the warnings-not-errors decision, are unchanged.
 
 `validateModel()`'s only unit-related check today (W1) is "did you fill in
 the units field" — it never verifies that a filled-in units string is
-dimensionally *consistent* with how the variable is actually used. Every
-established SD tool (Vensim, Stella, PowerSim) catches real modelling
-errors this way — e.g. adding a stock (people) to a rate (people/month) in
+dimensionally *consistent* with how the variable is actually used. Checking
+units catches real modelling
+errors — e.g. adding a stock (people) to a rate (people/month) in
 one equation is very likely a bug, and today SD Studio has no way to catch
 that beyond a human reading the equation carefully.
 

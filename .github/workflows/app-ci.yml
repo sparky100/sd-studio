@@ -46,8 +46,8 @@ jobs:
     timeout-minutes: 20
     # Measures the engine's wall-clock on a runner and reports it. This
     # does not block a pull request: the current architecture's ceiling is
-    # a known, documented gap (CA-01 in
-    # docs/reviews/2026-10/competitive-assessment.md), and a red build
+    # a known, documented gap (see
+    # docs/performance-envelope.md), and a red build
     # teaches people to ignore the build. Tighten the bound once the
     # engine compiles equations to closures.
     continue-on-error: true

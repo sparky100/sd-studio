@@ -26,9 +26,8 @@ import SegmentPicker from '../shared/SegmentPicker.jsx';
 //
 // The cases are the deliverable: a client wants the cases the
 // consultant ran for them, side by side, with the results and whether
-// each met its goal. This is the isee Exchange / AnyLogic Cloud tier,
-// and where the simulator stops being a page you poke and becomes
-// something you can read.
+// each met its goal. This is where the simulator stops being a page you
+// poke and becomes something you can read.
 //
 // It runs the baseline and every published case as one worker batch
 // (the same machinery the Run tab's Scenarios panel uses), shared between

@@ -1,7 +1,6 @@
 // Keeps causal-link arrows on the canvas in sync with what equations
-// actually reference — mirrors the Stella/Insight Maker pattern where the
-// diagram and the equation can't silently drift apart. See the "how do
-// other apps show relationships" discussion this was born from.
+// actually reference so the
+// diagram and the equation can't silently drift apart.
 //
 // One-directional by design: committing an equation ADDS any missing links
 // for variables it references. It never REMOVES a link just because a

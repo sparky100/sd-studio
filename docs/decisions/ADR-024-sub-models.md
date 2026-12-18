@@ -59,9 +59,9 @@ component (`VisualDesigner.jsx`, mounted `readOnly` for Flow/Replay), so
 collapsing a sub-model in one is, by construction, the same feature as
 collapsing it in the other.
 
-**Cross-app research grounding**, used to choose the interaction model
+**Prior-art grounding**, used to choose the interaction model
 rather than to copy any single app wholesale:
-- **Stella/iThink "modules"** — a module input is literally a *ghost* of a
+- **Modules (a common SD pattern)** — a module input is literally a *ghost* of a
   variable at another hierarchy level. This codebase already has ghosts
   (`src/ui/visual-designer/ghosts.js`, ADR-015) — the strongest signal that
   a sub-model's boundary-crossing edges should extend that machinery, not
@@ -71,12 +71,12 @@ rather than to copy any single app wholesale:
   labeled box, and edges crossing the boundary reroute to the container
   itself rather than vanishing. Figma's frames (which only collapse in the
   *layers panel*, never on canvas) are the wrong analog for what was asked.
-- **Simulink referenced subsystems / AnyLogic composite agents** — the
+- **Referenced subsystems / composite components** — the
   *harder* tier of reuse: a template whose edits propagate live to every
   instance, shareable across models. Deliberately **not** built here (see
   Trade-offs below) — named as the future upgrade path, the same way
   ADR-007 named `parentId` as its own.
-- **Vensim "views are windows onto one flat model, not structural forks"**
+- **"Views are windows onto one flat model, not structural forks"**
   — the justification for making collapse a pure view-state flag, never a
   data fork: the underlying `causalLinks`/`flows` arrays are completely
   unaffected by collapse state.
@@ -259,8 +259,7 @@ blocking error.
 **Trade-offs:**
 - **No live-linked template/instance reuse.** Duplicating a sub-model (once
   built) produces a fully independent copy; editing one never propagates to
-  another. Simulink's referenced-subsystem model and AnyLogic's composite
-  agents are the named future upgrade path, the same way ADR-007 named
+  another. Live-linked referenced subsystems are the named future upgrade path, the same way ADR-007 named
   `parentId` as its own.
 - **No cross-model library/sharing.** Sub-models exist only within the
   model that defines them.

@@ -13,7 +13,7 @@ stretching to every consumer — often crossing the whole canvas, tangling
 with unrelated edges, and making the diagram hard to read even though the
 underlying model logic is simple.
 
-Vensim, Stella, and other established SD tools solve this with a "ghost"
+SD tools commonly solve this with a "ghost"
 or "shadow" variable: the same variable can appear as more than one node on
 the diagram — same equation/value/identity underneath — so a nearby
 duplicate placement can absorb the local causal links instead of one arrow

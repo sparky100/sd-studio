@@ -6,7 +6,7 @@
 
 ## Context
 
-Loop's stochastic features were checked against what a Stella or Vensim
+Loop's stochastic features were checked against what an SD
 modeller would expect, so that Loop is not described as more than it is and
 has no obvious gap. Three things fell short:
 
@@ -14,8 +14,7 @@ has no obvious gap. Three things fell short:
   the model's one seed, so `NORMAL()`, `UNIFORM()` and the other in-equation
   samplers drew the identical stream in every run. The percentile bands showed
   parameter uncertainty only; the noise in the model contributed nothing.
-  Vensim varies `NOISE SEED` per simulation when asked, and Stella reseeds
-  unseeded random functions on each run.
+  The usual SD behaviour is a fresh noise seed per simulation when asked.
 - **No pink noise.** The standard SD way to represent random variation that
   persists (Sterman, *Business Dynamics*, 2000, Appendix B; Vensim's
   `RANDOM PINK NOISE`) is white noise smoothed over a correlation time, with
@@ -74,8 +73,8 @@ has no obvious gap. Three things fell short:
 ## Not done, on purpose
 
 - **Confidence intervals on percentiles and adaptive replication counts**
-  (as discrete-event tools offer). Stella and Vensim do not provide them for
-  SD Monte Carlo either; the run count stays the modeller's choice.
+  (as discrete-event tools offer). They are not standard for SD Monte Carlo;
+  the run count stays the modeller's choice.
 - **Per-call seed arguments** (`NORMAL(m, s, seed)`). Loop seeds the run, not
   the call; imported seed arguments are dropped with a warning, as before.
 - **Truncated NORMAL** (Vensim's `RANDOM NORMAL` min/max, Stella's optional

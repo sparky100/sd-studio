@@ -8,7 +8,7 @@
 `TableFunctionsTab.jsx`'s only editor for a table function's X/Y points is
 a plain numeric row table — functional, but hard to eyeball the shape of a
 non-linear relationship compared to the graphical drag-the-curve editor
-every established SD tool (Stella, Vensim) offers.
+usual in SD tools.
 
 ## Decision
 

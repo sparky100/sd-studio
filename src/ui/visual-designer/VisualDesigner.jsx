@@ -1258,10 +1258,9 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
   // (auto-synced from every equation reference — see equationCausalLinks.js)
   // and none of the layout code knows about them, so they're a purely
   // visual overlay you can switch off to read the stock-flow structure
-  // clean, same as Vensim's causal-arrow visibility toggle.
+  // clean.
   // Off by default everywhere — Design and Flow/Replay, phone and desktop —
-  // matching the SD-tool convention this is based on (Vensim/Stella/Insight
-  // Maker: causal/polarity overlays are opt-in, never the default view).
+  // (causal/polarity overlays are opt-in, never the default view).
   // The View menu's Causal links checkbox (both modes) is always a way to
   // widen back out. Restored from this model's saved view
   // prefs if there are any (see loadViewPrefs above) -- otherwise the

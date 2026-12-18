@@ -6,8 +6,8 @@ import { warningTarget } from './warningTarget.js';
 import PolarityUncertaintyRow from './PolarityUncertaintyRow.jsx';
 import { IconTarget } from '../../shared/Icon.jsx';
 
-// 3J (FN-18): the "Model health" scorecard — one glance covering what Vensim
-// users get from the "Check Model" ritual. No new computation: it aggregates
+// 3J (FN-18): the "Model health" scorecard — one glance covering the
+// "Check Model" ritual. No new computation: it aggregates
 // the output of validateModel (which AnalysisPanel memoises and passes down)
 // into errors-first, then warnings grouped by category.
 //

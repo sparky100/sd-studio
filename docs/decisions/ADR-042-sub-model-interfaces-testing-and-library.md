@@ -10,13 +10,13 @@ organizational: `src/engine/` never reads `subModels`/`subModelId`, and
 reuse was limited to a one-time duplicate. It named live-linked templates,
 a cross-model library, scoped names and nesting as future paths. The
 capability register lists the missing molecule/structure library (FN-17)
-as a gap against Vensim (molecules) and Stella (assemblies, modules).
+as a gap (reusable structure and modules are common in SD tools).
 
 As models grow, the question is whether a model should be built from
 sub-models that have been checked on their own and can be carried into
 other models.
 
-**What practice in the field says:**
+**What common SD practice looks like:**
 - **Stella/iThink modules** expose input and output ports. An input is a
   ghost of a variable at another level, bound when the module is placed.
   Connectors, not flows, cross a module boundary.
@@ -83,7 +83,7 @@ port: 'in' | 'out' | 'flow' | null  // absent = not a port
 - **Input port** = an auxiliary *inside* the sub-model with `port: 'in'`
   whose equation is a pass-through (normally just the name of the outside
   variable that feeds it). Inside equations read the port, never the
-  outside variable. This is Stella's ghost-as-input, built from an
+  outside variable. This is the common ghost-as-input pattern, built from an
   ordinary auxiliary, so the engine sees nothing new. The port carries
   its own `units`, which is what makes binding checkable.
 - **Output port** = any existing member flagged `port: 'out'`. Outside
