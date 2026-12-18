@@ -1,6 +1,7 @@
 import { prepareAsk } from './askContext.js';
 
-export function prepareAskAsync(model, question, signal) {
+// `run` is the last run ({ result, model, current }) or null.
+export function prepareAskAsync(model, question, signal, run = null) {
   return new Promise((resolve, reject) => {
     let worker;
     const abort = () => { worker?.terminate(); reject(new DOMException('Cancelled', 'AbortError')); };
@@ -16,7 +17,7 @@ export function prepareAskAsync(model, question, signal) {
     if (typeof Worker === 'undefined') {
       setTimeout(() => {
         if (signal.aborted) return;
-        try { finish(null, prepareAsk(model, question)); } catch (e) { finish(e); }
+        try { finish(null, prepareAsk(model, question, run)); } catch (e) { finish(e); }
       }, 0);
       return;
     }
@@ -24,7 +25,7 @@ export function prepareAskAsync(model, question, signal) {
       worker = new Worker(new URL('./askContext.worker.js', import.meta.url), { type: 'module' });
       worker.onmessage = ({ data }) => finish(data.error ? new Error(data.error) : null, data.result);
       worker.onerror = () => finish(new Error('Unable to prepare model context. Please retry.'));
-      worker.postMessage({ model, question });
+      worker.postMessage({ model, question, run });
     } catch (error) { finish(error); }
   });
 }

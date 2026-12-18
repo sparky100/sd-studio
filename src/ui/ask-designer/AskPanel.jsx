@@ -44,7 +44,7 @@ function suggestedQuestions(model) {
   return out.slice(0, 5);
 }
 
-export default function AskPanel({ model, modelId, pendingQuestion, onConsumePending }) {
+export default function AskPanel({ model, modelId, run = null, pendingQuestion, onConsumePending }) {
   const { C: d } = useTheme();
   const [question, setQuestion] = useState('');
   const [history, setHistory] = useState([]);
@@ -125,11 +125,11 @@ export default function AskPanel({ model, modelId, pendingQuestion, onConsumePen
     setStage('Preparing the model context…');
     setLoading(true);
     try {
-      const context = await prepareAskAsync(model, q, controller.signal);
+      const context = await prepareAskAsync(model, q, controller.signal, run);
       if (controller.signal.aborted) return;
       setFocusNote(context.ambiguous
         ? `"${q}" could match more than one element — the answer below is about the model as a whole`
-        : context.focus ? `Asking about ${context.focus}` : null);
+        : context.focus ? `Asking about ${context.focus}${context.runNote ? ` · ${context.runNote}` : ''}` : null);
       setStage('Preparing your answer…');
       let answer = '';
       await new Promise((resolve, reject) => {

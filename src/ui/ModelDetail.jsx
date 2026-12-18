@@ -1153,7 +1153,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
         }),
       ),
       activeView === 'model' && authoringMode === 'ai'     && React.createElement(AIDesigner, { model, onChange: handleModelChange, userId, pendingPrompt: describeHandoff, onSwitchMode: setAuthoringMode }),
-      activeView === 'model' && authoringMode === 'ask'    && React.createElement(AskPanel, { model, modelId, pendingQuestion: askHandoff, onConsumePending: () => setAskHandoff(null) }),
+      activeView === 'model' && authoringMode === 'ask'    && React.createElement(AskPanel, { model, modelId, run: simulationResult ? { result: simulationResult, model: resultContext?.model || model, current: resultContext?.signature === currentSignature } : null, pendingQuestion: askHandoff, onConsumePending: () => setAskHandoff(null) }),
       activeView === 'model' && authoringMode === 'interview' && React.createElement(InterviewDesigner, { model, onChange: handleModelChange, userId, modelId, onSwitchMode: setAuthoringMode, onHandoffToDescribe: (handoff) => { setDescribeHandoff({ ...handoff, id: Date.now() }); setAuthoringMode('ai'); } }),
       activeView === 'execute' && React.createElement(ExecuteShell, {
         model, modelId, validationErrors, userId, onChange: handleModelChange,

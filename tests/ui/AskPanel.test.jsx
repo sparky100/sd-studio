@@ -81,6 +81,18 @@ describe('AskPanel', () => {
     expect(await screen.findByText('Asking about Utilisation')).toBeTruthy();
   });
 
+  test('hands the last run to the model context and says it used it', async () => {
+    const run = { result: { timeAxis: [0, 1, 2], timeSeries: { s_cap: [10, 11, 12], s_dem: [8, 9, 10] } }, model, current: true };
+    render(<AskPanel model={model} modelId="m1" run={run} />);
+    fireEvent.change(screen.getByLabelText('Ask a question about this model'), { target: { value: 'How does the Supply sub-model work?' } });
+    fireEvent.click(screen.getByText('Ask'));
+    await waitFor(() => expect(callLLM).toHaveBeenCalled());
+    const prompt = callLLM.mock.calls[0][0];
+    expect(prompt).toContain('What the last run did to its members');
+    expect(prompt).toContain('Capacity (GW): starts 10');
+    expect(await screen.findByText(/Asking about Supply · using the last run/)).toBeTruthy();
+  });
+
   test('a question naming nothing is answered about the model as a whole', async () => {
     render(<AskPanel model={model} modelId="m1" />);
     fireEvent.change(screen.getByLabelText('Ask a question about this model'), { target: { value: 'What is this model trying to do?' } });
