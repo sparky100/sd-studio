@@ -42490,6 +42490,48 @@ function seriesByElement(result, model, variableId) {
   }));
 }
 
+// ../src/engine/runShape.js
+function shapeOf2(vals) {
+  if (!vals?.length) return "\u2014";
+  let min = Infinity, max = -Infinity;
+  for (const v of vals) {
+    if (v < min) min = v;
+    if (v > max) max = v;
+  }
+  const range = max - min;
+  if (isNegligibleSwing(min, max)) return "flat";
+  const tol = range * 0.05;
+  const turns2 = [];
+  let dir = 0, ext = 0;
+  for (let i = 1; i < vals.length; i++) {
+    const v = vals[i];
+    if (dir >= 0 && v > vals[ext]) {
+      ext = i;
+      if (dir === 0 && v - vals[0] > tol) dir = 1;
+      continue;
+    }
+    if (dir <= 0 && v < vals[ext]) {
+      ext = i;
+      if (dir === 0 && vals[0] - v > tol) dir = -1;
+      continue;
+    }
+    if (dir === 1 && vals[ext] - v > tol) {
+      turns2.push("peak");
+      dir = -1;
+      ext = i;
+    } else if (dir === -1 && v - vals[ext] > tol) {
+      turns2.push("trough");
+      dir = 1;
+      ext = i;
+    }
+  }
+  if (turns2.length >= 3) return "oscillates";
+  const first = vals[0], last = vals.at(-1);
+  if (turns2.length === 2) return turns2[0] === "peak" ? "falls, then recovers" : "rises, falls, then rises";
+  if (turns2.length === 1) return turns2[0] === "peak" ? "rises, then falls" : "falls, then recovers";
+  return last > first ? "rises" : "falls";
+}
+
 // ../src/data/referenceModels.js
 var referenceModels = [
   {
@@ -44490,7 +44532,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.92";
+var VERSION = "0.8.93";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -44795,46 +44837,6 @@ function seriesStats(vals, timeAxis) {
     if (vals[i] < vals[lo]) lo = i;
   }
   return { end: vals.at(-1), peak: vals[hi], peakAt: timeAxis?.[hi] ?? hi, low: vals[lo], lowAt: timeAxis?.[lo] ?? lo };
-}
-function shapeOf2(vals) {
-  if (!vals?.length) return "\u2014";
-  let min = Infinity, max = -Infinity;
-  for (const v of vals) {
-    if (v < min) min = v;
-    if (v > max) max = v;
-  }
-  const range = max - min;
-  if (isNegligibleSwing(min, max)) return "flat";
-  const tol = range * 0.05;
-  const turns2 = [];
-  let dir = 0, ext = 0;
-  for (let i = 1; i < vals.length; i++) {
-    const v = vals[i];
-    if (dir >= 0 && v > vals[ext]) {
-      ext = i;
-      if (dir === 0 && v - vals[0] > tol) dir = 1;
-      continue;
-    }
-    if (dir <= 0 && v < vals[ext]) {
-      ext = i;
-      if (dir === 0 && vals[0] - v > tol) dir = -1;
-      continue;
-    }
-    if (dir === 1 && vals[ext] - v > tol) {
-      turns2.push("peak");
-      dir = -1;
-      ext = i;
-    } else if (dir === -1 && v - vals[ext] > tol) {
-      turns2.push("trough");
-      dir = 1;
-      ext = i;
-    }
-  }
-  if (turns2.length >= 3) return "oscillates";
-  const first = vals[0], last = vals.at(-1);
-  if (turns2.length === 2) return turns2[0] === "peak" ? "falls, then recovers" : "rises, falls, then rises";
-  if (turns2.length === 1) return turns2[0] === "peak" ? "rises, then falls" : "falls, then recovers";
-  return last > first ? "rises" : "falls";
 }
 function goalsMet(model, result) {
   return evaluateGoals(model.goals, result, model);

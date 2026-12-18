@@ -1,5 +1,43 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sensitivity: runs that change the output's behaviour are flagged
+**Date:** December 2026 | **Status:** Complete
+
+A parameter that tips a model from growth to overshoot matters more than a
+change in the end value, and the MCP's sweep already said so in words; the tab
+did not. The 1-parameter run table gains a **Behaviour** column (rises, falls,
+rises then falls, oscillates, flat) and:
+- a run whose shape differs from the base run's (else the first run's) is
+  bold and marked ⚑;
+- a line above the table names where the shape changes along the sweep
+  ("between g = 1 (rises) and g = 1.25 (rises, then falls)"; `behaviourChanges`
+  in `sweepTable.js`).
+`shapeOf` moved from `mcp/src/tools.js` to `src/engine/runShape.js` (the MCP
+re-exports it), so the tab and `loop_sensitivity` use one definition. MCP
+**0.8.93** repacked; its wording is unchanged.
+Tests: `sweepTable.test.js`, `SensitivityPanel.format.test.jsx`. Stacked on the
+tornado change (#492). The 2-parameter heatmap and tornado mode have no
+behaviour flags yet.
+
+---
+## Sensitivity: a one-at-a-time tornado
+**Date:** December 2026 | **Status:** Complete
+
+Only Monte Carlo ranked parameters; a deterministic check ("which of my
+constants matters?") had no view. A new **Tornado** mode on the Sensitivity tab
+moves each parameter by the same ±% (default 10) on its own, everything else at
+the model's values, and ranks them by the larger move in the output's final
+value (`tornado.js`: `tornadoParameters`, `buildTornadoRuns`, `tornadoRows`).
+- One base run plus two per parameter. Parameters set to zero are left out (a
+  percentage of zero is nothing) and at most 30 are tested (`MAX_TORNADO_PARAMS`);
+  the panel says how many were left out of either.
+- Rows show each case's change from base ("+40 (+40%)") and diverging bars
+  (+ in the accent colour, − in red); a parameter whose run failed sorts last.
+- No chart and no `onResults` (AI Insights) for this mode yet.
+Tests: `tests/ui/tornado.test.js`, `SensitivityPanel.format.test.jsx`.
+UI only, no MCP change (`loop_sensitivity` already had "Most affected").
+
+---
 ## Sensitivity: the run table marks the base run and shows the change from it
 **Date:** December 2026 | **Status:** Complete
 

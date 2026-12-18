@@ -58,3 +58,35 @@ describe('Sensitivity run table: base run and change', () => {
     expect(screen.getByText('+30 (+30%)')).toBeTruthy();
   });
 });
+
+describe('Sensitivity behaviour flags', () => {
+  test('flags a run whose shape differs from the base and names where it changes', () => {
+    batch = {
+      run: vi.fn(), cancel: vi.fn(), status: 'complete', progress: { done: 5, total: 5 }, error: null,
+      results: [mkResult('g = 0.5', [1, 2, 3, 4]), mkResult('g = 0.75', [1, 2, 3, 4]), mkResult('g = 1', [1, 2, 3, 4]),
+        mkResult('g = 1.25', [1, 5, 9, 2]), mkResult('g = 1.5', [1, 6, 10, 1])],
+    };
+    render(<SensitivityPanel model={model} />);
+    fireEvent.click(screen.getByText(/Run Sensitivity Sweep/));
+    expect(screen.getByRole('status').textContent).toMatch(/Behaviour changes once.*between g = 1 \(rises\) and g = 1.25 \(rises, then falls\)/);
+    expect(screen.getAllByText('rises, then falls ⚑').length).toBe(2);
+    expect(screen.getAllByText('rises').length).toBe(3);
+  });
+});
+
+describe('Sensitivity tornado mode', () => {
+  test('ranks parameters by how far the output moves', () => {
+    batch = {
+      run: vi.fn(), cancel: vi.fn(), status: 'complete', progress: { done: 5, total: 5 }, error: null,
+      // Base, g -10%, g +10%, h -10%, h +10%
+      results: [mkResult('Base', [1, 100]), mkResult('g', [1, 99]), mkResult('g', [1, 101]), mkResult('h', [1, 70]), mkResult('h', [1, 140])],
+    };
+    render(<SensitivityPanel model={model} />);
+    fireEvent.click(screen.getByRole('button', { name: 'Tornado' }));
+    fireEvent.click(screen.getByText(/Run Sensitivity Sweep/));
+    const rows = screen.getAllByRole('row').slice(1).map(r => r.querySelector('td').textContent);
+    expect(rows.slice(0, 2)).toEqual(['h', 'g']);
+    expect(screen.getByText('+40 (+40%)')).toBeTruthy();
+    expect(screen.getByText('−30 (−30%)')).toBeTruthy();
+  });
+});
