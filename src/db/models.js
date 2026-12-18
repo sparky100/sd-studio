@@ -121,12 +121,24 @@ export async function deleteModel(id) {
   return supabase.from('sd_models').delete().eq('id', id);
 }
 
-// Duplicates a model's full model_json in one insert (read+insert composed
-// at the DB layer, not in the UI, per the CRUD-only rule for this module).
+// Duplicates a model: its full model_json (equations, evidence, notes, goals,
+// tests, reference modes, sub-models, layout and run settings all live inside
+// it) plus its saved scenarios, which are a separate table (sd_scenarios).
+//
+// Copied: name + " (copy)", description, tags, model_json, saved scenarios
+// (new ids, pointing at the copy, same order, name/description/overrides).
+// Deliberately NOT copied: run history (sd_runs), versions (sd_model_versions),
+// comments (sd_model_comments), scenario proposals (sd_scenarios rows with a
+// proposal_status), interview sessions, collaborators, and the public/locked
+// flags, so a copy is private, unlocked and starts at row_version 1.
+//
+// Scenarios are inserted one at a time, in order, so created_at keeps their
+// order. If the model copy succeeds but some scenarios fail, the model is
+// still returned with scenariosFailed set rather than being thrown away.
 export async function duplicateModel(modelId, userId) {
   const { data: source, error } = await getModel(modelId);
   if (error || !source) return { data: null, error: error || new Error('Model not found') };
-  return supabase
+  const created = await supabase
     .from('sd_models')
     .insert({
       user_id: userId,
@@ -137,6 +149,17 @@ export async function duplicateModel(modelId, userId) {
     })
     .select()
     .single();
+  if (created.error || !created.data) return created;
+
+  let scenariosCopied = 0;
+  let scenariosFailed = 0;
+  const { data: scenarios } = await getScenarios(modelId);
+  for (const sc of scenarios || []) {
+    if (sc.proposal_status != null) continue; // proposals stay with the original
+    const { error: scError } = await createScenario(created.data.id, userId, sc.name, sc.overrides, sc.description ?? '');
+    if (scError) scenariosFailed += 1; else scenariosCopied += 1;
+  }
+  return { ...created, scenariosCopied, scenariosFailed };
 }
 
 // Models shared with this user via sd_model_collaborators, excluding models
