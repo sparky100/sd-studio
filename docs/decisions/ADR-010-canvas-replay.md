@@ -8,8 +8,7 @@
 The Visual Designer canvas never reflects simulation state — running a
 model produces a chart, but the diagram itself stays static. Seeing values
 animate across the stock-flow structure as time advances is a common
-professional-tool feature (Stella's model animation is the closest
-reference point).
+professional-tool feature.
 
 ## Decision
 

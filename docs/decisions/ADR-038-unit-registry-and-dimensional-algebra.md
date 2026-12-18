@@ -15,14 +15,10 @@ not just consistency checking) and is explicitly out of scope for v1."
 
 That scope decision was reasonable then and has now been paid for.
 
-The October 2026 competitive assessment
-(`docs/reviews/2026-10/competitive-assessment.md`, finding CA-03) found
-this to be one of the four gaps that cost Loop credibility with trained
-system-dynamics modellers. Every established SD tool — Vensim, Stella,
-Powersim, Insight Maker — does units checking, and the 2026 field
-comparison weighted it explicitly: *"a reviewer is more likely to reject a
-model on a units error than on an unpolished chart."* Vensim's dimensional
-consistency is a named differentiator.
+The October 2026 review (finding CA-03) found this to be one of the four
+gaps that cost Loop credibility with trained system-dynamics modellers.
+Units checking is standard practice in SD, and a reviewer is more likely to
+reject a model on a units error than on an unpolished chart.
 
 More concretely, the symbolic-only model produced **false positives and
 false confidence at the same time**:

@@ -296,11 +296,10 @@ bridge it.
 ### Post-merge addition — de-emphasizing the fixed connection-point dots
 
 General feedback, not tied to one screenshot: "arrowheads aren't clear."
-Cross-checked against how established SD tools (Stella/iThink, Insight
-Maker, Vensim) handle causal-link connectors — all three share the same
-convention this codebase's floating-edge routing already matches (a thin
-curved line, a single arrowhead at the target end only, the polarity
-symbol at the connector's own midpoint) with one exception: none of them
+Checked against the usual SD convention for causal-link connectors, which
+this codebase's floating-edge routing already matches (a thin curved line,
+a single arrowhead at the target end only, the polarity symbol at the
+connector's own midpoint) with one exception: the convention does not
 render any PERMANENT connection marker on a shape's boundary at rest.
 
 This codebase does: every node renders fixed `<Handle>` dots at its four

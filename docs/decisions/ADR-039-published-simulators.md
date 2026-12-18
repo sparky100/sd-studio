@@ -2,18 +2,14 @@
 
 **Status:** Accepted
 **Date:** October 2026
-**Implements:** CA-14 (the largest *commercial* gap in the October 2026 competitive assessment)
+**Implements:** CA-14 (published simulators)
 
 ## Context
 
 A consultant builds a model in Loop and has no way to hand it to a client.
 
-The field's answer is a **published simulator** — a hosted, interactive page
-at a stable URL. Vensim DSS publishes a model to the web with data and
-dashboards; Stella Architect publishes through isee Exchange (the strongest
-publishing layer in the field) and ships a free *isee Player* for people
-without a licence; Insight Maker shares by link and embeds in a page;
-Powersim ships end-user tools; AnyLogic Cloud runs and shares models online.
+The usual answer is a **published simulator** — a hosted, interactive page
+at a stable URL that a client can open without a licence or an account.
 
 Loop had the pieces and no path. `sd_models.is_public` made a model
 browseable in the Public Models library by any signed-in user, and the
@@ -70,7 +66,7 @@ work — which is why the payload has to carry the model.
 
 **The consequence, which the owner is told before publishing: publishing
 makes the model's equations readable by anyone with the link.** That is
-the point — it is what Vensim's Model Reader and isee's Player do — but
+the point of publishing — but
 it is not something to do by accident, so the publish control says so
 before the button rather than after it.
 

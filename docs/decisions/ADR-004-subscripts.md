@@ -8,8 +8,7 @@
 Every SD Studio variable is scalar today. Real consultancy-grade models
 routinely need dimensioned variables — a stock or flow that varies "by
 region," "by product," "by cohort" — without hand-declaring N separate
-scalar variables and N separate equations. This is table stakes in every
-established SD tool (Vensim, Stella, PowerSim all call these "subscripts" or
+scalar variables and N separate equations. This is table stakes in SD tools (usually called "subscripts" or
 "arrays"). Full array support (multi-dimension, per-element equation
 overrides/"except" clauses, subsetting, element-level dependency tracking) is
 a large, multi-sprint effort. This ADR scopes a deliberately minimal MVP.

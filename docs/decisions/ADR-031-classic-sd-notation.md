@@ -7,7 +7,7 @@
 
 The Phase 2 UX review (`docs/reviews/2026-08/ux-review.md`, UX-01 through
 UX-05) found that the canvas does not use classic system-dynamics
-notation, the visual language every Vensim/Stella/iThink user (and most
+notation, the visual language every trained SD modeller (and most
 textbook SD material) reads a stock-flow diagram in:
 
 - **UX-01 (High):** flows render as circles (`FlowNode.jsx`,
@@ -38,7 +38,7 @@ textbook SD material) reads a stock-flow diagram in:
 - **UX-05 (Medium):** detected feedback loops (`detectLoops`, already
   computed and shown in `LoopsPanel`/the Loop Inspector) have no
   on-canvas `R1`/`B1` label — the knowledge is trapped in a side panel
-  instead of annotating the diagram the way Vensim/Stella users do.
+  instead of annotating the diagram the way SD modellers usually do.
 
 ### Option analysis
 
