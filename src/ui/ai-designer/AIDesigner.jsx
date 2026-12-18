@@ -10,6 +10,7 @@ import {
   quickTestRun, loadChat, saveChat,
 } from './describeHelpers.js';
 import { buildEquationPatchPrompt, applyEquationPatch } from './equationPatch.js';
+import { findMissingUnits, buildUnitsPatchPrompt, applyUnitsPatch } from './unitsPass.js';
 import { findPlaceholders, buildAddEquationsPrompt, protectGivenValues, checkReferenceModes } from './addEquations.js';
 import { formatValidationReport, copyText } from '../../reports/validationReport.js';
 import t from '../shared/tokens.js';
@@ -119,6 +120,21 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   // fields (see equationPatch.js), so structure cannot change. One retry with
   // the validation errors, keeping whichever answer has fewer.
   async function requestPatchedModel(source, patchOptions) {
+    // Units only: the same patch discipline, a smaller reply, no validation
+    // retry (it fills one field, so it cannot add errors).
+    if (patchOptions?.mode === 'units') {
+      const { mode, only, ...rest } = patchOptions;
+      const ask = async errors => {
+        const text = await callModelBuilder(buildUnitsPatchPrompt(source, { ...rest, only, errors }));
+        return parseModelJson(text);
+      };
+      let json;
+      try { json = await ask([]); } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        json = await ask(['Your previous response could not be parsed as JSON. Return ONLY the complete JSON object.']);
+      }
+      return applyUnitsPatch(source, json, { only });
+    }
     const ask = async (options) => {
       const text = await callModelBuilder(buildEquationPatchPrompt(source, { ...patchOptions, ...options }));
       let json;
@@ -157,7 +173,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     setPatchInfo(null);
     setBehaviour([]);
     setCopyStatus(null);
-    setPhase(patch ? 'Writing equations…' : 'Generating model…');
+    setPhase(patch?.mode === 'units' ? 'Choosing units…' : patch ? 'Writing equations…' : 'Generating model…');
     const withRequest = [...history, { role: 'user', content: promptText }];
     try {
       let parsed;
@@ -173,6 +189,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
         setPatchInfo({ applied: patched.applied, blocked: patched.blocked, structureProblems: patched.structureProblems });
         if (!patched.applied.length) {
           const why = patched.blocked.length ? ` ${patched.blocked.length} suggestion${patched.blocked.length === 1 ? ' was' : 's were'} blocked: ${patched.blocked.slice(0, 4).map(b => `${b.name} (${b.reason})`).join('; ')}.` : '';
+          if (patch.mode === 'units') { say(`I couldn't add any units.${why}`); return; }
           say(`Equations-only mode made no change.${why}${patched.structureProblems.length ? `\n\nStructure problems noticed (not changed):\n${patched.structureProblems.map(p => `- ${p}`).join('\n')}` : ''}`);
           return;
         }
@@ -248,18 +265,43 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
         final = { ...protection.model, parameterGuesses: final.parameterGuesses };
         setFillInfo({ kept: protection.kept, restored: protection.restored });
       }
-      const effective = prepareEffectiveProposal(final, sourceAtRequest, { preserveInterviewLinks: forceFullModel });
+      let effective = prepareEffectiveProposal(final, sourceAtRequest, { preserveInterviewLinks: forceFullModel });
+      // A build must come with units. If the AI left some out on elements the
+      // proposal adds or changes, ask once for just those; they are listed as
+      // guesses to confirm, and any that are still missing are flagged below.
+      let unitsNote = '';
+      let proposalGuesses = Array.isArray(final.parameterGuesses) ? final.parameterGuesses : [];
+      if (!patch) {
+        const before = new Set(findMissingUnits(sourceAtRequest).map(m => m.id));
+        const gaps = findMissingUnits(effective).filter(m => !before.has(m.id));
+        if (gaps.length) {
+          setPhase('Adding missing units…');
+          try {
+            const filled = await requestPatchedModel(effective, { mode: 'units', only: new Set(gaps.map(g => g.id)) });
+            if (filled.applied.length) {
+              effective = filled.model;
+              proposalGuesses = [...proposalGuesses, ...filled.guesses];
+            }
+          } catch (e) {
+            console.error('AIDesigner: adding missing units failed', e);
+          }
+          const still = findMissingUnits(effective).filter(m => !before.has(m.id));
+          unitsNote = still.length
+            ? `\n\n${still.length} element${still.length === 1 ? ' has' : 's have'} no units yet (${still.slice(0, 4).map(m => m.name).join(', ')}${still.length > 4 ? ', …' : ''}). Use "Add units" to fill ${still.length === 1 ? 'it' : 'them'} in.`
+            : `\n\nThe AI left some units out, so I asked it for ${gaps.length} separately. They are listed as guesses to confirm.`;
+        }
+      }
       errors = validateModel(effective).errors;
-      setCandidate({ ...effective, parameterGuesses: final.parameterGuesses });
+      setCandidate({ ...effective, parameterGuesses: proposalGuesses });
       setCandidateSource(sourceAtRequest);
       setCandidateErrors(errors);
-      const guesses = Array.isArray(final.parameterGuesses) ? final.parameterGuesses : [];
-      const patchNote = patched ? `\n\nEquations only: ${patched.applied.length} element${patched.applied.length === 1 ? '' : 's'} filled in; structure, links and everything you set are unchanged.${patched.blocked.length ? ` ${patched.blocked.length} suggestion${patched.blocked.length === 1 ? ' was' : 's were'} blocked (see the preview).` : ''}${patched.structureProblems.length ? `\n\nStructure problems the AI noticed, not changed:\n${patched.structureProblems.map(p => `- ${p}`).join('\n')}` : ''}` : '';
+      const guesses = proposalGuesses;
+      const patchNote = patched && patch.mode === 'units' ? `\n\nUnits only: ${patched.applied.length} unit${patched.applied.length === 1 ? '' : 's'} added; nothing else changed, and units you had already set are untouched.` : patched ? `\n\nEquations only: ${patched.applied.length} element${patched.applied.length === 1 ? '' : 's'} filled in; structure, links and everything you set are unchanged.${patched.blocked.length ? ` ${patched.blocked.length} suggestion${patched.blocked.length === 1 ? ' was' : 's were'} blocked (see the preview).` : ''}${patched.structureProblems.length ? `\n\nStructure problems the AI noticed, not changed:\n${patched.structureProblems.map(p => `- ${p}`).join('\n')}` : ''}` : '';
       const keptNote = protection ? `\n\n${protection.kept} value${protection.kept === 1 ? '' : 's'} you had already given ${protection.kept === 1 ? 'was' : 'were'} kept as they were${protection.restored.length ? ` (I put back ${protection.restored.join(', ')}, which the AI had changed)` : ''}.` : '';
       const guessNote = guesses.length ? `\n\nThings I had to guess:\n${guesses.map(g => `- ${g}`).join('\n')}` : '';
 
       if (errors.length > 0) {
-        say(`I generated a model, but it still has ${errors.length} validation error${errors.length === 1 ? '' : 's'} — they’re listed with the preview. You can copy them, ask me to fix something specific, or accept it anyway and fix it in the editor.${guessNote}`);
+        say(`I generated a model, but it still has ${errors.length} validation error${errors.length === 1 ? '' : 's'} — they’re listed with the preview. You can copy them, ask me to fix something specific, or accept it anyway and fix it in the editor.${unitsNote}${guessNote}`);
         return;
       }
 
@@ -277,7 +319,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
           : checks.some(c => c.verdict === 'matches') ? '\n\nThe run shows the behaviour you described.' : '')
         : '';
       const runNote = run.status === 'ok' ? '' : run.status === 'issues' ? '\n\nThe quick test run found possible problems — see the preview.' : `\n\n${run.message}`;
-      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${behaviourNote}${patchNote}${keptNote}${guessNote}`);
+      say(`I generated a model. Review the changes on the right and accept or reject it.${runNote}${behaviourNote}${patchNote}${keptNote}${unitsNote}${guessNote}`);
     } catch (err) {
       say(`Something went wrong talking to the AI: ${err.message}`);
     } finally {
@@ -286,6 +328,7 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
   }
 
   const placeholders = useMemo(() => findPlaceholders(model), [model]);
+  const missingUnits = useMemo(() => findMissingUnits(model), [model]);
 
   // "Add equations": fill what is still empty, keep what was given. Works on
   // any model, whether its structure came from the Interview or was drawn.
@@ -298,6 +341,17 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
     const display = `Add equations, starting values and units for the ${placeholders.length} element${placeholders.length === 1 ? '' : 's'} still empty${structure ? ', and fix the structure where needed' : ''}.`;
     if (structure) generate(display, buildAddEquationsPrompt(model), { forceFullModel: true, protectGiven: true });
     else generate(display, '', { forceFullModel: true, protectGiven: true, patch: {} });
+  }
+
+  // "Add units": fill only the units still empty, listed as guesses to
+  // confirm on Accept. Works on any model; units already set never change.
+  function addUnits() {
+    if (loading) return;
+    if (missingUnits.length === 0) {
+      say('Every stock, flow, auxiliary and constant already has units, so there is nothing to add. To change one, say which and how.');
+      return;
+    }
+    generate(`Add units to the ${missingUnits.length} element${missingUnits.length === 1 ? '' : 's'} that have none.`, '', { forceFullModel: true, patch: { mode: 'units' } });
   }
 
   function handleSubmit(e) {
@@ -410,6 +464,11 @@ export default function AIDesigner({ model, onChange, pendingPrompt = null, onSw
                     ? { ...pill, background: d.accent, color: d.accentText, borderColor: d.accent, fontWeight: t.fontWeight.semibold }
                     : pill}>
                   Add equations{placeholders.length ? ` (${placeholders.length} still empty)` : ''}
+                </button>
+                <button type="button" data-testid="add-units" onClick={addUnits}
+                  title="Fill in only the units that are empty. The AI's choices are listed as guesses for you to confirm; units you already set are never changed."
+                  style={{ ...pill, marginLeft: t.space.sm }}>
+                  Add units{missingUnits.length ? ` (${missingUnits.length} missing)` : ''}
                 </button>
                 {placeholders.length > 0 && (
                   <button type="button" data-testid="add-equations-structure" onClick={() => addEquations({ structure: true })}

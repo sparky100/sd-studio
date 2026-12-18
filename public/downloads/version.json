@@ -1,5 +1,5 @@
 {
-  "version": "0.8.93",
-  "notes": "No change to what the tools say: the run-shape wording (rises, falls, oscillates...) moved into the app's shared engine so the Sensitivity tab can use it too.",
-  "serverSha256": "0d14b62703fd46e6658717fc1afc1878cec0c7a88b8ea0d2baab75d47567b4d0"
+  "version": "0.8.94",
+  "notes": "The modelling skill now says every stock, flow, auxiliary and constant needs units, and that an interview asks for each unit as the element is discussed. No tool changed.",
+  "serverSha256": "c36b82127083622860abdb9003ad54559f5879a247a0eeda79e90ec121459a82"
 }
