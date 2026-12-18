@@ -13,7 +13,7 @@ import { NODE_LABELS } from '../../shared/nodeLabels.js';
 
 const EXTRACTED_LIST_KEYS = [
   'stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks',
-  'referenceModes', 'evidence', 'assumptions', 'backingLinks', 'openQuestions',
+  'referenceModes', 'goals', 'evidence', 'assumptions', 'backingLinks', 'openQuestions',
 ];
 
 function filterUnpromoted(draft, promotedIds) {
@@ -29,6 +29,7 @@ const PROMOTE_LABELS = {
   constants: n => (n === 1 ? NODE_LABELS.constant.singular.toLowerCase() : NODE_LABELS.constant.plural.toLowerCase()),
   causalLinks: n => (n === 1 ? 'causal link' : 'causal links'),
   referenceModes: n => (n === 1 ? 'reference mode' : 'reference modes'),
+  goals: n => (n === 1 ? 'goal' : 'goals'),
   evidence: n => (n === 1 ? 'evidence record' : 'evidence records'),
   assumptions: n => (n === 1 ? 'assumption' : 'assumptions'),
   backingLinks: n => (n === 1 ? 'backing link' : 'backing links'),
@@ -328,7 +329,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
   );
 
   const draftItemCount = draftElements.length + causalLinks.length
-    + (extractedState.referenceModes || []).length + (extractedState.openQuestions || []).length;
+    + (extractedState.referenceModes || []).length + (extractedState.goals || []).length + (extractedState.openQuestions || []).length;
 
   // Keep the newest turn in view on phones (new message, Thinking, or a
   // completion/suggestion card). Desktop keeps its existing scrolling.
@@ -368,6 +369,7 @@ export default function InterviewDesigner({ model, onChange, userId, modelId, on
       {section('Variables', extractedState.variables || [], v => [v.name, `(${v.type})`, v.value != null && `= ${v.value}`, v.units && v.units].filter(Boolean).join(' '), true)}
       {section('Causal links', causalLinks, l => `${nameOf(l.fromId)} → ${nameOf(l.toId)} (${l.polarity}, ${linkBacking(l, extractedState.backingLinks)})`)}
       {section('Reference modes', extractedState.referenceModes || [], r => r.description)}
+      {section('Goals', extractedState.goals || [], g => g.label)}
       {section('Open questions', extractedState.openQuestions || [], q => q.text)}
       {EXTRACTED_LIST_KEYS.every(k => (extractedState[k] || []).length === 0) && (extractedState.variables || []).length === 0 && (
         <p style={{ color: d.textMuted, fontSize: t.fontSize.sm }}>The structure you describe will build up here as the interview goes.</p>

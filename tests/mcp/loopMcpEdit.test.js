@@ -366,3 +366,33 @@ describe('evidence backed by an aggregate', () => {
     delete after.experimentDefaults.stopWhen;
     expect(whatWouldBeLost(before, after)).toContain("the run's stop rule");
   });
+
+describe('goals, tests and reference modes without a whole-model save', () => {
+  test('add_goal, add_test and add_reference_mode add records and keep the rest', () => {
+    const before = withExtras();
+    const { model, log } = applyEdits(before, [
+      { op: 'add_goal', variable: 'customers', operator: '>=', target: 40000, label: 'Reach 40k' },
+      { op: 'add_goal', variable: 'customers', metric: 'never', operator: '<', target: 0 },
+      { op: 'add_test', variable: 'customers', expected: 48000, tolerance: 10 },
+      { op: 'add_reference_mode', variable: 'customers', description: 'Slow start, takeoff, saturation', sketchData: [{ time: 0, value: 100 }, { time: 10, value: 40000 }] },
+    ]);
+    const cid = findId('customers');
+    expect(model.goals).toContainEqual(expect.objectContaining({ label: 'Reach 40k', variableId: cid, metric: 'stock final value', operator: '>=', target: 40000 }));
+    expect(model.goals).toHaveLength((before.goals || []).length + 2);
+    expect(model.tests).toHaveLength(before.tests.length + 1);
+    expect(model.tests.at(-1)).toMatchObject({ kind: 'recorded', variableId: cid, metric: 'final', expected: 48000, tolerance: 10, toleranceMode: 'percent' });
+    expect(model.referenceModes.at(-1)).toMatchObject({ variableId: cid, description: 'Slow start, takeoff, saturation' });
+    expect(model.referenceModes.at(-1).sketchData).toHaveLength(2);
+    expect(model.notes).toBe(before.notes);
+    expect(log).toHaveLength(4);
+    expect(EDIT_OPERATIONS).toEqual(expect.arrayContaining(['add_goal', 'add_test', 'add_reference_mode']));
+  });
+
+  test('bad input is refused and nothing is changed', () => {
+    const before = withExtras();
+    expect(() => applyEdits(before, [{ op: 'add_goal', variable: 'nope', target: 1 }])).toThrow(/no .* called "nope"/);
+    expect(() => applyEdits(before, [{ op: 'add_goal', variable: 'customers', metric: 'bogus', target: 1 }])).toThrow(/metric must be/);
+    expect(() => applyEdits(before, [{ op: 'add_test', variable: 'customers', metric: 'at', expected: 1 }])).toThrow(/needs `time`/);
+    expect(() => applyEdits(before, [{ op: 'add_reference_mode', variable: 'customers' }])).toThrow(/needs a `description`/);
+  });
+});

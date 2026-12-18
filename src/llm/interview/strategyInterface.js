@@ -25,8 +25,9 @@
  *   real auxiliaries entry, 'exogenous' → a constants entry.
  * @property {Array<{id: string, name: string}>} stocks
  * @property {Array<{id: string, name: string, sourceId: ?string, destId: ?string}>} flows
- * @property {Array<{id: string, fromId: string, toId: string, polarity: '+'|'-', delay?: 'none'|'short'|'long', confidence?: number}>} causalLinks
+ * @property {Array<{id: string, fromId: string, toId: string, polarity: '+'|'-'|'unknown', delay?: 'none'|'short'|'long', confidence?: number}>} causalLinks
  * @property {Array<{id: string, variableId: ?string, description: string, trendSketch: string}>} referenceModes
+ * @property {Array<{id: string, label: string, variableId: ?string, metric: string, operator: string, target: number}>} goals
  * @property {Array<{id: string, type: 'data'|'literature'|'expert_judgment'|'anecdote', description: string, source: string, strength: number, dateCaptured: string, lastVerified?: string}>} evidence
  * @property {Array<{id: string, text: string, contested: boolean, confidence: number}>} assumptions
  * @property {Array<{id: string, recordType: 'evidence'|'assumption', recordId: string, targetType: string, targetId: string}>} backingLinks
@@ -49,13 +50,13 @@ export const STRATEGY_IDS = Object.freeze({
 });
 
 const EXTRACTED_STATE_LIST_KEYS = [
-  'variables', 'stocks', 'flows', 'causalLinks', 'referenceModes',
+  'variables', 'stocks', 'flows', 'causalLinks', 'referenceModes', 'goals',
   'evidence', 'assumptions', 'backingLinks', 'openQuestions',
 ];
 
 export function emptyExtractedState() {
   return {
-    variables: [], stocks: [], flows: [], causalLinks: [], referenceModes: [],
+    variables: [], stocks: [], flows: [], causalLinks: [], referenceModes: [], goals: [],
     evidence: [], assumptions: [], backingLinks: [], openQuestions: [],
   };
 }
@@ -254,6 +255,7 @@ export function collapseFormalisedVariables(state) {
     }),
     causalLinks: (s.causalLinks || []).map(l => ({ ...l, fromId: remap(l.fromId), toId: remap(l.toId) })),
     referenceModes: (s.referenceModes || []).map(r => ({ ...r, variableId: remap(r.variableId) })),
+    goals: (s.goals || []).map(g => ({ ...g, variableId: remap(g.variableId) })),
     backingLinks: (s.backingLinks || []).map(a => (
       a.targetType === 'feedback_loop' ? a : { ...a, targetId: remap(a.targetId) }
     )),
@@ -294,6 +296,7 @@ export function defaultExtractModel(sessionState) {
     stocks, flows, auxiliaries, constants,
     causalLinks: s.causalLinks || [],
     referenceModes: s.referenceModes || [],
+    goals: s.goals || [],
     evidence: s.evidence || [],
     assumptions: s.assumptions || [],
     backingLinks: s.backingLinks || [],
@@ -353,6 +356,16 @@ export function remapDraftIds(draft, preMapped = new Map(), existingCausalLinks 
   const assumptions = remap('as', draft.assumptions || []);
   const referenceModes = remap('rm', draft.referenceModes || []);
   const openQuestions = remap('oq', draft.openQuestions || []);
+  // A goal names the variable it measures; one that cannot be resolved is
+  // dropped (a goal on nothing checks nothing) and counted.
+  let droppedGoals = 0;
+  const goals = remap('goal', draft.goals || [])
+    .map(g => ({ ...g, variableId: via(g.variableId) }))
+    .filter(g => {
+      const keep = g.variableId != null;
+      if (!keep) droppedGoals++;
+      return keep;
+    });
   // flows and causalLinks reference other elements' ids, so remap them last
   // (after idMap is fully populated by everything they might point to).
   const flows = remap('flow', draft.flows || []).map(f => ({
@@ -412,8 +425,8 @@ export function remapDraftIds(draft, preMapped = new Map(), existingCausalLinks 
     });
 
   return {
-    stocks, flows, auxiliaries, constants, causalLinks: keptCausalLinks, referenceModes, evidence, assumptions, backingLinks, openQuestions,
-    dropped: { causalLinks: droppedCausalLinks, backingLinks: droppedBackingLinks, unattachedReferenceModes },
+    stocks, flows, auxiliaries, constants, causalLinks: keptCausalLinks, referenceModes, goals, evidence, assumptions, backingLinks, openQuestions,
+    dropped: { goals: droppedGoals, causalLinks: droppedCausalLinks, backingLinks: droppedBackingLinks, unattachedReferenceModes },
     idMap,
   };
 }
@@ -444,7 +457,7 @@ export function matchDraftToExisting(draft, model, fullDraft = draft, previously
   // model before reusing one, since elements might have been deleted.
   const liveIds = new Set([
     'stocks', 'flows', 'auxiliaries', 'constants', 'causalLinks',
-    'referenceModes', 'evidence', 'assumptions', 'openQuestions',
+    'referenceModes', 'goals', 'evidence', 'assumptions', 'openQuestions',
   ].flatMap(key => (model?.[key] || []).map(item => item.id)));
   const preMapped = new Map([...previouslyPromoted].filter(([, id]) => liveIds.has(id)));
   // In a later promotion, new links and flows can refer to items promoted

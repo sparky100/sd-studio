@@ -13,7 +13,7 @@ import { STRATEGIES, STRATEGY_LIST, getStrategy, suggestSwitch } from '../../src
 import * as referenceModeFirst from '../../src/llm/interview/strategies/referenceModeFirst.js';
 import * as causalMapping from '../../src/llm/interview/strategies/causalMapping.js';
 import * as structuralIceberg from '../../src/llm/interview/strategies/structuralIceberg.js';
-import { describeExtractedState } from '../../src/llm/interview/sharedInstructions.js';
+import { describeExtractedState, responseFormatInstructions } from '../../src/llm/interview/sharedInstructions.js';
 
 describe('mergeExtractedStateDelta', () => {
   test('appends new items and counts them', () => {
@@ -482,7 +482,7 @@ describe('remapDraftIds', () => {
 
   test('dropped counts are all zero when every cross-reference resolves', () => {
     const remapped = remapDraftIds(draft());
-    expect(remapped.dropped).toEqual({ causalLinks: 0, backingLinks: 0, unattachedReferenceModes: 0 });
+    expect(remapped.dropped).toEqual({ goals: 0, causalLinks: 0, backingLinks: 0, unattachedReferenceModes: 0 });
   });
 
   test('an unresolvable referenceModes.variableId is nulled, not passed through — the reference mode itself survives, unattached', () => {
@@ -710,4 +710,30 @@ test('all interview strategies explore mechanisms without claiming measured domi
   expect(prompt).toContain('do not claim it dominates behaviour before simulation analysis');
   expect(prompt).toContain('do not invent loop IDs or add loopNames/loopNameChanges to extractedDelta');
  }
+});
+
+describe('goals and unknown polarity in the interview', () => {
+  test('a goal is merged, promoted against its variable, and dropped when unresolved', () => {
+    let state = mergeExtractedStateDelta(emptyExtractedState(), {
+      stocks: [{ id: 's1', name: 'Population', initialEquation: '100', units: 'people', description: 'People.' }],
+      goals: [
+        { id: 'g1', label: 'Stay above 50', variableId: 's1', metric: 'stock final value', operator: '>', target: 50 },
+        { id: 'g2', label: 'Orphan', variableId: 'missing', metric: 'stock final value', operator: '>', target: 1 },
+      ],
+      causalLinks: [{ id: 'cl1', fromId: 's1', toId: 's1', polarity: 'unknown' }],
+    }).state;
+    expect(state.goals).toHaveLength(2);
+    const draft = remapDraftIds(getStrategy('reference_mode_first').extractModel({ transcript: [], extractedState: state, recentDeltaSizes: [] }), new Map(), []);
+    expect(draft.goals).toHaveLength(1);
+    expect(draft.goals[0]).toMatchObject({ label: 'Stay above 50', variableId: draft.stocks[0].id });
+    expect(draft.dropped.goals).toBe(1);
+    expect(draft.causalLinks[0].polarity).toBe('unknown');
+  });
+
+  test('the response contract offers unknown polarity and goals', () => {
+    const text = responseFormatInstructions();
+    expect(text).toContain('"+"|"-"|"unknown"');
+    expect(text).toContain('"goals"');
+    expect(text).toContain('Never pick a sign just to fill the field');
+  });
 });

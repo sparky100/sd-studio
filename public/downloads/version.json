@@ -1,5 +1,5 @@
 {
-  "version": "0.8.93",
-  "notes": "No change to what the tools say: the run-shape wording (rises, falls, oscillates...) moved into the app's shared engine so the Sensitivity tab can use it too.",
-  "serverSha256": "0d14b62703fd46e6658717fc1afc1878cec0c7a88b8ea0d2baab75d47567b4d0"
+  "version": "0.8.95",
+  "notes": "loop_edit_model can add goals, tests and reference modes (add_goal, add_test, add_reference_mode). The format guide now says how to write names with spaces (in double quotes), to set a real time unit whenever durations mean something, and when to model a delay; the skill says units are required.",
+  "serverSha256": "00ab5d9d7e7ce14da399a3f3c6d9861f4ef181f5ab7a1c9dd16c746c7e97aa94"
 }
