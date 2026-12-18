@@ -108,3 +108,20 @@ describe('ExecuteShell — AI-proposed experiment routing (5B)', () => {
     expect(screen.getByText('SCENARIOS_PANEL:scenario')).toBeTruthy();
   });
 });
+
+describe('ExecuteShell — phone sub-tabs', () => {
+  test('are one swipeable row on a phone and wrap on desktop', () => {
+    const previous = window.matchMedia;
+    try {
+      window.matchMedia = query => ({ matches: true, media: query, addEventListener() {}, removeEventListener() {} });
+      const { unmount } = render(<ExecuteShell model={model()} />);
+      const row = screen.getByTestId('run-subtabs');
+      expect(row.style.flexWrap).toBe('nowrap');
+      expect(row.style.overflowX).toBe('auto');
+      unmount();
+      window.matchMedia = query => ({ matches: false, media: query, addEventListener() {}, removeEventListener() {} });
+      render(<ExecuteShell model={model()} />);
+      expect(screen.getByTestId('run-subtabs').style.flexWrap).toBe('wrap');
+    } finally { window.matchMedia = previous; }
+  });
+});

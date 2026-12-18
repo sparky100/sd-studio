@@ -1,5 +1,26 @@
 # SD Studio — Sprint Log and Decisions
 
+## Run screen on a phone: fewer rows of controls above the results
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot: the first results card started about two
+thirds of the way down the screen, because the title row, two tab rows, Run &
+Save, the scenario picker, the seed/Compare row and more each took a row. Phone
+widths only (max-width 640); desktop is unchanged.
+- **Run sub-tabs are one swipeable row** (`ExecuteShell`), no wrapped second line.
+- **Run & Save, the scenario picker and the Valid badge share one row**
+  (`RunControls`), with the existing menu at its end. **Seed and Compare saved
+  runs moved into that menu.** Progress, save prompts and the view modes sit
+  beneath, taking no room when empty.
+- **Save now is an icon beside Undo/Redo** (`ModelDetail`, accessible name
+  "Save now"), and the title row no longer wraps.
+Not done (proposed): one row for the view modes, Run report and the time toggle;
+hiding the tab bars on scroll; moving At a glance up.
+Tests: `RunControls.test.jsx` (+3), `ExecuteShell.test.jsx` (+1),
+`ModelDetail.export.test.jsx` (+1). Before/after:
+`run-compact/{before,after}-phone.png` in the project files. UI only, no MCP change.
+
+---
 ## Canvas: "Open in Explore" in the loop chip
 **Date:** December 2026 | **Status:** Complete
 

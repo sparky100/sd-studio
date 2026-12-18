@@ -46,6 +46,35 @@ describe('RunControls — Settings/Reality Checks toggle layout', () => {
   });
 });
 
+describe('RunControls — compact phone layout', () => {
+  const scenarios = [{ id: 's1', name: 'High demand' }];
+  test('Run & Save, the scenario picker and Valid share one non-wrapping row', () => {
+    renderControls(true, { scenarios, scenarioId: null, onScenarioChange: () => {} });
+    const row = screen.getByTestId('run-main-row');
+    expect(row.style.flexWrap).toBe('nowrap');
+    expect(row.contains(screen.getByRole('button', { name: /Run & Save/ }))).toBe(true);
+    expect(row.contains(screen.getByLabelText('Scenario to run'))).toBe(true);
+    expect(row.textContent).toContain('Valid');
+    expect(row.contains(screen.getByRole('button', { name: 'Menu' }))).toBe(true);
+  });
+
+  test('Seed and Compare saved runs are not on the screen until the menu opens', () => {
+    renderControls(true, { resolvedSeed: 42, modelId: 'm1', comparisonIds: new Set(), onToggleComparison: () => {} });
+    expect(screen.queryByText('Seed: 42')).toBeNull();
+    expect(screen.queryByText(/Compare saved runs/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }));
+    expect(screen.getByText('Seed: 42')).toBeTruthy();
+    expect(screen.getByText(/Compare saved runs/)).toBeTruthy();
+  });
+
+  test('desktop keeps Seed and Compare in the toolbar', () => {
+    renderControls(false, { resolvedSeed: 42 });
+    expect(screen.getByText('Seed: 42')).toBeTruthy();
+    expect(screen.getByText(/Compare saved runs/)).toBeTruthy();
+    expect(screen.queryByTestId('run-main-row')).toBeNull();
+  });
+});
+
 // 4E (FN-15): Reality Checks toggle sits beside Settings, same show/hide rules.
 describe('RunControls — Reality Checks toggle (4E)', () => {
   test('desktop: Reality Checks is directly visible and calls onToggleRealityChecks', () => {
