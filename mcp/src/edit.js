@@ -376,6 +376,51 @@ const OPS = {
     return { model: next, log: `Added assumption "${record.name || record.id}"${targets.length ? `, backing ${targets.map(t => t.name).join(', ')}` : ''}.` };
   },
 
+  add_goal(m, op) {
+    const v = requireVariable(m, op.variable, { kinds: ['stock', 'flow', 'auxiliary'] }).v;
+    const metrics = ['stock final value', 'auxiliary final', 'stock mean', 'flow mean', 'stock peak', 'always', 'never'];
+    const operators = ['<', '<=', '>', '>=', '='];
+    const metric = op.metric ?? (m.stocks?.some(s => s.id === v.id) ? 'stock final value' : 'auxiliary final');
+    if (!metrics.includes(metric)) throw new EditError(`Goal metric must be one of ${metrics.join(', ')}.`);
+    const operator = op.operator ?? '>=';
+    if (!operators.includes(operator)) throw new EditError(`Goal operator must be one of ${operators.join(', ')}.`);
+    const label = String(op.label ?? `${v.name} ${operator} ${op.target}`).trim();
+    const goal = { id: newId(m, op.id || label, op.id ? '' : 'goal_'), label, variableId: v.id, metric, operator, target: requireNumber(op.target, 'target'), ...(op.element ? { element: String(op.element) } : {}) };
+    return { model: { ...m, goals: [...(m.goals || []), goal] }, log: `Added goal "${label}" (${metric} ${operator} ${goal.target} on ${v.name}).` };
+  },
+
+  add_test(m, op) {
+    const v = requireVariable(m, op.variable, { kinds: ['stock', 'flow', 'auxiliary'] }).v;
+    const metrics = ['final', 'mean', 'peak', 'at'];
+    const metric = op.metric ?? 'final';
+    if (!metrics.includes(metric)) throw new EditError(`Test metric must be one of ${metrics.join(', ')}.`);
+    if (metric === 'at' && op.time === undefined) throw new EditError('A test with metric "at" needs `time`.');
+    const label = String(op.label ?? `${v.name} ${metric}`).trim();
+    const test = {
+      id: newId(m, op.id || label, op.id ? '' : 'test_'), label, kind: 'recorded', variableId: v.id, metric,
+      ...(metric === 'at' ? { time: requireNumber(op.time, 'time') } : {}),
+      ...(op.element ? { element: String(op.element) } : {}),
+      expected: requireNumber(op.expected, 'expected'),
+      tolerance: op.tolerance === undefined ? 5 : requireNumber(op.tolerance, 'tolerance'),
+      toleranceMode: op.toleranceMode === 'absolute' ? 'absolute' : 'percent',
+    };
+    return { model: { ...m, tests: [...(m.tests || []), test] }, log: `Added test "${label}" (${metric} of ${v.name} expected ${test.expected}).` };
+  },
+
+  add_reference_mode(m, op) {
+    const v = requireVariable(m, op.variable, { kinds: ['stock', 'flow', 'auxiliary'] }).v;
+    const description = String(op.description ?? '').trim();
+    if (!description) throw new EditError('"add_reference_mode" needs a `description`: the behaviour over time the model must reproduce.');
+    const sketchData = op.sketchData === undefined ? undefined : (Array.isArray(op.sketchData) ? op.sketchData : null);
+    if (sketchData === null) throw new EditError('`sketchData` must be a list of { "time", "value" }.');
+    const ref = {
+      id: newId(m, op.id || description.slice(0, 30), op.id ? '' : 'rm_'), variableId: v.id, description,
+      trendSketch: String(op.trendSketch ?? ''),
+      ...(sketchData ? { sketchData: sketchData.map((p, i) => ({ time: requireNumber(p?.time, `sketchData[${i}].time`), value: requireNumber(p?.value, `sketchData[${i}].value`) })) } : {}),
+    };
+    return { model: { ...m, referenceModes: [...(m.referenceModes || []), ref] }, log: `Added reference mode for ${v.name}: ${description}` };
+  },
+
   attach(m, op) {
     const { recordType, record } = findRecord(m, op.record);
     const targets = targetsFor(m, op.to, op.aggregate);

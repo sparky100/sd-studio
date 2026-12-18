@@ -33,7 +33,7 @@ CROSS-REFERENCE IDS: every "Extracted so far" item below is listed with its exac
 // the user says here just naturally informs the rest of the conversation
 // rather than landing in a specific structured field.
 export function leveragePointNudgeInstructions() {
-  return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number, so it's worth naming even loosely.`;
+  return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number, so it's worth naming even loosely. Once the person gives a target ("keep it above 50", "under 10 weeks"), record it in extractedDelta.goals against the variable it measures; if they only describe a direction without a number, ask once for a rough target rather than inventing one.`;
 }
 
 // Scope and horizon: the questions that make the difference between a model
@@ -47,7 +47,9 @@ export function scopeAndHorizonInstructions() {
 // The per-turn response contract every strategy's buildTurnPrompt ends with.
 // One LLM call per turn: the delta of what changed, plus the next question.
 export function responseFormatInstructions() {
-  return `FEEDBACK MECHANISMS: explore a few relevant closed causal paths rather than cataloguing every possible cycle. Use meaningful conversational names and preserve any author names supplied. A conceptual loop is a hypothesis; do not claim it dominates behaviour before simulation analysis. Constants and initialization dependencies are not feedback-loop members. If signs are unknown or conditional, keep that uncertainty explicit. This interview response schema does not persist loop names: do not invent loop IDs or add loopNames/loopNameChanges to extractedDelta; saved naming can be applied in Describe after the structure is verified.
+  return `POLARITY: "+" means more of the cause means more of the effect; "-" means more of the cause means less of the effect; use "unknown" when the person is unsure or says it depends, and say so in your restatement. Never pick a sign just to fill the field.
+
+FEEDBACK MECHANISMS: explore a few relevant closed causal paths rather than cataloguing every possible cycle. Use meaningful conversational names and preserve any author names supplied. A conceptual loop is a hypothesis; do not claim it dominates behaviour before simulation analysis. Constants and initialization dependencies are not feedback-loop members. If signs are unknown or conditional, keep that uncertainty explicit. This interview response schema does not persist loop names: do not invent loop IDs or add loopNames/loopNameChanges to extractedDelta; saved naming can be applied in Describe after the structure is verified.
 
 DESCRIPTIONS — EVERY ELEMENT, EVERY TIME: every variable, stock and flow you extract carries a "description": one short sentence saying what the concept IS, not how it is used, and not a restatement of its name. Write it from what the person has already told you, the first time you extract the element. Never ask a separate question just to get a description, and never leave it blank — a reader sees it in the Inspector, the model documentation and the hover peek. "Population": "The people living in the region, counted at the end of each year." Not "Used in the births calculation", and not "The population". When you correct or re-emit an element, keep its description unless the concept itself changed.
 
@@ -68,8 +70,9 @@ RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown 
     "variables": [{"id": "...", "name": "...", "type": "exogenous"|"auxiliary", "description": "...", "units": "...", "value": 0}],
     "stocks": [{"id": "...", "name": "...", "description": "...", "units": "...", "initialEquation": "..."}],
     "flows": [{"id": "...", "name": "...", "description": "...", "units": "...", "sourceId": "<stock id or null>", "destId": "<stock id or null>"}],
-    "causalLinks": [{"id": "...", "fromId": "...", "toId": "...", "polarity": "+"|"-", "delay": "none"|"short"|"long", "confidence": 0}],
+    "causalLinks": [{"id": "...", "fromId": "...", "toId": "...", "polarity": "+"|"-"|"unknown", "delay": "none"|"short"|"long", "confidence": 0}],
     "referenceModes": [{"id": "...", "variableId": "...", "description": "...", "trendSketch": "..."}],
+    "goals": [{"id": "...", "label": "...", "variableId": "<stock, flow or variable id>", "metric": "stock final value"|"stock mean"|"stock peak"|"flow mean"|"auxiliary final", "operator": "<"|"<="|">"|">="|"=", "target": 0}],
     "evidence": [{"id": "...", "type": "data"|"literature"|"expert_judgment"|"anecdote", "description": "...", "source": "...", "strength": 0, "dateCaptured": "..."}],
     "assumptions": [{"id": "...", "text": "...", "contested": false, "confidence": 0}],
     "backingLinks": [{"id": "...", "recordType": "evidence"|"assumption", "recordId": "...", "targetType": "causal_link"|"reference_mode", "targetId": "..."}],

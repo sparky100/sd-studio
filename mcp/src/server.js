@@ -395,6 +395,9 @@ server.registerTool('loop_edit_model', {
 - name_loop { stableId OR path: [variable names/IDs in cycle order], name: string | null } — name a verified mechanism, or remove only that name with null. Do not use display labels such as R1 as stableId. Other names and all model structure are preserved; ambiguous or non-closing paths are refused
 - add_evidence { description, type?, source?, strength?, dataPoints? [{time, value}], attachTo? [names], aggregate? "sum" | "mean" }
 - add_assumption { text, contested?, confidence?, attachTo? [names], aggregate? "sum" | "mean" }
+- add_goal { variable, target, operator? "<" | "<=" | ">" | ">=" | "=" (default ">="), metric? "stock final value" | "auxiliary final" | "stock mean" | "flow mean" | "stock peak" | "always" | "never", label?, element? } — the output that answers the question; "never" with a condition makes a must-never check
+- add_test { variable, expected, metric? "final" | "mean" | "peak" | "at", time? (for "at"), tolerance? (default 5), toleranceMode? "percent" | "absolute", label?, element? } — a recorded expectation that loop_assert_model re-checks
+- add_reference_mode { variable, description, trendSketch?, sketchData? [{time, value}] } — the behaviour over time the model must reproduce
 - attach { record (evidence or assumption id), to [names], aggregate? "sum" | "mean" }
   (attachTo / to take variable names, one element as "Customers[East]", or a causal link as "From -> To", e.g. "price -> demand"; aggregate attaches a whole-variable series as the sum or mean of its elements)
 - rename_element { range, from, to } — a subscript element, renamed everywhere: values, per-element equations, Var[Element] references

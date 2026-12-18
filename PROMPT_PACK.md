@@ -70,6 +70,7 @@ OPTIONAL MODEL CONTENT AND ROUND TRIPS:
 - Evidence and assumptions: record unsupported parameter values, starting conditions and important causal/structural premises as linked assumptions, explaining the basis, uncertainty and what could change the choice. If there is no genuine source, use an assumption, not an evidence record. Cite an identifiable external dataset/publication or attributable expert judgment in evidence.source; include a URL and date where available. Evidence and assumption text explains why a choice is justified or provisional; it must not merely repeat the element description. A chat-facing parameterGuesses list is not a substitute for saved assumptions.
 
 Equation grammar (applies to every "equation" and "initialEquation" field):
+- Names: refer to a variable by its exact "name". A name made of letters, digits and underscores is written bare ("contact_rate"); a name with spaces or other characters is written in double quotes exactly as defined ("Training load"). Never swap spaces for underscores or change capitals: Training_load is not "Training load".
 - Arithmetic: + - * / ^ (power), unary minus, parentheses.
 - Comparison operators (each returns 1 if true, 0 if false): < > <= >= = <>
 - Logical operators: AND, OR, NOT — operate on 1/0 values; any nonzero value counts as true.
@@ -136,10 +137,12 @@ CRITICAL RULES:
   often results are recorded and must be a positive whole multiple of "dt" — omit it entirely unless the user
   specifically wants fewer recorded points than every step. "integrationMethod" is "rk4" (default; use this
   unless asked otherwise) or "euler". "timeUnit" is one of "unitless" (default), "seconds", "days", "weeks",
-  "months", "quarters", "years" — only set a real unit when the user's request has genuine calendar/duration
-  meaning (e.g. "over 5 years", "month by month"). "startDate" (an ISO "YYYY-MM-DD" string) turns on
+  "months", "quarters", "years". Set a real unit whenever durations, rates per period or delays mean
+  something (e.g. "over 5 years", "per month", an adjustment time in weeks), because Loop's per-time units
+  checks only run with a real unit; leave "unitless" only for an abstract model with no real time scale.
+  "startDate" (an ISO "YYYY-MM-DD" string) turns on
   calendar-dated output, but ONLY takes effect together with a non-"unitless" "timeUnit" — set both together
-  or neither; only set them when the user gives or clearly implies a real start date (e.g. "starting January
+  or neither; only set a startDate when the user gives or clearly implies a real start date (e.g. "starting January
   2024"). Omit "warmupPeriod", "seed", "stochasticTerms", and "hiddenSliderParams" unless the user's request
   specifically calls for a warm-up period, a fixed random seed, stochastic terms, or hiding specific
   parameters from the slider panel. "stopWhen" (optional) ends a run when one of the model's own variables
@@ -210,6 +213,7 @@ CRITICAL RULES:
   - Time: set a real "timeUnit" whenever durations mean something, because Loop's per-time units checks only run then. Run long enough to show the behaviour (several times the longest delay or adjustment time). Choose "dt" at a quarter or less of the shortest time constant, including first-order ones such as stock / adjustment_time.
   - Robust formulas: an outflow that drains a stock is first-order (stock / time, or stock * fraction), so the stock cannot be overdrawn; do not rely on "nonNegative" to stop it. Use XIDZ or ZIDZ where a denominator can reach zero, and MIN/MAX for physical limits. A net flow that can run both ways is "biflow": true; otherwise use separate inflows and outflows.
   - Avoid on/off switches on a rate whose condition depends on the stock it changes; use a proportional band, a smoothed signal or a deadband.
+  - Delays: where a real lag exists (building, training, shipping, perception, ageing), model it with a first-order stock (inflow, outflow = stock / delay_time) or a SMOOTH/DELAY function with a named delay time constant, rather than acting instantly. Do not add a delay where nothing in the system takes time.
   - Decisions read perceived values (a SMOOTH or an expectation stock) rather than the true value when the decision-makers only see information late.
   - Effect curves: make a table's input a ratio to a reference value, pass through (1, 1), and flatten at the ends.
   - Every constant has a real-world meaning and units, and every equation is dimensionally consistent; no unexplained fudge factors. Give "min" and "max" for any constant that is uncertain or that someone will vary, because sensitivity, calibration and extreme-conditions tests use them.

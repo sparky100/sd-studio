@@ -1,3 +1,3 @@
 {
-  "notes": "loop_diff_models now names causal links by their ends and sign (\"A \u2192 B (+)\") instead of by id."
+  "notes": "loop_edit_model can add goals, tests and reference modes (add_goal, add_test, add_reference_mode). The format guide now says how to write names with spaces (in double quotes), to set a real time unit whenever durations mean something, and when to model a delay."
 }

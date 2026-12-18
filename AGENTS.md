@@ -1,5 +1,32 @@
 # SD Studio — Sprint Log and Decisions
 
+## Prompt alignment: one set of rules across the pack, Describe, Interview and the MCP
+**Date:** December 2026 | **Status:** Complete
+
+Review: `reviews/prompt-surfaces-review-2026-12-18.md` (project files). Describe,
+the Prompt Pack and `loop_get_format` share one prompt; Add equations, Interview
+and the MCP skill had drifted from it.
+- **Names with spaces** are written in double quotes in equations: one line in
+  `equationGrammarRules()`, so Describe, the pack, the patch and the MCP all say it.
+- **timeUnit**: the grammar said "only for calendar meaning" while the good-model
+  block said "whenever durations mean something". One rule now (set a real unit
+  whenever durations mean something; `unitless` only for abstract models), also in
+  the skill. Delay guidance added to the good-model block.
+- **Interview** can record `unknown` polarity and **goals** (`goals` in the extracted
+  state, remapped and promoted with the variable they measure; an unresolved goal
+  is dropped and counted).
+- **MCP 0.8.96**: `loop_edit_model` gains `add_goal`, `add_test`, `add_reference_mode`;
+  the skill states units are required, quoted names, formula shape, delays,
+  equilibrium start and the new ops. The equations-only patch prompt gains formula
+  shape and equilibrium start.
+- The "units required" line itself came with #499.
+Tests: `loopMcpEdit.test.js` (+2), `promptPack.test.js` XX: units on every element
+
+---
+
+
+---
+
 ## Add equations: names with spaces are written in quotes
 **Date:** December 2026 | **Status:** Complete
 

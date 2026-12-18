@@ -430,3 +430,17 @@ describe('internal prompts', () => {
     }
   });
 });
+
+describe('shared rules reach every surface', () => {
+  const describePrompt = buildAIDesignerPrompt('x', {}, []);
+  const pack = buildPromptPackText();
+  test('quoted names, a real timeUnit, delays and the equilibrium start are in Describe and the pack', () => {
+    for (const text of [describePrompt, pack]) {
+      expect(text).toContain('a name with spaces or other characters is written in double quotes');
+      expect(text).toContain('Set a real unit whenever durations');
+      expect(text).not.toContain('only set a real unit when');
+      expect(text).toContain('Delays: where a real lag exists');
+      expect(text).toContain('Start in equilibrium');
+    }
+  });
+});
