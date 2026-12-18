@@ -329,7 +329,7 @@ If deployment fails:
 - HTML report export (reportGenerator.js) is not surfaced in the UI — export is via JSON / XMILE in Access & Sharing and CSV from results tables
 
 **Contact:**
-- GitHub Issues: [sd-studio/issues](https://github.com/your-org/sd-studio/issues)
+- GitHub Issues: [simmodlr-loop/issues](https://github.com/sparky100/simmodlr-loop/issues)
 - Email: support@sd-studio.dev
 
 ---
