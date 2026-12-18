@@ -565,3 +565,27 @@ describe('InspectorPanel — ghost list', () => {
     expect(screen.queryByTestId('ghost-list')).toBeNull();
   });
 });
+
+describe('InspectorPanel — phone header', () => {
+  const props = { selectedId: 's1', selectedType: 'stock', model: baseModel, onChange: vi.fn(), onReveal: vi.fn(), onShowInExplorer: vi.fn(), onExplore: vi.fn(), onRequestRename: vi.fn(), onOpenMenu: vi.fn() };
+
+  test('icon-only buttons keep their names and Rename is dropped', () => {
+    render(<InspectorPanel {...props} isMobile />);
+    const row = screen.getByTestId('inspector-actions');
+    for (const name of ['Locate', 'Show in Explorer', 'Explore connections', 'More']) {
+      const btn = within(row).getByRole('button', { name });
+      expect(btn.textContent).toBe('');
+      expect(btn.getAttribute('title')).toBe(name);
+    }
+    expect(within(row).queryByRole('button', { name: 'Rename' })).toBeNull();
+    expect(within(row).getByText('STOCK')).toBeTruthy();
+    expect(screen.getByText('Variable Inspector')).toBeTruthy();
+  });
+
+  test('desktop keeps text labels, Rename and the visible heading', () => {
+    render(<InspectorPanel {...props} />);
+    const row = screen.getByTestId('inspector-actions');
+    expect(within(row).getByRole('button', { name: 'Rename' }).textContent).toBe('Rename');
+    expect(within(row).getByRole('button', { name: 'Locate' }).textContent).toBe('Locate');
+  });
+});

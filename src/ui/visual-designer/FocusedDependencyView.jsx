@@ -210,7 +210,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
   }, [graph]);
   const loopView = graph?.direction === 'loop';
   const bothView = graph?.direction === 'both';
-  const layout = useMemo(() => shown?.direction === 'loop' ? layoutLoopRing(shown, { vertical: isMobile })
+  const layout = useMemo(() => shown?.direction === 'loop' ? layoutLoopRing(shown, { compact: isMobile })
     : shown?.direction === 'boundary'
     ? layoutSubModelBoundary(shown, { arrangeBy, model })
     : layoutFocusedDependencies(shown, { arrangeBy, model }), [shown, arrangeBy, model, isMobile]);
@@ -220,7 +220,7 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
       if (restoreViewport.current) {
         flow.setViewport(restoreViewport.current);
         restoreViewport.current = null;
-      } else flow.fitView({ padding: 0.2 });
+      } else flow.fitView({ padding: isMobile && layout?.arcs ? 0.06 : 0.2 });
     });
     return () => cancelAnimationFrame(frame);
   }, [flow, layout]);
@@ -315,14 +315,16 @@ function DependencyDiagram({ model, targetId, selectedId, onSelect, onRefocus, o
     label: [edge.type === 'inflow' ? '+ inflow' : edge.type === 'outflow' ? '− outflow' :
       edge.type === 'initial-condition' ? 'initial condition' :
       edge.polarity === '+' ? '+ raises' : edge.polarity === '-' ? '− lowers' : '',
-      edge.unchecked ? (edge.polarity ? 'sign not checked' : '? sign not checked') : '',
+      // On a phone the box gaps are narrow, so the long note shrinks to a "?"
+      // (the dotted line and the header already say the sign is unchecked).
+      edge.unchecked ? (isMobile && loopView ? '?' : edge.polarity ? 'sign not checked' : '? sign not checked') : '',
       edge.type === 'group' ? `${edge.variables} variables` : edge.memberLinks > 1 ? `${edge.memberLinks} members` : '',
       edge.cycle ? 'feedback' : ''].filter(Boolean).join(' · ') || undefined,
     ...(edge.cycle ? { style: { stroke: palette.accent, strokeDasharray: '5 3' } } : {}),
     ...(edge.unchecked ? { style: { stroke: palette.warning ?? palette.accent, strokeDasharray: '2 3' } } : {}),
     markerEnd: { type: MarkerType.ArrowClosed },
     }));
-  }, [shown, palette, feedbackKey, closingEdgeId, arcs, bothView, targetId]);
+  }, [shown, palette, feedbackKey, closingEdgeId, arcs, bothView, targetId, isMobile, loopView]);
   // Labelled outlines for the boundary view's per-sub-model blocks. They are
   // drawn in flow coordinates, not as nodes, so they can't be selected or
   // refocused and the graph's node list stays the model's variables.

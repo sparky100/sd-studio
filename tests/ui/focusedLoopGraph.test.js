@@ -169,6 +169,41 @@ describe('layoutLoopRing', () => {
     expect(layout.centre.y).toBeLessThan(v0.y + layout.nodeHeight);
   });
 
+  test('compact (phone): up to 8 variables are a ring of small boxes that fits a narrow screen', () => {
+    for (const n of [2, 4, 5, 8]) {
+      const layout = layoutLoopRing(ring(n), { compact: true });
+      expect(layout.arcs).toBe(true);
+      expect(layout.nodeWidth).toBeLessThan(150);
+      expect(layout.centre).toEqual({ x: 0, y: 0 });
+    }
+    expect(layoutLoopRing(ring(5), { compact: true }).width).toBeLessThan(400);
+    // No two boxes overlap.
+    const layout = layoutLoopRing(ring(8), { compact: true });
+    const ids = Object.keys(layout.positions);
+    for (const a of ids) for (const b of ids) if (a < b) {
+      const pa = layout.positions[a], pb = layout.positions[b];
+      expect(Math.abs(pa.x - pb.x) >= layout.nodeWidth || Math.abs(pa.y - pb.y) >= layout.nodeHeight).toBe(true);
+    }
+  });
+
+  test('compact (phone): a longer loop is a closed two-column racetrack, clockwise', () => {
+    for (const n of [9, 12, 13, 20]) {
+      const layout = layoutLoopRing(ring(n), { compact: true });
+      expect(layout.arcs).toBe(true);
+      expect(layout.width).toBeLessThan(340);
+      const right = Math.ceil(n / 2);
+      const ids = Array.from({ length: n }, (_, i) => `v${i}`);
+      // Down the right column, then up the left.
+      ids.slice(0, right).forEach((id, i) => { expect(layout.positions[id].x).toBeGreaterThan(0); if (i) expect(layout.positions[id].y).toBeGreaterThan(layout.positions[ids[i - 1]].y); });
+      ids.slice(right).forEach((id, i) => { expect(layout.positions[id].x).toBeLessThan(0); if (i) expect(layout.positions[id].y).toBeLessThan(layout.positions[ids[right + i - 1]].y); });
+      // Closed: the last box feeds the first across the top, the first left box takes the bottom.
+      expect(layout.handles[ids[0]].target).toBe('left');
+      expect(layout.handles[ids[n - 1]].source).toBe('right');
+      expect(layout.handles[ids[right - 1]].source).toBe('left');
+      expect(layout.handles[ids[right]].target).toBe('right');
+    }
+  });
+
   test('ring layouts draw arcs; the rectangle and the phone column do not', () => {
     expect(layoutLoopRing(ring(5)).arcs).toBe(true);
     expect(layoutLoopRing(ring(20)).arcs).toBeUndefined();
