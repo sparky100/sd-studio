@@ -324,25 +324,19 @@ export function layoutLoopRing(graph, options = {}) {
   // diagonal, which `spacing` exceeds. Longer loops widen into an oval,
   // which only moves nodes further apart.
   const spacing = options.spacing ?? Math.hypot(nodeWidth, nodeHeight) + 70;
-  const radius = count > 1 ? Math.max(options.minRadius ?? 150, spacing / (2 * Math.sin(Math.PI / count))) : 0;
+  const baseRadius = count > 1 ? Math.max(options.minRadius ?? 150, spacing / (2 * Math.sin(Math.PI / count))) : 0;
   // The node centres sit on a true circle (the same radius across and up and
-  // down), so the ring reads as a circle. An oval from 6 variables made the
-  // top and bottom boxes sit too close to the middle, and the outline read as
-  // a rounded rectangle.
+  // down), so the ring reads as a circle.
   const stretch = 1;
   // A diagonal step (a tie) heads sideways, so the handles read the same as on an oval.
   const side = (x, y) => Math.abs(x) >= Math.abs(y) - 1e-9 ? (x >= 0 ? 'right' : 'left') : (y >= 0 ? 'bottom' : 'top');
   const opposite = { right: 'left', left: 'right', top: 'bottom', bottom: 'top' };
   // A two-variable loop sits side by side, so it reads left to right and
   // its two links arch over the top and back underneath: a landscape oval.
-  // Stacked, the pair left a tall empty middle and two parallel lines.
   const start = count === 2 ? Math.PI : -Math.PI / 2;
+  const angleOf = i => start + (2 * Math.PI * i) / Math.max(count, 1);
   nodes.forEach((node, i) => {
-    // Clockwise on screen (y grows downwards), starting at the top (the left
-    // for a pair).
-    const angle = start + (2 * Math.PI * i) / Math.max(count, 1);
-    const cx = Math.cos(angle) * radius * stretch, cy = Math.sin(angle) * radius;
-    positions[node.id] = { x: Math.round(cx - nodeWidth / 2), y: Math.round(cy - nodeHeight / 2) };
+    const angle = angleOf(i);
     // The direction of travel round the ring: out on the side it heads to,
     // in on the side it comes from.
     const out = side(-Math.sin(angle) * stretch, Math.cos(angle));
@@ -364,6 +358,35 @@ export function layoutLoopRing(graph, options = {}) {
       handles[at(bottom + 1)].target = 'bottom';
     }
   }
+  const centreOf = (i, radius) => ({ x: Math.cos(angleOf(i)) * radius * stretch, y: Math.sin(angleOf(i)) * radius });
+  // A step that leaves a box's side and enters another's top or bottom (the
+  // diagonal boxes either side of the left and right ones) hooks sideways and
+  // straight back unless the second box sits well clear of the first box's
+  // outer edge. Widen the whole circle until every such step has room to
+  // sweep down (or up) in one gentle curve; it stays a circle.
+  const SWEEP_ROOM = 44;
+  const horizontal = h => h === 'left' || h === 'right';
+  const steepSteps = nodes.map((node, i) => {
+    const next = nodes[(i + 1) % count];
+    const out = handles[node.id].source, into = handles[next.id].target;
+    if (horizontal(out) && !horizontal(into)) return { from: i, to: (i + 1) % count, sign: out === 'right' ? 1 : -1 };
+    if (!horizontal(out) && horizontal(into)) return { from: (i + 1) % count, to: i, sign: into === 'right' ? 1 : -1 };
+    return null;
+  }).filter(step => step && count > 2 && options.spacing === undefined);
+  let radius = baseRadius;
+  for (let guard = 0; guard < 60 && steepSteps.length; guard++) {
+    // `from` owns the sideways handle, `to` the top or bottom one.
+    const clear = steepSteps.every(({ from, to, sign }) => {
+      const edge = centreOf(from, radius).x + sign * nodeWidth / 2;
+      return sign * (centreOf(to, radius).x - edge) >= SWEEP_ROOM - 1e-6;
+    });
+    if (clear) break;
+    radius += 8;
+  }
+  nodes.forEach((node, i) => {
+    const c = centreOf(i, radius);
+    positions[node.id] = { x: Math.round(c.x - nodeWidth / 2), y: Math.round(c.y - nodeHeight / 2) };
+  });
   const xs = Object.values(positions).map(p => p.x), ys = Object.values(positions).map(p => p.y);
   // `arcs`: every step is drawn as an arc bowing away from the ring's centre
   // (loopArcPath), so the links read round as one loop; `centre` is where the
@@ -423,8 +446,11 @@ function layoutLoopRectangle(nodes, { nodeWidth, nodeHeight, columnGap = 150, ro
     const next = positions[nodes[(i + 1) % count].id], previous = positions[nodes[(i - 1 + count) % count].id];
     handles[node.id] = { source: side(next.x - here.x, next.y - here.y), target: side(previous.x - here.x, previous.y - here.y) };
   });
-  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight,
-    width: cols * nodeWidth + (cols - 1) * columnGap, height: rows * nodeHeight + (rows - 1) * rowGap };
+  const width = cols * nodeWidth + (cols - 1) * columnGap, height = rows * nodeHeight + (rows - 1) * rowGap;
+  // Drawn with the same arcs and R/B marker as a ring, so a long loop differs
+  // from a short one only in shape, not in how its links are drawn.
+  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight, arcs: true,
+    centre: { x: width / 2, y: height / 2 }, width, height };
 }
 
 // A loop step drawn as a curve that leaves its source handle and enters its
