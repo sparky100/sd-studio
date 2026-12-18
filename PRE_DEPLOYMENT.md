@@ -12,7 +12,7 @@
 
 **Status:** Created from `.env.example`
 
-**Action Required:** Edit `C:\Users\parki\OneDrive\Documents\Projects\SD-Studio\sd-studio\.env` with your Supabase credentials:
+**Action Required:** Edit the `.env` file in the repo root with your Supabase credentials:
 
 ```env
 VITE_SUPABASE_URL=https://your-project.supabase.co
