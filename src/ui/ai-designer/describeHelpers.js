@@ -101,23 +101,62 @@ export function prepareEffectiveProposal(candidate, source, { preserveInterviewL
   return ensureImportedModelLayout(consumeLoopNameChanges(rebaseLoopNames(source, withLinks), source || restored));
 }
 
+const ELEMENT_KEYS = ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions'];
+const POLARITY_SIGN = { '+': '+', '-': '−', '−': '−' };
+const short = (text, n = 60) => (text.length > n ? `${text.slice(0, n - 1)}…` : text);
+
+// Readable label for an item with no name of its own (a link, a goal, a
+// reference mode...), so the preview never shows a raw id such as cl_1797_22.
+function itemLabel(key, item, nameOf) {
+  if (item?.name) return item.name;
+  const named = id => (id == null ? null : nameOf(id));
+  if (key === 'causalLinks') {
+    const sign = POLARITY_SIGN[item?.polarity];
+    return `${named(item?.fromId) || item?.fromId || '?'} → ${named(item?.toId) || item?.toId || '?'} (${sign || 'sign unknown'})`;
+  }
+  if (key === 'referenceModes') {
+    const v = named(item?.variableId);
+    const what = item?.description || item?.trendSketch;
+    if (v && what) return `${v}: ${short(what)}`;
+    if (v || what) return v || short(what);
+  }
+  if (key === 'backingLinks') {
+    const target = named(item?.targetId);
+    if (target) return `Backing for ${target}`;
+  }
+  const text = item?.label || item?.title || item?.description || item?.statement || item?.text;
+  if (typeof text === 'string' && text.trim()) return short(text.trim());
+  const v = named(item?.variableId);
+  if (v) return v;
+  return item?.id || 'Unnamed';
+}
+
 export function diffModels(current, candidate) {
+  const names = new Map();
+  for (const model of [current, candidate]) {
+    for (const k of ELEMENT_KEYS) for (const x of model?.[k] || []) if (x?.id != null && x?.name) names.set(x.id, x.name);
+  }
+  const nameOf = id => names.get(id);
   const kinds = DIFF_KINDS.map(([key, label]) => {
     const before = Array.isArray(current?.[key]) ? current[key] : [];
     const after = Array.isArray(candidate?.[key]) ? candidate[key] : [];
     const byId = new Map(before.filter(x => x?.id != null).map(x => [x.id, x]));
     const byName = new Map(before.filter(x => x?.name != null).map(x => [x.name, x]));
+    // A link regenerated under a new id is still the same link: match by its ends.
+    const pairOf = x => `${x?.fromId}->${x?.toId}`;
+    const byPair = key === 'causalLinks' ? new Map(before.map(x => [pairOf(x), x])) : null;
     const matched = new Set(), added = [], changed = [];
     let unchanged = 0;
     for (const item of after) {
-      const prev = (item?.id != null && byId.get(item.id)) || byName.get(item?.name);
-      if (!prev || matched.has(prev)) { added.push(item?.name || item?.id || 'Unnamed'); continue; }
+      let prev = (item?.id != null && byId.get(item.id)) || byName.get(item?.name);
+      if ((!prev || matched.has(prev)) && byPair) prev = byPair.get(pairOf(item));
+      if (!prev || matched.has(prev)) { added.push(itemLabel(key, item, nameOf)); continue; }
       matched.add(prev);
-      const what = changedFields(prev, item);
-      if (what.length) changed.push({ name: item?.name || item?.id || 'Unnamed', what });
+      const what = changedFields(prev, item).filter(f => !(byPair && f === 'id'));
+      if (what.length) changed.push({ name: itemLabel(key, item, nameOf), what });
       else unchanged++;
     }
-    const removed = before.filter(x => !matched.has(x)).map(x => x?.name || x?.id || 'Unnamed');
+    const removed = before.filter(x => !matched.has(x)).map(x => itemLabel(key, x, nameOf));
     return { key, label, added, changed, removed, unchanged };
   });
   const collectionKeys = new Set(DIFF_KINDS.map(x => x[0]));

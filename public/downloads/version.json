@@ -1,5 +1,5 @@
 {
-  "version": "0.8.94",
-  "notes": "The modelling skill now says every stock, flow, auxiliary and constant needs units, and that an interview asks for each unit as the element is discussed. No tool changed.",
-  "serverSha256": "c36b82127083622860abdb9003ad54559f5879a247a0eeda79e90ec121459a82"
+  "version": "0.8.95",
+  "notes": "loop_diff_models now names causal links by their ends and sign (\"A → B (+)\") instead of by id.",
+  "serverSha256": "fa9aa1a154b4eb92a41b6ce178b492e183b3c361cb0a78107de95178d17ebbaa"
 }
