@@ -1,5 +1,19 @@
 # SD Studio — Sprint Log and Decisions
 
+## Canvas: "Open in Explore" in the loop chip
+**Date:** December 2026 | **Status:** Complete
+
+Selecting a loop on the canvas only highlights it, while Explore shows the loop
+far better. The "Showing loop B2" chip now carries an **Open in Explore**
+button that opens that loop's focused view (`loop:<stableId>`) in one click.
+It replaces the separate toolbar "Explore loop" button (variables keep
+"Explore connections"). Explore's Exit returns to the canvas with the loop
+still selected and the chip showing, so it is also the way back.
+Tests: `VisualDesignerLoopFocus.test.jsx` (chip button opens the loop and Exit
+returns; no button on a neighbour highlight). UI only, no MCP change.
+
+---
+
 ## Explore loop: a ring is a circle
 **Date:** December 2026 | **Status:** Complete
 

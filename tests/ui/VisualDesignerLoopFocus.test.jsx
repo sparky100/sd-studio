@@ -240,12 +240,19 @@ describe('opening a loop from Design', () => {
     expect(screen.queryByRole('status', { name: 'Highlight filter' })).toBeNull();
   });
 
-  test('the canvas Focus button opens the selected loop', () => {
+  test('the loop chip has "Open in Explore", which opens the loop; Exit leaves it selected', () => {
     render(<VisualDesigner model={model} onChange={vi.fn()} />);
     selectLoop();
-    const focus = within(screen.getByTestId('design-canvas')).getByRole('button', { name: 'Explore loop', exact: true });
-    expect(focus.title).toBe('Explore loop');
-    fireEvent.click(focus);
+    const chip = screen.getByRole('status', { name: 'Highlight filter' });
+    fireEvent.click(within(chip).getByRole('button', { name: 'Open in Explore' }));
     expect(screen.getByTestId('loop-summary')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Exit dependency view' }));
+    expect(screen.queryByTestId('loop-summary')).toBeNull();
+    expect(screen.getByRole('status', { name: 'Highlight filter' })).toBeTruthy();
+  });
+
+  test('a neighbour highlight chip has no "Open in Explore"', () => {
+    render(<VisualDesigner model={model} onChange={vi.fn()} />);
+    expect(screen.queryByRole('button', { name: 'Open in Explore' })).toBeNull();
   });
 });
