@@ -2,7 +2,7 @@
 
 Reviewed at commit `c94af63` (2026-10-20). This cycle produced one detailed report plus this synthesis. **No code was changed** — this is a plan for remedial action.
 
-> **Owner: Simon Parkinson** (`@sparky100`, parkinsonsj@gmail.com).
+> **Owner: Simon Parkinson** (`@sparky100`).
 >
 > The owner holds this plan, the decision register in §2, and the priority
 > order between phases. Every phase below names the same owner, because
