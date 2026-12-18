@@ -1,5 +1,35 @@
 # SD Studio — Sprint Log and Decisions
 
+## Ask on a sub-model: the last run, loop shares, definitions, backing and ports
+**Date:** December 2026 | **Status:** Complete
+
+Reported on Heat Pumps ("Households and waiting"): Ask said "this run has no
+computed loop shares", listed twelve loops that were all reinforcing, and said
+equations, values and evidence were not given, though the model had been run.
+- **Ask never saw the run.** `ModelDetail` now hands `AskPanel` the last run
+  (`{ result, model, current }`, as the Design canvas already got it); it goes
+  through `prepareAskAsync` and the worker to `prepareAsk(model, question, run)`.
+- **A second fenced block for a sub-model question** (`askSubModelFacts.js`, Ask
+  only, so no MCP bump): loop shares from `computeLoopDominance` for the loops
+  through the sub-model (in charge for, mean and peak share, loops that matter
+  first, minor and unscored loops counted, and the loop in charge for the whole
+  model); the last run's values for its members; goal results; each member's
+  equation or value (budgeted, clipped, "and N more" past the budget); backing
+  per member and the members with none; declared ports and boundary crossings
+  without one.
+- **Honest run state** (`runStatusText`, every question): not run, run of an
+  earlier version of the model (`current` false), a run stopped early, or run
+  but not included for a question that is not about a sub-model.
+- **Loop sample is a mix** (`balanceLoops`): the detector lists reinforcing
+  loops first, so the first 12 were all reinforcing. Now taken in proportion
+  from both kinds, named loops first then shorter ones, with the real counts
+  stated. Also applies to the whole-model and variable answers.
+- The focus line shows "using the last run" (or "of an earlier version").
+Tests: `askSubModelFacts.test.js` (9), `AskPanel.test.jsx` (+1). No MCP-bundled
+code changed (`mcp/check` current).
+
+---
+
 ## New Model: Draw opens the canvas, Model assistant opens Describe
 **Date:** December 2026 | **Status:** Complete
 
