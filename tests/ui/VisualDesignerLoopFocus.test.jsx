@@ -86,11 +86,12 @@ describe('loop mode of the dependency view', () => {
     expect(marker.textContent).toBe('↻B');
   });
 
-  test('on a phone the loop is a column with no arcs or centre marker', () => {
+  test('on a phone a short loop is still a ring with arcs and a centre marker, in smaller boxes', () => {
     mobile = true;
     renderView();
-    expect(capture.dependency.edges.some(edge => edge.type === 'loopArc')).toBe(false);
-    expect(screen.queryByTestId('loop-centre-marker')).toBeNull();
+    expect(capture.dependency.edges.every(edge => edge.type === 'loopArc')).toBe(true);
+    expect(screen.getByTestId('loop-centre-marker')).toBeTruthy();
+    expect(capture.dependency.nodes[0].style.width).toBeLessThan(150);
   });
 
   test('labels each link with its sign, and says which signs are not checked', () => {
@@ -138,11 +139,9 @@ describe('loop mode of the dependency view', () => {
     expect(screen.getByRole('button', { name: '← Back' })).toBeTruthy();
   });
 
-  test('on a phone the loop is one column and the header keeps only the short line', () => {
+  test('on a phone the header keeps only the short line', () => {
     mobile = true;
     renderView();
-    const xs = new Set(capture.dependency.nodes.map(node => node.position.x));
-    expect(xs.size).toBe(1);
     expect(screen.getByTestId('loop-summary').textContent).not.toContain('Follow the arrows round');
   });
 });
