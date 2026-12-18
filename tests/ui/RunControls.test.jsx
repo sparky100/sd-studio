@@ -67,6 +67,15 @@ describe('RunControls — compact phone layout', () => {
     expect(screen.getByText(/Compare saved runs/)).toBeTruthy();
   });
 
+  test('view modes and the extras share one scrolling row', () => {
+    renderControls(true, { showViewToggle: true, view: 'Overlay', viewOptions: ['Overlay', 'Table'], phoneExtras: <button>EXTRA</button> });
+    const row = screen.getByTestId('run-view-row');
+    expect(row.style.flexWrap).toBe('nowrap');
+    expect(row.style.overflowX).toBe('auto');
+    expect(row.contains(screen.getByText('Overlay'))).toBe(true);
+    expect(row.contains(screen.getByText('EXTRA'))).toBe(true);
+  });
+
   test('desktop keeps Seed and Compare in the toolbar', () => {
     renderControls(false, { resolvedSeed: 42 });
     expect(screen.getByText('Seed: 42')).toBeTruthy();

@@ -471,6 +471,16 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
     setHeadlineReveal({ nonce: Date.now() });
   }
 
+  // On a phone Run report and the time-axis toggle join the view-mode row
+  // (RunControls scrolls it sideways) rather than taking a row each.
+  const phoneExtrasInRow = isMobile && showResults && hasData;
+  const phoneExtrasNode = (
+    <>
+      {result && reportRun && !isSliderRun.current && <ReportActions model={model} run={reportRun} />}
+      {canToggleTimeAxis && <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />}
+    </>
+  );
+
   return (
     // height:'100%' + this component being the scroll owner (overflowY
     // below) is what lets Flow view's canvas fill the viewport like the
@@ -508,6 +518,7 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           hasBaseline={!!baselineRef} showBaseline={showBaseline} onShowBaselineChange={setShowBaseline}
           modelId={model.id} comparisonIds={comparisonRunIds} onToggleComparison={toggleComparisonRun}
           showViewToggle={showResults && hasData} view={view} onViewChange={setView} viewOptions={VIEW_OPTIONS}
+          phoneExtras={phoneExtrasInRow ? phoneExtrasNode : null}
         />
       )}
 
@@ -606,13 +617,13 @@ export default function ExecutePanel({ model, validationErrors = [], userId, onR
           {!zenMode && <RunStopNotice model={model} result={displayResult} />}
           {!zenMode && <RunRobustNotice model={model} result={displayResult} />}
 
-          {!zenMode && result && reportRun && !isSliderRun.current && (
+          {!zenMode && !phoneExtrasInRow && result && reportRun && !isSliderRun.current && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
               <ReportActions model={model} run={reportRun} />
             </div>
           )}
 
-          {!zenMode && canToggleTimeAxis && hasData && (
+          {!zenMode && !phoneExtrasInRow && canToggleTimeAxis && hasData && (
             <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: t.space.sm }}>
               <TimeAxisToggle dateMode={dateMode} onChange={setTimeAxisDates} />
             </div>

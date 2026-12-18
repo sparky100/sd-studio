@@ -14,11 +14,14 @@ widths only (max-width 640); desktop is unchanged.
   beneath, taking no room when empty.
 - **Save now is an icon beside Undo/Redo** (`ModelDetail`, accessible name
   "Save now"), and the title row no longer wraps.
-Not done (proposed): one row for the view modes, Run report and the time toggle;
-hiding the tab bars on scroll; moving At a glance up.
+- **View modes, Run report and the time toggle share one sideways-scrolling
+  row** on the Run tab (`RunControls` `phoneExtras`, passed from `ExecutePanel`);
+  they used to take three rows. Run report and the toggle sit after Diagram, so
+  they are reached by scrolling the row.
+Not done (proposed): hiding the tab bars on scroll; moving At a glance up.
 Tests: `RunControls.test.jsx` (+3), `ExecuteShell.test.jsx` (+1),
-`ModelDetail.export.test.jsx` (+1). Before/after:
-`docs/reviews/2026-12/run-compact-phone-{before,after}.png`. UI only, no MCP change.
+`ModelDetail.export.test.jsx` (+1), `RunControls.test.jsx` (+1 more, the view row). Before/after:
+`docs/reviews/2026-12/run-compact-phone-{before,after}.png` and `run-compact-view-row-{before,after}.png`. UI only, no MCP change.
 
 ---
 ## Canvas: "Open in Explore" in the loop chip

@@ -58,6 +58,9 @@ export default function RunControls({
   // compare against yet).
   modelId, comparisonIds, onToggleComparison,
   showViewToggle, view, onViewChange, viewOptions,
+  // Phone only: extra controls (Run report, time-axis toggle) that share the
+  // view-mode row, which scrolls sideways instead of wrapping.
+  phoneExtras = null,
 }) {
   const { C: d } = useTheme();
   const [showMenu, setShowMenu] = useState(false);
@@ -189,21 +192,20 @@ export default function RunControls({
       {runSaved === 'saved' && <span style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.success, fontWeight: t.fontWeight.medium }}><IconCheck size={12} />Run saved</span>}
       {runSaved === 'error' && <span title="The run finished but couldn't be written to Run History — check your connection and try again." style={{ display: 'inline-flex', alignItems: 'center', gap: '4px', fontSize: t.fontSize.xs, color: d.danger, fontWeight: t.fontWeight.medium }}><IconAlertTriangle size={12} />Couldn't save run</span>}
       {showViewToggle && (
-        // flexWrap lets this group drop its own buttons to a second line
-        // on a narrow screen instead of overflowing -- the parent row
-        // (above) already wraps, but as a single non-wrapping flex item
-        // this group could still get squeezed past the viewport edge.
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '2px', marginLeft: 'auto' }}>
+        // One sideways-scrolling row: view modes, then Run report and the
+        // time-axis toggle, so a phone spends one row on them, not three.
+        <div data-testid="run-view-row" style={{ display: 'flex', flexWrap: 'nowrap', alignItems: 'center', gap: '4px', overflowX: 'auto', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}>
           {viewOptions.map(v => (
             <button
               key={v} onClick={() => onViewChange(v)}
               style={{
-                padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md,
+                padding: '7px 12px', minHeight: '32px', border: `1px solid ${d.border}`, borderRadius: t.radius.md, flexShrink: 0, whiteSpace: 'nowrap',
                 background: view === v ? d.accent : 'none', color: view === v ? d.accentText : d.textMuted,
                 cursor: 'pointer', fontSize: t.fontSize.xs, textTransform: 'capitalize',
               }}
             >{VIEW_LABELS[v] || v}</button>
           ))}
+          {phoneExtras}
         </div>
       )}
         </div>
