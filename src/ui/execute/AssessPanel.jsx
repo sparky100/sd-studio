@@ -234,10 +234,8 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
               <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
             </div>
           ))}
-          {narration && narration.dropped > 0 && (
-            <div style={{ ...mutedStyle, marginTop: t.space.xs }}>
-              {`${narration.dropped} paragraph${narration.dropped === 1 ? '' : 's'} dropped — it made a point the findings do not support.`}
-            </div>
+          {narration && narration.paragraphs.length === 0 && (
+            <div style={{ ...mutedStyle, marginTop: t.space.xs }}>No write-up available. The findings above stand on their own.</div>
           )}
         </div>
       )}
@@ -277,10 +275,8 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
                 <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
               </div>
             ))}
-            {review && review.dropped > 0 && (
-              <div style={{ ...mutedStyle, marginTop: t.space.xs }}>
-                {`${review.dropped} paragraph${review.dropped === 1 ? '' : 's'} dropped — it made a point the findings do not support.`}
-              </div>
+            {review && review.paragraphs.length === 0 && (
+              <div style={{ ...mutedStyle, marginTop: t.space.xs }}>No write-up available. The list above stands on its own.</div>
             )}
           </div>
         )}

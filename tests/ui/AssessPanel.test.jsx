@@ -123,9 +123,9 @@ describe('AssessPanel', () => {
     render(<AssessPanel model={deep} result={null} />);
     fireEvent.click(screen.getByRole('button', { name: 'Explain these findings' }));
     await waitFor(() => expect(screen.getByText(/The formula nests four levels deep/)).toBeTruthy());
-    // The uncited sentence is not shown, and the count says why.
+    // The uncited sentence is not shown, and nothing announces it.
     expect(screen.queryByText(/well built overall/)).toBeNull();
-    expect(screen.getByText(/1 paragraph dropped/)).toBeTruthy();
+    expect(screen.queryByText(/dropped/)).toBeNull();
     expect(screen.getByText(/readable:shape:deep/)).toBeTruthy();
   });
 });
