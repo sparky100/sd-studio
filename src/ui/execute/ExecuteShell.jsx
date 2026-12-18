@@ -10,6 +10,7 @@ import t from '../shared/tokens.js';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { getScenarios } from '../../db/models.js';
 import { runnableScenarios } from './runScenario.js';
+import { useMediaQuery } from '../shared/useMediaQuery.js';
 
 const TABS = [
   { key: 'run', label: 'Run' },
@@ -59,6 +60,7 @@ function SubTab({ label, active, onClick, d }) {
 // this shell. See docs/decisions/ADR-010-canvas-replay.md.
 export default function ExecuteShell({ model, modelId, validationErrors, userId, onChange, simulationResult, onResult, resultContext = null, onFocusVariable, zenMode, onZenModeChange, onBeforeRun, runComparison, onOpenRunHistory, viewOnly = false, onAdoptProposal, activeTab, onTabChange, stepRun, onStepRun }) {
   const { C: d } = useTheme();
+  const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [localTab, setLocalTab] = useState('run');
   const tab = activeTab ?? localTab;
   const setTab = onTabChange || setLocalTab;
@@ -97,7 +99,14 @@ export default function ExecuteShell({ model, modelId, validationErrors, userId,
       {/* Wraps rather than horizontally scrolling on a narrow screen —
           same flexWrap pattern FormsEditor.jsx's Define sub-tabs use. */}
       {!zenMode && (
-        <div style={{ display: 'flex', flexWrap: 'wrap', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 }}>
+        <div
+          data-testid="run-subtabs"
+          style={isMobile
+            // Phone: one swipeable row instead of a wrapped second line, with
+            // the scrollbar hidden. Desktop keeps the wrapping row.
+            ? { display: 'flex', flexWrap: 'nowrap', overflowX: 'auto', overflowY: 'hidden', scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.sm, flexShrink: 0 }
+            : { display: 'flex', flexWrap: 'wrap', background: d.surfaceAlt, borderBottom: `1px solid ${d.border}`, paddingLeft: t.space.lg, flexShrink: 0 }}
+        >
           {TABS.map(tb => (
             <SubTab key={tb.key} label={tb.label} active={tab === tb.key} onClick={() => setTab(tb.key)} d={d} />
           ))}

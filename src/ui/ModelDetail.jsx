@@ -31,7 +31,7 @@ import TopBarActions from './shared/TopBarActions.jsx';
 import ModelNavigation from './shared/ModelNavigation.jsx';
 import t from './shared/tokens.js';
 import { useTheme } from './shared/ThemeContext.jsx';
-import { IconLock, IconUndo, IconRedo } from './shared/Icon.jsx';
+import { IconLock, IconUndo, IconRedo, IconSave } from './shared/Icon.jsx';
 import DismissibleHint from './shared/DismissibleHint.jsx';
 import ConfirmDialog from './shared/ConfirmDialog.jsx';
 import { CommentsProvider } from './shared/CommentsContext.jsx';
@@ -895,7 +895,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
 
     // ── Row 2: back / title / visibility badge / undo-redo / export / save ─
     !zenMode && React.createElement('div', {
-      style: { display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
+      style: { display: 'flex', flexWrap: isMobile ? 'nowrap' : 'wrap', alignItems: 'center', gap: t.space.sm, padding: `${t.space.sm} ${t.space.lg}`, borderBottom: `1px solid ${d.border}`, flexShrink: 0 },
     },
       React.createElement('button', {
         onClick: handleBackToLibrary,
@@ -913,7 +913,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
           })
         : React.createElement('span', {
             onClick: () => { if (model.is_locked || viewOnly) return; setTempName(model.name); setEditingName(true); },
-            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: model.is_locked || viewOnly ? 'default' : 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: 0, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '120px' : 'none' },
+            style: { fontWeight: t.fontWeight.bold, fontSize: t.fontSize.lg, cursor: model.is_locked || viewOnly ? 'default' : 'text', color: d.text, whiteSpace: 'nowrap', flexShrink: isMobile ? 1 : 0, minWidth: isMobile ? 0 : undefined, overflow: 'hidden', textOverflow: 'ellipsis', maxWidth: isMobile ? '160px' : 'none' },
           }, model.name),
 
       React.createElement('span', {
@@ -965,10 +965,13 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
                 style: { background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', cursor: historyHook.canRedo ? 'pointer' : 'default', opacity: historyHook.canRedo ? 1 : 0.3, color: d.textMuted },
               }, React.createElement(IconRedo, { size: 15 })),
             ),
+            // On a phone Save is an icon beside Undo/Redo, so the title row stays
+            // one row (the full "Save now" label wrapped onto a row of its own).
             React.createElement('button', {
               onClick: () => handleSave(), disabled: !isDirty || saving,
-              style: { padding: '7px 12px', minHeight: '36px', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.md, cursor: isDirty ? 'pointer' : 'default', fontSize: t.fontSize.sm, fontWeight: t.fontWeight.bold, whiteSpace: 'nowrap', flexShrink: 0 },
-            }, saving ? 'Saving…' : 'Save now'),
+              'aria-label': 'Save now', title: saving ? 'Saving…' : 'Save now',
+              style: { padding: '7px 10px', minHeight: '36px', display: 'flex', alignItems: 'center', background: isDirty ? d.accent : 'transparent', color: isDirty ? d.accentText : d.textMuted, border: `1px solid ${isDirty ? d.accent : d.border}`, borderRadius: t.radius.sm, cursor: isDirty ? 'pointer' : 'default', flexShrink: 0, opacity: saving ? 0.6 : 1 },
+            }, React.createElement(IconSave, { size: 15 })),
           )
         : React.createElement('div', { style: { display: 'flex', gap: t.space.sm, alignItems: 'center', marginLeft: 'auto', flexShrink: 0 } },
             // Undo / Redo

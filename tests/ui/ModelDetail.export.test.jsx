@@ -244,6 +244,18 @@ describe('ModelDetail — opening a model', () => {
 // UX-35: undo/redo used to be gated on activeView === 'model', but every
 // tab except Run History wires edits into the same historyHook.
 describe('ModelDetail — undo/redo visible wherever onChange is live (UX-35)', () => {
+  test('mobile: Save is an icon beside Undo/Redo and the title row does not wrap', async () => {
+    const previous = window.matchMedia;
+    window.matchMedia = query => ({ matches: query.includes('max-width'), addEventListener() {}, removeEventListener() {} });
+    try {
+      mockModelJson = baseModelJson();
+      render(<ModelDetail modelId="m1" userId="u1" onSignOut={() => {}} onBackToLibrary={() => {}} />);
+      const save = await screen.findByRole('button', { name: 'Save now' });
+      expect(save.textContent).toBe('');
+      expect(save.parentElement).toBe(screen.getByRole('button', { name: 'Undo' }).parentElement.parentElement);
+      expect(save.parentElement.style.flexWrap).toBe('nowrap');
+    } finally { window.matchMedia = previous; }
+  });
   test('mobile More retains secondary routing and marks its active destination', async () => {
     const previous = window.matchMedia;
     window.matchMedia = query => ({ matches: query.includes('max-width'), addEventListener() {}, removeEventListener() {} });
