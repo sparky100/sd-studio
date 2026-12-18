@@ -75,12 +75,62 @@ describe('Ask on a sub-model', () => {
     expect(p).toContain('Interface: declared — outputs: crowding');
   });
 
-  test('a question that is not about a sub-model gets a run status line and no values', () => {
-    const p = ask('What is this model trying to do?', run);
+  test('a whole-model question gets the top loops, headline values, goals and the status', () => {
+    const q = 'What is this model trying to do?';
+    const p = ask(q, run);
     expect(p).toContain('the model has been run');
-    expect(p).toContain('no run values or loop shares are included');
+    expect(p).toContain('Loop shares in the last run, for the');
+    expect(p).toMatch(/reinforcing \(in charge for \d+% of the run between them\) and \d+ balancing/);
+    expect(p).toContain('Stocks in the last run:');
+    expect(p).toContain('Residents (people): starts 1,000');
+    expect(p).toContain('Stay under crowding: always < 1: met');
+    expect(p).toContain('Do not state a run value for anything not listed');
+    expect(p).not.toContain('The model has 3 feedback loops'); // the ranked list replaces the sample
+    expect(prepareAsk(model, q, run).runNote).toBe('using the last run');
+    expect(prepareAsk(model, q, run).promptChars).toBeLessThan(28000);
+  });
+
+  test('a whole-model question uses the headline figures when the modeller chose them', () => {
+    const m = { ...model, headlineOutputs: ['a1'] };
+    const p = prepareAsk(m, 'What is this model about?', { result: runModel(m, m.experimentDefaults), model: m, current: true }).prompt;
+    expect(p).toContain('Headline figures in the last run:');
+    expect(p).toContain('crowding (dmnl)');
+  });
+
+  test('a whole-model question without a run says so and quotes nothing', () => {
+    const p = ask('What is this model trying to do?', null);
+    expect(p).toContain('has not been run');
     expect(p).not.toContain('Loop shares in the last run');
-    expect(ask('What is this model trying to do?', null)).toContain('has not been run');
+    expect(p).not.toContain('in the last run:');
+    expect(prepareAsk(model, 'What is this model trying to do?', null).runNote).toBeNull();
+  });
+
+  test('a variable question gets its values, goals and the loops through it with shares', () => {
+    const q = 'Why does crowding rise?';
+    const r = prepareAsk(model, q, run);
+    expect(r.focus).toBe('crowding');
+    expect(r.prompt).toContain('What the last run did to crowding:');
+    expect(r.prompt).toContain('crowding (dmnl): starts');
+    expect(r.prompt).toContain('Loop shares in the last run, for the');
+    expect(r.prompt).toContain('through crowding');
+    expect(r.prompt).toContain('Stay under crowding: always < 1: met');
+    expect(r.prompt).toContain('Residents / 2000'); // equation, from the structure
+    expect(r.runNote).toBe('using the last run');
+  });
+
+  test('a variable question without a run, or of an earlier version, says so', () => {
+    expect(ask('Why does crowding rise?', null)).toContain('has not been run');
+    expect(ask('Why does crowding rise?', null)).not.toContain('What the last run did');
+    expect(ask('Why does crowding rise?', { ...run, current: false })).toContain('earlier version of the model');
+  });
+
+  test('a variable the run did not record is said to be unavailable, not invented', () => {
+    const partial = { ...run, result: { ...run.result, timeSeries: Object.fromEntries(Object.entries(run.result.timeSeries).filter(([k]) => k !== 'a1')) } };
+    expect(ask('Why does crowding rise?', partial)).toContain('was not recorded in the last run');
+  });
+
+  test('a constant is said not to change in a run', () => {
+    expect(ask('What does arrival_rate do?', run)).toContain('arrival_rate is a constant');
   });
 
   test('a large sub-model stays inside the prompt ceiling and says what it left out', () => {

@@ -1,5 +1,26 @@
 # SD Studio — Sprint Log and Decisions
 
+## Ask on a variable or the whole model: the run too
+**Date:** December 2026 | **Status:** Complete
+
+Follow-up to the sub-model fix: Ask on a variable or the whole model only got a
+one-line run status and was told not to quote numbers, so it could still say
+"no computed loop shares" after a run.
+- **Whole-model questions** (`buildModelFacts`): the loops ranked by run share
+  (in charge for, mean, peak), reinforcing vs balancing counts and the time each
+  kind is in charge, headline figures (else chosen outputs, else stocks, at most
+  8), goal results and the run status. The ranked list replaces the structural
+  loop sample.
+- **Variable questions** (`buildVariableFacts`): that variable's last-run values
+  (start, peaks, end, trend), its goals and the loops through it with shares. Its
+  equation or value and description were already in the structure. A variable
+  the run did not record, or a constant, is said so rather than guessed.
+- No run, or a run of an earlier version, keeps the clear messages. The focus
+  line reads "Asking about the whole model · using the last run".
+Ask-only code, so no MCP bump (`mcp/check` current). Tests: `askSubModelFacts.test.js` (+7).
+
+---
+
 ## Ask on a sub-model: the last run, loop shares, definitions, backing and ports
 **Date:** December 2026 | **Status:** Complete
 

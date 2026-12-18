@@ -11,6 +11,7 @@
 import { computeLoopDominance, loopAnalysisLimitWords } from '../engine/loopDominance.js';
 import { groupByDesignLoop, rankLoops, loopNamer, loopTypeWords, loopFullChain } from '../engine/loopDominanceSummary.js';
 import { evaluateGoals } from '../engine/goalsEvaluation.js';
+import { outputsOf } from '../engine/outputGroups.js';
 import { describeSeries, formatNumber, timeLabel } from './resultsDigest.js';
 
 export const MAX_SHOWN_LOOPS = 12;
@@ -80,9 +81,11 @@ function structuralLoopLines(model, loops, { list = true } = {}) {
   return lines;
 }
 
-// What the last run says about the loops through this sub-model. `null` when
-// the analysis could not be made, with the reason in `why`.
-function rankedLoopFacts(model, run, memberIds, structural) {
+// What the last run says about loops. With `memberIds` (a sub-model's members
+// or one variable) only the loops through them; with null, the whole model.
+// `{ why }` when the analysis could not be made, with the reason.
+function rankedLoopFacts(model, run, memberIds, structural, { subject = 'this sub-model' } = {}) {
+  const whole = !memberIds;
   let dom;
   try {
     dom = groupByDesignLoop(computeLoopDominance(run.model || model, run.result));
@@ -93,25 +96,33 @@ function rankedLoopFacts(model, run, memberIds, structural) {
   if (dom.tooComplex) return { why: `Loop shares are not available: ${loopAnalysisLimitWords(dom.tooComplex)}` };
   if (!dom.loops?.length) return { why: 'The run has no feedback loops to rank.' };
   const ranking = rankLoops(dom);
-  const touches = e => (e.loop.baseNodeIds || e.loop.nodeIds || []).some(id => memberIds.has(id));
+  const touches = e => whole || (e.loop.baseNodeIds || e.loop.nodeIds || []).some(id => memberIds.has(id));
   const scored = ranking.scored.filter(touches);
   const unscored = ranking.unscored.filter(touches);
   const matters = scored.filter(e => e.matters);
   const minor = scored.length - matters.length;
   const nameOf = loopNamer(dom.loops, model.loopNames);
   const lines = [];
-  lines.push(`Loop shares in the last run, for the ${scored.length + unscored.length} loop${scored.length + unscored.length === 1 ? '' : 's'} through this sub-model that the run analysis found (the structure has ${structural}; the analysis may group or cap them):`);
-  if (!matters.length) lines.push('  No loop through this sub-model matters in this run: none is ever in charge or above a 5% share.');
+  const total = scored.length + unscored.length;
+  lines.push(whole
+    ? `Loop shares in the last run, for the ${total} loop${total === 1 ? '' : 's'} the run analysis found (the structure has ${structural}; the analysis may group or cap them). Listed in order of how much they matter:`
+    : `Loop shares in the last run, for the ${total} loop${total === 1 ? '' : 's'} through ${subject} that the run analysis found (the structure has ${structural}; the analysis may group or cap them):`);
+  if (!matters.length) lines.push(whole ? '  No loop matters in this run: none is ever in charge or above a 5% share.' : `  No loop through ${subject} matters in this run: none is ever in charge or above a 5% share.`);
   for (const e of matters.slice(0, MAX_RANKED_LOOPS)) {
     lines.push(`  - ${nameOf(e.loop)} (${e.loop.id}, ${loopTypeWords(e.loop)}): in charge for ${pct(e.dominantFraction)} of the run, mean share ${pct(e.meanShare)}, peak share ${pct(e.peakShare)}. Path: ${loopFullChain(e.loop)}`);
   }
   if (matters.length > MAX_RANKED_LOOPS) lines.push(`  …and ${matters.length - MAX_RANKED_LOOPS} more loops that matter, not listed.`);
-  if (minor) lines.push(`  ${minor} further loop${minor === 1 ? '' : 's'} through it never exceed${minor === 1 ? 's' : ''} a 5% share and are in charge at no time; not listed one by one.`);
-  if (unscored.length) lines.push(`  ${unscored.length} loop${unscored.length === 1 ? '' : 's'} through it could not be scored in this run, so their strength is not measured.`);
+  if (whole && matters.length) {
+    const kind = t => matters.filter(e => (e.loop.type === 'B') === (t === 'B'));
+    const inCharge = t => kind(t).reduce((n, e) => n + (e.dominantFraction || 0), 0);
+    lines.push(`  Of the loops that matter, ${kind('R').length} reinforcing (in charge for ${pct(inCharge('R'))} of the run between them) and ${kind('B').length} balancing (${pct(inCharge('B'))}).`);
+  }
+  if (minor) lines.push(`  ${minor} further loop${minor === 1 ? '' : 's'}${whole ? '' : ' through it'} never exceed${minor === 1 ? 's' : ''} a 5% share and are in charge at no time; not listed one by one.`);
+  if (unscored.length) lines.push(`  ${unscored.length} loop${unscored.length === 1 ? '' : 's'}${whole ? '' : ' through it'} could not be scored in this run, so their strength is not measured.`);
   if (dom.loopsNotShown) lines.push(`  The analysis scored only the top ${dom.loops.length} of ${dom.totalLoops} loops in the model; the rest are counted in the shares but not listed.`);
   const leader = ranking.scored.find(e => e.dominantFraction > 0);
-  if (leader) {
-    lines.push(`  Across the whole model the loop most often in charge is ${nameOf(leader.loop)} (${leader.loop.id}), for ${pct(leader.dominantFraction)} of the run${touches(leader) ? ', and it passes through this sub-model' : ', and it does not pass through this sub-model'}.`);
+  if (leader && !whole) {
+    lines.push(`  Across the whole model the loop most often in charge is ${nameOf(leader.loop)} (${leader.loop.id}), for ${pct(leader.dominantFraction)} of the run${touches(leader) ? `, and it passes through ${subject}` : `, and it does not pass through ${subject}`}.`);
   }
   return { lines };
 }
@@ -256,7 +267,7 @@ export function runStatusText(model, run, { valuesIncluded }) {
   const stale = run.current === false ? ' This run is of an earlier version of the model: the model has been edited since, so its numbers may not match the equations below.' : '';
   const scope = valuesIncluded
     ? ' Its results for this question are given below.'
-    : ' This question was not about a sub-model, so no run values or loop shares are included here; do not state any, and say a question about a sub-model or the Run tab can give them.';
+    : ' No run values or loop shares are included for this question; do not state any numbers from the run, and say the Run tab, or a question about a named variable or sub-model, can give them.';
   return `Run status: the model has been run${span}.${stop}${stale}${scope}`;
 }
 
@@ -301,4 +312,86 @@ export function buildSubModelFacts(model, focus, run) {
   out.push('');
   out.push(...portLines(focus));
   return out.join('\n');
+}
+
+// ── Whole-model and variable questions ───────────────────────────────────────
+
+const MAX_HEADLINES = 8;
+
+// The few numbers that say how the run went: the modeller's headline figures,
+// else their chosen outputs, else the stocks. Ranked and clipped.
+function headlineMembers(model) {
+  const all = [...(model.stocks || []).map(v => ({ v, kind: 'stock' })), ...(model.flows || []).map(v => ({ v, kind: 'flow' })), ...(model.auxiliaries || []).map(v => ({ v, kind: 'auxiliary' }))];
+  const byId = new Map(all.map(e => [e.v.id, e]));
+  const pick = ids => (ids || []).map(id => byId.get(id)).filter(Boolean);
+  let chosen = pick(model.headlineOutputs);
+  let label = 'Headline figures';
+  if (!chosen.length && Array.isArray(model.experimentDefaults?.outputVariables)) { chosen = pick(outputsOf(model)); label = 'Chosen outputs'; }
+  if (!chosen.length) { chosen = all.filter(e => e.kind === 'stock'); label = 'Stocks'; }
+  return { label, members: chosen.map(({ v, kind }) => ({ id: v.id, kind, name: v.name, units: v.units })) };
+}
+
+function modelGoalLines(model, run) {
+  const goals = (model.goals || []).filter(g => g && g.variableId);
+  if (!goals.length) return [];
+  return goalLines({ ...model, goals }, run, new Set(goals.map(g => g.variableId)));
+}
+
+// Facts for a question about the model as a whole: the loops that mattered in
+// the last run, headline values, goal results and the run status. Returns the
+// text and whether it holds a ranked loop list (so the structural sample can go).
+export function buildModelFacts(model, loops, run) {
+  const out = [];
+  out.push('More facts about the model as a whole, worked out by the app. They add to the structure given above.');
+  out.push(runStatusText(model, run, { valuesIncluded: !!run?.result?.timeSeries }));
+  let rankedLoops = false;
+  if (run?.result?.timeSeries) {
+    out.push('');
+    const reinforcing = (loops || []).filter(l => l.type !== 'B').length;
+    const structural = loopMixText(reinforcing, (loops || []).length - reinforcing) || 'none';
+    const ranked = rankedLoopFacts(model, run, null, structural);
+    if (ranked.lines) { out.push(...ranked.lines); rankedLoops = true; } else out.push(ranked.why);
+    const { label, members } = headlineMembers(model);
+    const { lines, notShown } = runValueLines(model, run, members.slice(0, MAX_HEADLINES));
+    if (lines.length) {
+      out.push('');
+      out.push(`${label} in the last run:`);
+      out.push(...lines.map(l => `  - ${l}`));
+      if (members.length > MAX_HEADLINES || notShown) out.push(`  …and ${Math.max(members.length - MAX_HEADLINES, 0) + notShown} more not listed; ask about one by name for its values.`);
+    }
+    const goals = modelGoalLines(model, run);
+    if (goals.length) { out.push(''); out.push('Goals in the last run:'); out.push(...goals.slice(0, 12)); }
+    out.push('');
+    out.push('Only these run numbers are given. Do not state a run value for anything not listed here; say it can be asked about by name.');
+  }
+  return { text: out.join('\n'), rankedLoops };
+}
+
+// Facts for a question about one variable: its values in the last run (start,
+// peak, end, trend), its goals and the loops through it with their shares. Its
+// equation or value and description are already in the structure above.
+export function buildVariableFacts(model, focus, run) {
+  const member = { id: focus.id, kind: focus.kind, name: focus.name, units: focus.units };
+  const out = [];
+  out.push(`More facts about ${focus.name}, worked out by the app. They add to the structure given above.`);
+  out.push(runStatusText(model, run, { valuesIncluded: !!run?.result?.timeSeries }));
+  let rankedLoops = false;
+  if (run?.result?.timeSeries) {
+    out.push('');
+    if (focus.kind === 'constant') {
+      out.push(`${focus.name} is a constant: it does not change during a run (its value is given above).`);
+    } else {
+      const { lines } = runValueLines(model, run, [member]);
+      if (lines.length) { out.push(`What the last run did to ${focus.name}:`); out.push(...lines.map(l => `  - ${l}`)); }
+      else out.push(`${focus.name} was not recorded in the last run (it may not be one of its outputs), so its values are not available; say the Run tab can show it once it is an output.`);
+    }
+    const loops = focus.loops || [];
+    const reinforcing = loops.filter(l => l.type !== 'B').length;
+    const ranked = rankedLoopFacts(model, run, new Set([focus.id]), loopMixText(reinforcing, loops.length - reinforcing) || 'none', { subject: focus.name });
+    out.push('');
+    if (ranked.lines) { out.push(...ranked.lines); rankedLoops = true; } else out.push(ranked.why);
+    const goals = goalLines(model, run, new Set([focus.id]));
+    if (goals.length) { out.push(''); out.push(`Goals on ${focus.name} in the last run:`); out.push(...goals); }
+  }
+  return { text: out.join('\n'), rankedLoops };
 }
