@@ -11,6 +11,7 @@ import { buildRow } from './chartRow.js';
 import { isBooleanConstant } from './resultsSeries.js';
 import { xAxisLabel } from '../shared/charts/dateAxis.js';
 import { IconTrash } from '../shared/Icon.jsx';
+import { baseRunIndex, changeFromBase } from './sweepTable.js';
 import { formatMetricNumber } from '../shared/charts/formatValue.js';
 import { useTimeAxisMode } from '../shared/charts/useTimeAxisMode.js';
 import TimeAxisToggle from '../shared/charts/TimeAxisToggle.jsx';
@@ -240,6 +241,9 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   const [stepsB, setStepsB] = useState(5);
   const [statKey, setStatKey] = useState('final');
   const [gridDims, setGridDims] = useState(null);
+  // The swept values and the parameter's own value when a 1-parameter sweep was
+  // run (a snapshot, like gridDims), so the table can mark the base run.
+  const [sweepInfo, setSweepInfo] = useState(null);
   const [mcRows, setMcRows] = useState(() => (overridables[0] ? [defaultMcRow(overridables[0])] : []));
   const [mcNRuns, setMcNRuns] = useState(100);
   const [mcSeed, setMcSeed] = useState(model.experimentDefaults?.seed ?? 42);
@@ -422,6 +426,7 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
       setGridDims(null);
       setMcDims(null);
       const values = linspace(Number(min), Number(max), Math.max(2, Math.min(10, Number(steps) || 5)));
+      setSweepInfo({ values, base: param.value });
       run(values.map(v => ({
         label: `${param.name} = ${Math.round(v * 1000) / 1000}`,
         modelJson: applyOverrides(model, { [paramId]: v }).model,
@@ -490,6 +495,22 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
   const chartData = status === 'complete' && results && mode !== 'monteCarlo' ? buildOverlayChartData(results, outputId, model.experimentDefaults, outputElement || null) : [];
   const okResults = results ? results.filter(r => r.result) : [];
   const failedResults = results ? results.filter(r => r.error) : [];
+  const outputUnit = outputs.find(o => o.id === outputId)?.unit;
+  // One row per successful run, with its figures; the run whose swept value is
+  // the model's own is the base the others are compared with.
+  const baseIdx = mode === 'single' && sweepInfo && results && results.length === sweepInfo.values.length ? baseRunIndex(sweepInfo.values, sweepInfo.base) : -1;
+  const tableRows = (results || []).map((r, i) => {
+    if (!r.result) return null;
+    const vals = seriesValsFor(r.result, outputId, outputElement || null);
+    // Not Math.min/max(...vals) — same "blows V8's call-stack limit past
+    // ~100k elements" risk HEATMAP_STATS.min/max above already guards against.
+    return {
+      r, final: vals.at(-1), isBase: i === baseIdx,
+      lo: vals.length ? vals.reduce((a, b) => Math.min(a, b), Infinity) : null,
+      hi: vals.length ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : null,
+    };
+  }).filter(Boolean);
+  const baseRow = tableRows.find(row => row.isBase && typeof row.final === 'number') || null;
   const heatmapGrid = status === 'complete' && results && gridDims
     ? buildHeatmapGrid(results, outputId, gridDims.stepsA, gridDims.stepsB, HEATMAP_STATS[statKey], outputElement || null)
     : null;
@@ -858,29 +879,22 @@ export default function SensitivityPanel({ model, onResults, initialExperiment =
                 <thead>
                   <tr>
                     <th style={sensTh}>Run</th>
-                    <th style={sensTh}>Final value</th>
+                    <th style={sensTh}>{`Final value${outputUnit ? ` (${outputUnit})` : ''}`}</th>
+                    {baseRow && <th style={sensTh} title="Difference in the final value from the base run">vs base</th>}
                     <th style={sensTh}>Min</th>
                     <th style={sensTh}>Max</th>
                   </tr>
                 </thead>
                 <tbody>
-                  {okResults.map(r => {
-                    const vals = seriesValsFor(r.result, outputId, outputElement || null);
-                    const final = vals.at(-1);
-                    // Not Math.min/max(...vals) — same "blows V8's call-stack
-                    // limit past ~100k elements" risk HEATMAP_STATS.min/max
-                    // above already guards against for a long time series.
-                    const lo = vals.length ? vals.reduce((a, b) => Math.min(a, b), Infinity) : null;
-                    const hi = vals.length ? vals.reduce((a, b) => Math.max(a, b), -Infinity) : null;
-                    return (
-                      <tr key={r.label}>
-                        <td style={{ ...sensTd, whiteSpace: 'nowrap' }}>{r.label}</td>
-                        <td style={sensTd} title={typeof final === 'number' ? String(final) : undefined}>{formatMetricNumber(final)}</td>
-                        <td style={sensTd} title={typeof lo === 'number' ? String(lo) : undefined}>{formatMetricNumber(lo)}</td>
-                        <td style={sensTd} title={typeof hi === 'number' ? String(hi) : undefined}>{formatMetricNumber(hi)}</td>
-                      </tr>
-                    );
-                  })}
+                  {tableRows.map(({ r, final, lo, hi, isBase }) => (
+                    <tr key={r.label} style={isBase ? { background: d.surfaceAlt } : undefined}>
+                      <td style={{ ...sensTd, whiteSpace: 'nowrap', fontWeight: isBase ? t.fontWeight.semibold : undefined }}>{r.label}{isBase ? ' · base' : ''}</td>
+                      <td style={sensTd} title={typeof final === 'number' ? String(final) : undefined}>{formatMetricNumber(final)}</td>
+                      {baseRow && <td style={sensTd}>{isBase ? '—' : changeFromBase(final, baseRow.final)}</td>}
+                      <td style={sensTd} title={typeof lo === 'number' ? String(lo) : undefined}>{formatMetricNumber(lo)}</td>
+                      <td style={sensTd} title={typeof hi === 'number' ? String(hi) : undefined}>{formatMetricNumber(hi)}</td>
+                    </tr>
+                  ))}
                 </tbody>
               </table>
             </div>
