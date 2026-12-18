@@ -4118,12 +4118,15 @@ export default function VisualDesigner({ model, onChange, validation = null, onA
                 : 'Showing a variable and its neighbours';
               return <div role="status" aria-label="Highlight filter" style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 8px', borderRadius: t.radius.md, background: d.surfaceAlt, color: d.text, border: `1px solid ${d.border}`, fontSize: t.fontSize.sm }}>
                 <span>{what}</span>
+                {loopPicked && <button type="button" aria-label="Open in Explore" title="Open this loop on its own in Explore"
+                  onClick={() => openLoopFocus(selectedId)}
+                  style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Open in Explore</button>}
                 <button type="button" onClick={() => { setFocusNodeId(null); if (loopPicked) deselect(); }}
                   style={{ minHeight: 44, background: 'none', border: 'none', color: d.accent, cursor: 'pointer' }}>Show all</button>
               </div>;
             })()}
-            {!readOnly && selectedId && (VARIABLE_LIST_KEY[selectedType] || selectedType === 'feedbackLoop') && (() => {
-              const exploreLabel = selectedType === 'feedbackLoop' ? 'Explore loop' : 'Explore connections';
+            {!readOnly && selectedId && VARIABLE_LIST_KEY[selectedType] && (() => {
+              const exploreLabel = 'Explore connections';
               return <button type="button" style={{ padding: t.space.sm, background: d.surfaceAlt, color: d.text,
                 border: `1px solid ${d.border}`, borderRadius: t.radius.md, cursor: 'pointer',
                 ...(isMobile ? { width: 44, minHeight: 44, padding: 0, display: 'flex', alignItems: 'center', justifyContent: 'center' } : null) }}
