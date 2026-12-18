@@ -32,7 +32,7 @@ reference, so "how much did the answer move?" was mental arithmetic.
   when the sweep passes through the base value; a base of zero shows the
   difference alone.
 Tests: `tests/ui/sweepTable.test.js`, `SensitivityPanel.format.test.jsx`.
-UI only, no MCP change. Stacked on the number-format change (#490).
+UI only, no MCP change.
 
 ---
 ## Sensitivity: results use the app's number ladder
