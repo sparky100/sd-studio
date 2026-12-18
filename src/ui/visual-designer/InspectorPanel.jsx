@@ -14,7 +14,7 @@ import t from '../shared/tokens.js';
 import { Caption } from '../shared/Heading.jsx';
 import { useTheme } from '../shared/ThemeContext.jsx';
 import { NODE_LABELS } from '../../shared/nodeLabels.js';
-import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconX, IconAlertTriangle, IconLink, IconTarget } from '../shared/Icon.jsx';
+import { IconTrash, IconSearch, IconPencil, IconMoreHorizontal, IconDuplicate, IconX, IconAlertTriangle, IconLink, IconTarget, IconListLocate } from '../shared/Icon.jsx';
 import { useState, useRef, useEffect } from 'react';
 import { PatternChips, PatternSlotForm } from '../shared/EquationPatternPicker.jsx';
 import { getSubscripts, hasSubscripts, elementsOfSubscripts } from '../../engine/subscriptUtils.js';
@@ -259,17 +259,19 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
   const inStyle = { width: '100%', boxSizing: 'border-box', padding: '9px 10px', background: d.inputBg, border: `1px solid ${d.inputBorder}`, borderRadius: t.radius.sm, fontSize: t.fontSize.base, color: d.text };
 
   // Touch-friendly (>=36px tall) action button used in the header row below.
-  function ActionBtn({ label, icon, danger, onClick }) {
+  // `iconOnly` (phone header only) drops the visible text; the name stays as
+  // the tooltip and accessible name.
+  function ActionBtn({ label, icon, danger, onClick, iconOnly = false }) {
     return (
       <button
         onClick={onClick} title={label} aria-label={label}
         style={{
-          padding: '7px 10px', minHeight: '44px', display: 'flex', alignItems: 'center', gap: '6px', background: 'none',
+          padding: iconOnly ? '0' : '7px 10px', minHeight: '44px', ...(iconOnly ? { minWidth: '44px', justifyContent: 'center' } : {}), display: 'flex', alignItems: 'center', gap: '6px', background: 'none',
           border: `1px solid ${danger ? d.danger + '55' : d.border}`, borderRadius: t.radius.sm,
           color: danger ? d.danger : d.textMuted, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.medium,
           cursor: 'pointer', whiteSpace: 'nowrap',
         }}
-      >{icon}{label}</button>
+      >{icon}{iconOnly ? null : label}</button>
     );
   }
 
@@ -566,23 +568,27 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
 
   return (
     <div style={{ padding: t.space.md }}>
-      <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>
+      {/* On a phone the Variable tab already says what this is, so the heading
+          is kept for screen readers only and the badge joins the button row. */}
+      {isMobile
+        ? <span style={{ position: 'absolute', width: 1, height: 1, overflow: 'hidden', clip: 'rect(0 0 0 0)', whiteSpace: 'nowrap' }}>Variable Inspector</span>
+        : <div style={{ ...t.typo.heading, color: d.text, marginBottom: t.space.sm }}>Variable Inspector</div>}
       {/* Header: type badge + touch-accessible node actions (mirrors the
           desktop right-click context menu, since long-press/right-click isn't
           reliable across all touch browsers) + optional mobile close button. */}
-      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
-        <span style={{ fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: t.space.xs, alignItems: 'center' }}>
+      <div data-testid="inspector-actions" style={{ display: 'flex', flexWrap: isMobile ? 'nowrap' : 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: t.space.sm, marginBottom: t.space.md }}>
+        <span style={{ flexShrink: 0, fontSize: t.fontSize.xs, fontWeight: t.fontWeight.bold, letterSpacing: t.letterSpacing.label, color: typeColor, padding: '4px 8px', background: typeColor + '18', borderRadius: t.radius.sm }}>{typeLabel}</span>
+        <div style={{ display: 'flex', flexWrap: isMobile ? 'nowrap' : 'wrap', gap: t.space.xs, alignItems: 'center' }}>
           {/* Icons match SelectionToolbar.jsx's multi-select toolbar (Icon.jsx's
               IconTrash/IconDuplicate), which established this icon set first — keep them in sync. */}
-          {onReveal && <ActionBtn icon={<IconTarget size={14} />} label="Locate" onClick={() => onReveal(selectedId, selectedType)} />}
-          {onShowInExplorer && <ActionBtn icon={<IconSearch size={14} />} label="Show in Explorer" onClick={() => onShowInExplorer(selectedId, selectedType)} />}
-          {onExplore && <ActionBtn icon={<IconSearch size={14} />} label="Explore connections" onClick={() => onExplore(selectedId)} />}
+          {onReveal && <ActionBtn icon={<IconTarget size={14} />} label="Locate" iconOnly={isMobile} onClick={() => onReveal(selectedId, selectedType)} />}
+          {onShowInExplorer && <ActionBtn icon={isMobile ? <IconListLocate size={14} /> : <IconSearch size={14} />} label="Show in Explorer" iconOnly={isMobile} onClick={() => onShowInExplorer(selectedId, selectedType)} />}
+          {onExplore && <ActionBtn icon={<IconSearch size={14} />} label="Explore connections" iconOnly={isMobile} onClick={() => onExplore(selectedId)} />}
           {/* Rename (R3): triggers the same on-canvas EditableLabel edit mode
               double-click already opens — see EditableLabel.jsx's
               startEditing prop — rather than duplicating a second name
               editor here next to the Name field below. */}
-          {onRequestRename && <ActionBtn icon={<IconPencil size={14} />} label="Rename" onClick={onRequestRename} />}
+          {onRequestRename && !isMobile && <ActionBtn icon={<IconPencil size={14} />} label="Rename" onClick={onRequestRename} />}
           {/* More (R2): the node right-click menu ("Add ghost"/"Add ghost
               here" has no other path at all) opened from a real button
               instead of relying on long-press-to-contextmenu, which React
@@ -592,7 +598,7 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
               a right-click does. */}
           {onOpenMenu && (
             <ActionBtn
-              icon={<IconMoreHorizontal size={14} />} label="More"
+              icon={<IconMoreHorizontal size={14} />} label="More" iconOnly={isMobile}
               onClick={e => { const r = e.currentTarget.getBoundingClientRect(); onOpenMenu(r.left, r.bottom + 4); }}
             />
           )}

@@ -1,5 +1,26 @@
 # SD Studio — Sprint Log and Decisions
 
+## Variable Inspector on a phone: one row of icons, Name near the top
+**Date:** December 2026 | **Status:** Complete
+
+Reported with a phone screenshot: in the Design bottom sheet the heading, the
+STOCK tag and two rows of wide text buttons (Locate, Show in Explorer, Explore
+connections, Rename, More) sat above the Name field, pushing it to about
+two fifths down the sheet. Phone widths only (`isMobile`); desktop unchanged.
+- **One row**: the STOCK/type tag and the actions share a row, and the
+  actions are icon-only 44 px buttons. Their names stay as the tooltip and
+  accessible name (`aria-label`); Show in Explorer gets the list-locate icon so
+  it is not a twin of Explore connections.
+- **Rename is not offered on a phone**: the Name field sits directly below
+  and renames the same way.
+- **"Variable Inspector" heading** is kept for screen readers only; the
+  Variable tab above already says it.
+Name moves from about y=257 to y=157 on a 412 px sheet. Test:
+`InspectorPanel.test.jsx` (phone header, desktop unchanged). Before/after, light
+and dark: `docs/reviews/2026-12/variable-inspector-phone-{before,after}-{light,dark}.png`.
+UI only, no MCP change.
+
+---
 ## Sensitivity: measure at a time, more outputs, log steps, base on the chart, distribution
 **Date:** December 2026 | **Status:** Complete
 
