@@ -18,7 +18,7 @@ Not done (proposed): one row for the view modes, Run report and the time toggle;
 hiding the tab bars on scroll; moving At a glance up.
 Tests: `RunControls.test.jsx` (+3), `ExecuteShell.test.jsx` (+1),
 `ModelDetail.export.test.jsx` (+1). Before/after:
-`run-compact/{before,after}-phone.png` in the project files. UI only, no MCP change.
+`docs/reviews/2026-12/run-compact-phone-{before,after}.png`. UI only, no MCP change.
 
 ---
 ## Canvas: "Open in Explore" in the loop chip
