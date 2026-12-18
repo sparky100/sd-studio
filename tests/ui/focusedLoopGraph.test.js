@@ -204,9 +204,10 @@ describe('layoutLoopRing', () => {
     }
   });
 
-  test('ring layouts draw arcs; the rectangle and the phone column do not', () => {
+  test('ring and rectangle layouts draw arcs and carry the centre marker; the phone column does not', () => {
     expect(layoutLoopRing(ring(5)).arcs).toBe(true);
-    expect(layoutLoopRing(ring(20)).arcs).toBeUndefined();
+    expect(layoutLoopRing(ring(20)).arcs).toBe(true);
+    expect(layoutLoopRing(ring(20)).centre).toBeTruthy();
     expect(layoutLoopRing(ring(5), { vertical: true }).arcs).toBeUndefined();
   });
 
@@ -297,5 +298,25 @@ describe('layoutLoopRing is a circle', () => {
       const across = Math.max(...xs) - Math.min(...xs), up = Math.max(...ys) - Math.min(...ys);
       expect(across / up).toBeLessThan(1.15);
     }
+  });
+});
+
+describe('layoutLoopRing leaves room for a side box to be reached without a hook', () => {
+  const ring = count => ({
+    nodes: Array.from({ length: count }, (_, i) => ({ id: `v${i}`, order: i })),
+    edges: Array.from({ length: count }, (_, i) => ({ id: `e${i}`, source: `v${i}`, target: `v${(i + 1) % count}` })),
+  });
+  test.each([4, 8, 12])('in a ring of %i a step from a box side into a top or bottom handle clears the box edge by 40px', count => {
+    const layout = layoutLoopRing(ring(count));
+    const w = layout.nodeWidth;
+    const hooks = Object.entries(layout.handles).flatMap(([id, h], i, all) => {
+      const next = all[(i + 1) % all.length];
+      return ['left', 'right'].includes(h.source) && ['top', 'bottom'].includes(next[1].target) ? [[id, next[0], h.source]] : [];
+    });
+    hooks.forEach(([from, to, out]) => {
+      const sign = out === 'right' ? 1 : -1;
+      const edge = layout.positions[from].x + w / 2 + sign * w / 2;
+      expect(sign * (layout.positions[to].x + w / 2 - edge)).toBeGreaterThanOrEqual(40);
+    });
   });
 });
