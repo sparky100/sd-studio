@@ -273,6 +273,10 @@ export function layoutSubModelBoundary(graph, options = {}) {
 }
 
 export const BOUNDARY_MAX_ROWS = 8;
+// Phone loops: boxes about 112 x 50, a circle for up to 8 variables.
+export const COMPACT_NODE_WIDTH = 112;
+export const COMPACT_NODE_HEIGHT = 50;
+export const COMPACT_RING_MAX = 8;
 
 // One feedback loop, read round in order. The dependency layout above folds a
 // loop into a single column (it is one strongly connected component), so a
@@ -283,6 +287,14 @@ export const BOUNDARY_MAX_ROWS = 8;
 // 'bottom' | 'left') and `closingEdgeId` for the column's return edge.
 export function layoutLoopRing(graph, options = {}) {
   if (!graph) return null;
+  if (options.compact) {
+    // A phone: smaller boxes and a tighter circle, so a short loop is still a
+    // ring; a longer one becomes a two-column racetrack (layoutLoopRacetrack).
+    const compactNodes = [...(graph.nodes || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+    const size = { nodeWidth: COMPACT_NODE_WIDTH, nodeHeight: COMPACT_NODE_HEIGHT };
+    if (compactNodes.length > COMPACT_RING_MAX) return layoutLoopRacetrack(compactNodes, size);
+    return layoutLoopRing(graph, { ...size, spacing: COMPACT_NODE_WIDTH + 44, minRadius: 70, compact: false });
+  }
   const nodeWidth = options.nodeWidth ?? 180;
   const nodeHeight = options.nodeHeight ?? 64;
   const nodes = [...(graph.nodes || [])].sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
@@ -359,6 +371,31 @@ export function layoutLoopRing(graph, options = {}) {
   return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight, arcs: count > 1, centre: { x: 0, y: 0 },
     width: count ? Math.max(...xs) + nodeWidth - Math.min(...xs) : 0,
     height: count ? Math.max(...ys) + nodeHeight - Math.min(...ys) : 0 };
+}
+
+// A long loop on a phone: two columns, read clockwise. It runs along the top
+// to the right column, down it, back along the bottom to the left column and
+// up it, so it is closed at both ends and no longer than a column (a circle of
+// ten or more boxes would be wider than the screen). An odd count leaves the
+// top left empty.
+function layoutLoopRacetrack(nodes, { nodeWidth, nodeHeight, columnGap = 96, rowGap = 38 }) {
+  const count = nodes.length;
+  const right = Math.ceil(count / 2), left = count - right;
+  const step = nodeHeight + rowGap;
+  const positions = {}, handles = {};
+  nodes.forEach((node, i) => {
+    if (i < right) {
+      positions[node.id] = { x: columnGap / 2, y: i * step };
+      handles[node.id] = { source: i === right - 1 ? 'left' : 'bottom', target: i === 0 ? 'left' : 'top' };
+    } else {
+      const j = i - right;
+      positions[node.id] = { x: -columnGap / 2 - nodeWidth, y: (right - 1 - j) * step };
+      handles[node.id] = { source: j === left - 1 ? 'right' : 'top', target: j === 0 ? 'right' : 'bottom' };
+    }
+  });
+  const height = (right - 1) * step + nodeHeight;
+  return { positions, handles, closingEdgeId: null, nodeWidth, nodeHeight, arcs: true,
+    centre: { x: 0, y: height / 2 }, width: 2 * nodeWidth + columnGap, height };
 }
 
 function layoutLoopRectangle(nodes, { nodeWidth, nodeHeight, columnGap = 150, rowGap = 60 }) {
