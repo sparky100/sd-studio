@@ -1,5 +1,31 @@
 # SD Studio — Sprint Log and Decisions
 
+## AI builders: units on every element
+**Date:** December 2026 | **Status:** Complete
+
+Reported: the in-app AI builders produced models with no units, so the units
+checks and the assessor had nothing to compare and every later equation was
+built on unlabelled quantities.
+- **Describe must return units.** The prompt now says units are required on
+  every stock, flow, auxiliary and constant. If the AI still leaves some out on
+  elements the proposal adds or changes, the app asks once for just those
+  (`unitsPass.js`), applies them, and lists them as one guess to confirm; any
+  still missing are named in the chat and offered to **Add units**.
+- **Interview asks as it goes.** The turn prompt folds "what is this measured
+  in?" into the question already being asked and records `units` with the
+  element; the rough-numbers pass is now values only. The draft panel shows a
+  "Units: N of M" line and Promote names any element that arrived without
+  units. Promote already carried units into the model.
+- **Add units** (Describe): fills only empty units on any model, in the same
+  patch discipline as Add equations (`applyUnitsPatch` writes nothing but a
+  blank `units`; a set unit is never changed). Accept saves the AI's choices as
+  one assumption.
+- Prompt pack regenerated; MCP **0.8.94** (the skill says the same; no tool
+  changed).
+Tests: `unitsPass.test.js`, `AIDesigner.test.jsx` (+4), `interview.test.js`
+(+2), `InterviewDesigner.test.jsx`.
+
+---
 ## Explore loop on a phone: a ring, not a column
 **Date:** December 2026 | **Status:** Complete
 
