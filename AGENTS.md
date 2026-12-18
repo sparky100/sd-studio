@@ -1,5 +1,17 @@
 # SD Studio — Sprint Log and Decisions
 
+## Sensitivity: results use the app's number ladder
+**Date:** December 2026 | **Status:** Complete
+
+Reported: the Sensitivity tab's numbers did not follow the formatting used elsewhere.
+The run table printed Final/Min/Max with `toFixed(4)` ("202281871053.0000") and the
+two-parameter heatmap with `toFixed(2)`. Both now use `formatMetricNumber` (the
+Peak/Avg/Last formatter: "202.3B", "1.2k", one decimal below a thousand), with the
+exact value as the hover title. The Monte Carlo ranking's rho keeps two decimals
+(a correlation, not a quantity). UI only, no MCP change.
+Test: `tests/ui/SensitivityPanel.format.test.jsx`.
+
+---
 ## Run screen on a phone: fewer rows of controls above the results
 **Date:** December 2026 | **Status:** Complete
 
