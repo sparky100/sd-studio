@@ -43,7 +43,7 @@ const nearMiss = {
     { name: 'Injury risk', equation: 'MIN(1, Training_load / 100)' },
     { name: 'Training load', equation: '40' },
     { name: 'Fitness', initialEquation: '10' },
-    { name: 'Injury burden', initialEquation: '0' },
+    { name: 'Injury burden', initialEquation: '0', placeholder: true },
   ],
   newConstants: [],
 };

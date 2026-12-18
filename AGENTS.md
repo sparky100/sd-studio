@@ -20,6 +20,25 @@ Before/after: `docs/reviews/2026-12/loop-straight-{8,12,13}-{before,after}.png`.
 
 # SD Studio — Sprint Log and Decisions
 
+## Add equations: a deliberate zero is not "still empty"
+**Date:** December 2026 | **Status:** Complete
+
+Reported on Heat Pump Installations: "Add equations (4 still empty)" on a
+finished model. The four were `public_spending`, `orders_received` and
+`orders_cancelled` (accounting stocks that start at 0) and `extra_training`
+(a scenario constant set to 0). A zero equation, starting amount or value was
+always counted as a placeholder, because Promote writes `'0'`/`0` for what the
+Interview never gave and the two looked the same.
+- **Promote marks its stand-ins**: `defaultExtractModel` sets `placeholder: true`
+  on any element whose equation, starting amount or value was not given.
+- **`isPlaceholder`** counts blank/missing always, and a zero only when marked.
+  An unmarked zero is the person's own and is protected like any given value.
+- The mark is dropped when an equation patch fills the element.
+- The button reads "All equations filled in" when nothing is empty (no AI call).
+Models promoted before this change have no marks, so their stand-in zeros are
+no longer offered; blanks still are. UI only, no MCP change.
+Tests: `addEquations.test.js` (+4), `AIDesigner.test.jsx` (+1).
+
 ## Ask on a variable or the whole model: the run too
 **Date:** December 2026 | **Status:** Complete
 

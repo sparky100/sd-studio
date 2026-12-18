@@ -279,18 +279,20 @@ export function defaultExtractModel(sessionState) {
     id: v.id, name: v.name, units: v.units || '',
     initialEquation: v.initialEquation || '0', nonNegative: false,
     description: text(v.description),
+    ...(v.initialEquation ? {} : { placeholder: true }),
   }));
   const flows = (s.flows || []).map(v => ({
     id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0',
     sourceStockId: v.sourceId || null, destStockId: v.destId || null, biflow: false,
     description: text(v.description),
+    ...(v.equation ? {} : { placeholder: true }),
   }));
   const auxiliaries = (s.variables || [])
     .filter(v => v.type === 'auxiliary')
-    .map(v => ({ id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0', description: text(v.description) }));
+    .map(v => ({ id: v.id, name: v.name, units: v.units || '', equation: v.equation || '0', description: text(v.description), ...(v.equation ? {} : { placeholder: true }) }));
   const constants = (s.variables || [])
     .filter(v => v.type === 'exogenous')
-    .map(v => ({ id: v.id, name: v.name, units: v.units || '', value: v.value ?? 0, description: text(v.description) }));
+    .map(v => ({ id: v.id, name: v.name, units: v.units || '', value: v.value ?? 0, description: text(v.description), ...(v.value === undefined || v.value === null || v.value === '' ? { placeholder: true } : {}) }));
 
   return {
     stocks, flows, auxiliaries, constants,

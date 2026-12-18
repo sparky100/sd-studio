@@ -1,16 +1,17 @@
 import { describe, test, expect } from 'vitest';
 import {
-  isPlaceholder, findPlaceholders, buildModelContext, buildAddEquationsPrompt,
+  isPlaceholder, findPlaceholders, findGivenValues, buildModelContext, buildAddEquationsPrompt,
   protectGivenValues, describeShape, expectedShapes, checkReferenceModes, fitToSketch,
 } from '../../src/ui/ai-designer/addEquations.js';
+import { defaultExtractModel } from '../../src/llm/interview/strategyInterface.js';
 import { buildFillEquationsPrompt } from '../../src/ui/interview-designer/interviewHelpers.js';
 
 const model = () => ({
   name: 'Adoption', notes: 'Why sales stall after launch.',
-  stocks: [{ id: 's1', name: 'customers', initialEquation: '100', units: 'people' }, { id: 's2', name: 'prospects', initialEquation: '0' }],
-  flows: [{ id: 'f1', name: 'joining', equation: '0', sourceStockId: 's2', destStockId: 's1' }],
+  stocks: [{ id: 's1', name: 'customers', initialEquation: '100', units: 'people' }, { id: 's2', name: 'prospects', initialEquation: '0', placeholder: true }],
+  flows: [{ id: 'f1', name: 'joining', equation: '0', placeholder: true, sourceStockId: 's2', destStockId: 's1' }],
   auxiliaries: [{ id: 'a1', name: 'reach', equation: 'customers * contact_rate' }],
-  constants: [{ id: 'c1', name: 'contact_rate', value: 0.2 }, { id: 'c2', name: 'conversion', value: 0 }],
+  constants: [{ id: 'c1', name: 'contact_rate', value: 0.2 }, { id: 'c2', name: 'conversion', value: 0, placeholder: true }],
   causalLinks: [{ id: 'l1', fromId: 'c1', toId: 'f1', polarity: '+' }],
   referenceModes: [{ id: 'r1', variableId: 's1', description: 'Customers', trendSketch: 'S-curve: slow start, takes off, then levels off' }],
   assumptions: [{ id: 'as1', text: 'About 10,000 prospects at the start', contested: false }],
@@ -134,5 +135,52 @@ describe('reference-mode check', () => {
       const m = sketchModel(at(sig)(pts), 'collapses');
       expect(checkReferenceModes(m, runOf(sig))[0].verdict).toBe('differs');
     });
+  });
+});
+
+describe('deliberate zeros are not "still empty"', () => {
+  // The Heat Pump Installations case: accounting stocks that start at 0 and a
+  // scenario switch set to 0, none of them flagged by Promote.
+  const deliberate = {
+    stocks: [
+      { id: 's1', name: 'orders_received', initialEquation: '0', units: 'home' },
+      { id: 's2', name: 'public_spending', initialEquation: '0', units: 'GBP' },
+    ],
+    flows: [{ id: 'f1', name: 'ordering', equation: '10', units: 'home/year', sourceStockId: null, destStockId: 's1' }],
+    auxiliaries: [],
+    constants: [{ id: 'c1', name: 'extra_training', value: 0, units: 'team/year' }],
+  };
+
+  test('an unmarked zero is given, not a placeholder', () => {
+    expect(findPlaceholders(deliberate)).toEqual([]);
+    expect(findGivenValues(deliberate).map(g => g.name)).toEqual(['orders_received', 'public_spending', 'ordering', 'extra_training']);
+  });
+
+  test('a zero Promote put there (marked) is still a placeholder; blanks always are', () => {
+    const m = {
+      stocks: [{ id: 's1', name: 'a', initialEquation: '0', placeholder: true }, { id: 's2', name: 'b', initialEquation: '' }],
+      flows: [], auxiliaries: [],
+      constants: [{ id: 'c1', name: 'k', value: 0, placeholder: true }, { id: 'c2', name: 'j' }],
+    };
+    expect(findPlaceholders(m).map(p => p.name)).toEqual(['a', 'b', 'k', 'j']);
+  });
+
+  test('a marked element given a real value is no longer a placeholder', () => {
+    expect(isPlaceholder({ initialEquation: '5', placeholder: true }, 'stock')).toBe(false);
+    expect(isPlaceholder({ value: 0.3, placeholder: true }, 'constant')).toBe(false);
+  });
+
+  test('Promote marks only what the Interview never gave', () => {
+    const out = defaultExtractModel({ extractedState: {
+      stocks: [{ id: 'a', name: 'Stock A', initialEquation: '0' }, { id: 'b', name: 'Stock B' }],
+      flows: [], variables: [
+        { id: 'c', name: 'Rate', type: 'exogenous', value: 0 },
+        { id: 'd', name: 'Other', type: 'exogenous' },
+      ],
+    } });
+    expect(out.stocks.find(s => s.name === 'Stock A').placeholder).toBeUndefined();
+    expect(out.stocks.find(s => s.name === 'Stock B').placeholder).toBe(true);
+    expect(out.constants.find(c => c.name === 'Rate').placeholder).toBeUndefined();
+    expect(out.constants.find(c => c.name === 'Other').placeholder).toBe(true);
   });
 });
