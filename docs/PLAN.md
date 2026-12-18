@@ -89,14 +89,14 @@ practice. Where the owner has said something, it is recorded here.
 | D9 | Agent-based | Integrate with AB Studio; unchanged. |
 | D10, D11 | Order of the phases | Overtaken: the order since October came from use. Kept as history. |
 | D12 | Estimates are floors; ship thin, use it, let the next round decide | **The working method.** It is how nearly everything since October was built. |
-| New | Open source | Planned. Self-hosting guide shipped (#468). The repo stays on the shared Supabase project (2026-12-17). Remaining before release: a LICENSE, a check of the docs for personal details and local paths, and a secret scan of the full history. |
+| New | Open source | Planned. Self-hosting guide shipped (#468). The repo stays on the shared Supabase project (2026-12-17). LICENSE (MIT) added and the full-history secret scan is clean (2026-12-18). Remaining before release: a check of the docs for personal details and local paths. |
 | New | MCP distribution | A Claude plugin now, a remote connector later (2026-12-16). The plugin repo exists; the directory listing waits on Anthropic's verified-organisation check. |
 
 ## Next
 
 **Still no dates**, and the order is the owner's. What is known:
 
-1. **Open-sourcing**: the LICENSE and the clean-up above.
+1. **Open-sourcing**: the clean-up of personal details and local paths (the LICENSE is in).
 2. **The two biggest gaps the owner named** (2026-11-05): **data input**
    (build ADR-047: spreadsheet data in evidence records, read by `DATA()`)
    and **the agent platform** (a hosted MCP with OAuth, which is also the
