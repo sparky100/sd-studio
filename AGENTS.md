@@ -77,6 +77,27 @@ Models promoted before this change have no marks, so their stand-in zeros are
 no longer offered; blanks still are. UI only, no MCP change.
 Tests: `addEquations.test.js` (+4), `AIDesigner.test.jsx` (+1).
 
+## Help Assistant: knows the open model, keeps its context, and the guide covers newer features
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The panel says "Ask about this model" and
+the prompt says to answer about the current model, but the assistant was sent no
+model; the tab and mode went in the first question only and were not kept in the
+history; and `USER_GUIDE.md`, its only source, said nothing about Add equations,
+Add units, the design review, or comments and proposals.
+- `buildHelpModelContext` (`helpAssistant.js`): name, purpose, element counts,
+  up to 12 stock and flow names, sub-models, run settings, counts of goals,
+  tests and scenarios, fenced as model content. No equations or run results; the
+  prompt says to point to the Ask and Run tabs for those.
+- Every question now carries the tab, mode and model fresh (`model` is passed
+  ModelDetail -> TopBarActions -> HelpAssistant); the stored history is still
+  only the questions, so context does not pile up.
+- `USER_GUIDE.md`: Add equations and Add units (§10), the design review (§3),
+  comments and proposals (§12). A test checks the guide names them.
+UI and prompt only, no MCP bump. Tests: `helpAssistant.test.js` (new).
+
+---
+
 ## Ask on a variable or the whole model: the run too
 **Date:** December 2026 | **Status:** Complete
 
