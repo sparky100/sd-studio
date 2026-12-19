@@ -67,7 +67,7 @@ of working D12 asked for. The main streams:
 | **0 Trust layer** | All: Reproduce Run, run notes and archive, paging and search, CI, unit registry and conversion (#180, #182) | — |
 | **1 Deliverable** | Report, PDF, diagram export, model documentation with evidence; published simulator, cases, case comparison | Hosted dashboard beyond the iframe snippet; version diff in the app (the MCP's `loop_diff_models` compares two files); publish as template and public gallery (D8) |
 | **2 Comprehension** | All four slices, then the dependency view on top | — |
-| **3 Platform** | `loop_explain`, `loop_assert_model`, `loop_document`, `loop_diff_models`; XMILE export asymmetry closed (CA-13) | Hosted MCP with OAuth; HTTP run API; Excel and external data (**ADR-047 is designed, still Proposed, no code**); Python export; `loop_trace_causes`, `loop_search_models`, `loop_publish` |
+| **3 Platform** | `loop_explain`, `loop_assert_model`, `loop_document`, `loop_diff_models`; XMILE export asymmetry closed (CA-13) | Hosted MCP with OAuth; HTTP run API; Excel and external data (**ADR-047: Excel and dated CSV import and `DATA()` are built; URL refresh, MCP file import, arrayed `DATA` and the XMILE mapping are not**); Python export; `loop_trace_causes`, `loop_search_models`, `loop_publish` |
 | **4 Analysis** | Model test suite; loop dominance on subscripted models (CA-05); the quality linter, as the assessor | Exportable causal table and delay marks; policy optimiser (calibration exists, search does not); delay hunting and loop cutting |
 | **5 Engine** | 5a, 5b (parallel workers for published batches; the editor keeps one worker between runs), 5c, 5d step 1 (compiled closures, on by default) | **Closed by the owner** (2026-10-31, 2026-11-05): the supplier model is as heavy as models get, so slot-based evaluation, RK2/adaptive stepping and re-baselining are not planned |
 | **6 Authoring** | Security carry-overs CR-26/27/28; comments and proposals in place of presence | Molecule library; macros (XMILE macros are expanded on import only); presence and co-editing; offline/PWA; WCAG 2.1 AA audit; a fuller AI model critic (the assessor and its AI narration are the start) |
@@ -98,7 +98,8 @@ practice. Where the owner has said something, it is recorded here.
 
 1. **Open-sourcing**: the clean-up of personal details and local paths (the LICENSE is in).
 2. **The two biggest gaps the owner named** (2026-11-05): **data input**
-   (build ADR-047: spreadsheet data in evidence records, read by `DATA()`)
+   (ADR-047: Excel import and `DATA()` are built; next are aggregation on import,
+   refresh from a URL and MCP file import)
    and **the agent platform** (a hosted MCP with OAuth, which is also the
    remote connector route).
 3. **Smaller open items**: CR-26's legacy query-string handoff

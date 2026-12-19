@@ -47,7 +47,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.98';
+export const VERSION = '0.8.99';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -198,6 +198,8 @@ export function formatGuide(example = 'basic') {
     'NAMED MECHANISMS: use loop_edit_model with { op: "name_loop", path: ["inventory", "shipping"], name: "Inventory depletion" } when that ordered path closes. Or supply a verified stableId from analysis (never R1/B2). Use name: null to remove one name. Curate meaningful mechanisms, not every structural cycle; unrelated names and model structure are preserved. New JSON drafts can submit loopNameChanges; these are validated and converted into the saved loopNames map.',
     '',
     'ATTACHING DATA (so loop_check_fit and loop_calibrate can use it): add an "evidence" record with type "data" and "dataPoints": [{ "time": <model time>, "value": <observed value> }, …], and a "backingLinks" entry { "recordType": "evidence", "recordId": <evidence id>, "targetType": "stock" | "flow" | "variable", "targetId": <variable id> } pointing at the variable the data measures.',
+    '',
+    'DRIVING THE MODEL FROM DATA: give a data evidence record a "seriesName" (letters, digits, underscores), a "unit" and, optionally, "between": "step" (hold each value until the next point; the default joins points with a line), then an equation can read it at the current time with DATA(seriesName). DATA(seriesName, formula) uses the formula where the data does not reach, so history can drive the model up to today and its own feedback structure take over; with no formula the nearest value is held and Model Health warns. Data is an input from outside the model: it adds no causal link and no loop, and nothing is fetched during a run. A variable that reads a series is backed by its record automatically. Use "asOf" and "expectedUpdate" so Loop can say when the data is due an update.',
     '',
     'SUB-MODEL PORTS (optional): a sub-model with "interface": "declared" names what crosses its boundary. A variable\'s "port" is "in" (an input-port auxiliary inside it, named "<sub-model> <variable>", whose equation reads the outside variable), "out" (a member outside variables may read) or "flow" (a member flow or stock that crosses the boundary). Don\'t write these by hand: use loop_edit_model\'s declare_interface op, which adds the input ports, rewrites the inside equations to read them, and leaves the run unchanged. loop_validate_model then warns about any crossing that skips a port.',
     '',

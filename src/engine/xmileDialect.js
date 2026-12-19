@@ -970,7 +970,7 @@ const LOOP_TO_XMILE = {
   SMOOTH: 'SMTH1', SMOOTH3: 'SMTH3', SMOOTH_N: 'SMTHN', DELAY_N: 'DELAYN', DELAY_FIXED: 'DELAY',
   INITIAL: 'INIT', MODULO: 'MOD', LOG: 'LOG10', FLOOR: 'INT', EXPONENTIAL: 'EXPRND',
 };
-const NO_XMILE_EQUIVALENT = new Set(['SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE', 'PINK_NOISE']);
+const NO_XMILE_EQUIVALENT = new Set(['SAMPLE_IF_TRUE', 'SAMPLE_ON_CHANGE', 'PINK_NOISE', 'DATA']);
 
 function callToXmile(node, ctx, out, w) {
   const a = node.args;

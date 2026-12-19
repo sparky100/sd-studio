@@ -14,6 +14,7 @@ import SubscriptSelector, { subscriptFieldPatch } from './SubscriptSelector.jsx'
 import ExceptClauseEditor from './ExceptClauseEditor.jsx';
 import SectorSelector from './SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import DataSeriesFields from '../shared/DataSeriesFields.jsx';
 import EvidenceSource from '../shared/EvidenceSource.jsx';
 import { hasEvidenceSourceLink } from '../../shared/evidenceSource.js';
 import { buildCoverageItems, TARGET_TYPE_LABELS } from '../visual-designer/panels/EvidenceCoveragePanel.jsx';
@@ -1255,8 +1256,12 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
                   React.createElement('option', { value: 'anecdote' }, 'Anecdote'),
                 ),
                 record.type === 'data' && React.createElement(DataPointsEditor, {
-                  points: record.dataPoints || [], onChange: pts => updateRecord(activeTab, record.id, { dataPoints: pts }),
+                  points: record.dataPoints || [], onChange: (pts, meta) => updateRecord(activeTab, record.id, { dataPoints: pts, ...(meta || {}) }),
                   label: 'Empirical data', stopTime: model.experimentDefaults?.stopTime, experimentDefaults: model.experimentDefaults,
+                  provenance: record.import || null,
+                }),
+                record.type === 'data' && React.createElement(DataSeriesFields, {
+                  record, onChange: patch => updateRecord(activeTab, record.id, patch),
                 }),
               )
             : React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: record.contested ? d.warning : d.text, fontSize: t.fontSize.sm } },

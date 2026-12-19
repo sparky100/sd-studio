@@ -7,6 +7,7 @@ import { parseEquation } from '../../engine/equations.js';
 import { inferPolarity, modelPolarityContext } from '../../engine/polarityInference.js';
 import SectorSelector from '../editors/SectorSelector.jsx';
 import DataPointsEditor from '../shared/DataPointsEditor.jsx';
+import DataSeriesFields from '../shared/DataSeriesFields.jsx';
 import ReferenceModeCurveEditor from '../shared/ReferenceModeCurveEditor.jsx';
 import EvidenceSource from '../shared/EvidenceSource.jsx';
 import { hasEvidenceSourceLink } from '../../shared/evidenceSource.js';
@@ -180,12 +181,14 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
                 {ev.type === 'data' && (
                   <DataPointsEditor
                     points={ev.dataPoints || []}
-                    onChange={pts => updateEvidence(ev.id, { dataPoints: pts })}
+                    onChange={(pts, meta) => updateEvidence(ev.id, { dataPoints: pts, ...(meta || {}) })}
                     label="Empirical data"
                     stopTime={model.experimentDefaults?.stopTime}
                     experimentDefaults={model.experimentDefaults}
+                    provenance={ev.import || null}
                   />
                 )}
+                {ev.type === 'data' && <DataSeriesFields record={ev} onChange={patch => updateEvidence(ev.id, patch)} />}
                 {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
               </div>
             );

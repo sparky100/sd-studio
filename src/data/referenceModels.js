@@ -258,7 +258,7 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     id: 'ref-spreadsheet-import-walkthrough',
     name: 'Spreadsheet Import Walkthrough: Streaming Subscribers',
     tags: ['marketing', 'calibration', 'tutorial', 'data'],
-    description: 'A worked example of bringing an Excel workbook into Loop. A streaming service has two years of monthly figures (subscribers and cancellations) in a spreadsheet. The model already holds them as evidence; follow the notes to download the sample workbook, import it again with its dates, then fit and calibrate the model to it.',
+    description: 'A worked example of bringing an Excel workbook into Loop. A streaming service has two years of monthly figures (subscribers and cancellations) in a spreadsheet. The model already holds them as evidence; follow the notes to download the sample workbook, import it again with its dates, then fit and calibrate the model to it. The imported series are also read inside the model with DATA(), to show the gap between model and data as it runs.',
     notes: `## What this example is for
 
 It shows how to get numbers out of a spreadsheet and in front of the model: **upload an Excel file (or a CSV), choose the sheet and columns, and let Loop turn the dates into model time**. After that the numbers work like any other data in Loop: Fit to data, Calibrate and the chart overlays all read them. It takes about ten minutes.
@@ -301,12 +301,29 @@ Open **Run** and press **Run**, then open **Run → Fit to data**. The guesses a
 
 In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **churn_rate** (their search ranges are set; market_size is known and stays fixed) and press **Find better values**. You should get advertising_effect ≈ 0.0042, word_of_mouth ≈ 0.20 and churn_rate ≈ 0.030, with the typical gap falling from about 46% to about 1.5%. Apply them and re-run: the model line sits on both records.
 
+## Step 6: Read the data inside the model with DATA()
+
+The two records are also **data series**. Open one in **Design → Define → Evidence** and look under **Use in equations**: the first is named **monthly_subscribers** (unit households, joined with a line between points), the second **monthly_cancellations**, and both say where they came from (**Imported from streaming-subscribers.xlsx, sheet Monthly data**, with the date and a fingerprint of the numbers) and that the **data runs to** 1 December 2025. If you set **Updated** to monthly, Loop warns once that date has passed with no newer import.
+
+Any equation can read a series by name with **DATA(series)**. Here two auxiliaries do:
+
+- **subscriber_gap** = subscribers - DATA(monthly_subscribers)
+- **cancellation_gap** = cancellations - DATA(monthly_cancellations)
+
+Run the model and chart them: they are the model's miss, month by month, drawn by the model itself, and they shrink toward zero after you calibrate in step 5. Three things to notice:
+
+- **The number lives once.** It is in the evidence record, with its source. The equation names it; it does not retype it.
+- **Data adds no loop.** DATA is an input from outside the model, so the gap variables create no feedback and no causal arrow from the data.
+- **Outside the data.** DATA(series, formula) uses the formula where the data runs out, for example DATA(monthly_cancellations, churn_rate * subscribers) would follow the data to December 2025 and the model after it. Without the second argument the last value is held, and Loop warns when a run goes past the end of the data.
+
+To refresh: import next month's workbook into the same record. The series keeps its name, the **data to** date moves on, and every run records which data it ran on.
+
 ## What to take from it
 
 - **Dates become model time by the same rule the chart axis uses**, so a point dated 1 October 2025 sits where the chart labels October 2025.
 - **A good fit is not proof.** Two years of one region fits these rates; it does not show they are right for another market.
 - **Fitting two records at once helps.** Cancellations alone pin down churn_rate, which stops the model trading it off against word of mouth.
-- **Try your own sheet.** Put dates in one column and a measure in another, and import it into any data record.
+- **Try your own sheet.** Put dates in one column and a measure in another, and import it into any data record. Give the record a series name and an equation can read it with DATA().
 
 *The figures are illustrative: simulated from known rates plus a little noise, so calibration can recover them.*`,
     stocks: [
@@ -317,7 +334,10 @@ In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **chur
       { id: 'sign_ups', name: 'sign_ups', units: 'households/month', equation: '(advertising_effect + word_of_mouth * subscribers / market_size) * potential_subscribers', sourceStockId: 'potential_subscribers', destStockId: 'subscribers', biflow: false, description: 'New subscribers each month: from advertising, plus word of mouth from existing subscribers' },
       { id: 'cancellations', name: 'cancellations', units: 'households/month', equation: 'churn_rate * subscribers', sourceStockId: 'subscribers', destStockId: 'potential_subscribers', biflow: false, description: 'Subscribers who cancel each month (compared with the monthly cancellation figures)' },
     ],
-    auxiliaries: [],
+    auxiliaries: [
+      { id: 'subscriber_gap', name: 'subscriber_gap', units: 'households', equation: 'subscribers - DATA(monthly_subscribers)', description: 'Model subscribers minus the imported monthly subscriber series, read with DATA(). Positive means the model is above the data. It only measures: nothing in the model reads it.' },
+      { id: 'cancellation_gap', name: 'cancellation_gap', units: 'households/month', equation: 'cancellations - DATA(monthly_cancellations)', description: 'Model cancellations minus the imported monthly cancellation series, read with DATA(). Positive means the model is above the data.' },
+    ],
     constants: [
       { id: 'advertising_effect', name: 'advertising_effect', units: '1/month', value: 0.012, min: 0, max: 0.03, description: 'Share of non-subscribers signing up each month because of advertising (a rough guess: calibrate me)' },
       { id: 'word_of_mouth', name: 'word_of_mouth', units: '1/month', value: 0.1, min: 0, max: 0.6, description: 'Strength of word of mouth from existing subscribers (a rough guess: calibrate me)' },
@@ -330,6 +350,8 @@ In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **chur
       {
         id: 'ev-monthly-subscribers', type: 'data', description: 'Monthly subscribers: households subscribed on the first of each month, January 2024 to December 2025',
         source: 'Sample workbook streaming-subscribers.xlsx, sheet "Monthly data", column "Subscribers" (illustrative data)', strength: 0.8,
+        name: 'Monthly subscribers', seriesName: 'monthly_subscribers', unit: 'households', between: 'linear', asOf: '2025-12-01',
+        import: { id: 'imp_2026_12_19_sub1', from: 'xlsx', fileName: 'streaming-subscribers.xlsx', sheet: 'Monthly data', column: 'Subscribers', rows: 24, importedAt: '2026-12-19T00:00:00.000Z', digest: 'sha256:288d29a681f9cb23408dbb98ff9363103738d1264d77ae792f5909b89c14345a' },
         dataPoints: [
           { time: 0, value: 784 }, { time: 1.019, value: 1104 }, { time: 1.971, value: 1493 }, { time: 2.99, value: 1892 },
           { time: 3.975, value: 2423 }, { time: 4.994, value: 2989 }, { time: 5.98, value: 3664 }, { time: 6.998, value: 4337 },
@@ -342,6 +364,8 @@ In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **chur
       {
         id: 'ev-monthly-cancellations', type: 'data', description: 'Monthly cancellations: households cancelling in the month, January 2024 to December 2025',
         source: 'Sample workbook streaming-subscribers.xlsx, sheet "Monthly data", column "Cancellations" (illustrative data)', strength: 0.6,
+        name: 'Monthly cancellations', seriesName: 'monthly_cancellations', unit: 'households/month', between: 'linear', asOf: '2025-12-01',
+        import: { id: 'imp_2026_12_19_can1', from: 'xlsx', fileName: 'streaming-subscribers.xlsx', sheet: 'Monthly data', column: 'Cancellations', rows: 24, importedAt: '2026-12-19T00:00:00.000Z', digest: 'sha256:ccf37d3c99dfe0f864ec2b5284f83ea495998985b8d32ec775d1117a840e47fa' },
         dataPoints: [
           { time: 0, value: 25 }, { time: 1.019, value: 32 }, { time: 1.971, value: 45 }, { time: 2.99, value: 59 },
           { time: 3.975, value: 72 }, { time: 4.994, value: 90 }, { time: 5.98, value: 106 }, { time: 6.998, value: 133 },
@@ -360,6 +384,8 @@ In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **chur
     backingLinks: [
       { id: 'bl-ss-subscribers', recordType: 'evidence', recordId: 'ev-monthly-subscribers', targetType: 'stock', targetId: 'subscribers' },
       { id: 'bl-ss-cancellations', recordType: 'evidence', recordId: 'ev-monthly-cancellations', targetType: 'flow', targetId: 'cancellations' },
+      { id: 'bl-ss-data-sub', recordType: 'evidence', recordId: 'ev-monthly-subscribers', targetType: 'variable', targetId: 'subscriber_gap' },
+      { id: 'bl-ss-data-can', recordType: 'evidence', recordId: 'ev-monthly-cancellations', targetType: 'variable', targetId: 'cancellation_gap' },
       { id: 'bl-ss-structure-1', recordType: 'assumption', recordId: 'as-ss-structure', targetType: 'flow', targetId: 'sign_ups' },
       { id: 'bl-ss-structure-2', recordType: 'assumption', recordId: 'as-ss-structure', targetType: 'flow', targetId: 'cancellations' },
       { id: 'bl-ss-structure-7', recordType: 'assumption', recordId: 'as-ss-structure', targetType: 'causal_link', targetId: '__pipe__sign_ups__in' },
@@ -371,7 +397,7 @@ In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **chur
     ],
     referenceModes: [],
     graph: { nodes: {}, edges: [] },
-    experimentDefaults: { stopTime: 23, dt: 0.25, timeUnit: 'months', startDate: '2024-01-01', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['subscribers', 'potential_subscribers', 'sign_ups', 'cancellations'] },
+    experimentDefaults: { stopTime: 23, dt: 0.25, timeUnit: 'months', startDate: '2024-01-01', integrationMethod: 'rk4', warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ['subscribers', 'potential_subscribers', 'sign_ups', 'cancellations', 'subscriber_gap', 'cancellation_gap'] },
   },
 
   {

@@ -285,7 +285,7 @@ function scoreEdges(graph, model, result, ctx, onProgress) {
   const constValues = ctx.constValues;
   const scopes = new Array(nSteps);
   for (let i = 0; i < nSteps; i++) {
-    const sc = { TIME: timeAxis[i], ...constValues, __tableFunctions: ctx.tableByName };
+    const sc = { TIME: timeAxis[i], ...constValues, __tableFunctions: ctx.tableByName, __dataSeries: ctx.dataSeries };
     for (const [id, v] of ctx.byId) {
       const val = timeSeries[id]?.[i];
       if (finite(val)) sc[v.name] = val;

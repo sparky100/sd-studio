@@ -10,6 +10,7 @@
 //   getDelayTimeConstants(ast) → number[]
 
 import { interpolateTable } from './tableInterpolation.js';
+import { evaluateData } from './dataSeries.js';
 import { subscriptsEqualOrdered } from './subscriptUtils.js';
 // 3E: distributions.js is a leaf module (imports nothing) — static import
 // is cycle-safe. NORMAL/UNIFORM keep their historical inline copies below;
@@ -218,6 +219,10 @@ export const FUNCTION_CATALOG = [
     category: 'lookup', plainName: 'Table lookup',
     example: 'LOOKUP(Price_Sensitivity_Table, Price)',
     whenToUse: 'Use when a relationship is easier to sketch as a curve than write as a formula — pairs with a Table Function you\'ve defined.' },
+  { name: 'DATA', signature: 'DATA(series, [fallback])', description: 'Read an imported data series at the current time',
+    category: 'lookup', plainName: 'Imported data series',
+    example: 'DATA(cap_unit_rate)',
+    whenToUse: 'Use to drive the model from real numbers kept in an evidence record (imported from Excel or CSV) so the number is entered once, with its source. Outside the data it uses the optional second argument (the model\'s own formula), else holds the nearest value. It adds no feedback loop: data is an input from outside the model.' },
   // ── Phase 1 additions (math functions & SD idioms) ──────────────────────
   { name: 'SQRT', signature: 'SQRT(x)', description: 'Square root',
     category: 'math', plainName: 'Square root',
@@ -524,7 +529,14 @@ function createParser(tokens, variableNames) {
         if (!BUILTIN_FNS.has(canonical)) throw new Error(`'${name}' isn't a known function. Check the spelling, or use "Insert Function" to pick one.`);
         next(); // consume '('
         const args = [];
-        if (peek().type !== TT.RPAREN) {
+        // DATA(series, ...): the first argument names an evidence series, not
+        // a variable, so it is taken as a bare name (the validator checks it
+        // against the model's evidence), the way LOOKUP names a table.
+        if (canonical === 'DATA' && peek().type === TT.IDENT
+            && (tokens[pos + 1].type === TT.COMMA || tokens[pos + 1].type === TT.RPAREN)) {
+          args.push({ type: 'Var', name: next().value });
+          if (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
+        } else if (peek().type !== TT.RPAREN) {
           args.push(parseOr());
           while (peek().type === TT.COMMA) { next(); args.push(parseOr()); }
         }
@@ -924,6 +936,13 @@ function evalNode(node, scope, rng, resolvers) {
         const x = evalNode(args[1], scope, rng, resolvers);
         return interpolateTable(tableCurveFor(tf, scope), x);
       }
+      if (name === 'DATA') {
+        if (!args[0] || args[0].type !== 'Var') {
+          throw new Error('DATA: first argument must be a data series name (not an expression).');
+        }
+        return evaluateData(args[0].name, scope.TIME ?? 0, scope,
+          args[1] !== undefined ? () => evalNode(args[1], scope, rng, resolvers) : null);
+      }
       if (name === 'IF_THEN_ELSE') {
         // Lazy: evaluate ONLY the taken branch. Evaluating both branches
         // unconditionally (as every other builtin below does, since they're
@@ -1155,6 +1174,12 @@ function compileCall(node) {
       return interpolateTable(tableCurveFor(tf, s), x);
     };
   }
+  if (name === 'DATA') {
+    if (!args[0] || args[0].type !== 'Var') return interpreted(node);
+    const seriesName = args[0].name;
+    const FB = args[1] !== undefined ? compileNode(args[1]) : null;
+    return (s, g, v) => evaluateData(seriesName, s.TIME ?? 0, s, FB ? () => FB(s, g, v) : null);
+  }
   if (name === 'IF_THEN_ELSE') {
     if (args[0] === undefined || args[1] === undefined || args[2] === undefined) return interpreted(node);
     const C = compileNode(args[0]);
@@ -1219,7 +1244,11 @@ export function getReferencedVariables(ast) {
     if (node.left) walk(node.left);
     if (node.right) walk(node.right);
     if (node.operand) walk(node.operand);
-    if (node.args) node.args.forEach(walk);
+    if (node.args) {
+      // DATA's first argument names an evidence series, not a variable.
+      const isData = node.type === 'Call' && node.name === 'DATA';
+      node.args.forEach((arg, i) => { if (!(isData && i === 0)) walk(arg); });
+    }
   }
   walk(ast);
   return refs;
@@ -1247,7 +1276,7 @@ export function getComputeDependencies(ast) {
     if (node.right) walk(node.right);
     if (node.operand) walk(node.operand);
     if (node.args) {
-      const isLookup = node.type === 'Call' && node.name === 'LOOKUP';
+      const isLookup = node.type === 'Call' && (node.name === 'LOOKUP' || node.name === 'DATA');
       node.args.forEach((arg, i) => { if (!(isLookup && i === 0)) walk(arg); });
     }
   }

@@ -1,5 +1,5 @@
 {
-  "version": "0.8.98",
-  "notes": "New built-in template, Spreadsheet Import Walkthrough: Streaming Subscribers (Excel and dated CSV import, then Fit to data and Calibrate). No tool changed.",
-  "serverSha256": "63225cf0cb44eb07c9aec495aa65f303ffd0025cc9b877f135c682dc4090db1a"
+  "version": "0.8.99",
+  "notes": "DATA(series) reads an imported series from an evidence record (add_evidence takes seriesName, unit, between, asOf, expectedUpdate); the Spreadsheet Import Walkthrough template now uses it.",
+  "serverSha256": "3ded7625786a543c054493aca519bca5b70d65a6ecffeb36a40c60dcf8bc6ea2"
 }

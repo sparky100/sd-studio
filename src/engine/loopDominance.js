@@ -28,6 +28,7 @@
 // the saved points — consistent with the stored series by construction.
 
 import { detectLoops, MAX_LOOPS, MAX_LOOP_INSTANCES, MAX_ELEMENT_LOOPS } from './loops.js';
+import { buildDataSeries } from './dataSeries.js';
 import { parseEquation, evaluateEquation, getComputeDependencies, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { hasSubscripts } from './subscriptUtils.js';
 import { isSubscriptedModel, cachedFlatten, flattenSubscriptedResult, describeElementLoop, elementCycleKey } from './subscriptFlatten.js';
@@ -118,7 +119,7 @@ function buildContext(model) {
   const flowsByStock = new Map(stocks.map(st => [st.id, flows.filter(f => f.sourceStockId === st.id || f.destStockId === st.id)]));
   const flowById = new Map(flows.map(f => [f.id, f]));
 
-  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, constValues, flowsByStock, flowById };
+  return { unsupported: null, byId, byName, stockIds, astById, refsById, blockedById, tableByName, dataSeries: buildDataSeries(model), constValues, flowsByStock, flowById };
 }
 
 // scope for step `i`: TIME + constants + every stock/flow/aux's recorded
@@ -127,7 +128,7 @@ function buildContext(model) {
 // name throws inside evaluateEquation, caught by the caller as "not
 // reconstructable this interval" rather than silently substituting 0).
 function buildScope(ctx, timeSeries, timeAxis, i) {
-  const scope = { TIME: timeAxis[i], ...ctx.constValues, __tableFunctions: ctx.tableByName };
+  const scope = { TIME: timeAxis[i], ...ctx.constValues, __tableFunctions: ctx.tableByName, __dataSeries: ctx.dataSeries };
   for (const [id, v] of ctx.byId) {
     const series = timeSeries[id];
     const val = series?.[i];

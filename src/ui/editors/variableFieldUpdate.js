@@ -4,6 +4,7 @@
 // link sync) instead of re-implementing it.
 
 import { syncCausalLinksForEquation } from '../shared/equationCausalLinks.js';
+import { syncDataBackingLinks } from '../../engine/dataBacking.js';
 import { renameVariableEverywhere } from '../../engine/variableUsage.js';
 
 // Bridges each tab's plural list-key to the model's actual array field.
@@ -36,6 +37,9 @@ export function updateVariableField(model, key, id, patch) {
   const eqText = patch.equation !== undefined ? patch.equation : patch.initialEquation;
   if (eqText !== undefined) {
     newModel = { ...newModel, causalLinks: syncCausalLinksForEquation(newModel, id, eqText) };
+    // DATA(series) backs the variable with the series' evidence record.
+    const backing = syncDataBackingLinks(newModel, id, eqText);
+    if (backing !== (newModel.backingLinks || [])) newModel = { ...newModel, backingLinks: backing };
   }
   return newModel;
 }

@@ -17,7 +17,7 @@
 
 import { FUNCTION_CATALOG } from './equations.js';
 
-export const MODEL_FORMAT_VERSION = 6;
+export const MODEL_FORMAT_VERSION = 7;
 
 // The field a model file carries its format version in. A file-level
 // field, like `scenarios`: it is stripped on import and never stored in
@@ -32,6 +32,9 @@ export const FORMAT_FIELD = 'loopFormat';
 //   v5: PINK_NOISE
 //   v6: RAMP's third argument (`end`) stops the rise; older engines parsed it
 //       and ignored it, so the same equation produced a different run.
+//   v7: DATA(series[, fallback]) reads an imported series held in an evidence
+//       record (seriesName, between, unit). An older engine reports DATA as an
+//       unknown function.
 // (The model's sections are covered too, but new sections are ignored safely
 // by older readers, so they do not need a bump.)
 export function formatFingerprint() {

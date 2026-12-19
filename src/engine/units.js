@@ -479,6 +479,19 @@ export function inferUnits(ast, unitScope) {
         return UNKNOWN;
       }
       case 'Call': {
+        // DATA(series[, fallback]): the unit is the evidence record's unit
+        // (the validator puts it in the scope as `__data:<series>`); the
+        // fallback must match it, like the branches of IF_THEN_ELSE.
+        if (node.name === 'DATA' && node.args[0]?.type === 'Var') {
+          const series = unitScope[`__data:${node.args[0].name}`] ?? UNKNOWN;
+          if (node.args[1] === undefined) return series;
+          const fb = walk(node.args[1]);
+          if (node.args[1].type !== 'Num' && series !== UNKNOWN && fb !== UNKNOWN && !unitsEqual(series, fb)) {
+            mismatches.push({ op: 'DATA', left: series, right: fb });
+            return UNKNOWN;
+          }
+          return series !== UNKNOWN ? series : fb;
+        }
         const argUnits = node.args.map(walk);
         if (node.name in MATCHING_ARG_FNS) {
           const [i, j] = MATCHING_ARG_FNS[node.name];

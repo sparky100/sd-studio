@@ -1,6 +1,7 @@
 // validateModel(modelJson) → { errors: string[], warnings: string[] }
 // Never throws. Errors block execution. Warnings shown but do not block.
 
+import { buildDataSeries, staleDataSeries, MAX_DATA_POINTS_WARNING } from './dataSeries.js';
 import { parseEquation, getReferencedVariables, getComputeDependencies, getDelayTimeConstants, AGGREGATION_FNS } from './equations.js';
 import { inferPolarity, modelPolarityContext } from './polarityInference.js';
 import { initialEvaluableAuxNames } from './initialEvaluation.js';
@@ -489,6 +490,37 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
   }
   for (const tf of tableFunctions) checkTableCurve(tf.xyData, `Table function '${tf.name}'`);
 
+  // Data series (ADR-047): one evidence record per seriesName, every series
+  // usable by an equation, big series flagged.
+  const dataSeriesByName = buildDataSeries({ evidence });
+  const dataUse = new Map(); // series name -> { fallback, bare } across every equation
+  {
+    const seen = new Map();
+    for (const e of evidence) {
+      const name = typeof e?.seriesName === 'string' ? e.seriesName.trim() : '';
+      if (!name) continue;
+      if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) {
+        errors.push(`Evidence '${e.name || e.id}': series name '${name}' can't be written in a formula. Use letters, digits and underscores, starting with a letter or underscore (for example cap_unit_rate).`);
+      }
+      if (seen.has(name)) {
+        errors.push(`Evidence '${e.name || e.id}': series name '${name}' is already used by '${seen.get(name)}'. Each series needs its own name.`);
+      } else {
+        seen.set(name, e.name || e.id);
+      }
+      if (!dataSeriesByName[name] || dataSeriesByName[name].evidenceId !== e.id) {
+        if (!(e.dataPoints || []).some(p => p && Number.isFinite(p.time) && Number.isFinite(p.value))) {
+          warnings.push(`Evidence '${e.name || e.id}': has series name '${name}' but no data points, so DATA(${name}) has nothing to read.`);
+        }
+      }
+      if (e.between != null && e.between !== 'linear' && e.between !== 'step') {
+        warnings.push(`Evidence '${e.name || e.id}': between '${e.between}' is not 'linear' or 'step'; linear is used.`);
+      }
+      if ((e.dataPoints || []).length > MAX_DATA_POINTS_WARNING) {
+        warnings.push(`Evidence '${e.name || e.id}': ${(e.dataPoints || []).length} data points is a lot (over ${MAX_DATA_POINTS_WARNING}). The model travels in links, MCP files and published pages; aggregate to month or quarter when importing.`);
+      }
+    }
+  }
+
   // LOOKUP(tableName, x) — first argument must name an actual table function
   const tableFnNames = new Set(tableFunctions.map(t => t.name));
   const allParsedASTs = [...Object.values(parsedStockInitials), ...Object.values(parsedFlows), ...Object.values(parsedAuxs)];
@@ -502,6 +534,21 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
         } else if (!tableFnNames.has(node.args[0].name)) {
           errors.push(`LOOKUP: '${node.args[0].name}' is not a table function.`);
         }
+      }
+      // DATA(series[, fallback]) — the first argument names an evidence
+      // record's series (ADR-047). An unknown name would stop the run.
+      if (node.type === 'Call' && node.name === 'DATA') {
+        if (!node.args[0] || node.args[0].type !== 'Var') {
+          errors.push(`DATA: first argument must be a data series name (not an expression).`);
+        } else if (!dataSeriesByName[node.args[0].name]) {
+          errors.push(`DATA: '${node.args[0].name}' is not a data series. Give an evidence record the series name '${node.args[0].name}' and import its numbers, or check the spelling.`);
+        }
+        if (node.args[0]?.type === 'Var') {
+          const used = dataUse.get(node.args[0].name) || { fallback: false, bare: false };
+          if (node.args.length > 1) used.fallback = true; else used.bare = true;
+          dataUse.set(node.args[0].name, used);
+        }
+        if (node.args.length > 2) errors.push(`DATA: takes a series name and an optional fallback formula, not ${node.args.length} arguments.`);
       }
       // 3E (FN-02): DELAY_N/SMOOTH_N's order is fixed at state creation —
       // a computed order would silently freeze at its first value (the
@@ -627,6 +674,26 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     }
   }
 
+  // ── Data coverage (ADR-047): does the series reach across the run? ───────────
+  // Advisory only. A series read with a fallback is meant to end (history
+  // then model), so only a bare DATA(series) is checked.
+  {
+    const runStart = Number(experimentDefaults.startTime ?? 0);
+    const runStop = Number(experimentDefaults.stopTime ?? 100);
+    const slack = Number(experimentDefaults.dt ?? 1) || 1; // a gap of under one step is not a gap
+    for (const [name, use] of dataUse) {
+      const series = dataSeriesByName[name];
+      if (!series || !use.bare) continue;
+      const first = series.points[0].time, last = series.points[series.points.length - 1].time;
+      if (runStop - last > slack) {
+        warnings.push(`Data series '${name}' ends at time ${last} but the run goes to ${runStop}, so DATA(${name}) holds its last value for ${runStop - last} time units. Add the model's own formula as the second argument, DATA(${name}, formula), to take over after the data ends.`);
+      }
+      if (first - runStart > slack) {
+        warnings.push(`Data series '${name}' starts at time ${first} but the run starts at ${runStart}, so DATA(${name}) holds its first value until then.`);
+      }
+    }
+  }
+
   // ── W7: Dimensional consistency (symbolic + dimensional — ADR-005/ADR-038) ───
   // A second pass over the AST already produced by parseEquation() above —
   // not a second equation grammar, see units.js. Warnings only; never blocks.
@@ -666,6 +733,10 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
       } else if (cmp.status === 'incompatible') {
         warnings.push(`${ownerLabel}: declared as '${formatUnit(declared)}' but its equation works out to '${formatUnit(unit)}'.`);
       }
+    }
+    // DATA(series) carries the unit of its evidence record (ADR-047).
+    for (const [name, series] of Object.entries(dataSeriesByName)) {
+      if (series.unit != null && String(series.unit).trim() !== '') unitScope[`__data:${name}`] = parseUnitString(series.unit);
     }
     for (const s of stocks) if (parsedStockInitials[s.id]) reportMismatches(parsedStockInitials[s.id], `${labelFor('stock')} '${s.name}'`, unitScope[s.name]);
     for (const f of flows) if (parsedFlows[f.id]) reportMismatches(parsedFlows[f.id], `${labelFor('flow')} '${f.name}'`, unitScope[f.name]);
@@ -1111,12 +1182,21 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     }
   }
 
+  // ── Data due an update (ADR-047 §4) ──────────────────────────────────────────
+  {
+    const niceDate = iso => new Date(`${iso}T00:00:00Z`).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' });
+    const today = new Date().toISOString().slice(0, 10);
+    for (const d of staleDataSeries({ evidence }, today)) {
+      warnings.push(`Data is due an update: '${d.name}' has data to ${niceDate(d.asOf)}, updated ${d.expectedUpdate}, and was due ${niceDate(d.due)}. Re-import it from the latest file.`);
+    }
+  }
+
   // ── W16-W20: Empirical data / reference-mode sketch validation ────────────────
   {
     const stopTime = experimentDefaults.stopTime ?? 0;
     const evidenceIdSet = new Set(evidence.map(e => e.id));
 
-    function checkPoints(points, label) {
+    function checkPoints(points, label, isSeries = false) {
       if (!Array.isArray(points) || points.length === 0) return;
       const seenTimes = new Set();
       for (const p of points) {
@@ -1138,6 +1218,9 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
           // 3D (FN-23): the symmetric check — a data point before the
           // run's start time can never be compared against results.
           const startTime = Number(experimentDefaults.startTime ?? 0);
+          // A data series is meant to span more than the run (history before
+          // it, a forecast past it); coverage has its own warnings.
+          if (isSeries) continue;
           if (startTime !== 0 && p.time < startTime) {
             warnings.push(`${label}: time ${p.time} is before startTime (${startTime}).`);
           }
@@ -1151,7 +1234,7 @@ export function validateModel(modelJson, { errorsOnly = false } = {}) {
     for (const e of evidence) {
       if (e.dataPoints && e.dataPoints.length > 0) {
         const name = e.name || e.id;
-        checkPoints(e.dataPoints, `Evidence '${name}' dataPoints`);
+        checkPoints(e.dataPoints, `Evidence '${name}' dataPoints`, !!(typeof e.seriesName === 'string' && e.seriesName.trim()));
         if (e.type && e.type !== 'data') {
           warnings.push(`Evidence '${name}': has dataPoints but type is '${e.type}' — consider changing type to 'data'.`);
         }

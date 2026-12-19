@@ -1,3 +1,54 @@
+## DATA(series): imported series drive equations (ADR-047, slice 1)
+**Date:** December 2026 | **Status:** Complete (built on PR #521's Excel and dated CSV import)
+
+The import slice put spreadsheet numbers into an evidence record, but only for
+comparison: no equation could read them, so the same number was typed twice.
+- **`DATA(series[, fallback])`** (engine, `dataSeries.js`): `series` names an
+  evidence record's `seriesName`, taken as a bare name like `LOOKUP`'s table.
+  It reads `dataPoints` ({ time, value }, already model time) at the current
+  TIME, joined with a line (`between` linear, the default) or held until the
+  next point (`step`). Outside the data (before the first point or after the
+  last) it uses the optional second argument, evaluated only then; with none it
+  holds the nearest end value. The name is left out of `getReferencedVariables`
+  and `getComputeDependencies`, so data adds no causal link, no compute
+  dependency and no loop. `scope.__dataSeries` is built once per run
+  (integrator, loop dominance and full loop analysis); nothing fetches.
+- **Validator**: an unknown, non-name or over-long `DATA` call, a duplicate or
+  unwritable `seriesName`, are errors. Warnings: data that ends or starts
+  inside the run by more than one DT when `DATA` has no fallback, a series over
+  5,000 points, a series with a name but no points, and **Data is due an
+  update** (`asOf` + `expectedUpdate` before today). A series' own points are
+  not flagged by the old before-start / after-stop checks.
+- **Units**: the record's `unit` is the unit of `DATA(series)` (checked against
+  the variable's declared units and against a fallback, like IF_THEN_ELSE).
+- **Provenance** (all optional, additive): `seriesName`, `unit`, `between`,
+  `asOf`, `expectedUpdate`, and `import` { id, from, fileName (never a path),
+  sheet, column, rows, importedAt, digest (sha256 of the points) }. The import
+  panel writes `import` and `asOf` (from the newest date, in calendar mode);
+  the editor shows "Imported from … Edited since the import" when the digest no
+  longer matches. A run's `meta.dataSeries` lists each series it read with
+  `asOf`, digest and how far the data reaches. Snapshots already freeze the
+  numbers, so Reproduce Run works unchanged.
+- **Backing links**: a variable that reads a series is backed by its record
+  (`dataBacking.js`, on equation edit, on import of a model, and after MCP
+  edits). Fit to data skips a backing link whose variable reads that same series
+  (an input, not an outcome to compare).
+- **UI**: `DataSeriesFields` ("Use in equations") under the data points in
+  Define and the Inspector.
+- **Template**: Spreadsheet Import Walkthrough: Streaming Subscribers has a
+  Step 6 and two auxiliaries, `subscriber_gap` and `cancellation_gap`
+  (model minus `DATA(...)`), which only measure; its calibration claims are
+  unchanged. Records carry their series fields and import provenance.
+- **MCP 0.8.99**: `add_evidence` takes `seriesName`, `unit`, `between`,
+  `asOf`, `expectedUpdate`; guidance text and the skill mention DATA; model
+  format version 7 (an older engine does not know DATA). XMILE export writes
+  `DATA` unchanged and lists it for review (the mapping is slice 7).
+Not in this slice: aggregation on import, arrayed `DATA`, refresh from a URL,
+MCP file import, XMILE/MDL mapping. Tests: `dataFunction.test.js`,
+`DataSeriesFields.test.jsx`, `spreadsheetImportWalkthrough.test.js` (+3), MCP e2e (+1).
+
+---
+
 ## Excel and dated CSV import in the data-points editor (ADR-047, first slice)
 **Date:** December 2026 | **Status:** Complete
 

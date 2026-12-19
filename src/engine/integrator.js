@@ -20,6 +20,7 @@
 // default equation with every except-clause equation, since either can
 // introduce a real dependency edge.
 
+import { buildDataSeries, seriesReadByModel } from './dataSeries.js';
 import { evaluateEquation, evaluateCompiled, getComputeDependencies, parseEquation, getDelayTimeConstants, usesDelayOrInitial, usesStochastic } from './equations.js';
 import { cachedTopologicalSort } from './modelCache.js';
 // distributions.js is a leaf module (imports nothing), so a static import
@@ -645,7 +646,8 @@ export function runModel(model, config) {
   // per RK4 step. A pass now writes only TIME, DATE and the stock bindings.
   // A constant named TIME keeps winning over the clock, as it did when the
   // constants were copied after TIME.
-  const constScope = { ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+  const dataSeries = buildDataSeries(model);
+  const constScope = { ...constValues, __tableFunctions: tableByName, __dataSeries: dataSeries, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
   const timeIsConstant = Object.prototype.hasOwnProperty.call(constValues, 'TIME');
   function buildScope(stockVals, t) {
     const scope = Object.create(constScope);
@@ -709,7 +711,7 @@ export function runModel(model, config) {
   // ── Initial stock values ──────────────────────────────────────────────────────
   const stockValues = {};
   {
-    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
+    const initialScope = { TIME: startTime, ...constValues, __tableFunctions: tableByName, __dataSeries: dataSeries, __subscriptRanges: rangeById, __subscriptsByName: nameToSubscripts };
 
     if (startDate) {
       const dateVal = wholeDayCountForTime(0, timeUnit);
@@ -1240,6 +1242,8 @@ export function runModel(model, config) {
       // early (experimentDefaults.stopWhen).
       stopped,
       wallClockMs,
+      // The imported series this run read (ADR-047): which data it ran on.
+      ...(Object.keys(dataSeries).length ? (() => { const used = seriesReadByModel(model, startTime, stopTime); return used.length ? { dataSeries: used } : {}; })() : {}),
     },
     warnings,
     ...(callTrace ? { callTrace } : {}),

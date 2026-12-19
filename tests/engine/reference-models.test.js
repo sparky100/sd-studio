@@ -52,6 +52,8 @@ describe('Every template explains how it works', () => {
       for (const key of ['stocks', 'flows', 'auxiliaries', 'constants', 'tableFunctions']) {
         for (const v of model[key] || []) { known.add(v.id); known.add(v.name); }
       }
+      // A data series named on an evidence record is read with DATA(name).
+      for (const e of model.evidence || []) if (e.seriesName) known.add(e.seriesName);
       // Bold identifiers with an underscore are variable names, not prose.
       const named = [...model.notes.matchAll(/\*\*([A-Za-z0-9_]+)\*\*/g)]
         .map(m => m[1]).filter(n => n.includes('_'));

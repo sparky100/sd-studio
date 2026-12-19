@@ -20,6 +20,7 @@ import { resolveNodesDelete } from '../../src/ui/visual-designer/resolveNodesDel
 import { renameSubscriptElement, planElementAddition, applyElementAddition, planSubscriptElementRemoval, removeSubscriptElement, SubscriptElementError } from '../../src/engine/subscriptElements.js';
 import { getSubscripts, elementsOfSubscripts } from '../../src/engine/subscriptUtils.js';
 import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
+import { backfillDataBackingLinks } from '../../src/engine/dataBacking.js';
 import { withOutputGroups } from '../../src/engine/outputGroups.js';
 import { applyLoopNameChanges, LoopNameError } from '../../src/engine/loopPaths.js';
 
@@ -335,6 +336,9 @@ const OPS = {
   },
 
   add_evidence(m, op) {
+    if (op.seriesName !== undefined && (m.evidence || []).some(e => e.seriesName === String(op.seriesName).trim())) {
+      throw new EditError(`A series named "${String(op.seriesName).trim()}" already exists. Each series needs its own name.`);
+    }
     const description = String(op.description ?? '').trim();
     if (!description) throw new EditError('"add_evidence" needs a `description`.');
     const types = ['data', 'literature', 'expert_judgment', 'anecdote'];
@@ -351,6 +355,7 @@ const OPS = {
       strength: op.strength === undefined ? 0.5 : requireNumber(op.strength, 'strength'),
       dateCaptured: String(op.dateCaptured ?? ''),
       ...(dataPoints ? { dataPoints: dataPoints.map((p, i) => ({ time: requireNumber(p?.time, `dataPoints[${i}].time`), value: requireNumber(p?.value, `dataPoints[${i}].value`) })) } : {}),
+      ...dataSeriesFields(op, dataPoints),
     };
     let next = { ...m, evidence: [...(m.evidence || []), record] };
     const targets = targetsFor(next, op.attachTo, op.aggregate);
@@ -545,6 +550,33 @@ export const EDIT_OPERATIONS = Object.keys(OPS);
  * Throws EditError — naming the failing operation — if any one fails, in
  * which case nothing is applied.
  */
+// The fields that make an evidence record a series an equation can read with
+// DATA(seriesName) (ADR-047). All optional; a record without `seriesName` is
+// comparison data only, as before.
+function dataSeriesFields(op, dataPoints) {
+  const out = {};
+  if (op.seriesName !== undefined) {
+    const name = String(op.seriesName).trim();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(name)) throw new EditError('`seriesName` must be letters, digits and underscores, starting with a letter (for example cap_unit_rate), so an equation can write DATA(cap_unit_rate).');
+    if (!dataPoints || dataPoints.length === 0) throw new EditError('A series needs `dataPoints` [{ "time", "value" }].');
+    out.seriesName = name;
+  }
+  if (op.unit !== undefined) out.unit = String(op.unit);
+  if (op.between !== undefined) {
+    if (op.between !== 'linear' && op.between !== 'step') throw new EditError('`between` must be "linear" or "step".');
+    out.between = op.between;
+  }
+  if (op.asOf !== undefined) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(String(op.asOf))) throw new EditError('`asOf` must be a date like 2026-10-01.');
+    out.asOf = String(op.asOf);
+  }
+  if (op.expectedUpdate !== undefined && op.expectedUpdate !== null) {
+    if (!['daily', 'monthly', 'quarterly', 'yearly'].includes(op.expectedUpdate)) throw new EditError('`expectedUpdate` must be "daily", "monthly", "quarterly" or "yearly".');
+    out.expectedUpdate = op.expectedUpdate;
+  }
+  return out;
+}
+
 export function applyEdits(model, operations) {
   if (!Array.isArray(operations) || operations.length === 0) throw new EditError('Give `operations`: a list of edits, e.g. [{ "op": "update", "name": "rate", "value": 0.2 }].');
   let m = model;
@@ -561,6 +593,9 @@ export function applyEdits(model, operations) {
       throw e;
     }
   });
+  // A variable that reads a series with DATA() is backed by its record.
+  const backing = backfillDataBackingLinks(m);
+  if (backing !== (m.backingLinks || [])) m = { ...m, backingLinks: backing };
   return { model: m, log };
 }
 

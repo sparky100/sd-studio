@@ -1,6 +1,7 @@
 import { consumeLoopNameChanges, rebaseLoopNames } from '../../engine/loopPaths.js';
 import { normalizeSubModels } from '../../engine/modelNormalize.js';
 import { backfillCausalLinks } from './equationCausalLinks.js';
+import { backfillDataBackingLinks } from '../../engine/dataBacking.js';
 import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js';
 
 // The single preparation step every model created from existing content
@@ -40,7 +41,10 @@ import { ensureImportedModelLayout } from '../visual-designer/layoutPipeline.js'
 // even read their own diagram.
 export function prepareNewModelJson(modelJson, layoutOptions = {}) {
   if (!modelJson) return undefined;
-  const normalized = normalizeSubModels(modelJson);
+  const base = normalizeSubModels(modelJson);
+  // DATA(series) backs its variable with the series' evidence record.
+  const dataBacking = backfillDataBackingLinks(base);
+  const normalized = dataBacking === (base.backingLinks || []) ? base : { ...base, backingLinks: dataBacking };
   const withLinks = { ...normalized, causalLinks: backfillCausalLinks(normalized) };
   return ensureImportedModelLayout(consumeLoopNameChanges(rebaseLoopNames(normalized, withLinks), normalized), layoutOptions);
 }

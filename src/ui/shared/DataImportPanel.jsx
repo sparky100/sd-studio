@@ -22,6 +22,7 @@ export default function DataImportPanel({ sheets, fileName, experimentDefaults, 
     [sheet, timeCol, valueCol, experimentDefaults],
   );
   const error = issues.find(i => i.level === 'error');
+  const isWorkbook = /\.xlsx$/i.test(fileName || '');
   const timeIsDate = analysis.columns.find(c => c.index === timeCol)?.kind === 'date';
 
   const selStyle = {
@@ -75,7 +76,7 @@ export default function DataImportPanel({ sheets, fileName, experimentDefaults, 
       )}
 
       <div style={{ display: 'flex', gap: t.space.sm }}>
-        <button type="button" disabled={!!error || points.length === 0} onClick={() => onImport(points)}
+        <button type="button" disabled={!!error || points.length === 0} onClick={() => onImport(points, { sheet: isWorkbook ? sheet.name : null, column: analysis.columns.find(c => c.index === valueCol)?.label ?? null })}
           style={{ ...btn, color: error || points.length === 0 ? d.textMuted : d.accent, cursor: error || points.length === 0 ? 'default' : 'pointer' }}>
           Import {points.length > 0 && !error ? `${points.length} points` : ''}
         </button>
