@@ -88,6 +88,11 @@ describe('get_published_simulator payload (013)', () => {
   test('a model stripped to those keys still validates and runs', () => {
     for (const full of referenceModels) {
       const stripped = Object.fromEntries(Object.entries(full).filter(([k]) => keys.has(k)));
+      // A data series is the one kind of evidence the page always receives
+      // (022): DATA() reads it, so it is run, not shown.
+      const series = (full.evidence || []).filter(e => e.seriesName)
+        .map(e => ({ id: e.id, type: 'data', seriesName: e.seriesName, unit: e.unit, between: e.between, dataPoints: e.dataPoints }));
+      if (series.length) stripped.evidence = series;
       expect(validateModel(stripped).errors, full.name).toEqual([]);
     }
   });
@@ -186,5 +191,34 @@ describe('saveSimulatorSettings — headline numbers', () => {
     expect(upsert.mock.calls[1][0]).toMatchObject({ headline_outputs: ['cash', 'accounts'] });
     expect(select.mock.calls[0][0]).toContain('headline_outputs');
     vi.doUnmock('../../src/db/supabase.js');
+  });
+});
+
+// ── Imported data series reach the page (migration 022, ADR-047) ─────────────
+describe('get_published_simulator payload (022)', () => {
+  const sql = readFileSync(resolve(__dirname, '../../supabase/migrations/022_published_data_series.sql'), 'utf8');
+  const sql019 = readFileSync(resolve(__dirname, '../../supabase/migrations/019_published_precomputed_results.sql'), 'utf8');
+  const alwaysKeys = sql => new Set([...(sql.match(/where kv\.key in \(([^)]*)\)/)?.[1] ?? '').matchAll(/'([^']+)'/g)].map(m => m[1]));
+
+  test('sends every key 019 sends, and still never the notes, tests, loop names or layout', () => {
+    for (const k of alwaysKeys(sql019)) expect(alwaysKeys(sql).has(k), k).toBe(true);
+    for (const k of ['notes', 'tests', 'loopNames', 'graph', 'annotations', 'evidence', 'assumptions', 'backingLinks']) expect(alwaysKeys(sql).has(k), k).toBe(false);
+  });
+
+  test('a series always sends its numbers; without "include evidence" it sends nothing that names or sources it', () => {
+    expect(sql).toMatch(/nullif\(ev ->> 'seriesName', ''\) is not null/);
+    const stripped = sql.slice(sql.indexOf("jsonb_strip_nulls(jsonb_build_object("), sql.indexOf(")) end"));
+    for (const k of ['id', 'type', 'seriesName', 'unit', 'between', 'asOf', 'expectedUpdate', 'dataPoints']) expect(stripped, k).toContain(`'${k}'`);
+    for (const k of ['name', 'description', 'source', 'import', 'strength', 'dateCaptured']) expect(stripped, k).not.toContain(`'${k}'`);
+  });
+
+  test('other evidence is still sent only when shared, and without its data points', () => {
+    expect(sql).toMatch(/s\.include_evidence and kv\.key in \('evidence', 'assumptions', 'backingLinks'\)/);
+    expect(sql).toMatch(/\(ev - 'dataPoints'\)/);
+    expect(sql).toMatch(/where s\.include_evidence or nullif\(ev ->> 'seriesName', ''\) is not null/);
+  });
+
+  test('keeps the rest of the 019 payload', () => {
+    for (const f of ["'resultsFingerprint'", "'includesEvidence'", "'offerDownloads'", "'headlineOutputs'", "'publicNotes'", "'exposedScenarios'"]) expect(sql, f).toContain(f);
   });
 });

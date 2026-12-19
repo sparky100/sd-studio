@@ -36,7 +36,10 @@ describe('DataPointsEditor import', () => {
     const btn = await screen.findByRole('button', { name: 'Import 3 points' });
     expect(onChange).not.toHaveBeenCalled();
     fireEvent.click(btn);
-    expect(onChange).toHaveBeenCalledWith([{ time: 0, value: 1 }, { time: 1, value: 2 }, { time: 2, value: 5 }]);
+    expect(onChange).toHaveBeenCalledWith(
+      [{ time: 0, value: 1 }, { time: 1, value: 2 }, { time: 2, value: 5 }],
+      expect.objectContaining({ import: expect.objectContaining({ from: 'csv', rows: 3, digest: expect.stringMatching(/^sha256:[0-9a-f]{64}$/) }) }),
+    );
   });
 
   test('a dated CSV converts dates to model time', async () => {

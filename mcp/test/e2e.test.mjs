@@ -72,6 +72,22 @@ test('loop_edit_model changes part of a file and keeps the rest', async () => {
   assert.ok((await readdir(folder)).includes('Edit me.json.bak'));
 });
 
+test('add_evidence with a seriesName saves a data series, and refuses a repeated or unwritable name', async () => {
+  await call('loop_save_model', { name: 'Series', model: { ...bass } });
+  const res = await call('loop_edit_model', { file: 'Series', operations: [
+    { op: 'add_evidence', description: 'Monthly innovation', seriesName: 'innovation_series', unit: '1/year', between: 'step', asOf: '2026-10-01', expectedUpdate: 'quarterly', dataPoints: [{ time: 0, value: 0.03 }, { time: 5, value: 0.06 }] },
+    { op: 'update', name: 'p', value: 0.03 },
+  ] });
+  assert.equal(res.isError, false, res.text);
+  const dup = await call('loop_edit_model', { file: 'Series', operations: [{ op: 'add_evidence', description: 'again', seriesName: 'innovation_series', dataPoints: [{ time: 0, value: 1 }] }] });
+  assert.equal(dup.isError, true);
+  assert.match(dup.text, /already exists/);
+  const bad = await call('loop_edit_model', { file: 'Series', operations: [{ op: 'add_evidence', description: 'x', seriesName: 'two words', dataPoints: [{ time: 0, value: 1 }] }] });
+  assert.match(bad.text, /seriesName/);
+  const saved = JSON.parse(await readFile(path.join(folder, 'Series.json'), 'utf8'));
+  assert.equal(saved.evidence.find(e => e.seriesName === 'innovation_series').between, 'step');
+});
+
 test('the tools that return model text fence it as data', async () => {
   const res = await call('loop_read_model', { file: 'Edit me' });
   assert.ok(res.text.startsWith('<model_content>'));

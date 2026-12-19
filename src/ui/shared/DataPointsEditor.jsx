@@ -5,11 +5,17 @@ import { timeSeriesToCsv } from './csvParse.js';
 import { readWorkbook, readFileText, rowsFromCsvText, isExcelFile } from './spreadsheetImport.js';
 import DataImportPanel from './DataImportPanel.jsx';
 import { IconFile, IconDownload } from './Icon.jsx';
+import { buildImportProvenance, editedSinceImport } from '../../engine/dataSeries.js';
+import { isCalendarModeEnabled, dateForTime } from '../../engine/calendarTime.js';
 
 // Reusable inline editor for an array of {time, value} points.
 // Used for evidence dataPoints and reference-mode sketchData.
 // Provides: point table, CSV import, CSV export, mini sparkline preview.
-export default function DataPointsEditor({ points = [], onChange, label = 'Data points', stopTime, experimentDefaults }) {
+// `onChange(points, meta)`: after an import, `meta` carries the record fields
+// that say where the numbers came from (`import`, `asOf`), so the caller saves
+// them with the points in one update. `provenance` is the record's `import`
+// block, shown under the table.
+export default function DataPointsEditor({ points = [], onChange, label = 'Data points', stopTime, experimentDefaults, provenance = null }) {
   const { C: d } = useTheme();
   const csvRef = useRef(null);
   const [csvMsg, setCsvMsg] = useState(null);
@@ -54,8 +60,16 @@ export default function DataPointsEditor({ points = [], onChange, label = 'Data 
     }
   }
 
-  function applyImport(data) {
-    onChange(data);
+  function applyImport(data, info = {}) {
+    const meta = {
+      import: buildImportProvenance({ fileName: pending?.fileName, sheet: info.sheet, column: info.column, points: data }),
+    };
+    // The date of the newest point, when the model has a calendar to give one.
+    if (data.length > 0 && isCalendarModeEnabled(experimentDefaults)) {
+      const last = dateForTime(experimentDefaults.startDate, Math.max(...data.map(p => p.time)), experimentDefaults.timeUnit);
+      if (last) meta.asOf = last.format('YYYY-MM-DD');
+    }
+    onChange(data, meta);
     setPending(null);
     setCsvMsg({ ok: true, text: `Imported ${data.length} points.` });
   }
@@ -135,6 +149,15 @@ export default function DataPointsEditor({ points = [], onChange, label = 'Data 
           ))}
         </tbody>
       </table>
+
+      {provenance && (
+        <div style={{ fontSize: t.fontSize.xs, color: d.textMuted, marginBottom: t.space.xs }}>
+          Imported from <strong style={{ color: d.text }}>{provenance.fileName}</strong>
+          {provenance.sheet ? `, sheet ${provenance.sheet}` : ''}{provenance.column ? `, column ${provenance.column}` : ''}
+          {`, ${provenance.rows} rows, ${String(provenance.importedAt || '').slice(0, 10)}`}.
+          {editedSinceImport({ import: provenance, dataPoints: points }) && <span style={{ color: d.warning }}> Edited since the import.</span>}
+        </div>
+      )}
 
       {outOfRange && (
         <div style={{ fontSize: t.fontSize.xs, color: d.warning, marginBottom: t.space.xs }}>

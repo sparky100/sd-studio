@@ -91,7 +91,7 @@ Status codes: **✓ Supported** · **◐ Partial** (present but materially limit
 |---|---|---|
 | Empirical data on evidence records | ✓ Supported | Inline `dataPoints` with CSV import/export; time-based only |
 | Reference-mode sketching | ✓ Supported | Point-based SVG curve editor, or a link to an evidence record's points |
-| Data sources beyond CSV | ✗ Not supported | No Excel, database, REST or live data connection |
+| Data sources beyond CSV | ◐ Partial | Excel (`.xlsx`) and dated CSV import into an evidence record, and `DATA(series[, fallback])` reads it in equations (ADR-047). No database, REST or live connection, no refresh from a URL, no MCP file import |
 | Evidence and assumption provenance | ✓ Supported | ADR-017. A generic `backingLinks` join to any target type (stock, flow, variable, causal link, reference mode, feedback loop), with contested flags, staleness (W15) and loop-centrality warnings (W12/W13) |
 | Empirical data on a calendar-date axis | ✗ Not supported | Time-based data only (ADR-018) |
 
@@ -200,9 +200,10 @@ Deliberate scope decisions and known gaps, collected so nobody has to read the w
 - **Published-simulator extras** — the simulator is a page and an iframe; there
   are no per-viewer dashboards, no per-viewer run history, no password or
   expiry on the link, and no live data behind it (ADR-039).
-- **External data sources** — no Excel, database, REST or live connection.
-  Proposed design and build order: ADR-047 (data in evidence records, read by
-  `DATA()`, refreshed on request, never fetched during a run).
+- **External data sources** — Excel and dated CSV import, and `DATA()`, are built.
+  There is no database, REST or live connection, no refresh from a URL and no
+  MCP file import. Design and remaining build order: ADR-047 (data in evidence
+  records, read by `DATA()`, refreshed on request, never fetched during a run).
 - **Subscripted `.mdl` import (M6b)** — XMILE arrays of any dimension and
   scalar `.mdl` work; Vensim `.mdl` arrays are rejected, not partly imported.
 - **Code-first export** — no Python, no HTTP run API.

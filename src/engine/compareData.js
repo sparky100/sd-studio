@@ -5,6 +5,7 @@
 // subscripted variable is ambiguous and is reported, never merged.
 
 import { getSubscripts, elementsOfSubscripts, elementLabel, elementVariableName } from './subscriptUtils.js';
+import { dataSeriesNamesInText } from './dataSeries.js';
 
 function linearInterpolate(timeAxis, series, t) {
   if (!timeAxis || !series || timeAxis.length === 0 || series.length === 0) return null;
@@ -88,6 +89,12 @@ function targetIdentity(model, variableId, element = null, aggregate = null, kin
   };
 }
 
+function readsSeries(model, variableId, seriesName) {
+  const v = [...(model.stocks || []), ...(model.flows || []), ...(model.auxiliaries || [])].find(x => x.id === variableId);
+  if (!v) return false;
+  return [v.initialEquation, v.equation, ...Object.values(v.exceptEquations || {})].some(eq => dataSeriesNamesInText(eq).includes(seriesName));
+}
+
 export function gatherTargets(model) {
   const targets = new Map(); // key -> { identity, points, sources }
   const evidenceById = Object.fromEntries((model.evidence || []).map(e => [e.id, e]));
@@ -106,6 +113,9 @@ export function gatherTargets(model) {
     if (bl.recordType !== 'evidence') continue;
     const ev = evidenceById[bl.recordId];
     if (!ev || !ev.dataPoints || ev.dataPoints.length === 0) continue;
+    // A variable that reads this record's series through DATA() is backed by
+    // it as an input, not as an outcome to compare the run against.
+    if (ev.seriesName && readsSeries(model, bl.targetId, ev.seriesName)) continue;
 
     if (bl.targetType === 'stock' || bl.targetType === 'flow' || bl.targetType === 'variable') {
       const identity = targetIdentity(model, bl.targetId, bl.element, bl.aggregate, bl.targetType);

@@ -1,6 +1,6 @@
 # ADR-047: Spreadsheet and External Data Input — Data Lives in Evidence Records
 
-**Status:** Proposed. Slice 3 (`.xlsx` upload with a sheet picker) and the dated-CSV part of slice 2 are built (December 2026); `DATA()` is not.
+**Status:** Proposed. Built (December 2026): slice 3 (`.xlsx` upload with a sheet picker), the dated-CSV part of slice 2, and slice 1, `DATA(series[, fallback])` with `seriesName`, `between`, `unit`, the `import` / `asOf` / `expectedUpdate` provenance, coverage and due-update warnings, and the series list in a run's `meta.dataSeries`. Not built: aggregation on import, Model Health UI for the warnings beyond the validator list, arrayed `DATA`, URL refresh, MCP file import, XMILE/MDL mapping.
 **Date:** October 2026
 **Implements:** CA-11 (closed world: no Excel, no external data source), first slices
 
