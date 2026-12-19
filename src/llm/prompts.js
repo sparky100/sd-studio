@@ -6,6 +6,7 @@ import { FUNCTION_CATALOG } from '../engine/equations.js';
 import { buildAnalysisGrounding, groundingBlockText } from './analysisGrounding.js';
 import { digestResults, digestSweep, modelEquations, formatNumber, timeLabel } from './resultsDigest.js';
 import { renderExplanationContext } from '../engine/modelExplanation.js';
+import { GOAL_METRICS, GOAL_OPERATORS } from '../engine/goalsEvaluation.js';
 
 const SYSTEM_BASE = `You are an expert System Dynamics modeller. You are helping a practitioner using Loop, a browser-based modelling tool. Be precise, grounded in the data provided, and concise.
 
@@ -325,9 +326,20 @@ Question: ${question}`;
 // anything naming a variable the model doesn't have).
 export function buildExperimentProposalsPrompt(model, results, extras = {}) {
   const grounding = buildAnalysisGrounding(model, results, extras);
+  // Each override-able variable with its current value and the range its
+  // author gave it, so a proposed value is one the model can mean.
+  const describeOverridable = v => {
+    const value = typeof v.value === 'object' ? null : (v.value ?? v.initialEquation);
+    const bits = [];
+    if (value !== undefined && value !== null && value !== '') bits.push(`now ${value}`);
+    if (v.isBoolean) bits.push('on/off switch: 0 or 1 only');
+    else if (v.min !== undefined && v.min !== null && v.min !== '' && v.max !== undefined && v.max !== null && v.max !== '') bits.push(`allowed ${v.min} to ${v.max}`);
+    else if (v.nonNegative) bits.push('cannot be negative');
+    return bits.length ? `${v.name} (${bits.join(', ')})` : v.name;
+  };
   const overridables = [
-    ...(model.constants || []).map(c => c.name),
-    ...(model.stocks || []).map(s => s.name),
+    ...(model.constants || []).map(describeOverridable),
+    ...(model.stocks || []).map(describeOverridable),
   ];
   const outputs = [
     ...(model.stocks || []).map(s => s.name),
@@ -341,7 +353,7 @@ Based on this run, propose up to 3 concrete experiments that would most change t
 Schema: [{"kind": "sensitivity"|"scenario", "title": "≤10 words", "why": "1-2 sentences citing numbers/times from this run", "parameter": "<exact variable name>", "min": <number>, "max": <number>, "output": "<exact variable name>", "overrides": [{"variable": "<exact variable name>", "value": <number>}], "description": "<one sentence for the scenario>"}]
 - For "sensitivity": set "parameter", "min", "max" and "output". Omit "overrides"/"description".
 - For "scenario": set "overrides" (1-4 entries) and "description". Omit "parameter"/"min"/"max"/"output".
-- "parameter"/"overrides[].variable" MUST be one of these override-able variables: ${overridables.join(', ') || '(none)'}.
+- "parameter"/"overrides[].variable" MUST be one of these override-able variables, written as the bare name before the brackets: ${overridables.join('; ') || '(none)'}. Stay inside a variable's allowed range or switch positions; the app pulls anything outside back in.
 - "output" MUST be one of these variables: ${outputs.join(', ') || '(none)'}.
 - Pick ranges/first values that probe the behaviour (e.g. 0.5x-2x of the current value), not cosmetic nudges.
 
@@ -561,7 +573,8 @@ CRITICAL RULES:
 - Descriptions: give every created stock, flow, auxiliary, constant, table function, subscript range and sub-model a meaningful "description" of one short sentence saying what it IS — not how it is used, and not a restatement of its name or equation. Keep existing descriptions intact when editing unless the concept itself changes. "blended_kwh": "The electricity the unit rate is spread over, after losses." Not "Used in unit_rate". A description is what a reader sees in the Inspector, the model documentation and the hover peek, so a model with none is hard to read even when every equation is right. Leave one out only when there is genuinely nothing to add beyond the name (a constant called "loss_factor" in "fraction" may need none; anything calculated almost always does).
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 - Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas — a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model — roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") — propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable — don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) — leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
-- Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
+${allowBackingData ? '' : `- Goals: {id, label, variableId, element?, metric, operator, target}. "metric" must be exactly one of: ${GOAL_METRICS.join(', ')} (never "final", "max" or another word); "operator" one of ${GOAL_OPERATORS.join(', ')}; "target" a number. Use "stock peak" for a maximum, "stock final value" for the value at the end, "stock mean"/"flow mean" for an average. "always" and "never" check every recorded step: "never" with operator "<" and target 0 asserts the value never goes below zero. A summary metric on a subscripted variable needs "element". A goal reports a condition; it does not change the model.
+`}- Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
 - Layout hints ("layoutHints.subModelOrder"): the sub-model ids in the order they should read from left to right on the diagram, inputs first and outputs last, following the main flow of the system. Use only ids from "subModels" in this same response, each at most once. Use [] when there are fewer than two sub-models. ${editingExisting ? `For Describe edits of an existing model, return layoutHints exactly as shown in "Current model" (the app keeps it if you do not).` : `For a NEW model, set it as above.`}
 - Output sections ("outputGroups") are a named, ordered presentation of selected outputs for the Data table, the CSV and the run report: [{id, name, variableIds}], where each variableId is the id of a stock, flow or auxiliary and a variable belongs to at most one section. They do not by themselves mark a variable as an output; keep experimentDefaults.outputVariables explicit. Without authored sections, layout follows the model\'s sub-models. ${editingExisting ? `For Describe edits of an existing model, do NOT author or change outputGroups: the app restores the existing sections, even if you return another list. New outputs must still be included in experimentDefaults.outputVariables; report-section placement is curated in Run settings.` : `For a NEW model, add outputGroups only when reporting order should differ from the sub-model grouping, e.g. "Profit & loss", "Cash & funding", "Customers". Otherwise use [].`}
 - Table functions ("tableFunctions") define a lookup curve from a set of (x, y) points, for a relationship

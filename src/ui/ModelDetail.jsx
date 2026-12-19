@@ -890,6 +890,7 @@ export default function ModelDetail({ modelId, userId, userEmail, userName, user
       React.createElement(TopBarActions, {
         userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentView: 'model',
         currentTab: helpAssistantTab(activeView, authoringMode, executeTab),
+        model,
       }),
     ),
 

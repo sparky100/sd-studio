@@ -1,5 +1,5 @@
 {
-  "version": "0.8.99",
+  "version": "0.8.100",
   "notes": "DATA(series) reads an imported series from an evidence record (add_evidence takes seriesName, unit, between, asOf, expectedUpdate); the Spreadsheet Import Walkthrough template now uses it.",
-  "serverSha256": "3ded7625786a543c054493aca519bca5b70d65a6ecffeb36a40c60dcf8bc6ea2"
+  "serverSha256": "a944743edee6bd1d5df85ab6416d022cd64a29aa367a69beff38e888580a3772"
 }

@@ -83,6 +83,27 @@ Tests: `spreadsheetImport.test.js`, `DataPointsEditor.import.test.jsx`,
 
 ---
 
+## Goals: every builder knows the measures, and an unknown one is not scored
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. In-app Describe was asked to "add a goals
+entry" but never told which `metric` values exist (the list lived only in the
+interchange guide, which Describe does not get), and the evaluator read any
+unknown metric as "final value", so a goal written as "max" or "peak" was scored
+on the wrong number with no sign.
+- `GOAL_METRICS` and `GOAL_OPERATORS` (`goalsEvaluation.js`) are the one list.
+  The interchange guide (pack, `loop_get_format`), Describe's CRITICAL RULES and
+  Interview's goal schema all build from it. Interview can now record
+  `always`/`never`.
+- `evaluateGoals` returns `evaluated: false, unknownMetric: true` for any other
+  metric; the Goals panel says "unknown measure". A saved model with a goal
+  whose metric was never one of the list (hand-written JSON, e.g. "final") now
+  shows as not scored until the person picks a measure.
+- MCP 0.8.98 (the bundled evaluator changed). Pack text unchanged.
+Tests: `goalsVocabulary.test.js` (new); `loopMcpTools.test.js` fixture uses a real metric.
+
+---
+
 ## Explore loop (desktop): side boxes clear of their neighbours, long loops drawn like rings
 **Date:** December 2026 | **Status:** Complete
 
@@ -105,6 +126,23 @@ Before/after: `docs/reviews/2026-12/loop-straight-{8,12,13}-{before,after}.png`.
 
 # SD Studio — Sprint Log and Decisions
 
+## Interview sees the units, descriptions and goals it has captured
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The Interview prompt tells the model to
+keep a unit the person gave, keep a description when it re-emits an element,
+check that every element has units, and reuse ids to correct. The "Extracted so
+far" block showed only name, id and endpoints, so it could do none of that and
+could ask for a unit already given or add a second goal.
+- `describeExtractedState` lists each variable, stock and flow with its units
+  ("units missing" when blank) and a clipped description, then the goals with
+  their ids and a count of evidence and assumptions.
+- `existingModelInstructions` shows each parameter's units and the model's goals.
+- A stale comment saying goals are not captured is corrected.
+Interview prompt only, so no MCP bump. Tests: `interviewImprovements.test.js` (+2).
+
+---
+
 ## Add equations: a deliberate zero is not "still empty"
 **Date:** December 2026 | **Status:** Complete
 
@@ -124,6 +162,27 @@ Models promoted before this change have no marks, so their stand-in zeros are
 no longer offered; blanks still are. UI only, no MCP change.
 Tests: `addEquations.test.js` (+4), `AIDesigner.test.jsx` (+1).
 
+## Help Assistant: knows the open model, keeps its context, and the guide covers newer features
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The panel says "Ask about this model" and
+the prompt says to answer about the current model, but the assistant was sent no
+model; the tab and mode went in the first question only and were not kept in the
+history; and `USER_GUIDE.md`, its only source, said nothing about Add equations,
+Add units, the design review, or comments and proposals.
+- `buildHelpModelContext` (`helpAssistant.js`): name, purpose, element counts,
+  up to 12 stock and flow names, sub-models, run settings, counts of goals,
+  tests and scenarios, fenced as model content. No equations or run results; the
+  prompt says to point to the Ask and Run tabs for those.
+- Every question now carries the tab, mode and model fresh (`model` is passed
+  ModelDetail -> TopBarActions -> HelpAssistant); the stored history is still
+  only the questions, so context does not pile up.
+- `USER_GUIDE.md`: Add equations and Add units (§10), the design review (§3),
+  comments and proposals (§12). A test checks the guide names them.
+UI and prompt only, no MCP bump. Tests: `helpAssistant.test.js` (new).
+
+---
+
 ## Ask on a variable or the whole model: the run too
 **Date:** December 2026 | **Status:** Complete
 
@@ -142,6 +201,28 @@ one-line run status and was told not to quote numbers, so it could still say
 - No run, or a run of an earlier version, keeps the clear messages. The focus
   line reads "Asking about the whole model · using the last run".
 Ask-only code, so no MCP bump (`mcp/check` current). Tests: `askSubModelFacts.test.js` (+7).
+
+---
+
+## Patch prompts: signs, a unitless model, and the interview text as data
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review, in the Add equations patch, Add units and
+the full-model Add equations prompt.
+- The patch prompt showed each element's input links with their signs but never
+  said an equation must agree with them. It now does, and says to report a sign
+  that looks wrong under `structureProblems` rather than contradict the link.
+- A `unitless` model produced "per unitless" in the patch rules and
+  "homes/unitless" in Add units (the setting was printed as if it were a time
+  unit), and Add units wrote "homes/year" when none was set. `realTimeUnit()`
+  returns '' for unitless; both prompts then say write "<units>/time", do not
+  invent a year, and (patch) add a parameter guess to set a real time unit; Add
+  units adds that guess line itself when it wrote any flow unit.
+- Add units' example currency is "£", as Interview's, not "GBP".
+- The interview transcript in all three prompts is fenced as data
+  (`transcriptBlock`).
+UI prompts only, no MCP bump. Tests: `equationPatch.test.js` (+3),
+`unitsPass.test.js` (+3).
 
 ---
 
@@ -187,6 +268,22 @@ Model assistant opens Design > Describe. Templates and imports are unchanged
 
 ---
 
+## Ask knows how the model runs and what tests it carries
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The time unit, run length and stop rule
+only reached Ask inside run-based facts, so before a run it could not say what
+the model's time unit was, and recorded tests were never in its context at all.
+- `modelSettingsFacts` (`askSubModelFacts.js`) gives the run settings (time unit,
+  or "unitless (no real time unit is set)", start to stop, dt, method, calendar
+  start, warm-up), the stop rule by variable name, and the recorded tests' labels
+  (up to 8; whether they pass is on the Tests tab and is said not to be given).
+- `prepareAsk` puts it ahead of the facts block for every question: whole model,
+  one variable, or a sub-model, run or no run.
+Ask-only code, no MCP bump. Tests: `askContext.test.js` (+3).
+
+---
+
 ## Assess: no "N findings — expand to read" line under a folded verdict
 **Date:** December 2026 | **Status:** Complete
 
@@ -196,6 +293,23 @@ what is there and the fold's chevron says it opens, so the second line is gone
 from `AssessPanel` (Overview's card and Run → Assess). Run → Assess's other
 count lines (the "N finding(s) in total" footer, "and N more" when open) are
 unchanged. Test: `AssessPanel.test.jsx` (folded verdict has no count line). UI only, no MCP change.
+
+---
+
+## Experiment proposals stay inside the range the model allows
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The proposals prompt gave only names, and
+`resolveExperiments` accepted any range, so an AI could sweep a fraction to 150%
+or put 0.5 on an on/off switch; a parameter at zero fell back to a 0-to-0 sweep.
+- The prompt lists each override-able variable with its value and allowed range
+  ("share (now 0.4, allowed 0.1 to 0.9)", "on/off switch: 0 or 1 only", "cannot
+  be negative").
+- `resolveExperiments` pulls a sweep and scenario overrides inside the constant's
+  own min and max, rounds a switch to 0 or 1, floors a non-negative stock at 0,
+  turns a sweep wholly outside the range into the range itself, and gives a zero
+  parameter a 0-to-1 sweep.
+Prompt and pure resolver only, no MCP bump. Tests: `experimentProposals.test.js` (+6).
 
 ---
 

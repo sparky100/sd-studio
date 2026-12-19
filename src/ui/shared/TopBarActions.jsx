@@ -55,7 +55,7 @@ export function displayName(name, email) {
 export const HEADER_BUTTON_SIZE = '40px';
 export const HEADER_ICON_SIZE = 18;
 
-export default function TopBarActions({ userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal }) {
+export default function TopBarActions({ userEmail, userName, userAvatar, userId, isAdmin, onSignOut, currentTab, currentView, openHelpSignal, model = null }) {
   const { C: d } = useTheme();
   const isMobile = useMediaQuery(`(max-width: ${t.breakpoints.mobile}px)`);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
@@ -110,7 +110,7 @@ export default function TopBarActions({ userEmail, userName, userAvatar, userId,
 
     React.createElement(FeedbackModal, { isOpen: feedbackOpen, onClose: () => setFeedbackOpen(false), userId, userEmail }),
     React.createElement(AboutModal, { isOpen: aboutOpen, onClose: () => setAboutOpen(false) }),
-    React.createElement(HelpAssistant, { isOpen: helpOpen, onClose: () => setHelpOpen(false), currentTab, currentView }),
+    React.createElement(HelpAssistant, { isOpen: helpOpen, onClose: () => setHelpOpen(false), currentTab, currentView, model }),
     React.createElement(SettingsPanel, { isOpen: settingsOpen, onClose: () => setSettingsOpen(false) }),
     isAdmin && adminOpen && React.createElement(AdminPanel, { onClose: () => setAdminOpen(false), userId }),
   );

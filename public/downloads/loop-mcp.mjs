@@ -31842,12 +31842,92 @@ function consumeLoopNameChanges(model, before = model) {
   return applyLoopNameChanges(rest, changes);
 }
 
+// ../src/engine/goalsEvaluation.js
+var COMPARATORS = {
+  "<": (a, b) => a < b,
+  "<=": (a, b) => a <= b,
+  ">": (a, b) => a > b,
+  ">=": (a, b) => a >= b,
+  "=": (a, b) => a === b
+};
+var GOAL_METRICS = ["always", "never", "stock final value", "stock peak", "stock mean", "auxiliary final", "flow mean"];
+var GOAL_OPERATORS = ["<", "<=", "=", ">=", ">"];
+function evaluateAssertion(g, series, timeAxis) {
+  const isAlways = g.metric === "always";
+  const compare = COMPARATORS[g.operator];
+  const target = Number(g.target);
+  if (!compare || Number.isNaN(target)) return { actual: null, pass: false, evaluated: true, violatedAt: null, violatedElement: null };
+  const element = g.element || null;
+  const sample = series.find((v) => v !== void 0 && v !== null);
+  const isObjectValued = sample !== void 0 && typeof sample === "object";
+  const hasElement = !element || isObjectValued && series.some((row) => row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, element));
+  if (!hasElement) return { actual: null, pass: false, evaluated: false, elementMissing: true, violatedAt: null, violatedElement: null };
+  function checkValue(v, time3, which) {
+    if (typeof v !== "number" || !Number.isFinite(v)) return null;
+    const holds = compare(v, target);
+    const violates = isAlways ? !holds : holds;
+    return violates ? { actual: v, pass: false, evaluated: true, violatedAt: time3, violatedElement: which } : null;
+  }
+  for (let i = 0; i < series.length; i++) {
+    const row = series[i];
+    const time3 = timeAxis?.[i];
+    if (isObjectValued) {
+      if (!row || typeof row !== "object") continue;
+      if (element) {
+        const violation = checkValue(row[element], time3, element);
+        if (violation) return violation;
+      } else {
+        for (const [which, v] of Object.entries(row)) {
+          const violation = checkValue(v, time3, which);
+          if (violation) return violation;
+        }
+      }
+    } else {
+      const violation = checkValue(row, time3, null);
+      if (violation) return violation;
+    }
+  }
+  return { actual: null, pass: true, evaluated: true, violatedAt: null, violatedElement: null };
+}
+function metricSeries(series, element) {
+  const objectValued = series.some((v) => v !== null && typeof v === "object");
+  if (!objectValued) {
+    return element ? { values: null, elementMissing: true } : { values: series };
+  }
+  if (!element) return { values: null, subscripted: true };
+  const present = series.some((row) => row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, element));
+  if (!present) return { values: null, elementMissing: true };
+  return { values: series.map((row) => row && typeof row === "object" ? row[element] : void 0) };
+}
+function evaluateGoals(goals, result, model) {
+  if (!goals || !result) return [];
+  return goals.map((g) => {
+    const series = result.timeSeries[g.variableId];
+    if (!series || series.length === 0) return { ...g, actual: null, pass: false, evaluated: false };
+    if (!GOAL_METRICS.includes(g.metric)) return { ...g, actual: null, pass: false, evaluated: false, unknownMetric: true };
+    if (g.metric === "always" || g.metric === "never") {
+      return { ...g, ...evaluateAssertion(g, series, result.timeAxis) };
+    }
+    const { values, subscripted, elementMissing } = metricSeries(series, g.element || null);
+    if (elementMissing) return { ...g, actual: null, pass: false, evaluated: false, elementMissing: true };
+    if (subscripted) return { ...g, actual: null, pass: false, evaluated: false, subscripted: true };
+    let actual;
+    if (g.metric === "stock final value" || g.metric === "auxiliary final") actual = values.at(-1);
+    else if (g.metric === "stock mean" || g.metric === "flow mean") actual = values.reduce((a, b) => a + b, 0) / values.length;
+    else actual = values.reduce((a, b) => Math.max(a, b), -Infinity);
+    const compare = COMPARATORS[g.operator];
+    const target = Number(g.target);
+    if (!compare || typeof actual !== "number" || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
+    return { ...g, actual, pass: compare(actual, target), evaluated: true };
+  });
+}
+
 // ../src/engine/modelInterchange.js
 var MODEL_INTERCHANGE_GUIDE = `OPTIONAL MODEL CONTENT AND ROUND TRIPS:
 - Fields marked ? are optional. In particular, notes, scenarios, tests, goals and referenceModes may be omitted. Do not invent them merely to fill the schema; but a goal for the question the model answers, and a test for a conserved quantity or an impossible outcome, say what the model is for and are worth adding when you know them. Preserve supplied content when editing or exchanging JSON.
 - Overview notes: notes is a Markdown string, not an array or a separate document. When useful or requested, explain the policy/business question, model boundary, main mechanisms, how to run and compare, important outputs and limitations in plain English. A description identifies the model; notes explain how to use and interpret it. Neither replaces evidence or assumptions.
 - Saved scenarios: scenarios is an optional ordered array of {name, description, overrides}. Each needs a nonblank name and at least one finite numeric override. File overrides use constant or stock IDs, not equation names: {"c_growth":0.03,"s_population":100}. An element override uses "id::Element" (multiple dimensions: "id::East|Widget", in declared order). Constants can change; stocks' initial values can change. Scenarios do not change equations, DT or the saved baseline. Describe the intervention and intended comparison without jargon; do not claim an outcome before running it. On app import scenarios become separate saved rows; Export JSON puts them back in the file. Database row IDs, ownership and timestamps are not portable scenario content.
-- Goals: {id, label, variableId, element?, metric, operator, target}. Metrics: always, never, stock final value, stock peak, stock mean, auxiliary final, flow mean. Operators: <, <=, =, >=, >. target is numeric. always/never check recorded samples; without element they check every array element. A goal reports a condition; it does not enforce it or alter model equations.
+- Goals: {id, label, variableId, element?, metric, operator, target}. Metrics: ${GOAL_METRICS.join(", ")}. Operators: ${GOAL_OPERATORS.join(", ")}. target is numeric. always/never check recorded samples; without element they check every array element. A goal reports a condition; it does not enforce it or alter model equations.
 - Embedded tests: recorded checks use {id, label, kind:"recorded", variableId, element?, metric:"final"|"mean"|"peak"|"at", time?, expected, tolerance, toleranceMode:"absolute"|"percent"}. time is required for metric at; percent tolerance is a percentage number (5 means 5%). Conservation checks use {id, label, kind:"balance", left, right, at:"every"|"end", tolerance, toleranceMode}, where each side is {variableId, element?}, {sumOf:variableId}, or {value:number}. Stock checks use {id, label, kind:"stock_balance", variableId, element?, at, tolerance, toleranceMode}. Scoped tests additionally preserve subModelId and drivers for the isolation harness. Tests record calculations; they are not evidence that real-world assumptions are true.
 - Reference modes: {id, variableId, description, trendSketch, sketchData:[{time,value}], evidenceId?}. Keep observations separate from simulation outputs. Evidence records may carry dataPoints:[{time,value}], units and lastVerified in addition to their source metadata; use model time and compatible units. Preserve existing observations; never invent historical data.
 - Backing links may also target reference_mode or feedback_loop. A feedback-loop target is a verified stable loop ID, not a run-local R1/B2 label. Preserve the loopNames map keyed by verified stable IDs; loopNameChanges is an authoring proposal consumed into that map, not a second saved naming registry.
@@ -36369,84 +36449,6 @@ function validateModel(modelJson, { errorsOnly = false } = {}) {
   return polarityUncertainty ? { errors, warnings, polarityUncertainty } : { errors, warnings };
 }
 
-// ../src/engine/goalsEvaluation.js
-var COMPARATORS = {
-  "<": (a, b) => a < b,
-  "<=": (a, b) => a <= b,
-  ">": (a, b) => a > b,
-  ">=": (a, b) => a >= b,
-  "=": (a, b) => a === b
-};
-function evaluateAssertion(g, series, timeAxis) {
-  const isAlways = g.metric === "always";
-  const compare = COMPARATORS[g.operator];
-  const target = Number(g.target);
-  if (!compare || Number.isNaN(target)) return { actual: null, pass: false, evaluated: true, violatedAt: null, violatedElement: null };
-  const element = g.element || null;
-  const sample = series.find((v) => v !== void 0 && v !== null);
-  const isObjectValued = sample !== void 0 && typeof sample === "object";
-  const hasElement = !element || isObjectValued && series.some((row) => row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, element));
-  if (!hasElement) return { actual: null, pass: false, evaluated: false, elementMissing: true, violatedAt: null, violatedElement: null };
-  function checkValue(v, time3, which) {
-    if (typeof v !== "number" || !Number.isFinite(v)) return null;
-    const holds = compare(v, target);
-    const violates = isAlways ? !holds : holds;
-    return violates ? { actual: v, pass: false, evaluated: true, violatedAt: time3, violatedElement: which } : null;
-  }
-  for (let i = 0; i < series.length; i++) {
-    const row = series[i];
-    const time3 = timeAxis?.[i];
-    if (isObjectValued) {
-      if (!row || typeof row !== "object") continue;
-      if (element) {
-        const violation = checkValue(row[element], time3, element);
-        if (violation) return violation;
-      } else {
-        for (const [which, v] of Object.entries(row)) {
-          const violation = checkValue(v, time3, which);
-          if (violation) return violation;
-        }
-      }
-    } else {
-      const violation = checkValue(row, time3, null);
-      if (violation) return violation;
-    }
-  }
-  return { actual: null, pass: true, evaluated: true, violatedAt: null, violatedElement: null };
-}
-function metricSeries(series, element) {
-  const objectValued = series.some((v) => v !== null && typeof v === "object");
-  if (!objectValued) {
-    return element ? { values: null, elementMissing: true } : { values: series };
-  }
-  if (!element) return { values: null, subscripted: true };
-  const present = series.some((row) => row && typeof row === "object" && Object.prototype.hasOwnProperty.call(row, element));
-  if (!present) return { values: null, elementMissing: true };
-  return { values: series.map((row) => row && typeof row === "object" ? row[element] : void 0) };
-}
-function evaluateGoals(goals, result, model) {
-  if (!goals || !result) return [];
-  return goals.map((g) => {
-    const series = result.timeSeries[g.variableId];
-    if (!series || series.length === 0) return { ...g, actual: null, pass: false, evaluated: false };
-    if (g.metric === "always" || g.metric === "never") {
-      return { ...g, ...evaluateAssertion(g, series, result.timeAxis) };
-    }
-    const { values, subscripted, elementMissing } = metricSeries(series, g.element || null);
-    if (elementMissing) return { ...g, actual: null, pass: false, evaluated: false, elementMissing: true };
-    if (subscripted) return { ...g, actual: null, pass: false, evaluated: false, subscripted: true };
-    let actual;
-    if (g.metric === "stock final value" || g.metric === "auxiliary final") actual = values.at(-1);
-    else if (g.metric === "stock mean" || g.metric === "flow mean") actual = values.reduce((a, b) => a + b, 0) / values.length;
-    else if (g.metric === "stock peak") actual = values.reduce((a, b) => Math.max(a, b), -Infinity);
-    else actual = values.at(-1);
-    const compare = COMPARATORS[g.operator];
-    const target = Number(g.target);
-    if (!compare || typeof actual !== "number" || Number.isNaN(target)) return { ...g, actual, pass: false, evaluated: true };
-    return { ...g, actual, pass: compare(actual, target), evaluated: true };
-  });
-}
-
 // ../src/engine/loopDominance.js
 function withTableVariables(model, result) {
   const vars = [...model.stocks || [], ...model.flows || [], ...model.auxiliaries || [], ...model.constants || []];
@@ -38140,7 +38142,8 @@ CRITICAL RULES:
 - Descriptions: give every created stock, flow, auxiliary, constant, table function, subscript range and sub-model a meaningful "description" of one short sentence saying what it IS \u2014 not how it is used, and not a restatement of its name or equation. Keep existing descriptions intact when editing unless the concept itself changes. "blended_kwh": "The electricity the unit rate is spread over, after losses." Not "Used in unit_rate". A description is what a reader sees in the Inspector, the model documentation and the hover peek, so a model with none is hard to read even when every equation is right. Leave one out only when there is genuinely nothing to add beyond the name (a constant called "loss_factor" in "fraction" may need none; anything calculated almost always does).
 - Equations may ONLY use the grammar and functions documented above. Never use a function or operator not in that list (e.g. no "IF(...)", no "==", no "&&"/"||").
 - Sub-models ("subModels" + each variable's "subModelId") are a purely organizational grouping for the Draw canvas \u2014 a named, colored container the user can collapse, with zero effect on simulation. For a COMPLEX model \u2014 roughly more than 15-20 combined stocks/flows/auxiliaries/constants, or one that naturally decomposes into describable subsystems (e.g. "Production", "Finance", "HR", "Supply", "Demand") \u2014 propose 2 or more subModels and assign the relevant "subModelId" to each variable that belongs to one, rather than leaving everything flat. For a small/simple model, return "subModels" as an empty array and omit "subModelId" (or leave it null) on every variable \u2014 don't force groupings onto a handful of variables. Every non-null "subModelId" must reference the "id" of an entry you also included in "subModels" in the same response. Optionally set a sub-model's "headlineVariableId" to the id of its single most representative member (the value shown when that container is collapsed while reviewing a run) \u2014 leave it null if no one variable stands out. A sub-model with "interface": "declared" has named ports: a variable's "port" is "in" (an input-port auxiliary inside it whose equation just reads a variable from outside, e.g. "Finance Revenue" with equation "Revenue"), "out" (a member that outside variables may read) or "flow" (a member flow, or stock, that crosses the boundary). Never set "interface" or "port" yourself on a new model, and on an edit keep them exactly as shown. When you add or change an equation inside a declared sub-model, read outside variables through its existing input ports where one exists; from outside, read only its "out" or "flow" members. If a change needs a new crossing, make it anyway: the app warns about it and the user can update the ports in one step.
-- Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
+${allowBackingData ? "" : `- Goals: {id, label, variableId, element?, metric, operator, target}. "metric" must be exactly one of: ${GOAL_METRICS.join(", ")} (never "final", "max" or another word); "operator" one of ${GOAL_OPERATORS.join(", ")}; "target" a number. Use "stock peak" for a maximum, "stock final value" for the value at the end, "stock mean"/"flow mean" for an average. "always" and "never" check every recorded step: "never" with operator "<" and target 0 asserts the value never goes below zero. A summary metric on a subscripted variable needs "element". A goal reports a condition; it does not change the model.
+`}- Outputs are the variables in experimentDefaults.outputVariables: the ones the Results, the report and the published page show. Make sure the outputs a reader needs are in that list.
 - Layout hints ("layoutHints.subModelOrder"): the sub-model ids in the order they should read from left to right on the diagram, inputs first and outputs last, following the main flow of the system. Use only ids from "subModels" in this same response, each at most once. Use [] when there are fewer than two sub-models. ${editingExisting ? `For Describe edits of an existing model, return layoutHints exactly as shown in "Current model" (the app keeps it if you do not).` : `For a NEW model, set it as above.`}
 - Output sections ("outputGroups") are a named, ordered presentation of selected outputs for the Data table, the CSV and the run report: [{id, name, variableIds}], where each variableId is the id of a stock, flow or auxiliary and a variable belongs to at most one section. They do not by themselves mark a variable as an output; keep experimentDefaults.outputVariables explicit. Without authored sections, layout follows the model's sub-models. ${editingExisting ? `For Describe edits of an existing model, do NOT author or change outputGroups: the app restores the existing sections, even if you return another list. New outputs must still be included in experimentDefaults.outputVariables; report-section placement is curated in Run settings.` : `For a NEW model, add outputGroups only when reporting order should differ from the sub-model grouping, e.g. "Profit & loss", "Cash & funding", "Customers". Otherwise use [].`}
 - Table functions ("tableFunctions") define a lookup curve from a set of (x, y) points, for a relationship
@@ -45247,7 +45250,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.99";
+var VERSION = "0.8.100";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
