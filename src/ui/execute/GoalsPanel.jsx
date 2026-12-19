@@ -98,6 +98,9 @@ export default function GoalsPanel({ model, onChange, goalsEval }) {
                 {ev && !ev.evaluated && ev.subscripted && (
                   <span title="A summary metric needs one element. Choose an element, or use an always/never goal for all elements." style={{ fontSize: t.fontSize.xs, color: d.warning }}>choose an element</span>
                 )}
+                {ev && !ev.evaluated && ev.unknownMetric && (
+                  <span title="This goal's measure is not one Loop knows, so it was not scored. Choose one from the list." style={{ fontSize: t.fontSize.xs, color: d.warning }}>unknown measure</span>
+                )}
                 {ev && !ev.evaluated && ev.elementMissing && (
                   <span title="That element is not in this run — it may have been renamed or removed." style={{ fontSize: t.fontSize.xs, color: d.warning }}>element not in this run</span>
                 )}

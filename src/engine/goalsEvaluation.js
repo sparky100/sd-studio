@@ -20,6 +20,13 @@ export const COMPARATORS = {
   '=': (a, b) => a === b,
 };
 
+// The metrics a goal may use, in the order the authoring prompts list them.
+// Every prompt that asks an AI for a goal (Describe, Interview, the prompt
+// pack) builds its list from here, and evaluateGoals reports any other
+// metric as not evaluated rather than reading it as "final value".
+export const GOAL_METRICS = ['always', 'never', 'stock final value', 'stock peak', 'stock mean', 'auxiliary final', 'flow mean'];
+export const GOAL_OPERATORS = ['<', '<=', '=', '>=', '>'];
+
 // 4E (FN-15): `always`/`never` assertion goals — the condition is checked
 // at EVERY recorded step (not just a single summary statistic like
 // final/mean/peak), returning the first violating time (and, for a
@@ -100,6 +107,9 @@ export function evaluateGoals(goals, result, model) {
   return goals.map(g => {
     const series = result.timeSeries[g.variableId];
     if (!series || series.length === 0) return { ...g, actual: null, pass: false, evaluated: false };
+    // A metric this evaluator does not know (an AI wrote "max" or "final")
+    // is not scored: reading it as "final value" gave a confident wrong answer.
+    if (!GOAL_METRICS.includes(g.metric)) return { ...g, actual: null, pass: false, evaluated: false, unknownMetric: true };
 
     if (g.metric === 'always' || g.metric === 'never') {
       return { ...g, ...evaluateAssertion(g, series, result.timeAxis) };
@@ -114,8 +124,7 @@ export function evaluateGoals(goals, result, model) {
     else if (g.metric === 'stock mean' || g.metric === 'flow mean') actual = values.reduce((a, b) => a + b, 0) / values.length;
     // Not Math.max(...series): spreading a long time series as call
     // arguments blows V8's call-stack limit past roughly 100k elements.
-    else if (g.metric === 'stock peak') actual = values.reduce((a, b) => Math.max(a, b), -Infinity);
-    else actual = values.at(-1);
+    else actual = values.reduce((a, b) => Math.max(a, b), -Infinity); // 'stock peak'
 
     const compare = COMPARATORS[g.operator];
     const target = Number(g.target);

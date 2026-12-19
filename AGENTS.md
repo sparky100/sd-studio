@@ -1,3 +1,24 @@
+## Goals: every builder knows the measures, and an unknown one is not scored
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. In-app Describe was asked to "add a goals
+entry" but never told which `metric` values exist (the list lived only in the
+interchange guide, which Describe does not get), and the evaluator read any
+unknown metric as "final value", so a goal written as "max" or "peak" was scored
+on the wrong number with no sign.
+- `GOAL_METRICS` and `GOAL_OPERATORS` (`goalsEvaluation.js`) are the one list.
+  The interchange guide (pack, `loop_get_format`), Describe's CRITICAL RULES and
+  Interview's goal schema all build from it. Interview can now record
+  `always`/`never`.
+- `evaluateGoals` returns `evaluated: false, unknownMetric: true` for any other
+  metric; the Goals panel says "unknown measure". A saved model with a goal
+  whose metric was never one of the list (hand-written JSON, e.g. "final") now
+  shows as not scored until the person picks a measure.
+- MCP 0.8.98 (the bundled evaluator changed). Pack text unchanged.
+Tests: `goalsVocabulary.test.js` (new); `loopMcpTools.test.js` fixture uses a real metric.
+
+---
+
 ## Explore loop (desktop): side boxes clear of their neighbours, long loops drawn like rings
 **Date:** December 2026 | **Status:** Complete
 
