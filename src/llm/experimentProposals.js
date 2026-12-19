@@ -34,6 +34,25 @@ function finiteNumber(v) {
   return typeof v === 'number' && Number.isFinite(v);
 }
 
+// The range the model's author gave a constant (its slider min and max) is the
+// range worth probing, and a switch only has two positions. A proposal outside
+// either is pulled back inside rather than run as written: 150% of a fraction
+// or 0.5 on an on/off switch is not an experiment the model can mean.
+function limitsOf(v) {
+  if (v?.isBoolean) return { lo: 0, hi: 1, binary: true };
+  const lo = finiteNumber(Number(v?.min)) && v?.min !== '' && v?.min !== null && v?.min !== undefined ? Number(v.min) : null;
+  const hi = finiteNumber(Number(v?.max)) && v?.max !== '' && v?.max !== null && v?.max !== undefined ? Number(v.max) : null;
+  // A stock that cannot be negative has a floor of zero.
+  return { lo: lo ?? (v?.nonNegative ? 0 : null), hi };
+}
+function within(value, { lo, hi, binary }) {
+  if (binary) return value >= 0.5 ? 1 : 0;
+  let out = value;
+  if (lo !== null && out < lo) out = lo;
+  if (hi !== null && out > hi) out = hi;
+  return out;
+}
+
 // Resolves one AI proposal against the model. Returns a runnable object or
 // null (with a reason) — never throws on malformed input.
 function resolveOne(model, p) {
@@ -54,8 +73,18 @@ function resolveOne(model, p) {
       const base = finiteNumber(param.value) ? param.value : (param.initialEquation != null && Number.isFinite(Number(param.initialEquation)) ? Number(param.initialEquation) : 1);
       min = Math.round(base * 0.5 * 1000) / 1000;
       max = Math.round(base * 1.5 * 1000) / 1000;
+      // A parameter at zero gives a sweep from 0 to 0, which tells nothing.
+      if (min === max) { min = 0; max = 1; }
     }
     if (min > max) { const t = min; min = max; max = t; }
+    const limits = limitsOf(param);
+    min = within(min, limits);
+    max = within(max, limits);
+    if (min === max) {
+      // Everything proposed fell outside the allowed range: sweep the range itself.
+      if (limits.lo !== null && limits.hi !== null && limits.lo < limits.hi) { min = limits.lo; max = limits.hi; }
+      else return { ok: false, reason: `"${param.name}" has no room to vary within its allowed range` };
+    }
     return { ok: true, kind: 'sensitivity', title, why, parameterId: param.id, parameterName: param.name, outputId: output.id, outputName: output.name, min, max };
   }
 
@@ -64,7 +93,7 @@ function resolveOne(model, p) {
     const overrides = [];
     for (const o of rawOverrides) {
       const v = constantOrStock(model, o?.variable);
-      if (v && finiteNumber(o.value)) overrides.push({ id: v.id, name: v.name, value: o.value });
+      if (v && finiteNumber(o.value)) overrides.push({ id: v.id, name: v.name, value: within(o.value, limitsOf(v)) });
     }
     if (overrides.length === 0) return { ok: false, reason: 'no usable overrides' };
     const description = typeof p.description === 'string' ? p.description.trim() : '';
