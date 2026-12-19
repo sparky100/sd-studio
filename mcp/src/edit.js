@@ -21,6 +21,7 @@ import { renameSubscriptElement, planElementAddition, applyElementAddition, plan
 import { getSubscripts, elementsOfSubscripts } from '../../src/engine/subscriptUtils.js';
 import { declareSubModelInterface, removeSubModelInterface, isInterfaceDeclared, subModelPorts } from '../../src/engine/subModelInterface.js';
 import { withOutputGroups } from '../../src/engine/outputGroups.js';
+import { GOAL_METRICS, GOAL_OPERATORS } from '../../src/engine/goalsEvaluation.js';
 import { applyLoopNameChanges, LoopNameError } from '../../src/engine/loopPaths.js';
 
 export class EditError extends Error {}
@@ -276,7 +277,12 @@ const OPS = {
   add_link(m, op) {
     const from = requireVariable(m, op.from).v;
     const to = requireVariable(m, op.to).v;
-    const polarity = op.polarity === '-' || op.polarity === '−' ? '-' : '+';
+    // "unknown" is a real answer: the sign cannot be established, and the
+    // validator will say so. A link with no polarity given is "unknown" too,
+    // not a guessed "+".
+    const given = op.polarity === '−' ? '-' : op.polarity;
+    if (given !== undefined && !['+', '-', 'unknown'].includes(given)) throw new EditError('Link polarity must be "+", "-" or "unknown".');
+    const polarity = given ?? 'unknown';
     if ((m.causalLinks || []).some(l => l.fromId === from.id && l.toId === to.id)) {
       return { model: m, log: `A causal link from "${from.name}" to "${to.name}" already exists.` };
     }
@@ -378,8 +384,8 @@ const OPS = {
 
   add_goal(m, op) {
     const v = requireVariable(m, op.variable, { kinds: ['stock', 'flow', 'auxiliary'] }).v;
-    const metrics = ['stock final value', 'auxiliary final', 'stock mean', 'flow mean', 'stock peak', 'always', 'never'];
-    const operators = ['<', '<=', '>', '>=', '='];
+    const metrics = GOAL_METRICS;
+    const operators = GOAL_OPERATORS;
     const metric = op.metric ?? (m.stocks?.some(s => s.id === v.id) ? 'stock final value' : 'auxiliary final');
     if (!metrics.includes(metric)) throw new EditError(`Goal metric must be one of ${metrics.join(', ')}.`);
     const operator = op.operator ?? '>=';

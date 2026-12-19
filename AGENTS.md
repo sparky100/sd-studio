@@ -111,6 +111,28 @@ code changed (`mcp/check` current).
 
 ---
 
+## MCP guide: polarity, goal and test vocabularies, design review; add_link takes "unknown"
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The modelling skill had no rule about
+causal-link polarity, listed no valid goal metrics or test kinds, and never
+mentioned `loop_design_review`. And `loop_edit_model` `add_link` turned any
+polarity that was not "-" into "+", so an MCP client that could not establish a
+sign had no honest option (the tool text told it to rewrite the whole model with
+`loop_save_model`, which the skill forbids).
+- `SKILL.md`: a causal-link polarity paragraph; the goal metrics and operators
+  and the test metrics in the "record what the model must do" step; `loop_design_review`
+  in the testing step.
+- `add_link` accepts "+", "-" or "unknown"; left out means "unknown" (was "+");
+  anything else is refused. The tool text says so.
+- `add_goal` reads its metric and operator lists from `goalsEvaluation.js`
+  (`GOAL_METRICS`, `GOAL_OPERATORS`) instead of its own copy.
+- MCP 0.8.99. Stacked on the goals PR (0.8.98). The plugin repo needs the
+  usual refresh (server, SKILL.md, version) after this release.
+Tests: `loopMcpEdit.test.js` (+1), `loopMcpTools.test.js` (+1).
+
+---
+
 ## New Model: Draw opens the canvas, Model assistant opens Describe
 **Date:** December 2026 | **Status:** Complete
 

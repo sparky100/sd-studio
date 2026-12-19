@@ -1,5 +1,5 @@
 {
-  "version": "0.8.98",
-  "notes": "A goal with a measure Loop does not know is reported as not scored, not read as the final value.",
-  "serverSha256": "31e141a390f718419e1a1a059dd99ef2cc720634cdb897472296a61dceabee3e"
+  "version": "0.8.99",
+  "notes": "loop_edit_model add_link accepts \"unknown\" polarity (and no polarity means unknown, not \"+\"); the modelling guide gains a polarity rule, goal and test vocabularies, and loop_design_review.",
+  "serverSha256": "4329685acac191f609a01c649108f52e4d002c74d7accbce86500ca301290fa9"
 }

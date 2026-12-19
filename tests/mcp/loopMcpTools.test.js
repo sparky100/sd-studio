@@ -760,6 +760,19 @@ describe('modelling guide', () => {
   });
 });
 
+describe('modelling guide vocabulary', () => {
+  test('carries the polarity rule, every goal metric and the design review', async () => {
+    const { loadGuideText } = await import('../../mcp/src/guide.js');
+    const { GOAL_METRICS, GOAL_OPERATORS } = await import('../../src/engine/goalsEvaluation.js');
+    const guide = loadGuideText();
+    expect(guide).toContain('Causal-link polarity');
+    expect(guide).toContain('`unknown`');
+    for (const m of GOAL_METRICS) expect(guide, m).toContain(`\`${m}\``);
+    for (const o of GOAL_OPERATORS) expect(guide, o).toContain(`\`${o}\``);
+    expect(guide).toContain('loop_design_review');
+  });
+});
+
 describe('values over time for charts', () => {
   const bassModel = () => JSON.parse(JSON.stringify(referenceModels.find(m => m.id === 'ref-bass-diffusion')));
 
