@@ -41783,6 +41783,8 @@ function analyseApproach(model, result = null) {
 var DESIGN_AREAS = ["boundary", "reference", "structure", "quality"];
 var SEVERITY_RANK = { problem: 0, attention: 1, note: 2 };
 var MAX_FINDINGS2 = 8;
+var CLOCK_NAME = /^(calendar[_ ]?)?(year|years|time|date|month|day|clock)$/i;
+var BOILERPLATE = /^(boundary:no-notes|boundary:no-goals|reference:none)$/;
 function finding(id, area, severity, message, variables = []) {
   return { id, area, severity, message, variables };
 }
@@ -41846,23 +41848,15 @@ function designReviewFacts(model, { assessment = null, result = null, limit = MA
       "note",
       "The only feedback is simple compounding or draining of single stocks. Behaviour over time will be smooth growth or decay, with no interplay between loops."
     ));
-  } else {
-    const delayed = feedbackGroups.some((g) => g.delays.length);
-    if (!delayed) {
-      out.push(finding(
-        "structure:no-delays",
-        "structure",
-        "note",
-        "No feedback loop contains a delay or smoothing. Real responses usually lag, and delays are what produce overshoot and oscillation."
-      ));
-    }
   }
-  if (s.timeDrivers.length > 0) {
+  const drivers = s.timeDrivers.filter((n) => !CLOCK_NAME.test(n));
+  if (drivers.length > 0) {
+    const one = drivers.length === 1;
     out.push(finding(
       "boundary:set-path-inputs",
       "boundary",
       s.groups.length === 0 ? "attention" : "note",
-      `${listNames3(s.timeDrivers, 6)} follow${s.timeDrivers.length === 1 ? "s" : ""} a set path over time and feed a stock without responding to the model. That is a boundary choice: it is right for a true outside driver, and a missing feedback if it should react to what the model produces.`
+      `${listNames3(drivers, 6)} ${one ? "follows" : "follow"} a set path over time and ${one ? "feeds" : "feed"} a stock without responding to the model. That is a boundary choice: it is right for a true outside driver, and a missing feedback if it should react to what the model produces.`
     ));
   }
   const notes = String(m.notes || "").trim();
@@ -41889,7 +41883,7 @@ function designReviewFacts(model, { assessment = null, result = null, limit = MA
       "reference:none",
       "reference",
       "attention",
-      "No reference mode is recorded: there is no stated pattern of behaviour (growth, decline, oscillation, overshoot) that the model is meant to reproduce, so a run cannot be judged against one."
+      "No reference mode is recorded, so a run cannot be judged against a stated pattern of behaviour (growth, decline, oscillation, overshoot)."
     ));
   } else {
     const untied = refs.filter((r) => !r.variableId);
@@ -41912,15 +41906,27 @@ function designReviewFacts(model, { assessment = null, result = null, limit = MA
     }
   }
   notChecked.push("Whether the model's behaviour actually matches the reference mode: only a fit to attached data is measured.");
-  for (const f of assessment?.findings || []) {
-    if (f.severity === "advisory") continue;
-    out.push(finding(f.id, "quality", f.severity === "problem" ? "problem" : "attention", f.message, f.variables || []));
+  const qualityFindings = (assessment?.findings || []).filter((f) => f.severity !== "advisory");
+  const coverage = qualityFindings.find((f) => f.id === "substantiated:coverage");
+  for (const f of qualityFindings) {
+    let message = f.message;
+    let skip = false;
+    if (f.id === "substantiated:evidence-warnings") {
+      if (/does not match any/.test(message)) message = `${message} Broken references like this are a model error, not weak evidence.`;
+      if (coverage) skip = true;
+    }
+    if (f.id === "substantiated:coverage") {
+      const w = qualityFindings.find((x) => x.id === "substantiated:evidence-warnings");
+      const n = w ? w.detail?.warningCount ?? parseInt(w.message, 10) : 0;
+      if (n > 0) message = `${message} It also has ${n} evidence warning${n === 1 ? "" : "s"}.`;
+    }
+    if (!skip) out.push(finding(f.id, "quality", f.severity === "problem" ? "problem" : "attention", message, f.variables || []));
   }
   if (!assessment) notChecked.push("Runnability, numerics and evidence: the assessor was not run alongside this review.");
   else if (!result) notChecked.push("Behaviour over time: the model was not run.");
   notChecked.push("Whether the right variables are in the model, and whether any important feedback is missing: that needs judgment about the real system.");
   const areaRank = (a) => DESIGN_AREAS.indexOf(a);
-  const ranked = out.map((f, i) => ({ f, i })).sort((a, b) => SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || areaRank(a.f.area) - areaRank(b.f.area) || a.i - b.i).map((x) => x.f);
+  const ranked = out.map((f, i) => ({ f, i })).sort((a, b) => SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity] || BOILERPLATE.test(a.f.id) - BOILERPLATE.test(b.f.id) || areaRank(a.f.area) - areaRank(b.f.area) || a.i - b.i).map((x) => x.f);
   return {
     findings: ranked.slice(0, limit),
     notChecked,
@@ -41958,6 +41964,7 @@ function critiqueSectionOf(id) {
 }
 var SEVERITY_RANK2 = { problem: 0, attention: 1, note: 2 };
 var MAX_FINDINGS3 = 24;
+var MEANINGFUL_SHARE = 0.1;
 function pct2(x) {
   return `${Math.round(x * 100)}%`;
 }
@@ -41995,6 +42002,7 @@ function loopFindings(dominance, notChecked) {
   }
   const out = [];
   const inCharge = ranking.loops.filter((l) => l.dominantFraction > 0);
+  const meaningful = inCharge.filter((l) => l.dominantFraction >= MEANINGFUL_SHARE);
   if (inCharge.length === 0) {
     if (ranking.totalLoops === 0) {
       notChecked.push("Loop behaviour: the model has no feedback loop to rank.");
@@ -42011,12 +42019,12 @@ function loopFindings(dominance, notChecked) {
     message: `The ${typeWord(top)} loop through ${loopName(top)} was in charge for ${pct2(top.dominantFraction)} of the run.`,
     variables: top.nodeIds || []
   });
-  if (inCharge.length > 1) {
+  if (meaningful.length >= 3) {
     out.push({
       id: "loops:handover",
       area: "critique",
       severity: "note",
-      message: `Control passes between ${inCharge.length} loops during the run, so the behaviour is not the product of one mechanism.`,
+      message: `Control passes between ${meaningful.length} loops during the run, so no single loop explains the whole of it; look at when each one takes over.`,
       variables: []
     });
   }
@@ -45503,7 +45511,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.101";
+var VERSION = "0.8.102";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
@@ -48058,7 +48066,7 @@ server.registerTool("loop_check_approach", {
 }, handler((args) => checkApproach(args, FOLDER)));
 server.registerTool("loop_design_review", {
   title: "Design review",
-  description: `Is the model's design sound: its boundary, its reference mode and its structure? Returns one short, ranked list of findings with stable ids (no reference mode recorded, stocks with no flows, no feedback, inputs that follow a set path instead of responding, no notes or goals, plus the assessor's own problems), and an explicit "not checked" list. Write the review in plain English from these findings only, citing their ids; say "not checked" rather than guessing. The same list as the Design review in Loop's Run \u2192 Assess.`,
+  description: `The shorter form of loop_critique, which includes everything here and is what the app's Design review section shows: prefer loop_critique. Is the model's design sound: its boundary, its reference mode and its structure? Returns one short, ranked list of findings with stable ids (no reference mode recorded, stocks with no flows, no feedback, inputs that follow a set path instead of responding, no notes or goals, plus the assessor's own problems), and an explicit "not checked" list. Write the review in plain English from these findings only, citing their ids; say "not checked" rather than guessing. The same list as the Design review in Loop's Run \u2192 Assess.`,
   inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
   annotations: { readOnlyHint: true }
 }, handler((args) => designReview(args, FOLDER)));

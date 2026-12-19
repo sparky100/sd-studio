@@ -9,8 +9,6 @@ import { useSimulation } from './useSimulation.js';
 import { runConfigFor } from './FitToDataPanel.jsx';
 import { callLLM, isAiConfigured } from '../../llm/apiClient.js';
 import { buildAssessmentPrompt, parseAssessmentNarration } from '../../llm/assessmentNarration.js';
-import { designReviewFacts } from '../../engine/designReview.js';
-import { buildDesignReviewPrompt, parseDesignReview } from '../../llm/designReviewNarration.js';
 import { critiqueFacts, critiqueDominance } from '../../engine/modelCritique.js';
 import { buildCritiquePrompt, parseCritique } from '../../llm/modelCritiqueNarration.js';
 
@@ -74,9 +72,6 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   const [narration, setNarration] = useState(null);
   const [narrationError, setNarrationError] = useState(null);
   const [narrating, setNarrating] = useState(false);
-  const [review, setReview] = useState(null);
-  const [reviewError, setReviewError] = useState(null);
-  const [reviewing, setReviewing] = useState(false);
   const [critiqueText, setCritiqueText] = useState(null);
   const [critiqueError, setCritiqueError] = useState(null);
   const [critiquing, setCritiquing] = useState(false);
@@ -121,27 +116,10 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
     }
   }
 
-  // The design review reads the same findings the verdicts above show, plus
-  // the few design facts nothing else states. Deterministic list first; the
-  // AI write-up is optional and may only cite it.
-  const design = useMemo(() => designReviewFacts(model, { assessment, result }), [model, assessment, result]);
-
-  async function reviewDesign() {
-    setReviewing(true);
-    setReviewError(null);
-    try {
-      const text = await callLLM(buildDesignReviewPrompt(model, design), 600);
-      setReview(parseDesignReview(text, design.findings));
-    } catch (e) {
-      setReviewError(e?.message || 'Review unavailable. Try again.');
-    } finally {
-      setReviewing(false);
-    }
-  }
-
-  // The critique against the method reads the same findings plus which loop
-  // was in charge. The loop analysis is only worked out once the fold is open.
-  const critiqueOpen = !!openKeys.critique;
+  // The design review is the critique against the method: the boundary,
+  // reference mode and structure findings, the verdicts' findings and which
+  // loop was in charge, in one list. The loop analysis is only worked out once the fold is open.
+  const critiqueOpen = !!openKeys.design;
   const critique = useMemo(() => {
     if (!critiqueOpen) return null;
     return critiqueFacts(model, { assessment, result, dominance: critiqueDominance(model, result) });
@@ -266,53 +244,9 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
       <Fold
         testId="design-review"
         title="Design review"
-        open={!!openKeys.design}
-        onToggle={() => toggleKey('design')}
-        right={<span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>Is the boundary, the reference mode and the structure right? Ranked, and limited to what the app can check.</span>}
-      >
-      {openKeys.design && <div style={{ paddingLeft: 18, paddingBottom: t.space.sm }}>
-        {design.findings.filter(f => f.area !== 'quality').map(f => (
-          <div key={f.id} style={{ fontSize: t.fontSize.sm, color: d.text, padding: '2px 0' }}>
-            <span style={{ ...mutedStyle, marginRight: t.space.xs }}>{f.area}</span>{f.message}
-          </div>
-        ))}
-        {design.findings.some(f => f.area === 'quality') && <div style={mutedStyle}>The findings above (runnability, numerics, evidence) are part of this review too.</div>}
-        {design.facts.omitted > 0 && <div style={mutedStyle}>{`and ${design.facts.omitted} more`}</div>}
-        <div style={{ ...mutedStyle, marginTop: t.space.xs }}>Not checked: {design.notChecked.join(' ')}</div>
-        {isAiConfigured() && design.findings.length > 0 && (
-          <div style={{ marginTop: t.space.sm }}>
-            <button
-              type="button"
-              onClick={reviewDesign}
-              disabled={reviewing}
-              data-testid="design-review-button"
-              style={{
-                padding: '4px 10px', minHeight: '28px', cursor: reviewing ? 'default' : 'pointer',
-                fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
-                border: `1px solid ${d.border}`, background: 'none', color: d.text,
-              }}
-            >{reviewing ? 'Reviewing…' : review ? 'Review again' : 'Write the design review'}</button>
-            {reviewError && <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{reviewError}</div>}
-            {review && review.paragraphs.map((p, i) => (
-              <div key={i} style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.normal }}>
-                {p.text}
-                <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
-              </div>
-            ))}
-            {review && review.paragraphs.length === 0 && (
-              <div style={{ ...mutedStyle, marginTop: t.space.xs }}>No write-up available. The list above stands on its own.</div>
-            )}
-          </div>
-        )}
-      </div>}
-      </Fold>
-
-      <Fold
-        testId="model-critique"
-        title="Critique against the method"
         open={critiqueOpen}
-        onToggle={() => toggleKey('critique')}
-        right={<span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>Purpose, boundary, reference mode, feedback, behaviour and testing, from the findings above and nothing else.</span>}
+        onToggle={() => toggleKey('design')}
+        right={<span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>Is the design right? Purpose, boundary, reference mode, feedback, behaviour and testing, ranked, and limited to what the app can check.</span>}
       >
       {critiqueOpen && critique && <div style={{ paddingLeft: 18, paddingBottom: t.space.sm }}>
         {critique.sections.map(sec => (
@@ -342,7 +276,7 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
                 fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
                 border: `1px solid ${d.border}`, background: 'none', color: d.text,
               }}
-            >{critiquing ? 'Writing…' : critiqueText ? 'Write again' : 'Write the critique'}</button>
+            >{critiquing ? 'Writing…' : critiqueText ? 'Write again' : 'Write the design review'}</button>
             {critiqueError && <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{critiqueError}</div>}
             {critiqueText && critiqueText.paragraphs.map((p, i) => (
               <div key={i} data-testid="critique-paragraph" style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.normal }}>

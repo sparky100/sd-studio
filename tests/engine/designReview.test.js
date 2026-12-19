@@ -56,6 +56,52 @@ describe('designReviewFacts', () => {
   });
 });
 
+describe('designReviewFacts tuning on real models', () => {
+  const byName = n => referenceModels.find(r => (r.name || r.model?.name) === n);
+  test('never reports a "no delay" finding, on a model without delays or an oscillator', () => {
+    for (const r of referenceModels) {
+      expect(designReviewFacts(r.model || r).findings.map(f => f.id)).not.toContain('structure:no-delays');
+    }
+  });
+
+  const drive = (name) => ({
+    name: 'Driven',
+    stocks: [{ id: 's', name: 'Stock', initialValue: '1' }],
+    flows: [{ id: 'f', name: 'inflow', equation: `${name} + 0 * Stock`, destStockId: 's', sourceStockId: null }],
+    auxiliaries: [{ id: 'a', name, equation: 'RAMP(1, 0)' }],
+    constants: [],
+  });
+  test('a set-path input is worded in the singular and flagged', () => {
+    const f = designReviewFacts(drive('demand_path')).findings.find(x => x.id === 'boundary:set-path-inputs');
+    expect(f?.message).toMatch(/'demand_path' follows a set path .* and feeds a stock/);
+  });
+  test('a clock is not reported as a boundary choice', () => {
+    expect(designReviewFacts(drive('calendar_year')).findings.map(f => f.id)).not.toContain('boundary:set-path-inputs');
+  });
+
+  test('boilerplate notes rank after findings specific to the model', () => {
+    const ids = designReviewFacts(bare).findings.filter(f => f.severity === 'note').map(f => f.id);
+    expect(ids.indexOf('boundary:no-notes')).toBeGreaterThan(-1);
+    const attention = designReviewFacts(bare).findings.filter(f => f.severity === 'attention').map(f => f.id);
+    expect(attention.indexOf('reference:none')).toBe(attention.length - 1);
+  });
+
+  test('evidence coverage and warnings are one finding', () => {
+    const assessment = { findings: [
+      { id: 'substantiated:coverage', severity: 'attention', message: 'Nothing in the model is backed.', variables: [], detail: { backed: 0 } },
+      { id: 'substantiated:evidence-warnings', severity: 'attention', message: '3 evidence warnings, e.g. "x".', variables: [], detail: { warningCount: 3 } },
+    ] };
+    const f = designReviewFacts(bare, { assessment }).findings;
+    expect(f.map(x => x.id)).not.toContain('substantiated:evidence-warnings');
+    expect(f.find(x => x.id === 'substantiated:coverage').message).toMatch(/It also has 3 evidence warnings\./);
+  });
+
+  test('broken references are called a model error, not weak evidence', () => {
+    const assessment = { findings: [{ id: 'substantiated:evidence-warnings', severity: 'attention', message: '2 evidence warnings, e.g. "Backing link \'b\': targetId \'c\' does not match any causal_link.".', variables: [], detail: { warningCount: 2 } }] };
+    expect(designReviewFacts(bare, { assessment }).findings.find(x => x.id === 'substantiated:evidence-warnings').message).toMatch(/model error, not weak evidence/);
+  });
+});
+
 describe('design review narration', () => {
   const review = designReviewFacts(bare);
   test('the prompt carries ids, areas and the not-checked list', () => {
