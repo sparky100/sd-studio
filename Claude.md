@@ -318,6 +318,7 @@ complete. Not just npm test — npm run bench specifically.
 - Write a Vitest test for every new engine function before the function is used
 - Update docs/performance-envelope.md when benchmark results change
 - Update AGENTS.md at the end of every sprint with decisions made
+- Post a short proposal and wait for approval before changing how an existing feature behaves, overlaps another feature, or what a user sees (see AGENTS.md "Working rule")
 
 ### NEVER DO
 - eval(), new Function(), or any dynamic code execution in src/engine/

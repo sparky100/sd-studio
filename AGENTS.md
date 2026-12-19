@@ -1,3 +1,18 @@
+## Working rule: propose before changing how a feature behaves
+**Date:** December 2026 | **Status:** In force (Simon's rule)
+
+Take care when proposing and implementing. Before changing how an existing
+feature behaves, where it overlaps another feature, or what a user sees, post a
+short proposal and wait for approval before changing code.
+- **The proposal** is short: the problem, the options, a recommendation, and
+  the effect on the UI, the MCP tools and the capability register (docs/capability-register.md).
+- **No proposal needed** for a small bug fix, a test, or a docs fix that was
+  clearly asked for.
+- **Not approved is not started:** a proposal that has had no answer stays a
+  proposal; do not build the recommended option meanwhile.
+
+---
+
 ## DATA(series): imported series drive equations (ADR-047, slice 1)
 **Date:** December 2026 | **Status:** Complete (built on PR #521's Excel and dated CSV import)
 
