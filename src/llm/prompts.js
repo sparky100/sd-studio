@@ -326,9 +326,20 @@ Question: ${question}`;
 // anything naming a variable the model doesn't have).
 export function buildExperimentProposalsPrompt(model, results, extras = {}) {
   const grounding = buildAnalysisGrounding(model, results, extras);
+  // Each override-able variable with its current value and the range its
+  // author gave it, so a proposed value is one the model can mean.
+  const describeOverridable = v => {
+    const value = typeof v.value === 'object' ? null : (v.value ?? v.initialEquation);
+    const bits = [];
+    if (value !== undefined && value !== null && value !== '') bits.push(`now ${value}`);
+    if (v.isBoolean) bits.push('on/off switch: 0 or 1 only');
+    else if (v.min !== undefined && v.min !== null && v.min !== '' && v.max !== undefined && v.max !== null && v.max !== '') bits.push(`allowed ${v.min} to ${v.max}`);
+    else if (v.nonNegative) bits.push('cannot be negative');
+    return bits.length ? `${v.name} (${bits.join(', ')})` : v.name;
+  };
   const overridables = [
-    ...(model.constants || []).map(c => c.name),
-    ...(model.stocks || []).map(s => s.name),
+    ...(model.constants || []).map(describeOverridable),
+    ...(model.stocks || []).map(describeOverridable),
   ];
   const outputs = [
     ...(model.stocks || []).map(s => s.name),
@@ -342,7 +353,7 @@ Based on this run, propose up to 3 concrete experiments that would most change t
 Schema: [{"kind": "sensitivity"|"scenario", "title": "≤10 words", "why": "1-2 sentences citing numbers/times from this run", "parameter": "<exact variable name>", "min": <number>, "max": <number>, "output": "<exact variable name>", "overrides": [{"variable": "<exact variable name>", "value": <number>}], "description": "<one sentence for the scenario>"}]
 - For "sensitivity": set "parameter", "min", "max" and "output". Omit "overrides"/"description".
 - For "scenario": set "overrides" (1-4 entries) and "description". Omit "parameter"/"min"/"max"/"output".
-- "parameter"/"overrides[].variable" MUST be one of these override-able variables: ${overridables.join(', ') || '(none)'}.
+- "parameter"/"overrides[].variable" MUST be one of these override-able variables, written as the bare name before the brackets: ${overridables.join('; ') || '(none)'}. Stay inside a variable's allowed range or switch positions; the app pulls anything outside back in.
 - "output" MUST be one of these variables: ${outputs.join(', ') || '(none)'}.
 - Pick ranges/first values that probe the behaviour (e.g. 0.5x-2x of the current value), not cosmetic nudges.
 

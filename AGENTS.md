@@ -245,6 +245,23 @@ unchanged. Test: `AssessPanel.test.jsx` (folded verdict has no count line). UI o
 
 ---
 
+## Experiment proposals stay inside the range the model allows
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The proposals prompt gave only names, and
+`resolveExperiments` accepted any range, so an AI could sweep a fraction to 150%
+or put 0.5 on an on/off switch; a parameter at zero fell back to a 0-to-0 sweep.
+- The prompt lists each override-able variable with its value and allowed range
+  ("share (now 0.4, allowed 0.1 to 0.9)", "on/off switch: 0 or 1 only", "cannot
+  be negative").
+- `resolveExperiments` pulls a sweep and scenario overrides inside the constant's
+  own min and max, rounds a switch to 0 or 1, floors a non-negative stock at 0,
+  turns a sweep wholly outside the range into the range itself, and gives a zero
+  parameter a 0-to-1 sweep.
+Prompt and pure resolver only, no MCP bump. Tests: `experimentProposals.test.js` (+6).
+
+---
+
 ## Prompt alignment: one set of rules across the pack, Describe, Interview and the MCP
 **Date:** December 2026 | **Status:** Complete
 
