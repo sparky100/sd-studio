@@ -1,6 +1,6 @@
 # ADR-047: Spreadsheet and External Data Input — Data Lives in Evidence Records
 
-**Status:** Proposed
+**Status:** Proposed. Slice 3 (`.xlsx` upload with a sheet picker) and the dated-CSV part of slice 2 are built (December 2026); `DATA()` is not.
 **Date:** October 2026
 **Implements:** CA-11 (closed world: no Excel, no external data source), first slices
 

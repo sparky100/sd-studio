@@ -1,5 +1,5 @@
 {
-  "version": "0.8.98",
-  "notes": "A goal with a measure Loop does not know is reported as not scored, not read as the final value.",
-  "serverSha256": "31e141a390f718419e1a1a059dd99ef2cc720634cdb897472296a61dceabee3e"
+  "version": "0.8.99",
+  "notes": "New built-in template, Spreadsheet Import Walkthrough: Streaming Subscribers (Excel and dated CSV import, then Fit to data and Calibrate). No tool changed.",
+  "serverSha256": "f58bec67ee512e9414a9593cab35882348c881e625334ba2149f7ac2a54891a1"
 }

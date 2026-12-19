@@ -42842,6 +42842,169 @@ Press **Apply these values to the model**, then **Re-run and check the fit**. Th
     experimentDefaults: { stopTime: 36, dt: 0.25, timeUnit: "months", integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["customers", "potential_customers", "adoption"] }
   },
   {
+    id: "ref-spreadsheet-import-walkthrough",
+    name: "Spreadsheet Import Walkthrough: Streaming Subscribers",
+    tags: ["marketing", "calibration", "tutorial", "data"],
+    description: "A worked example of bringing an Excel workbook into Loop. A streaming service has two years of monthly figures (subscribers and cancellations) in a spreadsheet. The model already holds them as evidence; follow the notes to download the sample workbook, import it again with its dates, then fit and calibrate the model to it.",
+    notes: `## What this example is for
+
+It shows how to get numbers out of a spreadsheet and in front of the model: **upload an Excel file (or a CSV), choose the sheet and columns, and let Loop turn the dates into model time**. After that the numbers work like any other data in Loop: Fit to data, Calibrate and the chart overlays all read them. It takes about ten minutes.
+
+**The situation.** A streaming service launched in a region of **40,000 households** and started with about 800 subscribers. For 24 months you have a workbook with a **Month** column, a **Subscribers** column and a **Cancellations** column. The model explains growth with three rates that start as rough guesses:
+
+- **advertising_effect**: the share of non-subscribers who sign up each month because of advertising alone.
+- **word_of_mouth**: how strongly existing subscribers bring in new ones.
+- **churn_rate**: the share of subscribers who cancel each month.
+
+**How the model works.** Two stocks, **potential_subscribers** and **subscribers**, with **sign_ups** moving households one way and **cancellations** moving them back. Word of mouth is a **reinforcing** loop (more subscribers bring in more subscribers); running out of potential subscribers is **balancing**; and cancellations are a second **balancing** loop (more subscribers means more cancellations). Because people who cancel go back into the pool and can sign up again, there is also a reinforcing **recycling** loop through all four elements.
+
+The model is in calendar mode: it starts on **1 January 2024** and its time unit is **months**. That is what lets dates in a spreadsheet land in the right place.
+
+## Step 1: Get the sample workbook
+
+The workbook is **streaming-subscribers.xlsx**, at **/samples/streaming-subscribers.xlsx** on this site (or in the repository under public/samples). It has two sheets: **Read me** (a note, no data) and **Monthly data** (the three columns). The figures are illustrative.
+
+## Step 2: Look at the data the model already holds
+
+Open **Design \u2192 Define \u2192 Evidence**. There are two data records: **Monthly subscribers** (attached to the **subscribers** stock) and **Monthly cancellations** (attached to the **cancellations** flow). Each is a table of time and value. The time is in months from 1 January 2024: the first of each month is 0, about 1.02, about 1.97 and so on, because months are not all the same length.
+
+## Step 3: Import it yourself
+
+Pick a data record and press **Import CSV / Excel**, then choose **streaming-subscribers.xlsx**. Loop reads the workbook in your browser (nothing is uploaded) and shows:
+
+- a **sheet picker**: it opens on **Monthly data**, the first sheet with a table in it, not on Read me;
+- a **time column** and a **value column**, already chosen for you: Month is recognised as dates and Subscribers as the first numbers;
+- a preview, and a count of the points it will import.
+
+Press **Import**. The points are replaced by the dated figures, converted to months since the model's start date. Choose **Cancellations** as the value column to load the second record the same way. A CSV works the same way, with any of these date styles: 2024-03-01, 01/03/2024 (day first), 1 Mar 2024 or Mar 2024.
+
+Dates need the model's **Start date** and **Time unit** (Run settings). If they are missing Loop says so, rather than guessing. Dates before the start date are left out and counted.
+
+## Step 4: Run it and see the gap
+
+Open **Run** and press **Run**, then open **Run \u2192 Fit to data**. The guesses are wrong, so the verdict reads something like *"the model is typically 46% away from the data"*, and the **Data vs model** chart shows the model drifting below the subscribers and cancellations records.
+
+## Step 5: Calibrate
+
+In **Improve the fit** tick **advertising_effect**, **word_of_mouth** and **churn_rate** (their search ranges are set; market_size is known and stays fixed) and press **Find better values**. You should get advertising_effect \u2248 0.0042, word_of_mouth \u2248 0.20 and churn_rate \u2248 0.030, with the typical gap falling from about 46% to about 1.5%. Apply them and re-run: the model line sits on both records.
+
+## What to take from it
+
+- **Dates become model time by the same rule the chart axis uses**, so a point dated 1 October 2025 sits where the chart labels October 2025.
+- **A good fit is not proof.** Two years of one region fits these rates; it does not show they are right for another market.
+- **Fitting two records at once helps.** Cancellations alone pin down churn_rate, which stops the model trading it off against word of mouth.
+- **Try your own sheet.** Put dates in one column and a measure in another, and import it into any data record.
+
+*The figures are illustrative: simulated from known rates plus a little noise, so calibration can recover them.*`,
+    stocks: [
+      { id: "potential_subscribers", name: "potential_subscribers", units: "households", initialEquation: "market_size - initial_subscribers", nonNegative: true, description: "Households in the region that are not subscribed" },
+      { id: "subscribers", name: "subscribers", units: "households", initialEquation: "initial_subscribers", nonNegative: true, description: "Households subscribed (compared with the monthly subscriber figures)" }
+    ],
+    flows: [
+      { id: "sign_ups", name: "sign_ups", units: "households/month", equation: "(advertising_effect + word_of_mouth * subscribers / market_size) * potential_subscribers", sourceStockId: "potential_subscribers", destStockId: "subscribers", biflow: false, description: "New subscribers each month: from advertising, plus word of mouth from existing subscribers" },
+      { id: "cancellations", name: "cancellations", units: "households/month", equation: "churn_rate * subscribers", sourceStockId: "subscribers", destStockId: "potential_subscribers", biflow: false, description: "Subscribers who cancel each month (compared with the monthly cancellation figures)" }
+    ],
+    auxiliaries: [],
+    constants: [
+      { id: "advertising_effect", name: "advertising_effect", units: "1/month", value: 0.012, min: 0, max: 0.03, description: "Share of non-subscribers signing up each month because of advertising (a rough guess: calibrate me)" },
+      { id: "word_of_mouth", name: "word_of_mouth", units: "1/month", value: 0.1, min: 0, max: 0.6, description: "Strength of word of mouth from existing subscribers (a rough guess: calibrate me)" },
+      { id: "churn_rate", name: "churn_rate", units: "1/month", value: 0.06, min: 0, max: 0.1, description: "Share of subscribers who cancel each month (a rough guess: calibrate me)" },
+      { id: "market_size", name: "market_size", units: "households", value: 4e4, description: "Households in the launch region (known, not calibrated)" },
+      { id: "initial_subscribers", name: "initial_subscribers", units: "households", value: 800, description: "Households subscribed on 1 January 2024 (known, from the first row of the data)" }
+    ],
+    tableFunctions: [],
+    causalLinks: [],
+    goals: [],
+    evidence: [
+      {
+        id: "ev-monthly-subscribers",
+        type: "data",
+        description: "Monthly subscribers: households subscribed on the first of each month, January 2024 to December 2025",
+        source: 'Sample workbook streaming-subscribers.xlsx, sheet "Monthly data", column "Subscribers" (illustrative data)',
+        strength: 0.8,
+        dataPoints: [
+          { time: 0, value: 784 },
+          { time: 1.019, value: 1104 },
+          { time: 1.971, value: 1493 },
+          { time: 2.99, value: 1892 },
+          { time: 3.975, value: 2423 },
+          { time: 4.994, value: 2989 },
+          { time: 5.98, value: 3664 },
+          { time: 6.998, value: 4337 },
+          { time: 8.017, value: 5238 },
+          { time: 9.002, value: 6181 },
+          { time: 10.021, value: 7299 },
+          { time: 11.006, value: 8197 },
+          { time: 12.025, value: 9728 },
+          { time: 13.043, value: 10963 },
+          { time: 13.963, value: 12515 },
+          { time: 14.982, value: 13716 },
+          { time: 15.968, value: 15508 },
+          { time: 16.986, value: 16603 },
+          { time: 17.972, value: 18316 },
+          { time: 18.99, value: 20222 },
+          { time: 20.009, value: 21526 },
+          { time: 20.994, value: 22319 },
+          { time: 22.013, value: 24086 },
+          { time: 22.998, value: 25162 }
+        ]
+      },
+      {
+        id: "ev-monthly-cancellations",
+        type: "data",
+        description: "Monthly cancellations: households cancelling in the month, January 2024 to December 2025",
+        source: 'Sample workbook streaming-subscribers.xlsx, sheet "Monthly data", column "Cancellations" (illustrative data)',
+        strength: 0.6,
+        dataPoints: [
+          { time: 0, value: 25 },
+          { time: 1.019, value: 32 },
+          { time: 1.971, value: 45 },
+          { time: 2.99, value: 59 },
+          { time: 3.975, value: 72 },
+          { time: 4.994, value: 90 },
+          { time: 5.98, value: 106 },
+          { time: 6.998, value: 133 },
+          { time: 8.017, value: 149 },
+          { time: 9.002, value: 183 },
+          { time: 10.021, value: 222 },
+          { time: 11.006, value: 250 },
+          { time: 12.025, value: 292 },
+          { time: 13.043, value: 330 },
+          { time: 13.963, value: 384 },
+          { time: 14.982, value: 407 },
+          { time: 15.968, value: 451 },
+          { time: 16.986, value: 495 },
+          { time: 17.972, value: 540 },
+          { time: 18.99, value: 600 },
+          { time: 20.009, value: 664 },
+          { time: 20.994, value: 666 },
+          { time: 22.013, value: 721 },
+          { time: 22.998, value: 734 }
+        ]
+      }
+    ],
+    assumptions: [
+      { id: "as-ss-structure", name: "Bass diffusion with cancellations", text: "Households sign up from advertising, plus word of mouth in proportion to the share of the region already subscribed. Subscribers cancel at a constant fraction each month and then rejoin the pool of potential subscribers." },
+      { id: "as-ss-market-size", name: "Market size is known", text: "The launch region has 40,000 households, treated as known and held fixed during calibration. The model states this as known; no source record is attached." },
+      { id: "as-ss-starting-guesses", name: "Rates start as rough guesses", text: "advertising_effect = 0.012, word_of_mouth = 0.1 and churn_rate = 0.06 per month are deliberately rough starting guesses for the walkthrough to calibrate against the two monthly records. Expect them to be wrong until calibrated.", contested: true }
+    ],
+    backingLinks: [
+      { id: "bl-ss-subscribers", recordType: "evidence", recordId: "ev-monthly-subscribers", targetType: "stock", targetId: "subscribers" },
+      { id: "bl-ss-cancellations", recordType: "evidence", recordId: "ev-monthly-cancellations", targetType: "flow", targetId: "cancellations" },
+      { id: "bl-ss-structure-1", recordType: "assumption", recordId: "as-ss-structure", targetType: "flow", targetId: "sign_ups" },
+      { id: "bl-ss-structure-2", recordType: "assumption", recordId: "as-ss-structure", targetType: "flow", targetId: "cancellations" },
+      { id: "bl-ss-structure-7", recordType: "assumption", recordId: "as-ss-structure", targetType: "causal_link", targetId: "__pipe__sign_ups__in" },
+      { id: "bl-ss-structure-8", recordType: "assumption", recordId: "as-ss-structure", targetType: "causal_link", targetId: "__pipe__cancellations__in" },
+      { id: "bl-ss-market-size-3", recordType: "assumption", recordId: "as-ss-market-size", targetType: "variable", targetId: "market_size" },
+      { id: "bl-ss-starting-guesses-4", recordType: "assumption", recordId: "as-ss-starting-guesses", targetType: "variable", targetId: "advertising_effect" },
+      { id: "bl-ss-starting-guesses-5", recordType: "assumption", recordId: "as-ss-starting-guesses", targetType: "variable", targetId: "word_of_mouth" },
+      { id: "bl-ss-starting-guesses-6", recordType: "assumption", recordId: "as-ss-starting-guesses", targetType: "variable", targetId: "churn_rate" }
+    ],
+    referenceModes: [],
+    graph: { nodes: {}, edges: [] },
+    experimentDefaults: { stopTime: 23, dt: 0.25, timeUnit: "months", startDate: "2024-01-01", integrationMethod: "rk4", warmupPeriod: 0, seed: null, stochasticTerms: false, outputVariables: ["subscribers", "potential_subscribers", "sign_ups", "cancellations"] }
+  },
+  {
     id: "ref-predator-prey",
     name: "Predator-Prey (Lotka-Volterra)",
     tags: ["ecology", "oscillation", "beginner"],
@@ -44622,7 +44785,7 @@ async function buildImportLink(model, { baseUrl = "", targetId = null } = {}) {
 }
 
 // src/tools.js
-var VERSION = "0.8.98";
+var VERSION = "0.8.99";
 var MAX_FILE_BYTES = 5 * 1024 * 1024;
 var MAX_STEPS = 2e5;
 var CALIBRATION_BUDGET_MS = 9e4;
