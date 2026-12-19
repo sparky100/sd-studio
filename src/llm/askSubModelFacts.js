@@ -340,6 +340,25 @@ function modelGoalLines(model, run) {
 // Facts for a question about the model as a whole: the loops that mattered in
 // the last run, headline values, goal results and the run status. Returns the
 // text and whether it holds a ranked loop list (so the structural sample can go).
+// How the model is set up to run and what checks it carries. Both are part of
+// the model, not of a run, so a question can be answered before anything has
+// been run: "what is the time unit?", "how long does it run?", "does it have
+// tests?". Results of the tests are not given; they belong to a run.
+const MAX_TEST_LABELS = 8;
+export function modelSettingsFacts(model) {
+  const ed = model?.experimentDefaults || {};
+  const real = ed.timeUnit && ed.timeUnit !== 'unitless' ? ed.timeUnit : '';
+  const nameOfVar = id => [...(model?.stocks || []), ...(model?.flows || []), ...(model?.auxiliaries || []), ...(model?.constants || [])].find(v => v.id === id)?.name || id;
+  const lines = [];
+  lines.push(`Run settings: time unit ${real || 'unitless (no real time unit is set)'}, from ${ed.startTime ?? 0} to ${ed.stopTime ?? 100}, step (dt) ${ed.dt ?? 0.25}, ${ed.integrationMethod || 'rk4'} integration${ed.startDate && real ? `, calendar start ${ed.startDate}` : ''}${ed.warmupPeriod ? `, warm-up ${ed.warmupPeriod}` : ''}.`);
+  if (ed.stopWhen && ed.stopWhen.variableId) lines.push(`The run ends early when ${nameOfVar(ed.stopWhen.variableId)} ${ed.stopWhen.operator} ${ed.stopWhen.threshold}.`);
+  const tests = (model?.tests || []).filter(Boolean);
+  lines.push(tests.length
+    ? `Tests recorded in the model (${tests.length}): ${tests.slice(0, MAX_TEST_LABELS).map(t => t.label || t.id).join('; ')}${tests.length > MAX_TEST_LABELS ? `; …and ${tests.length - MAX_TEST_LABELS} more` : ''}. Whether they pass is shown on the Tests tab after a run and is not given here.`
+    : 'The model records no tests.');
+  return lines.join('\n');
+}
+
 export function buildModelFacts(model, loops, run) {
   const out = [];
   out.push('More facts about the model as a whole, worked out by the app. They add to the structure given above.');

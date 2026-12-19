@@ -1,6 +1,6 @@
 import { buildQuestionContext } from '../engine/modelExplanation.js';
 import { buildModelAskPrompt, fenceModelContent } from './prompts.js';
-import { balanceLoops, loopMixText, buildSubModelFacts, buildModelFacts, buildVariableFacts, MAX_SHOWN_LOOPS } from './askSubModelFacts.js';
+import { balanceLoops, loopMixText, buildSubModelFacts, buildModelFacts, buildVariableFacts, modelSettingsFacts, MAX_SHOWN_LOOPS } from './askSubModelFacts.js';
 
 const PROMPT_CEILING = 28000;
 
@@ -52,6 +52,8 @@ export function prepareAsk(model, question, run = null) {
     // The ranked list replaces the structural sample, which is only a sample.
     if (ranked) context.model.loops = []; else capLoops(context.model, MAX_SHOWN_LOOPS, 'The model has');
   }
+  // How the model runs and its tests, whatever the question is about.
+  facts = facts ? `${modelSettingsFacts(model)}\n\n${facts}` : modelSettingsFacts(model);
   cap(context.model, 'evidence', context.focus ? 0 : 8);
   cap(context.model, 'assumptions', context.focus ? 0 : 8);
   cap(context.model, 'goals', 12);

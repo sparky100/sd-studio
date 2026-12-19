@@ -200,7 +200,7 @@ function MessageBubble({ role, content, d }) {
 // shortcuts footer), adapted to this codebase's tokens.js/ThemeContext.jsx
 // and React.createElement convention. Voice input (which Lens has) is
 // intentionally omitted here — out of scope for this pass.
-export function HelpAssistant({ isOpen, onClose, currentTab, currentView }) {
+export function HelpAssistant({ isOpen, onClose, currentTab, currentView, model = null }) {
   const { C: d } = useTheme();
   const aiConfigured = isAiConfigured();
   const [conversationHistory, setConversationHistory] = useState([]);
@@ -241,8 +241,10 @@ export function HelpAssistant({ isOpen, onClose, currentTab, currentView }) {
     setCurrentResponse('');
 
     const workflowMode = getWorkflowMode(currentTab, currentView);
-    const isFirstTurn = conversationHistory.length === 0;
-    const userContent = buildHelpUserMessage(userQuestion, isFirstTurn ? { workflowMode, currentTab } : {});
+    // The context goes with every question, fresh: the person may have changed
+    // tab or edited the model since the last one. The stored history keeps
+    // only the questions, so old context never piles up in it.
+    const userContent = buildHelpUserMessage(userQuestion, { workflowMode, currentTab, model: currentView === 'library' ? null : model });
 
     const newHistory = [...conversationHistory, { role: 'user', content: userQuestion }];
     setConversationHistory(newHistory);
@@ -270,7 +272,7 @@ export function HelpAssistant({ isOpen, onClose, currentTab, currentView }) {
         },
       },
     );
-  }, [conversationHistory, currentTab, currentView, isLoading, systemPrompt]);
+  }, [conversationHistory, currentTab, currentView, isLoading, systemPrompt, model]);
 
   function handleKeyDown(e) {
     if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); handleSubmit(inputValue); }

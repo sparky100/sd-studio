@@ -1,5 +1,5 @@
 {
-  "version": "0.8.98",
+  "version": "0.8.99",
   "notes": "New built-in template, Spreadsheet Import Walkthrough: Streaming Subscribers (Excel and dated CSV import, then Fit to data and Calibrate). No tool changed.",
-  "serverSha256": "63225cf0cb44eb07c9aec495aa65f303ffd0025cc9b877f135c682dc4090db1a"
+  "serverSha256": "f58bec67ee512e9414a9593cab35882348c881e625334ba2149f7ac2a54891a1"
 }

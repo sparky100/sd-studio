@@ -339,7 +339,7 @@ const growth = {
     { id: 'f_deaths', name: 'deaths', units: 'people/year', equation: 'population * population / capacity * birth_rate', sourceStockId: 's_pop', destStockId: null }],
   auxiliaries: [],
   constants: [{ id: 'c_rate', name: 'birth_rate', units: '1/year', value: 0.1, min: 0, max: 0.5 }, { id: 'c_cap', name: 'capacity', units: 'people', value: 1000 }],
-  goals: [{ id: 'g1', label: 'Population above 500', variableId: 's_pop', metric: 'final', operator: '>', target: 500 }],
+  goals: [{ id: 'g1', label: 'Population above 500', variableId: 's_pop', metric: 'stock final value', operator: '>', target: 500 }],
   experimentDefaults: { startTime: 0, stopTime: 50, dt: 0.25, timeUnit: 'years' },
 };
 
