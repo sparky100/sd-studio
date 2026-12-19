@@ -15,7 +15,7 @@
 
 import { equationGrammarRules } from '../../llm/prompts.js';
 import { resolveName, equationRef, equationNamesBlock, fixEquationNames, modelNames } from './equationNames.js';
-import { findPlaceholders, findGivenValues, buildModelContext, isPlaceholder } from './addEquations.js';
+import { findPlaceholders, findGivenValues, buildModelContext, isPlaceholder, realTimeUnit, transcriptBlock } from './addEquations.js';
 
 const KIND_KEYS = [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'auxiliary'], ['constants', 'constant']];
 
@@ -68,19 +68,20 @@ export function buildEquationPatchPrompt(model, { transcriptLines = [], errors =
   const context = buildModelContext(model);
   const parts = [
     `You are completing a Loop system dynamics model whose structure is already fixed. Respond ONLY with one JSON object, no preamble and no markdown fences. You may not change the structure: you are filling in numbers and equations.`,
-    `Time unit: ${model?.experimentDefaults?.timeUnit || 'not set'}. Run: ${model?.experimentDefaults?.startTime ?? 0} to ${model?.experimentDefaults?.stopTime ?? '?'}, step ${model?.experimentDefaults?.dt ?? '?'}.`,
+    `Time unit: ${realTimeUnit(model) || 'not set (unitless)'}. Run: ${model?.experimentDefaults?.startTime ?? 0} to ${model?.experimentDefaults?.stopTime ?? '?'}, step ${model?.experimentDefaults?.dt ?? '?'}.`,
     `TO FILL IN (${fill.length}): write an equation for each flow and auxiliary, a starting amount (initialEquation) for each stock, and a value for each constant, with units wherever they are missing.\n${fill.join('\n')}`,
     kept.length ? `ALREADY GIVEN — read-only, use them in your equations but never change them:\n${kept.join('\n')}${given.length > 150 ? `\n- … ${given.length - 150} more` : ''}` : '',
     equationNamesBlock(model),
     context,
-    transcriptLines.length ? `What the person said in the interview:\n${transcriptLines.join('\n')}` : '',
+    transcriptBlock(transcriptLines),
     `RULES:
 - Refer to variables by their exact name as listed under EQUATION NAMES, including capitals; a name with spaces is written in double quotes with its spaces ("Training load"), never with underscores. Only names listed above, TIME, or constants you add under "newConstants" may appear in an equation.
 - No hard-coded numbers in an equation except trivial 0 and 1 (and unit-free structure such as "x / 2" is still a number: name it). Every rate, fraction, time constant, target and threshold is a constant with units and a real-world meaning, in "newConstants" if it does not exist yet. Give "min" and "max" for any constant that is uncertain.
 - A flow that drains a stock is first-order (stock / time or stock * fraction), so the stock cannot be overdrawn. Use XIDZ or ZIDZ where a denominator can reach zero and MIN/MAX for physical limits. Decisions read perceived values, not true ones, when information arrives late. Avoid on/off switches on a rate whose condition depends on the stock it changes.
 - Give a nested sub-calculation (three or more operands, or an operation inside an operation inside an operation) its own named auxiliary instead of burying it in one formula; a long flat sum is fine. Add such a helper only under "newConstants" if it is a number; if it needs a new auxiliary, describe it under "structureProblems" rather than adding it.
 - When the question compares policies, choose starting values that put the model in equilibrium, so differences come from the policy and not from start-up transients.
-- Equations must be dimensionally consistent: a flow is the stock's units per ${model?.experimentDefaults?.timeUnit || 'time unit'}.
+- Equations must be dimensionally consistent: a flow is the stock's units per ${realTimeUnit(model) || 'time unit'}.${realTimeUnit(model) ? '' : ' This model has no real time unit (it is unitless), so you cannot set one here: write flow units as "<stock units>/time" and add one entry to "parameterGuesses" saying a real time unit should be set in Run settings, because the per-time units checks only run with one.'}
+- Each equation must agree with the signs shown against its inputs: an input marked (+) must raise the element when it rises, one marked (-) must lower it, and an input with no sign is yours to decide. If the structure's sign looks wrong for what the element should do, keep the equation consistent with the sign and describe the doubt under "structureProblems" rather than contradicting the link.
 - Choose values that make the run reproduce the behaviour listed above, for the feedback reasons the structure gives. Use any number the person gave, and any assumption or note above, exactly.
 - Do not rename, add or delete stocks, flows, auxiliaries or links, and do not change kinds, sources, destinations, sub-models or anything under ALREADY GIVEN. If the structure looks wrong (a rate that should be a flow, a stock with no flow, a missing quantity), do not fix it: describe each problem in one short sentence under "structureProblems".`,
     equationGrammarRules(),
