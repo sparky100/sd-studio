@@ -126,7 +126,7 @@ describe('parseExperimentProposals', () => {
 describe('buildExperimentProposalsPrompt', () => {
   test('offers the model\'s own override-able and output variable names', () => {
     const p = buildExperimentProposalsPrompt(model, { timeAxis: [0], timeSeries: {}, warnings: [] });
-    expect(p).toContain('override-able variables, written as the bare name before the brackets: p (now 0.03); m (now 0.4); Customers (now 0)');
+    expect(p).toContain('OVERRIDE-ABLE (separated by semicolons):\n<model_content>\np (now 0.03); m (now 0.4); Customers (now 0)\n</model_content>');
     expect(p).toContain('"kind": "sensitivity"|"scenario"');
     expect(p).toContain('Customers');
   });

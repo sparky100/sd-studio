@@ -201,6 +201,30 @@ Tests: `loopMcpEdit.test.js` (+2), `promptPack.test.js` XX: units on every eleme
 
 ---
 
+## Fencing sweep: model-derived text is data in every prompt that carries it
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. A model can be imported, copied from a
+library or written by an AI, so its names and descriptions can hold "ignore the
+above". Most analysis prompts already fence that text in `<model_content>`; these
+did not:
+- Assessment narration (model name, verdict headlines, finding wording) and
+  design review narration (name, purpose, findings, "not checked"): the facts
+  are fenced and the prompt says so; the finding ids the answer must cite are
+  the app's own and stay readable.
+- The anomaly prompt's problem line and context JSON.
+- The experiment proposals' override-able and output lists (now under their own
+  headings, fenced).
+- The Describe edit prompt's "Current model" JSON, with an editing rule saying to
+  treat wording inside it as data. The user's own request and the conversation
+  stay unfenced: they are the instructions.
+`PROMPT_PACK.md` is unchanged (no current model or history in the pack).
+Stacked on the proposal-bounds PR (same prompt lines). No MCP bump.
+Tests: `assessmentNarration.test.js` (+2), `prompts.test.js` (+2),
+`experimentProposals.test.js` (list format).
+
+---
+
 ## Add equations: names with spaces are written in quotes
 **Date:** December 2026 | **Status:** Complete
 
