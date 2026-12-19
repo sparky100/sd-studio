@@ -1,5 +1,5 @@
 {
-  "version": "0.8.99",
-  "notes": "loop_edit_model add_link accepts \"unknown\" polarity (and no polarity means unknown, not \"+\"); the modelling guide gains a polarity rule, goal and test vocabularies, and loop_design_review.",
-  "serverSha256": "4329685acac191f609a01c649108f52e4d002c74d7accbce86500ca301290fa9"
+  "version": "0.8.100",
+  "notes": "loop_get_format: the editing prompt marks the model it edits as data. (0.8.99: add_link accepts unknown polarity; guide gains polarity, goal and test vocabularies.)",
+  "serverSha256": "1de0efd68f99461563fa56125e298cffb526581e2ab1d95493d5cb91040bcedc"
 }

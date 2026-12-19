@@ -219,7 +219,9 @@ did not:
   treat wording inside it as data. The user's own request and the conversation
   stay unfenced: they are the instructions.
 `PROMPT_PACK.md` is unchanged (no current model or history in the pack).
-Stacked on the proposal-bounds PR (same prompt lines). No MCP bump.
+MCP 0.8.100: the bundled server carries `buildAIDesignerPrompt`, so the change
+needs a repack. Built on top of the MCP guide PR (0.8.99) and the proposal-bounds
+PR (same prompt lines).
 Tests: `assessmentNarration.test.js` (+2), `prompts.test.js` (+2),
 `experimentProposals.test.js` (list format).
 
