@@ -1,3 +1,37 @@
+## Excel and dated CSV import in the data-points editor (ADR-047, first slice)
+**Date:** December 2026 | **Status:** Complete
+
+Numbers kept in a spreadsheet had to be pasted as time/value pairs, and a date
+column (`2026-10-01`) parsed as the number 2026. The data-points editor
+(Define evidence, the Inspector, reference-mode sketches) now has **Import
+CSV / Excel**.
+- **`spreadsheetImport.js`** (pure): reads a CSV (RFC 4180 parser) or an
+  `.xlsx` (`read-excel-file`, loaded only when an `.xlsx` is opened, so it is
+  its own chunk and the main bundle is unchanged), skips title rows, finds the
+  header, types each column (date / number / text) and builds `{ time, value }`
+  points. Dates (Excel date cells, ISO, day-first `01/10/2026`, `1 Oct 2026`,
+  `Oct 2026`) become model time with the same fixed day-lengths as
+  `calendarTime.js`, so a point lands where the chart axis labels it. Plain
+  numbers are never dates. Rows before the start date are left out and
+  counted; a repeated date keeps its last value; blanks and text are skipped
+  and counted.
+- **`DataImportPanel.jsx`**: sheet picker (opens on the first sheet with a
+  table, not a Read me sheet), time and value column pickers (suggested), a
+  count and first/last point, then Import or Cancel. Dates on a model with no
+  Start date and calendar Time unit are an error that says what to set.
+- Points keep the `{ time, value }` shape, so Fit to data, Calibrate and the
+  chart overlays need no change. No engine change.
+- New template **Spreadsheet Import Walkthrough: Streaming Subscribers** with
+  a sample workbook (`public/samples/streaming-subscribers.xlsx`) and notes;
+  its data is exactly what importing the workbook gives (tested). MCP 0.8.98
+  (the template is bundled; no tool changed).
+Not in this slice: `DATA()` in equations, provenance fields (`import`, `asOf`),
+aggregation, staleness warnings, URL refresh, MCP file import.
+Tests: `spreadsheetImport.test.js`, `DataPointsEditor.import.test.jsx`,
+`spreadsheetImportWalkthrough.test.js`.
+
+---
+
 ## Explore loop (desktop): side boxes clear of their neighbours, long loops drawn like rings
 **Date:** December 2026 | **Status:** Complete
 

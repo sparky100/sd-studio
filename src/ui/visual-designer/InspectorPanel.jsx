@@ -183,6 +183,7 @@ export function BackingSection({ model, onChange, d, inStyle, Field, targetType,
                     onChange={pts => updateEvidence(ev.id, { dataPoints: pts })}
                     label="Empirical data"
                     stopTime={model.experimentDefaults?.stopTime}
+                    experimentDefaults={model.experimentDefaults}
                   />
                 )}
                 {backCount > 1 && <div style={{ fontSize: '10px', color: d.textMuted, marginTop: '2px' }}>Also backs {backCount - 1} other element{backCount - 1 === 1 ? '' : 's'}</div>}
@@ -525,6 +526,7 @@ export default function InspectorPanel({ selectedId, selectedType, selectedLoop 
             onChange={pts => updateRM({ sketchData: pts })}
             label="Sketch points"
             stopTime={model.experimentDefaults?.stopTime}
+            experimentDefaults={model.experimentDefaults}
           />,
         )}
 

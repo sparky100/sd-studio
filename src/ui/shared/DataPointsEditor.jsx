@@ -1,16 +1,20 @@
 import React, { useRef, useState } from 'react';
 import t from './tokens.js';
 import { useTheme } from './ThemeContext.jsx';
-import { parseTimeSeriesCsv, timeSeriesToCsv } from './csvParse.js';
+import { timeSeriesToCsv } from './csvParse.js';
+import { readWorkbook, readFileText, rowsFromCsvText, isExcelFile } from './spreadsheetImport.js';
+import DataImportPanel from './DataImportPanel.jsx';
 import { IconFile, IconDownload } from './Icon.jsx';
 
 // Reusable inline editor for an array of {time, value} points.
 // Used for evidence dataPoints and reference-mode sketchData.
 // Provides: point table, CSV import, CSV export, mini sparkline preview.
-export default function DataPointsEditor({ points = [], onChange, label = 'Data points', stopTime }) {
+export default function DataPointsEditor({ points = [], onChange, label = 'Data points', stopTime, experimentDefaults }) {
   const { C: d } = useTheme();
   const csvRef = useRef(null);
   const [csvMsg, setCsvMsg] = useState(null);
+  // A file waiting for its columns to be chosen: { fileName, sheets }.
+  const [pending, setPending] = useState(null);
 
   const inStyle = {
     width: '100%', boxSizing: 'border-box', padding: '4px 6px',
@@ -33,13 +37,26 @@ export default function DataPointsEditor({ points = [], onChange, label = 'Data 
     onChange(points.filter((_, i) => i !== idx));
   }
 
-  function handleImport(text) {
-    const data = parseTimeSeriesCsv(text);
-    if (data.length === 0) {
-      setCsvMsg({ ok: false, text: 'No valid numeric time/value rows found.' });
-      return;
+  async function handleFile(file) {
+    setCsvMsg(null);
+    try {
+      let sheets;
+      if (isExcelFile(file)) {
+        sheets = await readWorkbook(file);
+        if (sheets.length === 0) throw new Error('empty');
+      } else {
+        const text = await readFileText(file);
+        sheets = [{ name: file.name, rows: rowsFromCsvText(text) }];
+      }
+      setPending({ fileName: file.name, sheets });
+    } catch {
+      setCsvMsg({ ok: false, text: isExcelFile(file) ? 'Could not read this Excel file. Only .xlsx workbooks are supported (save older .xls files as .xlsx).' : 'Failed to read file.' });
     }
+  }
+
+  function applyImport(data) {
     onChange(data);
+    setPending(null);
     setCsvMsg({ ok: true, text: `Imported ${data.length} points.` });
   }
 
@@ -87,6 +104,13 @@ export default function DataPointsEditor({ points = [], onChange, label = 'Data 
         {spark}
       </div>
 
+      {pending && (
+        <DataImportPanel
+          sheets={pending.sheets} fileName={pending.fileName} experimentDefaults={experimentDefaults}
+          onImport={applyImport} onCancel={() => setPending(null)}
+        />
+      )}
+
       <table style={{ width: '100%', borderCollapse: 'collapse', marginBottom: t.space.sm, fontSize: t.fontSize.xs }}>
         <thead>
           <tr>
@@ -123,25 +147,18 @@ export default function DataPointsEditor({ points = [], onChange, label = 'Data 
           + Add row
         </button>
         <button onClick={() => csvRef.current?.click()} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: t.fontSize.xs, color: d.accent, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: 'pointer' }}>
-          <IconFile size={12} />Import CSV
+          <IconFile size={12} />Import CSV / Excel
         </button>
         <button onClick={handleExport} disabled={points.length === 0} style={{ display: 'flex', alignItems: 'center', gap: '5px', fontSize: t.fontSize.xs, color: points.length ? d.accent : d.textMuted, background: 'none', border: `1px solid ${d.border}`, borderRadius: t.radius.sm, padding: '4px 8px', cursor: points.length ? 'pointer' : 'default' }}>
           <IconDownload size={12} />Export CSV
         </button>
         <input
-          ref={csvRef} type="file" accept=".csv"
+          ref={csvRef} type="file" accept=".csv,.tsv,.txt,.xlsx"
           style={{ display: 'none' }}
           onChange={e => {
             const file = e.target.files?.[0];
-            if (!file) return;
-            const reader = new FileReader();
-            reader.onload = ev => {
-              const text = ev.target?.result;
-              if (typeof text !== 'string') { setCsvMsg({ ok: false, text: 'Failed to read file.' }); return; }
-              handleImport(text);
-            };
-            reader.readAsText(file);
             e.target.value = '';
+            if (file) handleFile(file);
           }}
         />
         {csvMsg && <span style={{ fontSize: t.fontSize.xs, color: csvMsg.ok ? d.success : d.danger }}>{csvMsg.text}</span>}

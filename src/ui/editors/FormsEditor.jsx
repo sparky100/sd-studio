@@ -1256,7 +1256,7 @@ export default function FormsEditor({ model, onChange, focusVariableId, focusFor
                 ),
                 record.type === 'data' && React.createElement(DataPointsEditor, {
                   points: record.dataPoints || [], onChange: pts => updateRecord(activeTab, record.id, { dataPoints: pts }),
-                  label: 'Empirical data', stopTime: model.experimentDefaults?.stopTime,
+                  label: 'Empirical data', stopTime: model.experimentDefaults?.stopTime, experimentDefaults: model.experimentDefaults,
                 }),
               )
             : React.createElement('label', { style: { display: 'flex', alignItems: 'center', gap: t.space.xs, cursor: 'pointer', color: record.contested ? d.warning : d.text, fontSize: t.fontSize.sm } },

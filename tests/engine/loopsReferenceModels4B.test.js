@@ -50,6 +50,9 @@ describe('detectLoops on reference models (pinned counts)', () => {
     'SIR Epidemic': { reinforcing: 2, balancing: 4 },
     'Bass Diffusion': { reinforcing: 1, balancing: 1 },
     'Fit to Data Walkthrough: Meal-Kit Adoption': { reinforcing: 1, balancing: 1 }, // same structure as Bass
+    // Word of mouth (R), depletion (B), cancellations (B), and cancelled
+    // subscribers rejoining the pool and signing up again (R).
+    'Spreadsheet Import Walkthrough: Streaming Subscribers': { reinforcing: 2, balancing: 2 },
     'Predator-Prey (Lotka-Volterra)': { reinforcing: 2, balancing: 3 },
     'Inventory Oscillation (Stock Management)': { reinforcing: 0, balancing: 4 },
     'Workforce Pipeline': { reinforcing: 0, balancing: 3 },
