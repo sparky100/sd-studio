@@ -96,6 +96,15 @@ describe('applyEdits', () => {
     expect(() => applyEdits(model, [{ op: 'remove_link', from: 'customers', to: 'market_size' }])).toThrow(EditError);
   });
 
+  test('add_link takes "unknown", defaults to unknown rather than "+", and refuses anything else', () => {
+    const sign = polarity => applyEdits(withExtras(), [{ op: 'add_link', from: 'customers', to: 'adoption', ...(polarity === undefined ? {} : { polarity }) }]).model.causalLinks.find(l => l.fromId === 'customers' && l.toId === 'adoption').polarity;
+    expect(sign('unknown')).toBe('unknown');
+    expect(sign(undefined)).toBe('unknown');
+    expect(sign('-')).toBe('-');
+    expect(sign('\u2212')).toBe('-');
+    expect(() => sign('maybe')).toThrow(EditError);
+  });
+
   test('an unknown op lists the ones there are', () => {
     expect(() => applyEdits(withExtras(), [{ op: 'explode' }])).toThrow(new RegExp(EDIT_OPERATIONS.join(', ')));
   });
