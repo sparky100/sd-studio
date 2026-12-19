@@ -856,6 +856,47 @@ repeated in the panel list (they sit above it); they are in the AI prompt.
 
 ---
 
+## Critique against the method: grounded, cited, with a not-checked list
+**Date:** December 2026 | **Status:** Complete
+
+### Problem
+The register listed model critique as partial: deterministic critics existed
+(assessor, design review) but nothing grouped them by the method's questions
+or let an AI write a critique without being able to invent one.
+
+### What shipped
+- **`src/engine/modelCritique.js`** (new, pure): `critiqueFacts(model,
+  { assessment, result, dominance })` returns findings with ids and a
+  `section` (purpose, boundary, reference, hypothesis, behaviour, testing),
+  all sections kept even when empty, and a `notChecked` list. It reuses
+  `designReviewFacts` (new `limit` option, default still 8) and the assessor's
+  findings by id, and adds only `units:undeclared` and the loop findings
+  (`loops:in-charge`, `loops:handover`, `loops:polarity-uncertain`).
+  `critiqueDominance` never throws.
+- **`src/llm/modelCritiqueNarration.js`** (new): the prompt fences the model's
+  name and purpose (`fenceModelContent`), says an empty section is not
+  evidence of soundness, and asks for 2-3 figure numbers in the model's own
+  names. `parseCritique` reuses the id parser and adds the guard: a paragraph
+  whose number, or quoted name, is absent from the findings it cites is dropped
+  (`unsupported`).
+- **Run → Assess**: a folded "Critique against the method" after the design
+  review; the loop analysis is only computed once it is opened; the assessor's
+  findings are counted there, not printed twice.
+- **`loop_critique`** (MCP 0.8.101, 28 tools): same list as text or JSON, with
+  the instruction to write from ids only. SKILL.md step 6 mentions it.
+
+### Not changed
+The assessor, the design review's rules and its eight-finding list, the prompt
+pack (no change in `PROMPT_PACK.md`).
+
+### Verification
+`tests/engine/modelCritique.test.js` (15), `tests/ui/AssessPanel.test.jsx`
+(+2), `tests/mcp/loopMcpAssess.test.js` (+2), e2e 27/27, `npm run check`
+current; full suite 457 files / 6,528 passing. The guard is tested with mock
+replies only: no real model's critique has been read yet.
+
+---
+
 ## The plan page brought up to date
 **Date:** December 2026 | **Status:** Complete
 

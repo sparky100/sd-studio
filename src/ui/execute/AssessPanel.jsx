@@ -11,6 +11,8 @@ import { callLLM, isAiConfigured } from '../../llm/apiClient.js';
 import { buildAssessmentPrompt, parseAssessmentNarration } from '../../llm/assessmentNarration.js';
 import { designReviewFacts } from '../../engine/designReview.js';
 import { buildDesignReviewPrompt, parseDesignReview } from '../../llm/designReviewNarration.js';
+import { critiqueFacts, critiqueDominance } from '../../engine/modelCritique.js';
+import { buildCritiquePrompt, parseCritique } from '../../llm/modelCritiqueNarration.js';
 
 // Run → Assess: four questions about the model, answered separately, never
 // averaged into a score.
@@ -75,6 +77,9 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
   const [review, setReview] = useState(null);
   const [reviewError, setReviewError] = useState(null);
   const [reviewing, setReviewing] = useState(false);
+  const [critiqueText, setCritiqueText] = useState(null);
+  const [critiqueError, setCritiqueError] = useState(null);
+  const [critiquing, setCritiquing] = useState(false);
   // Each verdict's findings and the design review start folded; the headline
   // of every verdict is always visible.
   const [openKeys, setOpenKeys] = useState({});
@@ -131,6 +136,29 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
       setReviewError(e?.message || 'Review unavailable. Try again.');
     } finally {
       setReviewing(false);
+    }
+  }
+
+  // The critique against the method reads the same findings plus which loop
+  // was in charge. The loop analysis is only worked out once the fold is open.
+  const critiqueOpen = !!openKeys.critique;
+  const critique = useMemo(() => {
+    if (!critiqueOpen) return null;
+    return critiqueFacts(model, { assessment, result, dominance: critiqueDominance(model, result) });
+  }, [critiqueOpen, model, assessment, result]);
+
+  const assessmentIds = useMemo(() => new Set((assessment.findings || []).map(f => f.id)), [assessment]);
+
+  async function writeCritique() {
+    setCritiquing(true);
+    setCritiqueError(null);
+    try {
+      const text = await callLLM(buildCritiquePrompt(model, critique), 900);
+      setCritiqueText(parseCritique(text, critique.findings));
+    } catch (e) {
+      setCritiqueError(e?.message || 'Critique unavailable. Try again.');
+    } finally {
+      setCritiquing(false);
     }
   }
 
@@ -272,6 +300,60 @@ export default function AssessPanel({ model, result, stepRun, onStepRun }) {
               </div>
             ))}
             {review && review.paragraphs.length === 0 && (
+              <div style={{ ...mutedStyle, marginTop: t.space.xs }}>No write-up available. The list above stands on its own.</div>
+            )}
+          </div>
+        )}
+      </div>}
+      </Fold>
+
+      <Fold
+        testId="model-critique"
+        title="Critique against the method"
+        open={critiqueOpen}
+        onToggle={() => toggleKey('critique')}
+        right={<span style={{ ...mutedStyle, flex: 1, minWidth: 160 }}>Purpose, boundary, reference mode, feedback, behaviour and testing, from the findings above and nothing else.</span>}
+      >
+      {critiqueOpen && critique && <div style={{ paddingLeft: 18, paddingBottom: t.space.sm }}>
+        {critique.sections.map(sec => (
+          <div key={sec.key} data-testid={`critique-${sec.key}`} style={{ padding: '2px 0' }}>
+            <div style={{ fontSize: t.fontSize.sm, fontWeight: t.fontWeight.semibold, color: d.text }}>{sec.title}</div>
+            {sec.ids.length === 0 && <div style={mutedStyle}>Nothing found. That is not the same as sound: see what was not checked.</div>}
+            {/* The assessor's own findings are printed once, above; here they are counted. */}
+            {critique.findings.filter(f => f.section === sec.key && !assessmentIds.has(f.id)).map(f => (
+              <div key={f.id} style={{ fontSize: t.fontSize.sm, color: d.text, padding: '1px 0' }}>{f.message}</div>
+            ))}
+            {sec.ids.filter(id => assessmentIds.has(id)).length > 0 && (
+              <div style={mutedStyle}>{`${sec.ids.filter(id => assessmentIds.has(id)).length} finding${sec.ids.filter(id => assessmentIds.has(id)).length === 1 ? '' : 's'} from the four checks above ${sec.ids.filter(id => assessmentIds.has(id)).length === 1 ? 'is' : 'are'} part of this.`}</div>
+            )}
+          </div>
+        ))}
+        {critique.facts.omitted > 0 && <div style={mutedStyle}>{`and ${critique.facts.omitted} more`}</div>}
+        <div style={{ ...mutedStyle, marginTop: t.space.xs }}>Not checked: {critique.notChecked.join(' ')}</div>
+        {isAiConfigured() && critique.findings.length > 0 && (
+          <div style={{ marginTop: t.space.sm }}>
+            <button
+              type="button"
+              onClick={writeCritique}
+              disabled={critiquing}
+              data-testid="critique-button"
+              style={{
+                padding: '4px 10px', minHeight: '28px', cursor: critiquing ? 'default' : 'pointer',
+                fontSize: t.fontSize.xs, borderRadius: t.radius.sm,
+                border: `1px solid ${d.border}`, background: 'none', color: d.text,
+              }}
+            >{critiquing ? 'Writing…' : critiqueText ? 'Write again' : 'Write the critique'}</button>
+            {critiqueError && <div style={{ ...mutedStyle, color: d.danger, marginTop: t.space.xs }}>{critiqueError}</div>}
+            {critiqueText && critiqueText.paragraphs.map((p, i) => (
+              <div key={i} data-testid="critique-paragraph" style={{ fontSize: t.fontSize.sm, color: d.text, marginTop: t.space.sm, lineHeight: t.lineHeight.normal }}>
+                {p.text}
+                <span style={{ ...mutedStyle, marginLeft: t.space.xs }}>{p.ids.join(', ')}</span>
+              </div>
+            ))}
+            {critiqueText && critiqueText.dropped > 0 && (
+              <div style={{ ...mutedStyle, marginTop: t.space.xs }}>{`${critiqueText.dropped} paragraph${critiqueText.dropped === 1 ? '' : 's'} left out: not backed by the findings above.`}</div>
+            )}
+            {critiqueText && critiqueText.paragraphs.length === 0 && (
               <div style={{ ...mutedStyle, marginTop: t.space.xs }}>No write-up available. The list above stands on its own.</div>
             )}
           </div>

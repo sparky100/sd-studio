@@ -21,6 +21,7 @@ import { buildPromptPackText } from '../../src/llm/prompts.js';
 import { promptExampleModel } from '../../src/data/promptExampleModel.js';
 import { assessModel } from '../../src/engine/assessModel.js';
 import { designReviewFacts } from '../../src/engine/designReview.js';
+import { critiqueFacts, critiqueDominance } from '../../src/engine/modelCritique.js';
 import { conclusionFlipCandidates } from '../../src/engine/conclusionFlip.js';
 import { studyModelConvergence, stockComparison, DT_STUDY_BUDGET } from '../../src/engine/studyModelConvergence.js';
 import { CONVERGENCE_REASON_TEXT, halvingDifferences, formatPercentChange } from '../../src/engine/convergenceStudy.js';
@@ -47,7 +48,7 @@ import { MODEL_FORMAT_VERSION, FORMAT_FIELD, fileFormatVersion, isNewerFormat } 
 import { SOURCE_MODEL_FIELD } from '../../src/db/scenarioTransfer.js';
 import { buildImportLink } from '../../src/shared/importLink.js';
 
-export const VERSION = '0.8.100';
+export const VERSION = '0.8.101';
 const MAX_FILE_BYTES = 5 * 1024 * 1024;
 export const MAX_STEPS = 200_000;
 const CALIBRATION_BUDGET_MS = 90_000;
@@ -1511,6 +1512,45 @@ export async function designReview(args, folder) {
     '',
     'To write the review: give at most four short plain-English paragraphs, most important first, each beginning with the finding ids it rests on in square brackets. Say what to look at and why it matters for the design. Use only these findings; where something is under "Not checked", say it was not checked rather than guessing.',
   ].join('\n');
+}
+
+// Critique of a model against the system dynamics method: the design review,
+// the assessor's findings and which loop was in charge, grouped by the
+// method's questions. The calling AI writes it from these ids only.
+export async function critique(args, folder) {
+  const original = await modelFrom(args, folder);
+  const validation = validationReport(original);
+  if (validation.errors.length) return notRun(args, original, validation);
+  const { model } = withSet(original, args.set);
+  let result = null;
+  let halved = null;
+  try {
+    const config = runConfig(model, args);
+    result = runOnce(model, config);
+    const dt = model.experimentDefaults?.dt;
+    if (dt > 0) { try { halved = runOnce(model, { ...config, dt: dt / 2 }); } catch (_) { halved = null; } }
+  } catch (_) { result = null; }
+  const assessment = assessModel(model, { validation, result, halvedResult: halved, comparison: result ? compareEmpiricalData(model, result) : null });
+  const c = critiqueFacts(model, { assessment, result, dominance: critiqueDominance(model, result) });
+  if (args.format === 'json') {
+    return asJson({ name: model.name || 'model', sections: c.sections, findings: c.findings, notChecked: c.notChecked, facts: c.facts });
+  }
+  const lines = [`Critique of "${model.name || 'model'}" against the system dynamics method: ${c.findings.length} finding${c.findings.length === 1 ? '' : 's'}.`, ''];
+  for (const sec of c.sections) {
+    lines.push(`${sec.title} (${sec.question})`);
+    const items = c.findings.filter(f => f.section === sec.key);
+    if (items.length === 0) lines.push('- (nothing found; that is not evidence the area is sound)');
+    else lines.push(...items.map(f => `- [${f.id}] ${f.message}`));
+  }
+  if (c.facts.omitted) lines.push('', `and ${c.facts.omitted} more findings, lowest priority, not listed.`);
+  lines.push(
+    '',
+    'Not checked:',
+    ...c.notChecked.map(n => `- ${n}`),
+    '',
+    'To write the critique: give at most five short plain-English paragraphs, most important first, each beginning with the finding ids it rests on in square brackets. Say what to look at and why it matters under the method. Use only these findings, and only the numbers and names they state, in the model\'s own variable names; a section with nothing found is not evidence that it is sound, so say it was not checked or leave it out. Where something is under "Not checked", say it was not checked rather than guessing. Do not invent numbers, variables, causes or fixes.',
+  );
+  return lines.join('\n');
 }
 
 export async function checkApproach(args, folder) {

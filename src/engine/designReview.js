@@ -37,7 +37,7 @@ function listNames(names, max = 4) {
  * included under "quality"); `result` is a finished run, used only to let the
  * feedback analysis look at behaviour.
  */
-export function designReviewFacts(model, { assessment = null, result = null } = {}) {
+export function designReviewFacts(model, { assessment = null, result = null, limit = MAX_FINDINGS } = {}) {
   const m = model || {};
   const stocks = m.stocks || [];
   const flows = m.flows || [];
@@ -138,12 +138,12 @@ export function designReviewFacts(model, { assessment = null, result = null } = 
     .map(x => x.f);
 
   return {
-    findings: ranked.slice(0, MAX_FINDINGS),
+    findings: ranked.slice(0, limit),
     notChecked,
     facts: {
       stocks: stocks.length, flows: flows.length, referenceModes: refs.length,
       loops: feedbackGroups.length, approach: approach.verdict,
-      omitted: Math.max(0, ranked.length - MAX_FINDINGS),
+      omitted: Math.max(0, ranked.length - limit),
     },
   };
 }

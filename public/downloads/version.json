@@ -1,5 +1,5 @@
 {
-  "version": "0.8.100",
-  "notes": "DATA(series) reads an imported series from an evidence record (add_evidence takes seriesName, unit, between, asOf, expectedUpdate); the Spreadsheet Import Walkthrough template now uses it.",
-  "serverSha256": "a944743edee6bd1d5df85ab6416d022cd64a29aa367a69beff38e888580a3772"
+  "version": "0.8.101",
+  "notes": "New tool loop_critique: a critique of the model against the system dynamics method (purpose, boundary, reference mode, dynamic hypothesis, behaviour, testing), built only from the design review, assessor and loop findings, each with an id, and an explicit not-checked list.",
+  "serverSha256": "f745a47129b10a7d0ee8f32d6163f86c260beed66ad8dffbb4c3780960974d95"
 }

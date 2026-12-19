@@ -169,3 +169,28 @@ describe('AssessPanel order and intro', () => {
     expect(screen.getByTestId('approach-card')).toBeTruthy();
   });
 });
+
+describe('AssessPanel critique against the method', () => {
+  test('sits after the design review, folded, and lists findings by the method\'s sections', () => {
+    render(<AssessPanel model={model()} result={null} />);
+    const design = screen.getByTestId('design-review');
+    const critique = screen.getByTestId('model-critique');
+    expect(design.compareDocumentPosition(critique) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('critique-reference')).toBeNull();
+    fireEvent.click(critique.querySelector('button'));
+    expect(screen.getByTestId('critique-reference').textContent).toMatch(/No reference mode is recorded/);
+    expect(screen.getByTestId('critique-behaviour').textContent).toMatch(/Nothing found\. That is not the same as sound/);
+    expect(critique.textContent).toMatch(/Not checked:/);
+  });
+
+  test('a write-up that cites no finding of this model is dropped, and says so', async () => {
+    render(<AssessPanel model={model()} result={null} />);
+    fireEvent.click(screen.getByTestId('model-critique').querySelector('button'));
+    // The mocked reply cites an id this model has no finding for, and adds an uncited sentence.
+    fireEvent.click(screen.getByTestId('critique-button'));
+    await waitFor(() => expect(screen.getByText(/paragraphs? left out/)).toBeTruthy());
+    expect(screen.queryByText(/well built overall/)).toBeNull();
+    expect(screen.queryByTestId('critique-paragraph')).toBeNull();
+    expect(screen.getByTestId('model-critique').textContent).toMatch(/No write-up available/);
+  });
+});

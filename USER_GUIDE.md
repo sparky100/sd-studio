@@ -72,6 +72,8 @@ Once a model is open, six top-level tabs run across the top (**Access & Sharing*
 
 **Design review** sits inside **Assess**, as a folded section under the four verdicts. It asks whether the model's boundary, its reference mode (the behaviour over time it should reproduce) and its structure look right, ranks what the app found, and says plainly what it could not check. **Write the design review** (shown when AI is set up) words those findings in a few short paragraphs; the AI may only talk about findings the app made, and each paragraph says which finding it rests on.
 
+**Critique against the method** is the next fold in **Assess**. It groups the same findings, plus which loop was in charge in the last run, by the questions the system dynamics method asks: purpose, boundary, reference mode, feedback structure, behaviour and testing. A section that shows nothing found has not been shown to be sound, and the list says what the app could not check. **Write the critique** (shown when AI is set up) words it in a few paragraphs. Each paragraph names the findings it rests on, and one that adds a number or a name those findings do not state is left out, with a note saying so. The MCP's `loop_critique` returns the same list.
+
 **Run History** has two sub-tabs:
 
 | Run History sub-tab | What it's for |
