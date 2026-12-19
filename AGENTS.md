@@ -20,6 +20,23 @@ Before/after: `docs/reviews/2026-12/loop-straight-{8,12,13}-{before,after}.png`.
 
 # SD Studio — Sprint Log and Decisions
 
+## Interview sees the units, descriptions and goals it has captured
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The Interview prompt tells the model to
+keep a unit the person gave, keep a description when it re-emits an element,
+check that every element has units, and reuse ids to correct. The "Extracted so
+far" block showed only name, id and endpoints, so it could do none of that and
+could ask for a unit already given or add a second goal.
+- `describeExtractedState` lists each variable, stock and flow with its units
+  ("units missing" when blank) and a clipped description, then the goals with
+  their ids and a count of evidence and assumptions.
+- `existingModelInstructions` shows each parameter's units and the model's goals.
+- A stale comment saying goals are not captured is corrected.
+Interview prompt only, so no MCP bump. Tests: `interviewImprovements.test.js` (+2).
+
+---
+
 ## Add equations: a deliberate zero is not "still empty"
 **Date:** December 2026 | **Status:** Complete
 

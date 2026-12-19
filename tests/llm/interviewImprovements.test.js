@@ -299,3 +299,33 @@ describe('model-informed Interview context', () => {
     expect(existingModelInstructions({ stocks: [], flows: [] })).toContain('everything you extract is new');
   });
 });
+
+describe('what the interview can see of its own captured state', () => {
+  const state = {
+    variables: [{ id: 'v1', name: 'Hiring rate', type: 'exogenous', units: 'people/month', description: 'New staff per month.' }, { id: 'v2', name: 'Morale', type: 'auxiliary' }],
+    stocks: [{ id: 's1', name: 'Staff', units: 'people', description: 'People employed today.' }],
+    flows: [{ id: 'f1', name: 'Leavers', destId: null, sourceId: 's1' }],
+    goals: [{ id: 'g1', label: 'Keep staff up', variableId: 's1', metric: 'stock final value', operator: '>=', target: 50 }],
+    evidence: [{ id: 'e1' }], assumptions: [{ id: 'a1' }, { id: 'a2' }],
+  };
+  test('units, descriptions and goals are listed, with a missing unit called out', async () => {
+    const { describeExtractedState } = await import('../../src/llm/interview/sharedInstructions.js');
+    const text = describeExtractedState(state);
+    expect(text).toContain('Hiring rate [v1] (exogenous, people/month — New staff per month.)');
+    expect(text).toContain('Staff [s1] (people) — People employed today.');
+    expect(text).toContain('Leavers [f1] (s1 -> outside) (units missing)');
+    expect(text).toContain('Morale [v2] (auxiliary, units missing)');
+    expect(text).toContain('Goals: Keep staff up [g1] (s1 stock final value >= 50)');
+    expect(text).toContain('1 evidence, 2 assumptions');
+  });
+  test('an existing model shows parameter units and its goals', () => {
+    const model = {
+      stocks: [{ id: 's1', name: 'Staff', units: 'people', initialEquation: '10' }],
+      constants: [{ id: 'c1', name: 'Hire rate', value: 3, units: 'people/month' }],
+      goals: [{ id: 'g1', label: 'Keep staff up', variableId: 's1', metric: 'stock final value', operator: '>=', target: 50 }],
+    };
+    const text = existingModelInstructions(model);
+    expect(text).toContain('Hire rate=3 people/month');
+    expect(text).toContain('GOALS (selected 1/1): Keep staff up: Staff stock final value >= 50');
+  });
+});
