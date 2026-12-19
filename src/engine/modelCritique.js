@@ -47,6 +47,7 @@ export function critiqueSectionOf(id) {
 
 const SEVERITY_RANK = { problem: 0, attention: 1, note: 2 };
 const MAX_FINDINGS = 24;
+const MEANINGFUL_SHARE = 0.1;
 
 function pct(x) { return `${Math.round(x * 100)}%`; }
 const listNames = names => names.slice(0, 3).map(n => `'${n}'`).join(', ') + (names.length > 3 ? ` and ${names.length - 3} more` : '');
@@ -80,6 +81,8 @@ function loopFindings(dominance, notChecked) {
   }
   const out = [];
   const inCharge = ranking.loops.filter(l => l.dominantFraction > 0);
+  // A loop that held control for under a tenth of the run is a blip, not a handover.
+  const meaningful = inCharge.filter(l => l.dominantFraction >= MEANINGFUL_SHARE);
   if (inCharge.length === 0) {
     if (ranking.totalLoops === 0) {
       notChecked.push('Loop behaviour: the model has no feedback loop to rank.');
@@ -94,10 +97,12 @@ function loopFindings(dominance, notChecked) {
     message: `The ${typeWord(top)} loop through ${loopName(top)} was in charge for ${pct(top.dominantFraction)} of the run.`,
     variables: top.nodeIds || [],
   });
-  if (inCharge.length > 1) {
+  // Two loops trading places is the ordinary story (growth then limit); only
+  // three or more is worth saying.
+  if (meaningful.length >= 3) {
     out.push({
       id: 'loops:handover', area: 'critique', severity: 'note',
-      message: `Control passes between ${inCharge.length} loops during the run, so the behaviour is not the product of one mechanism.`,
+      message: `Control passes between ${meaningful.length} loops during the run, so no single loop explains the whole of it; look at when each one takes over.`,
       variables: [],
     });
   }

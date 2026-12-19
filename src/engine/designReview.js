@@ -18,6 +18,11 @@ import { analyseApproach } from './approachAnalysis.js';
 export const DESIGN_AREAS = ['boundary', 'reference', 'structure', 'quality'];
 const SEVERITY_RANK = { problem: 0, attention: 1, note: 2 };
 const MAX_FINDINGS = 8;
+const CLOCK_NAME = /^(calendar[_ ]?)?(year|years|time|date|month|day|clock)$/i;
+
+// Within one severity, findings that every model gets until it is annotated
+// rank last, so they do not crowd out what is specific to this model.
+const BOILERPLATE = /^(boundary:no-notes|boundary:no-goals|reference:none)$/;
 
 function finding(id, area, severity, message, variables = []) {
   return { id, area, severity, message, variables };
@@ -78,18 +83,18 @@ export function designReviewFacts(model, { assessment = null, result = null, lim
   } else if (feedbackGroups.length === 0) {
     out.push(finding('structure:simple-feedback-only', 'structure', 'note',
       'The only feedback is simple compounding or draining of single stocks. Behaviour over time will be smooth growth or decay, with no interplay between loops.'));
-  } else {
-    const delayed = feedbackGroups.some(g => g.delays.length);
-    if (!delayed) {
-      out.push(finding('structure:no-delays', 'structure', 'note',
-        'No feedback loop contains a delay or smoothing. Real responses usually lag, and delays are what produce overshoot and oscillation.'));
-    }
   }
+  // No "no delay in any loop" finding: whether a lag is missing depends on
+  // the system, stocks themselves lag, and the finding was wrong or beside the
+  // point on every real model it was run against.
 
   // ── Boundary ──────────────────────────────────────────────────────────────
-  if (s.timeDrivers.length > 0) {
+  // A clock (calendar_year, time) is not a boundary choice worth a finding.
+  const drivers = s.timeDrivers.filter(n => !CLOCK_NAME.test(n));
+  if (drivers.length > 0) {
+    const one = drivers.length === 1;
     out.push(finding('boundary:set-path-inputs', 'boundary', s.groups.length === 0 ? 'attention' : 'note',
-      `${listNames(s.timeDrivers, 6)} follow${s.timeDrivers.length === 1 ? 's' : ''} a set path over time and feed a stock without responding to the model. That is a boundary choice: it is right for a true outside driver, and a missing feedback if it should react to what the model produces.`));
+      `${listNames(drivers, 6)} ${one ? 'follows' : 'follow'} a set path over time and ${one ? 'feeds' : 'feed'} a stock without responding to the model. That is a boundary choice: it is right for a true outside driver, and a missing feedback if it should react to what the model produces.`));
   }
   const notes = String(m.notes || '').trim();
   if (!notes) {
@@ -106,7 +111,7 @@ export function designReviewFacts(model, { assessment = null, result = null, lim
   const refs = m.referenceModes || [];
   if (refs.length === 0) {
     out.push(finding('reference:none', 'reference', 'attention',
-      'No reference mode is recorded: there is no stated pattern of behaviour (growth, decline, oscillation, overshoot) that the model is meant to reproduce, so a run cannot be judged against one.'));
+      'No reference mode is recorded, so a run cannot be judged against a stated pattern of behaviour (growth, decline, oscillation, overshoot).'));
   } else {
     const untied = refs.filter(r => !r.variableId);
     if (untied.length > 0) {
@@ -122,9 +127,23 @@ export function designReviewFacts(model, { assessment = null, result = null, lim
   notChecked.push('Whether the model\'s behaviour actually matches the reference mode: only a fit to attached data is measured.');
 
   // ── Quality (the assessor's own findings, by id) ──────────────────────────
-  for (const f of assessment?.findings || []) {
-    if (f.severity === 'advisory') continue;
-    out.push(finding(f.id, 'quality', f.severity === 'problem' ? 'problem' : 'attention', f.message, f.variables || []));
+  const qualityFindings = (assessment?.findings || []).filter(f => f.severity !== 'advisory');
+  const coverage = qualityFindings.find(f => f.id === 'substantiated:coverage');
+  for (const f of qualityFindings) {
+    let message = f.message;
+    let skip = false;
+    if (f.id === 'substantiated:evidence-warnings') {
+      // Broken references are a model error, not weak evidence.
+      if (/does not match any/.test(message)) message = `${message} Broken references like this are a model error, not weak evidence.`;
+      // Coverage already says the evidence is thin: one finding, not two.
+      if (coverage) skip = true;
+    }
+    if (f.id === 'substantiated:coverage') {
+      const w = qualityFindings.find(x => x.id === 'substantiated:evidence-warnings');
+      const n = w ? (w.detail?.warningCount ?? parseInt(w.message, 10)) : 0;
+      if (n > 0) message = `${message} It also has ${n} evidence warning${n === 1 ? '' : 's'}.`;
+    }
+    if (!skip) out.push(finding(f.id, 'quality', f.severity === 'problem' ? 'problem' : 'attention', message, f.variables || []));
   }
   if (!assessment) notChecked.push('Runnability, numerics and evidence: the assessor was not run alongside this review.');
   else if (!result) notChecked.push('Behaviour over time: the model was not run.');
@@ -134,7 +153,7 @@ export function designReviewFacts(model, { assessment = null, result = null, lim
   const areaRank = a => DESIGN_AREAS.indexOf(a);
   const ranked = out
     .map((f, i) => ({ f, i }))
-    .sort((a, b) => (SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity]) || (areaRank(a.f.area) - areaRank(b.f.area)) || (a.i - b.i))
+    .sort((a, b) => (SEVERITY_RANK[a.f.severity] - SEVERITY_RANK[b.f.severity]) || (BOILERPLATE.test(a.f.id) - BOILERPLATE.test(b.f.id)) || (areaRank(a.f.area) - areaRank(b.f.area)) || (a.i - b.i))
     .map(x => x.f);
 
   return {

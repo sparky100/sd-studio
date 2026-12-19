@@ -171,7 +171,7 @@ server.registerTool('loop_check_approach', {
 
 server.registerTool('loop_design_review', {
   title: 'Design review',
-  description: 'Is the model\'s design sound: its boundary, its reference mode and its structure? Returns one short, ranked list of findings with stable ids (no reference mode recorded, stocks with no flows, no feedback, inputs that follow a set path instead of responding, no notes or goals, plus the assessor\'s own problems), and an explicit "not checked" list. Write the review in plain English from these findings only, citing their ids; say "not checked" rather than guessing. The same list as the Design review in Loop\'s Run → Assess.',
+  description: 'The shorter form of loop_critique, which includes everything here and is what the app\'s Design review section shows: prefer loop_critique. Is the model\'s design sound: its boundary, its reference mode and its structure? Returns one short, ranked list of findings with stable ids (no reference mode recorded, stocks with no flows, no feedback, inputs that follow a set path instead of responding, no notes or goals, plus the assessor\'s own problems), and an explicit "not checked" list. Write the review in plain English from these findings only, citing their ids; say "not checked" rather than guessing. The same list as the Design review in Loop\'s Run → Assess.',
   inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => designReview(args, FOLDER)));

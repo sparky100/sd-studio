@@ -894,9 +894,10 @@ or let an AI write a critique without being able to invent one.
   names. `parseCritique` reuses the id parser and adds the guard: a paragraph
   whose number, or quoted name, is absent from the findings it cites is dropped
   (`unsupported`).
-- **Run → Assess**: a folded "Critique against the method" after the design
-  review; the loop analysis is only computed once it is opened; the assessor's
-  findings are counted there, not printed twice.
+- **Run → Assess**: one folded "Design review" section (2026-12-19: the old
+  separate design review fold and the critique were merged, as they printed
+  the same findings twice); the loop analysis is only computed once it is
+  opened; the assessor's findings are counted there, not printed twice.
 - **`loop_critique`** (MCP 0.8.101, 28 tools): same list as text or JSON, with
   the instruction to write from ids only. SKILL.md step 6 mentions it.
 
@@ -7838,3 +7839,24 @@ Describe used to greet an existing model with all of `modelSummary()` (the full 
 ## Results tiles: Peak/Avg/Last no longer spill out of the tile
 
 Reported with a screenshot (Compare and Run history, group header "Customers"): the Peak / Avg / Last figures printed over the next group's run legend. `ResultsChart`'s root is `height: 100%`; as a direct child of a tile (a stretched grid item) it resolved to the whole tile, and the title above and the stats row below were added on top, so the tile overflowed. `ResultsPerVariableGrid` now wraps the chart in an auto-height `<div>` in the non-`fillHeight` case, so the percentage computes as auto. Checked at 1100px and 420px wide in dark theme; the fix is layout-only, no theme colours involved. Pinned structurally in `tests/ui/ResultsPerVariableGrid.test.jsx` (jsdom has no layout). No ADR: no design decision.
+
+## One Design review section, tuned on real models (2026-12-19, MCP 0.8.102)
+
+Simon saw the design review and the critique print the same findings twice, so
+they are one section in Run → Assess (the critique's, titled "Design review").
+`loop_design_review` stays as the shorter form of `loop_critique`; its
+description says to prefer `loop_critique`. Both ran on the 11 templates, the
+test fixtures, three supplier models, Heat Pumps Installations and the runner
+model (harness kept out of the repo). Changes:
+- The "no feedback loop contains a delay" finding is removed: wrong on
+  stock-built delays and on oscillators such as Predator-Prey.
+- `loops:handover` only for three or more loops that each held control for at
+  least a tenth of the run; neutral wording.
+- Clocks (`calendar_year`, `time`) are not set-path inputs; singular/plural
+  grammar fixed.
+- `substantiated:coverage` absorbs the evidence-warnings count (one finding);
+  broken references are called a model error.
+- `boundary:no-notes`, `boundary:no-goals` and `reference:none` rank after
+  findings specific to the model within a severity.
+Not done: AI write-ups were not read against real output (no AI key).
+Proposal-first rule applies to anything beyond this list.

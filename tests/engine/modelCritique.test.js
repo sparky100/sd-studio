@@ -70,6 +70,17 @@ describe('critiqueFacts', () => {
     expect(f.section).toBe('behaviour');
   });
 
+  test('loop handover is only reported for three or more loops that each held control for a tenth of the run', () => {
+    const run = name => {
+      const m = referenceModels.find(r => r.name === name);
+      const result = runOf(m);
+      return critiqueFacts(m, { assessment: assessModel(m, { result }), result, dominance: critiqueDominance(m, result) }).findings.map(f => f.id);
+    };
+    // Two loops trading places is the ordinary story: not a finding.
+    expect(run('Bass Diffusion')).not.toContain('loops:handover');
+    expect(run('SIR Epidemic')).toContain('loops:handover');
+  });
+
   test('ranks problems ahead of notes', () => {
     const r = critiqueFacts(bare).findings.map(f => f.severity);
     const rank = s => ['problem', 'attention', 'note'].indexOf(s);
