@@ -183,6 +183,22 @@ Model assistant opens Design > Describe. Templates and imports are unchanged
 
 ---
 
+## Ask knows how the model runs and what tests it carries
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The time unit, run length and stop rule
+only reached Ask inside run-based facts, so before a run it could not say what
+the model's time unit was, and recorded tests were never in its context at all.
+- `modelSettingsFacts` (`askSubModelFacts.js`) gives the run settings (time unit,
+  or "unitless (no real time unit is set)", start to stop, dt, method, calendar
+  start, warm-up), the stop rule by variable name, and the recorded tests' labels
+  (up to 8; whether they pass is on the Tests tab and is said not to be given).
+- `prepareAsk` puts it ahead of the facts block for every question: whole model,
+  one variable, or a sub-model, run or no run.
+Ask-only code, no MCP bump. Tests: `askContext.test.js` (+3).
+
+---
+
 ## Assess: no "N findings — expand to read" line under a folded verdict
 **Date:** December 2026 | **Status:** Complete
 
