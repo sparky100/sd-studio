@@ -1,3 +1,3 @@
 {
-  "notes": "Internal comment tidy only; no change in behaviour."
+  "notes": "A goal with a measure Loop does not know is reported as not scored, not read as the final value."
 }

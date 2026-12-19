@@ -1,3 +1,5 @@
+import { GOAL_METRICS, GOAL_OPERATORS } from '../../engine/goalsEvaluation.js';
+
 // Prompt fragments shared by every interview strategy — evidence/assumption
 // capture and the per-turn response contract are explicitly "not strategy-
 // specific" per the design, so they live here once rather than being
@@ -33,7 +35,7 @@ CROSS-REFERENCE IDS: every "Extracted so far" item below is listed with its exac
 // the user says here just naturally informs the rest of the conversation
 // rather than landing in a specific structured field.
 export function leveragePointNudgeInstructions() {
-  return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number, so it's worth naming even loosely. Once the person gives a target ("keep it above 50", "under 10 weeks"), record it in extractedDelta.goals against the variable it measures; if they only describe a direction without a number, ask once for a rough target rather than inventing one.`;
+  return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number (use "stock peak" for a maximum; "never" with operator "<" and target 0 for "must never go below zero"), so it's worth naming even loosely. Once the person gives a target ("keep it above 50", "under 10 weeks"), record it in extractedDelta.goals against the variable it measures; if they only describe a direction without a number, ask once for a rough target rather than inventing one.`;
 }
 
 // Scope and horizon: the questions that make the difference between a model
@@ -72,7 +74,7 @@ RESPONSE FORMAT — respond ONLY with one JSON object, no preamble, no markdown 
     "flows": [{"id": "...", "name": "...", "description": "...", "units": "...", "sourceId": "<stock id or null>", "destId": "<stock id or null>"}],
     "causalLinks": [{"id": "...", "fromId": "...", "toId": "...", "polarity": "+"|"-"|"unknown", "delay": "none"|"short"|"long", "confidence": 0}],
     "referenceModes": [{"id": "...", "variableId": "...", "description": "...", "trendSketch": "..."}],
-    "goals": [{"id": "...", "label": "...", "variableId": "<stock, flow or variable id>", "metric": "stock final value"|"stock mean"|"stock peak"|"flow mean"|"auxiliary final", "operator": "<"|"<="|">"|">="|"=", "target": 0}],
+    "goals": [{"id": "...", "label": "...", "variableId": "<stock, flow or variable id>", "metric": ${GOAL_METRICS.map(m => `"${m}"`).join("|")}, "operator": ${GOAL_OPERATORS.map(o => `"${o}"`).join("|")}, "target": 0}],
     "evidence": [{"id": "...", "type": "data"|"literature"|"expert_judgment"|"anecdote", "description": "...", "source": "...", "strength": 0, "dateCaptured": "..."}],
     "assumptions": [{"id": "...", "text": "...", "contested": false, "confidence": 0}],
     "backingLinks": [{"id": "...", "recordType": "evidence"|"assumption", "recordId": "...", "targetType": "causal_link"|"reference_mode", "targetId": "..."}],

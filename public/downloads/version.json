@@ -1,5 +1,5 @@
 {
-  "version": "0.8.97",
-  "notes": "Internal comment tidy only; no change in behaviour.",
-  "serverSha256": "e3301e3e084e7a2ad4a01b48a2bbff79dbb38038388691a7199cae35c91cbddf"
+  "version": "0.8.98",
+  "notes": "A goal with a measure Loop does not know is reported as not scored, not read as the final value.",
+  "serverSha256": "31e141a390f718419e1a1a059dd99ef2cc720634cdb897472296a61dceabee3e"
 }
