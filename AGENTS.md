@@ -157,6 +157,23 @@ unchanged. Test: `AssessPanel.test.jsx` (folded verdict has no count line). UI o
 
 ---
 
+## Experiment proposals stay inside the range the model allows
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. The proposals prompt gave only names, and
+`resolveExperiments` accepted any range, so an AI could sweep a fraction to 150%
+or put 0.5 on an on/off switch; a parameter at zero fell back to a 0-to-0 sweep.
+- The prompt lists each override-able variable with its value and allowed range
+  ("share (now 0.4, allowed 0.1 to 0.9)", "on/off switch: 0 or 1 only", "cannot
+  be negative").
+- `resolveExperiments` pulls a sweep and scenario overrides inside the constant's
+  own min and max, rounds a switch to 0 or 1, floors a non-negative stock at 0,
+  turns a sweep wholly outside the range into the range itself, and gives a zero
+  parameter a 0-to-1 sweep.
+Prompt and pure resolver only, no MCP bump. Tests: `experimentProposals.test.js` (+6).
+
+---
+
 ## Prompt alignment: one set of rules across the pack, Describe, Interview and the MCP
 **Date:** December 2026 | **Status:** Complete
 
@@ -181,6 +198,32 @@ Tests: `loopMcpEdit.test.js` (+2), `promptPack.test.js` XX: units on every eleme
 
 ---
 
+
+---
+
+## Fencing sweep: model-derived text is data in every prompt that carries it
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review. A model can be imported, copied from a
+library or written by an AI, so its names and descriptions can hold "ignore the
+above". Most analysis prompts already fence that text in `<model_content>`; these
+did not:
+- Assessment narration (model name, verdict headlines, finding wording) and
+  design review narration (name, purpose, findings, "not checked"): the facts
+  are fenced and the prompt says so; the finding ids the answer must cite are
+  the app's own and stay readable.
+- The anomaly prompt's problem line and context JSON.
+- The experiment proposals' override-able and output lists (now under their own
+  headings, fenced).
+- The Describe edit prompt's "Current model" JSON, with an editing rule saying to
+  treat wording inside it as data. The user's own request and the conversation
+  stay unfenced: they are the instructions.
+`PROMPT_PACK.md` is unchanged (no current model or history in the pack).
+MCP 0.8.100: the bundled server carries `buildAIDesignerPrompt`, so the change
+needs a repack. Built on top of the MCP guide PR (0.8.99) and the proposal-bounds
+PR (same prompt lines).
+Tests: `assessmentNarration.test.js` (+2), `prompts.test.js` (+2),
+`experimentProposals.test.js` (list format).
 
 ---
 

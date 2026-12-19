@@ -126,8 +126,44 @@ describe('parseExperimentProposals', () => {
 describe('buildExperimentProposalsPrompt', () => {
   test('offers the model\'s own override-able and output variable names', () => {
     const p = buildExperimentProposalsPrompt(model, { timeAxis: [0], timeSeries: {}, warnings: [] });
-    expect(p).toContain('override-able variables: p, m, Customers');
+    expect(p).toContain('OVERRIDE-ABLE (separated by semicolons):\n<model_content>\np (now 0.03); m (now 0.4); Customers (now 0)\n</model_content>');
     expect(p).toContain('"kind": "sensitivity"|"scenario"');
     expect(p).toContain('Customers');
+  });
+});
+
+describe('proposals stay inside the range the model allows', () => {
+  const bounded = {
+    ...model,
+    constants: [
+      { id: 'c_f', name: 'share', value: 0.4, min: 0.1, max: 0.9 },
+      { id: 'c_sw', name: 'enable_policy', value: 0, isBoolean: true },
+      { id: 'c_z', name: 'start_delay', value: 0 },
+    ],
+    stocks: [{ id: 's_cash', name: 'Cash', initialEquation: '100', nonNegative: true }],
+  };
+  const sweep = (parameter, min, max) => resolveExperiments(bounded, [{ kind: 'sensitivity', parameter, min, max, output: 'Adoption' }]);
+
+  test('a sweep is clamped to the constant\'s own min and max', () => {
+    expect(sweep('share', 0.05, 1.5).runnable[0]).toMatchObject({ min: 0.1, max: 0.9 });
+    expect(sweep('share', 0.2, 0.6).runnable[0]).toMatchObject({ min: 0.2, max: 0.6 });
+  });
+  test('a sweep wholly outside the range becomes the range itself', () => {
+    expect(sweep('share', 1.2, 2).runnable[0]).toMatchObject({ min: 0.1, max: 0.9 });
+  });
+  test('an on/off switch only goes between 0 and 1', () => {
+    expect(sweep('enable_policy', -1, 3).runnable[0]).toMatchObject({ min: 0, max: 1 });
+    expect(sweep('enable_policy', 0.2, 0.4).runnable[0]).toMatchObject({ min: 0, max: 1 });
+  });
+  test('a stock that cannot be negative is floored at zero', () => {
+    expect(sweep('Cash', -50, 200).runnable[0]).toMatchObject({ min: 0, max: 200 });
+  });
+  test('a parameter at zero with no usable range still gets a sweep that varies', () => {
+    const r = sweep('start_delay', undefined, undefined).runnable[0];
+    expect(r.max).toBeGreaterThan(r.min);
+  });
+  test('scenario overrides are pulled inside the range too', () => {
+    const { runnable } = resolveExperiments(bounded, [{ kind: 'scenario', overrides: [{ variable: 'share', value: 2 }, { variable: 'enable_policy', value: 0.5 }, { variable: 'Cash', value: -10 }], description: 'x' }]);
+    expect(runnable[0].overrides.map(o => o.value)).toEqual([0.9, 1, 0]);
   });
 });
