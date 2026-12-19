@@ -8,7 +8,7 @@
 // guess for the person to confirm.
 
 import { applyEquationPatch } from './equationPatch.js';
-import { buildModelContext } from './addEquations.js';
+import { buildModelContext, realTimeUnit, transcriptBlock } from './addEquations.js';
 
 const KIND_KEYS = [['stocks', 'stock'], ['flows', 'flow'], ['auxiliaries', 'auxiliary'], ['constants', 'constant']];
 const blank = v => v === undefined || v === null || String(v).trim() === '';
@@ -34,7 +34,7 @@ export function buildUnitsPatchPrompt(model, { only = null, transcriptLines = []
   for (const [key] of KIND_KEYS) for (const v of model?.[key] || []) if (v?.id) names.set(v.id, v.name);
   const todo = findMissingUnits(model).filter(m => !only || only.has(m.id));
   const byId = new Map(KIND_KEYS.flatMap(([key, kind]) => (model[key] || []).map(v => [v.id, { v, kind }])));
-  const timeUnit = model?.experimentDefaults?.timeUnit || '';
+  const timeUnit = realTimeUnit(model);
 
   const fill = todo.map(m => {
     const { v, kind } = byId.get(m.id);
@@ -53,13 +53,13 @@ export function buildUnitsPatchPrompt(model, { only = null, transcriptLines = []
   const context = buildModelContext(model);
   const parts = [
     'You are adding the missing units to a Loop system dynamics model whose structure and equations are fixed. Respond ONLY with one JSON object, no preamble and no markdown fences. You may set "units" on the listed elements and nothing else.',
-    `Time unit: ${timeUnit || 'not set'}.`,
+    `Time unit: ${timeUnit || 'not set (unitless)'}.`,
     `UNITS MISSING (${fill.length}):\n${fill.join('\n')}`,
     known.length ? `UNITS ALREADY SET — read-only; spell yours the same way and make equations balance with them:\n${known.slice(0, 150).join('\n')}${known.length > 150 ? `\n- … ${known.length - 150} more` : ''}` : '',
     context,
-    transcriptLines.length ? `What the person said in the interview:\n${transcriptLines.join('\n')}` : '',
+    transcriptBlock(transcriptLines),
     `RULES:
-- A stock is measured in what it counts ("homes", "people", "GBP"). A flow is its stock's units per ${timeUnit || 'the time unit'} ("homes/${timeUnit || 'year'}"). A rate constant is "1/${timeUnit || 'year'}" or the flow's units per the stock's; a time constant is "${timeUnit || 'years'}"; a pure fraction or ratio is "fraction". An auxiliary or constant takes the units its equation or use implies, so equations stay dimensionally consistent.
+- A stock is measured in what it counts ("homes", "people", "£"; for money keep the symbol or word the model already uses). A flow is its stock's units per ${timeUnit || 'time unit'} ("homes/${timeUnit || 'time'}"). A rate constant is "1/${timeUnit || 'time'}" or the flow's units per the stock's; a time constant is "${timeUnit || 'time'}"; a pure fraction or ratio is "fraction". ${timeUnit ? '' : 'The model has no real time unit, so write "time" and do not invent a year, month or day. '}An auxiliary or constant takes the units its equation or use implies, so equations stay dimensionally consistent.
 - Use full words, singular or plural the way the units already set do, and spell a unit identically everywhere in the model; no abbreviations ("yr", "d").
 - Take units from the person's words, descriptions, evidence and notes where they state them; otherwise choose the plain unit the name and equation imply.`,
     `RESPONSE FORMAT:
@@ -84,7 +84,13 @@ export function applyUnitsPatch(source, rawPatch, { only = null } = {}) {
   // assumption rather than one per element.
   const added = result.applied.filter(a => a.fields.includes('units'))
     .map(a => `${a.name}: ${unitOf(result.model, a.name)}`);
-  return { ...result, guesses: added.length ? [`Units added by the AI, to confirm — ${added.join('; ')}`] : [] };
+  const guesses = added.length ? [`Units added by the AI, to confirm — ${added.join('; ')}`] : [];
+  // Flow units written "per time" are only checkable once the model has a
+  // real time unit, and this pass cannot set one.
+  if (added.length && !realTimeUnit(source) && result.applied.some(a => a.kind === 'flow' && a.fields.includes('units'))) {
+    guesses.push('The model has no real time unit, so flow units say "per time". Set one in Run settings and the per-time units checks will run.');
+  }
+  return { ...result, guesses };
 }
 
 function unitOf(model, name) {

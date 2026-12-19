@@ -119,6 +119,28 @@ Ask-only code, so no MCP bump (`mcp/check` current). Tests: `askSubModelFacts.te
 
 ---
 
+## Patch prompts: signs, a unitless model, and the interview text as data
+**Date:** December 2026 | **Status:** Complete
+
+Found in the 2026-12-19 prompt review, in the Add equations patch, Add units and
+the full-model Add equations prompt.
+- The patch prompt showed each element's input links with their signs but never
+  said an equation must agree with them. It now does, and says to report a sign
+  that looks wrong under `structureProblems` rather than contradict the link.
+- A `unitless` model produced "per unitless" in the patch rules and
+  "homes/unitless" in Add units (the setting was printed as if it were a time
+  unit), and Add units wrote "homes/year" when none was set. `realTimeUnit()`
+  returns '' for unitless; both prompts then say write "<units>/time", do not
+  invent a year, and (patch) add a parameter guess to set a real time unit; Add
+  units adds that guess line itself when it wrote any flow unit.
+- Add units' example currency is "£", as Interview's, not "GBP".
+- The interview transcript in all three prompts is fenced as data
+  (`transcriptBlock`).
+UI prompts only, no MCP bump. Tests: `equationPatch.test.js` (+3),
+`unitsPass.test.js` (+3).
+
+---
+
 ## Ask on a sub-model: the last run, loop shares, definitions, backing and ports
 **Date:** December 2026 | **Status:** Complete
 
