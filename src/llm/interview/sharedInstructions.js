@@ -30,10 +30,9 @@ CROSS-REFERENCE IDS: every "Extracted so far" item below is listed with its exac
 // Loosely after Donella Meadows' leverage-point hierarchy — see
 // docs/decisions/ADR-018-leverage-points-and-archetypes.md and
 // src/engine/leveragePoints.js, which classifies the *promoted* model the
-// same way. This is a soft conversational nudge, not a new captured
-// field — goals aren't part of ExtractedState/extractedDelta, so whatever
-// the user says here just naturally informs the rest of the conversation
-// rather than landing in a specific structured field.
+// same way. A soft conversational nudge: once the person names a target it is
+// recorded in extractedDelta.goals, and "Extracted so far" lists the goals
+// captured so the model reuses their ids rather than adding a second one.
 export function leveragePointNudgeInstructions() {
   return `LEVERAGE, NOT JUST NUMBERS: if the conversation has surfaced a couple of exogenous variables or parameter-style causal links but nothing about what the model is actually trying to achieve, ask once — not every turn, and not if the conversation is already heading toward structure or a goal on its own — "what's this trying to achieve, or what would 'better' look like?" A goal is a stronger lever than any single number (use "stock peak" for a maximum; "never" with operator "<" and target 0 for "must never go below zero"), so it's worth naming even loosely. Once the person gives a target ("keep it above 50", "under 10 weeks"), record it in extractedDelta.goals against the variable it measures; if they only describe a direction without a number, ask once for a rough target rather than inventing one.`;
 }
@@ -93,17 +92,27 @@ Only include NEW or CHANGED elements in "extractedDelta" — omit a list entirel
 export function describeExtractedState(state) {
   const s = state || {};
   const list = (items, fmt) => ((items && items.length) ? items.map(fmt).join('; ') : '(none yet)');
+  const clip = (text, length) => {
+    const t = String(text ?? '').replace(/\s+/g, ' ').trim();
+    return t.length > length ? `${t.slice(0, length - 1)}…` : t;
+  };
+  // Units and a description on each element: the prompt tells the model to
+  // keep a unit the person gave, check that every element has one, and keep a
+  // description when it re-emits an element, none of which it can do unseen.
+  const detail = v => `${v.units ? `, ${clip(v.units, 40)}` : ', units missing'}${v.description ? ` — ${clip(v.description, 80)}` : ''}`;
   const backingFor = (targetType, targetId) => {
     const links = (s.backingLinks || []).filter(a => a.targetType === targetType && a.targetId === targetId);
     if (links.length === 0) return 'not annotated';
     return links.some(a => a.recordType === 'evidence') ? 'evidenced' : 'assumed';
   };
   return [
-    `Variables: ${list(s.variables, v => `${v.name} [${v.id}] (${v.type})`)}`,
-    `Stocks: ${list(s.stocks, v => `${v.name} [${v.id}]`)}`,
-    `Flows: ${list(s.flows, v => `${v.name} [${v.id}]${(v.sourceId || v.destId) ? ` (${v.sourceId ?? 'outside'} -> ${v.destId ?? 'outside'})` : ''}`)}`,
+    `Variables: ${list(s.variables, v => `${v.name} [${v.id}] (${v.type}${detail(v)})`)}`,
+    `Stocks: ${list(s.stocks, v => `${v.name} [${v.id}] (${v.units ? clip(v.units, 40) : 'units missing'})${v.description ? ` — ${clip(v.description, 80)}` : ''}`)}`,
+    `Flows: ${list(s.flows, v => `${v.name} [${v.id}]${(v.sourceId || v.destId) ? ` (${v.sourceId ?? 'outside'} -> ${v.destId ?? 'outside'})` : ''} (${v.units ? clip(v.units, 40) : 'units missing'})${v.description ? ` — ${clip(v.description, 80)}` : ''}`)}`,
     `Causal links: ${list(s.causalLinks, l => `${l.fromId}->${l.toId} [${l.id}] (${l.polarity}, ${backingFor('causal_link', l.id)})`)}`,
     `Reference modes: ${list(s.referenceModes, r => `${r.description} [${r.id}] (variableId: ${r.variableId ?? 'none'}, ${backingFor('reference_mode', r.id)})`)}`,
+    `Goals: ${list(s.goals, g => `${clip(g.label, 60)} [${g.id}] (${g.variableId ?? 'no variable'} ${g.metric} ${g.operator} ${g.target})`)}`,
+    `Evidence and assumptions recorded: ${(s.evidence || []).length} evidence, ${(s.assumptions || []).length} assumptions`,
     `Open questions: ${list(s.openQuestions, q => q.text)}`,
   ].join('\n');
 }
@@ -161,7 +170,7 @@ export function existingModelInstructions(model) {
 
   const constants = (model?.constants || []).filter(v => v?.name);
   if (constants.length) {
-    lines.push(`PARAMETERS (selected): ${constants.slice(0, 24).map(v => `${short(v.name, 55)}=${short(typeof v.value === 'object' ? JSON.stringify(v.value) : v.value, 44)}`).join('; ')}${constants.length > 24 ? `; … ${constants.length - 24} more omitted` : ''}`);
+    lines.push(`PARAMETERS (selected): ${constants.slice(0, 24).map(v => `${short(v.name, 55)}=${short(typeof v.value === 'object' ? JSON.stringify(v.value) : v.value, 44)}${v.units ? ` ${short(v.units, 30)}` : ''}`).join('; ')}${constants.length > 24 ? `; … ${constants.length - 24} more omitted` : ''}`);
   }
   const links = model?.causalLinks || [];
   if (links.length) {
@@ -178,6 +187,10 @@ export function existingModelInstructions(model) {
     lines.push(`REFERENCE MODES (selected ${Math.min(refs.length, MAX_REFERENCES)}/${refs.length}):`);
     for (const r of refs.slice(0, MAX_REFERENCES))
       lines.push(`- ${named(r.variableId)}: ${short(r.description || r.trendSketch, 130)}`);
+  }
+  const goals = model?.goals || [];
+  if (goals.length) {
+    lines.push(`GOALS (selected ${Math.min(goals.length, 8)}/${goals.length}): ${goals.slice(0, 8).map(g => `${short(g.label, 50)}: ${named(g.variableId)} ${short(g.metric, 24)} ${short(g.operator, 3)} ${short(g.target, 12)}`).join('; ')}`);
   }
   const assumptions = model?.assumptions || [];
   if (assumptions.length)
