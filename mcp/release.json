@@ -1,3 +1,3 @@
 {
-  "notes": "DATA(series) reads an imported series from an evidence record (add_evidence takes seriesName, unit, between, asOf, expectedUpdate); the Spreadsheet Import Walkthrough template now uses it."
+  "notes": "New tool loop_critique: a critique of the model against the system dynamics method (purpose, boundary, reference mode, dynamic hypothesis, behaviour, testing), built only from the design review, assessor and loop findings, each with an id, and an explicit not-checked list."
 }

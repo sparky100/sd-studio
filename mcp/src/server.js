@@ -15,7 +15,7 @@ import { checkForUpdate, updateCheckEnabled, updateNotice, DEFAULT_UPDATE_URL } 
 import { documentModel, diffModels, extremeConditions, monteCarlo, checkUnits, evidenceCoverage, MAX_MONTE_CARLO_RUNS } from './analysis.js';
 import { loadGuideText } from './guide.js';
 import { EDIT_OPERATIONS } from './edit.js';
-import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, designReview, explain, assertModel, assess, checkStepSize, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
+import { VERSION, MAX_CHART_POINTS, ToolError, MAX_SCENARIOS, MAX_SWEEP_RUNS, formatGuide, listModels, readModel, validate, run, loopDominance, checkApproach, designReview, critique, explain, assertModel, assess, checkStepSize, statement, checkFit, calibrate, compareScenarios, sensitivity, save, editModel, openInApp, takeNotices } from './tools.js';
 
 function modelsFolder(argv = process.argv.slice(2)) {
   const i = argv.indexOf('--folder');
@@ -175,6 +175,13 @@ server.registerTool('loop_design_review', {
   inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
   annotations: { readOnlyHint: true },
 }, handler(args => designReview(args, FOLDER)));
+
+server.registerTool('loop_critique', {
+  title: 'Critique against the method',
+  description: 'A critical colleague\'s review of the model against the system dynamics method: purpose, boundary, reference mode, dynamic hypothesis (feedback structure), behaviour (which loop was in charge) and testing (runs, units, step size, evidence). Returns the findings grouped by those questions, each with a stable id, and an explicit "not checked" list. It adds nothing of its own to what loop_design_review, loop_assess_model and loop_loop_dominance find, plus the count of variables with no units. Write the critique in plain English from these findings only, citing their ids; a section with nothing found is not evidence that it is sound. The same list as the Critique against the method in Loop\'s Run → Assess.',
+  inputSchema: { model: modelArg, file: fileArg, set: setArg, format: formatArg, ...runArgs },
+  annotations: { readOnlyHint: true },
+}, handler(args => critique(args, FOLDER)));
 
 server.registerTool('loop_explain', {
   title: 'Explain the model',

@@ -53,3 +53,23 @@ describe('loop_design_review', () => {
     expect(out.notChecked.length).toBeGreaterThan(0);
   });
 });
+
+describe('loop_critique', () => {
+  test('groups findings by the method\'s questions, with ids, loops in charge and a not-checked list', async () => {
+    const { critique } = await import('../../mcp/src/tools.js');
+    const text = await critique({ model: bass });
+    expect(text).toMatch(/^Critique of "Bass Diffusion" against the system dynamics method/);
+    for (const title of ['Purpose', 'Boundary', 'Reference mode', 'Dynamic hypothesis', 'Behaviour', 'Testing']) expect(text).toContain(title);
+    expect(text).toMatch(/\[loops:in-charge\]/);
+    expect(text).toMatch(/Not checked:/);
+    expect(text).toMatch(/not evidence that it is sound/);
+  });
+
+  test('json carries sections, findings with ids and sections, and the not-checked list', async () => {
+    const { critique } = await import('../../mcp/src/tools.js');
+    const out = JSON.parse(await critique({ model: bass, format: 'json' }));
+    expect(out.sections.map(s => s.key)).toEqual(['purpose', 'boundary', 'reference', 'hypothesis', 'behaviour', 'testing']);
+    expect(out.findings.every(f => f.id && f.section)).toBe(true);
+    expect(out.notChecked.length).toBeGreaterThan(0);
+  });
+});
